@@ -135,7 +135,6 @@ export const voiceTextMessageIds = {
   "On Device": "voiceOnDevice",
   "Microphone and the other grants wake word detection needs.": "voicePermissionsSearch",
   "Chimes": "voiceChimesPage",
-  "Wake, done, error, timer and announcement sounds": "voiceChimesHint",
   "Preview on kiosk": "voiceChimesPreview",
   "Could not play the sound.": "voiceChimesPreviewFailed",
   "Choose sounds for this kiosk. Upload custom files here. Sounds stored in Home Assistant are not used for local chimes.": "voiceChimesHelp",
@@ -169,7 +168,6 @@ export const voiceTextMessageIds = {
   "Timers": "voiceTimers",
   "Pipelines, follow-ups": "voiceAssistantHint",
   "What the overlay shows and for how long": "voiceConversationHint",
-  "Pills, alerts, spoken reminders": "voiceTimersHint",
   "Follow-up": "voiceSectionFollowUp",
   "How long it stays": "voiceSectionLinger",
   "On screen": "voiceSectionOnScreen",
@@ -178,6 +176,7 @@ export const voiceTextMessageIds = {
   "Wake word and command": "voiceSectionWakeCommand",
   "Wake Word Arbitration": "voiceSectionWakeArbitration",
   "When a timer ends": "voiceSectionTimerEnds",
+  "Shared timers": "voiceSectionSharedTimers",
   "The ESPHome server is off.": "voiceStatusEsphomeOff",
   "This kiosk is not added to Home Assistant yet.": "voiceStatusNotAdded",
   "The microphone is muted.": "voiceStatusMuted",
@@ -317,5 +316,6 @@ export const voiceTextMessageIds = {
   "Save & Validate": "voiceRealtimeSaveValidate",
   "Not configured": "voiceRealtimeNotConfigured",
   "Not validated": "voiceRealtimeNotValidated",
-  "Connection validated": "voiceRealtimeValidated"
+  "Connection validated": "voiceRealtimeValidated",
+  "Wake, done, error and announcement sounds": "voiceChimesSoundsHint"
 };

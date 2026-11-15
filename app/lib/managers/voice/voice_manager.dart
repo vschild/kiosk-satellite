@@ -12,6 +12,7 @@ import '../../core/events.dart';
 import '../../core/manager.dart';
 import '../btproxy/bt_proxy_manager.dart';
 import '../analytics/usage_counters.dart';
+import '../home_assistant/ha_tts.dart';
 import '../settings/definitions.dart' as defs;
 import '../settings/settings_manager.dart';
 import '../wake_word/engine.dart';
@@ -455,6 +456,12 @@ class VoiceManager extends Manager {
       )
       ..add(bus.on<VoiceTimerAction>().listen(_onTimerAction))
       ..add(
+        bus.on<SharedTimerAlertChanged>().listen((e) {
+          _sharedRinging = e.ringing;
+          _syncTimerHold();
+        }),
+      )
+      ..add(
         bus.on<SettingChanged>().listen((e) {
           if (e.key == defs.voiceRuntime.key ||
               e.key == defs.voiceEnabled.key ||
@@ -470,16 +477,9 @@ class VoiceManager extends Manager {
             unawaited(_sync());
           }
           // Another engine offers other wake words, and Amazon's engine
-          // other ones in another language. The app's language only counts
-          // while it picks that language.
+          // other ones in another language.
           if (e.key == defs.voiceWakeWordEngine.key ||
               e.key == defs.voiceAmazonLocale.key) {
-            _refreshSelects();
-          }
-          if (e.key == defs.uiLanguage.key &&
-              _engine == WakeWordEngineType.pryon &&
-              _settings.get(defs.voiceAmazonLocale).isEmpty) {
-            unawaited(_sync());
             _refreshSelects();
           }
           if (e.key == defs.voiceRuntime.key ||
@@ -496,6 +496,8 @@ class VoiceManager extends Manager {
             if (_settings.importing) unawaited(_applySelect(entry.key, value));
           }
           if ((e.key == defs.voiceMuteTimers.key ||
+                  e.key == defs.voiceTimerPills.key ||
+                  e.key == defs.voiceTimerNameOnAlert.key ||
                   e.key == defs.voiceTimerAlertPill.key) &&
               _ringing.isNotEmpty) {
             _pushAlert();
@@ -2013,11 +2015,8 @@ class VoiceManager extends Manager {
   }
 
   /// The locale Amazon's engine listens with: the Wake word language
-  /// setting, else the app's language (PryonCatalog.resolveLocale).
-  String get _pryonLocale => PryonCatalog.resolveLocale(
-    _settings.get(defs.voiceAmazonLocale),
-    _settings.get(defs.uiLanguage),
-  );
+  /// setting, which reads as an installed locale.
+  String get _pryonLocale => _settings.get(defs.voiceAmazonLocale);
 
   WakeWordEngineType get _engine {
     final engine = voiceEngines[_settings.get(defs.voiceWakeWordEngine)];
@@ -2763,9 +2762,15 @@ class VoiceManager extends Manager {
   }
 
   void _onStopWord() {
+    if (_sharedRinging && _ringing.isEmpty) {
+      // A shared timer rings on a kiosk whether or not it runs Voice
+      // Satellite itself.
+      _dismissRinging();
+      return;
+    }
     if (!enabled) return;
     if (_ringing.isNotEmpty) {
-      _dismissAlert();
+      _dismissRinging();
       return;
     }
     if (_realtime.busy) {
@@ -2851,8 +2856,8 @@ class VoiceManager extends Manager {
   /// Double tap on the overlay, or the voiceCancel command: a ringing timer
   /// first, then the turn or the lingering answer.
   void dismiss() {
-    if (_ringing.isNotEmpty) {
-      _dismissAlert();
+    if (_ringing.isNotEmpty || _sharedRinging) {
+      _dismissRinging();
       return;
     }
     if (_realtime.busy) {
@@ -3231,6 +3236,10 @@ class VoiceManager extends Manager {
         _ringingTotals[id] ??
         (fields['totalSeconds'] as num?)?.toInt() ??
         0;
+    // Usage analytics: how often timers start, never their names.
+    if (type == 0) {
+      unawaited(UsageCounters.bump(_settings, 'timers_started'));
+    }
     switch (type) {
       case 0: // started
       case 1: // updated
@@ -3238,6 +3247,11 @@ class VoiceManager extends Manager {
           id: id,
           name: timerName,
           createdSeconds: created,
+          totalSeconds: [
+            (fields['totalSeconds'] as num?)?.toInt() ?? 0,
+            created,
+            secondsLeft,
+          ].reduce((a, b) => a > b ? a : b),
           secondsLeft: secondsLeft,
           active: active,
           at: now,
@@ -3320,8 +3334,8 @@ class VoiceManager extends Manager {
         .trim();
   }
 
-  /// Makes the alert's phrase with Home Assistant's text to speech, through
-  /// the pipeline that answers wake word 1, and adds it to the ring.
+  /// Makes the alert's phrase with Home Assistant's text to speech and adds
+  /// it to the ring.
   Future<void> _speakAlert() async {
     if (!_settings.get(defs.voiceTimerSpeak) ||
         _settings.get(defs.voiceMuteTimers) ||
@@ -3333,45 +3347,29 @@ class VoiceManager extends Manager {
       for (final id in _ringing) _ringingNames[id] ?? '',
     ]);
     if (text.isEmpty) return;
-    try {
-      final done = Completer<String>();
-      final unsubscribe = await _ha.subscribe(
-        {
-          'type': 'assist_pipeline/run',
-          'start_stage': 'tts',
-          'end_stage': 'tts',
-          'input': {'text': text},
-          if (await _pipelineId() case final String id) 'pipeline': id,
-        },
-        (event) {
-          final data = event['data'];
-          final fields = data is Map ? data : const {};
-          switch (event['type']) {
-            case 'tts-end':
-              final output = fields['tts_output'];
-              final url = output is Map ? '${output['url'] ?? ''}' : '';
-              if (!done.isCompleted) done.complete(url);
-            case 'error':
-              if (!done.isCompleted) {
-                done.completeError(
-                  StateError('${fields['message'] ?? 'error'}'),
-                );
-              }
-            case 'run-end':
-              if (!done.isCompleted) done.complete('');
-          }
-        },
-      );
-      final url = await done.future
-          .timeout(const Duration(seconds: 15))
-          .whenComplete(unsubscribe);
-      if (gen != _speechGen || _ringing.isEmpty || url.isEmpty) return;
-      _alertSpeech = _absolute(url);
-      _alertSpeechText = text;
-      _pushAlert();
-    } catch (e) {
-      log.warn(name, 'timer phrase not made: $e');
+    // The engine picked under Settings > Timers speaks it, with its
+    // language and voice, or the first one Home Assistant has: the Alarms
+    // rule.
+    final engine = _settings.get(defs.timersTtsEngine).trim();
+    final url = await haSpeakUrl(
+      base: _settings.get(defs.haUrl),
+      token: _settings.get(defs.haToken),
+      engine: engine,
+      // A language or voice only goes with an engine picked by name.
+      language: engine.isEmpty
+          ? ''
+          : _settings.get(defs.timersTtsLanguage).trim(),
+      voice: engine.isEmpty ? '' : _settings.get(defs.timersTtsVoice).trim(),
+      message: text,
+    );
+    if (gen != _speechGen || _ringing.isEmpty) return;
+    if (url == null) {
+      log.warn(name, 'Home Assistant did not speak the timer phrase');
+      return;
     }
+    _alertSpeech = _absolute(url);
+    _alertSpeechText = text;
+    _pushAlert();
   }
 
   /// Runs a vs_show prompt through Home Assistant from the intent stage,
@@ -3501,6 +3499,7 @@ class VoiceManager extends Manager {
             'timer_id': t.id,
             'name': t.name,
             'total_seconds': t.createdSeconds,
+            'duration_seconds': t.totalSeconds,
             'seconds_left': left,
             'is_active': t.active,
             'ends_at': t.active
@@ -3527,16 +3526,11 @@ class VoiceManager extends Manager {
   void _publishTimers() => bus.publish(VoiceTimersChanged(timerList()));
 
   void _pushTimers() {
-    if (!_settings.get(defs.voiceTimerPills)) {
-      unawaited(
-        commands.execute('setVoiceTimers', {
-          'entityId': timerEntity,
-          'timers': const <Object>[],
-        }),
-      );
-      return;
-    }
-    final showNames = _settings.get(defs.voiceTimerNameInPill);
+    // The full screen view always names its timers. The name setting is
+    // the pills' own.
+    final showNames =
+        !_settings.get(defs.voiceTimerPills) ||
+        _settings.get(defs.voiceTimerNameInPill);
     unawaited(
       commands.execute('setVoiceTimers', {
         'entityId': timerEntity,
@@ -3548,6 +3542,7 @@ class VoiceManager extends Manager {
               'totalSeconds': t.secondsLeft,
               'startedAt': t.at,
               'isActive': t.active,
+              'duration': t.totalSeconds,
             },
         ],
       }),
@@ -3555,14 +3550,17 @@ class VoiceManager extends Manager {
   }
 
   void _pushAlert() {
-    final showNames = _settings.get(defs.voiceTimerNameOnAlert);
+    // The finished pill and its name are the pills' own settings: the
+    // full screen view always shows a finished timer and names it.
+    final pills = _settings.get(defs.voiceTimerPills);
+    final showNames = !pills || _settings.get(defs.voiceTimerNameOnAlert);
     unawaited(
       commands.execute('setVoiceTimerAlert', {
         'entityId': timerEntity,
         'muted': _settings.get(defs.voiceMuteTimers),
         // Without its pill the alert still rings and the stop word still
         // takes it down.
-        'hidden': !_settings.get(defs.voiceTimerAlertPill),
+        'hidden': pills && !_settings.get(defs.voiceTimerAlertPill),
         'speech': ?(_ringing.isEmpty ? null : _alertSpeech),
         'speechText': _alertSpeechText,
         'timers': [
@@ -3576,7 +3574,16 @@ class VoiceManager extends Manager {
         ],
       }),
     );
-    if (_ringing.isNotEmpty) {
+    _syncTimerHold();
+  }
+
+  /// Timers other kiosks share are ringing here.
+  bool _sharedRinging = false;
+
+  /// While a timer rings, this kiosk's own or a shared one, the stop word
+  /// listens and the screen is held as for a voice turn.
+  void _syncTimerHold() {
+    if (_ringing.isNotEmpty || _sharedRinging) {
       _onBusy(true, 'timer');
       unawaited(_wakeWord.setStopWordArmed(true));
     } else {
@@ -3591,6 +3598,12 @@ class VoiceManager extends Manager {
         );
       }
     }
+  }
+
+  /// Ends every ringing timer, this kiosk's own and the shared ones.
+  void _dismissRinging() {
+    if (_ringing.isNotEmpty) _dismissAlert();
+    if (_sharedRinging) bus.publish(const SharedTimerDismissRequested());
   }
 
   void _dismissAlert() {
@@ -3620,7 +3633,13 @@ class VoiceManager extends Manager {
       return;
     }
     if (_timers[action.id] == null) return;
-    final error = await controlTimer(action.id, action.action);
+    final error = await controlTimer(
+      action.id,
+      action.action,
+      hours: action.seconds ~/ 3600,
+      minutes: action.seconds % 3600 ~/ 60,
+      seconds: action.seconds % 60,
+    );
     if (error != null) {
       log.warn(name, 'timer ${action.action} failed: $error');
       await commands.execute('voiceTimerActionFailed', {
@@ -3906,6 +3925,7 @@ class _HaTimer {
     required this.id,
     required this.name,
     required this.createdSeconds,
+    required this.totalSeconds,
     required this.secondsLeft,
     required this.active,
     required this.at,
@@ -3916,6 +3936,10 @@ class _HaTimer {
 
   /// The duration it was started with, what the intents name it by.
   final int createdSeconds;
+
+  /// Its whole length as Home Assistant counts it now, added time
+  /// included: what a progress bar measures against.
+  final int totalSeconds;
   final int secondsLeft;
   final bool active;
 

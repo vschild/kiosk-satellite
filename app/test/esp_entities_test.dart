@@ -257,6 +257,7 @@ void main() {
       ),
     );
     stub('evalJs', '"https://ha.local/lovelace/home"');
+    stub('getDashboardState', {'currentUrl': 'https://ha.local/lovelace/home'});
     stub('screenshot', base64Encode([1, 2, 3]));
     for (final name in [
       'screenOn',
@@ -278,6 +279,11 @@ void main() {
       'showMusicAssistant',
       'openMusicLibrary',
       'hideCameraView',
+      'hideCalendar',
+      'hideMusicLibrary',
+      'hideAlarms',
+      'hideAppLauncher',
+      'hideOverlayPage',
       'showCameraView',
       'haNavigate',
       'installUpdate',
@@ -727,6 +733,40 @@ void main() {
     },
   );
 
+  test('Close overlays closes every overlay and leaves the page', () async {
+    var screensaver = false;
+    commands.register(
+      Command(
+        name: 'isScreensaverActive',
+        description: 'stub',
+        handler: (_) async => CommandResult.ok(screensaver),
+      ),
+    );
+    await attach();
+    executed.clear();
+    await surface.handleCommand('close_overlays', null);
+    final closed = [for (final e in executed) e.$1];
+    expect(
+      closed,
+      containsAll([
+        'hideCameraView',
+        'hideCalendar',
+        'hideMusicLibrary',
+        'hideAlarms',
+        'hideAppLauncher',
+        'hideOverlayPage',
+      ]),
+    );
+    // No screensaver up: the screen is left as it is.
+    expect(closed, isNot(contains('stopScreensaver')));
+    expect(closed, isNot(contains('loadStartUrl')));
+
+    screensaver = true;
+    executed.clear();
+    await surface.handleCommand('close_overlays', null);
+    expect(executed.map((e) => e.$1), contains('stopScreensaver'));
+  });
+
   test('Now Playing follows the view and brings it up', () async {
     commands.register(
       Command(
@@ -1014,6 +1054,7 @@ void main() {
         'notifications_dismiss_all',
         'reload',
         'load_start_url',
+        'close_overlays',
         'clear_cache',
         'restart',
         'bring_to_front',
@@ -1050,6 +1091,7 @@ void main() {
         'screensaver',
         'screensaver_schedule',
         'screensaver_widgets',
+        'now_playing_alongside_screensaver',
         'hold_mode',
         'dashboard_rotation',
         'camera_enabled',
@@ -1342,6 +1384,16 @@ void main() {
     expect(settings.get(defs.screensaverWidgetsEnabled), isTrue);
   });
 
+  test(
+    'the alongside switch shows Now Playing beside the screensaver',
+    () async {
+      await surface.handleCommand('now_playing_alongside_screensaver', true);
+      expect(settings.get(defs.sendspinFullscreenSplit), isTrue);
+      await surface.handleCommand('now_playing_alongside_screensaver', false);
+      expect(settings.get(defs.sendspinFullscreenSplit), isFalse);
+    },
+  );
+
   test('the schedule switch turns scheduled screensavers on and off', () async {
     await surface.handleCommand('screensaver_schedule', true);
     expect(settings.get(defs.screensaverScheduleEnabled), isTrue);
@@ -1596,6 +1648,15 @@ void main() {
     expect(entity['unit'], '°C');
     expect(entity['category'], 2);
     expect(entity['accuracyDecimals'], 1);
+  });
+
+  test('a closed page clears the current page and dashboard view', () async {
+    await surface.build();
+    await attach();
+    pushed.clear();
+    bus.publish(const UrlChanged(url: ''));
+    await pumpEventQueue();
+    expect(pushed, containsAll([('url', null), ('dashboard_view', null)]));
   });
 
   test('attach pushes an initial snapshot from the live sources', () async {

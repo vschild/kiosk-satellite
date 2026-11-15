@@ -511,9 +511,6 @@ const settingOptionMessageIds = <String, Map<String, String>>{
     "ha_entity": "screensaverCelestialLocationHaEntity",
     "manual": "screensaverCelestialLocationManual"
   },
-  "voice.amazon_locale": {
-    "": "voiceOptionAppLanguage"
-  },
   "camera.onvif.events_source": {
     "camera": "cameraOnvifEventsSourceCamera",
     "person": "cameraOnvifEventsSourcePerson",
@@ -538,6 +535,14 @@ const settingOptionMessageIds = <String, Map<String, String>>{
     "low": "intercomOptionVideoLow",
     "medium": "intercomOptionVideoMedium",
     "high": "intercomOptionVideoHigh"
+  },
+  "nav.style": {
+    "classic": "navigationClassic",
+    "compass": "navigationCompass"
+  },
+  "nav.compass_animation": {
+    "zoom": "navigationZoom",
+    "slide": "navigationSlide"
   }
 };
 const settingPlaceholderMessageIds = <String, String>{
@@ -559,5 +564,8 @@ const settingPlaceholderMessageIds = <String, String>{
   "alarms.tts_voice": "esphomeTtsDefault",
   "voice.realtime_openai_endpoint": "voiceRealtimeProviderDefault",
   "voice.realtime_xai_endpoint": "voiceRealtimeProviderDefault",
-  "voice.realtime_gemini_endpoint": "voiceRealtimeProviderDefault"
+  "voice.realtime_gemini_endpoint": "voiceRealtimeProviderDefault",
+  "timers.tts_engine": "esphomeTtsFirst",
+  "timers.tts_language": "esphomeTtsDefault",
+  "timers.tts_voice": "esphomeTtsDefault"
 };

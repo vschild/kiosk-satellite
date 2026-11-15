@@ -22,6 +22,120 @@ void main() {
     await settings.init();
   }
 
+  test('the timer settings are on the Timers page, the sound included', () {
+    final timers = [
+      for (final d in defs.allSettings)
+        if (!d.hidden && d.category == 'Timers') d.key,
+    ];
+    expect(timers, contains(defs.voiceTimerPills.key));
+    expect(timers, contains(defs.voiceTimersShareWith.key));
+    expect(timers, contains(defs.voiceChimeTimer.key));
+    expect(timers, contains(defs.voiceChimeTimerVolume.key));
+    expect(
+      defs.allSettings.where(
+        (d) => d.category == 'Voice Satellite' && d.subpage == 'Timers',
+      ),
+      isEmpty,
+    );
+    // The page has no pages of its own.
+    expect(
+      defs.allSettings.where(
+        (d) => d.category == 'Timers' && d.subpage != null,
+      ),
+      isEmpty,
+    );
+    // The pills switch shows for both voice runtimes.
+    expect(defs.voiceTimerPills.dependsOn, isNull);
+    // Timers is a fleet category of its own. Share with and the sound
+    // stay on each kiosk.
+    expect(defs.fleetCategoryOf(defs.voiceTimerPills), 'Timers');
+    expect(defs.fleetSyncCategories.map((c) => c.$1), contains('Timers'));
+    expect(defs.voiceTimersShareWith.perDevice, isTrue);
+    expect(defs.voiceChimeTimer.perDevice, isTrue);
+  });
+
+  test('the Timers groups run Shared timers, When a timer ends, Text to '
+      'Speech, Pills', () {
+    final sections = <String>[];
+    // The untitled card on top: the near completion slider, then the link
+    // to Drawer menu items.
+    expect(
+      [
+        for (final d in defs.allSettings)
+          if (d.category == 'Timers' && d.section == null && !d.hidden) d.key,
+      ],
+      [
+        defs.timersShowOnStart.key,
+        defs.timersShowBeforeEnd.key,
+        defs.timersPauseScreensaver.key,
+        defs.timersMenu.key,
+      ],
+    );
+    expect(defs.timersShowOnStart.defaultValue, isTrue);
+    expect(defs.timersPauseScreensaver.defaultValue, isFalse);
+    expect(defs.timersShowBeforeEnd.min, 30);
+    expect(defs.timersShowBeforeEnd.max, 300);
+    expect(defs.timersShowBeforeEnd.step, 30);
+    expect(defs.timersMenu.linksTo, defs.uiDrawerItems.key);
+    for (final d in defs.allSettings) {
+      if (d.hidden || d.category != 'Timers' || d.section == null) continue;
+      if (sections.isEmpty || sections.last != d.section) {
+        sections.add(d.section!);
+      }
+    }
+    expect(sections, [
+      'Shared timers',
+      'When a timer ends',
+      'Text to Speech',
+      'Pills',
+    ]);
+    // The engine shows with Speak when a timer ends, its language and
+    // voice once an engine is picked. Empty is First available, as on Alarms.
+    expect(defs.timersTtsEngine.dependsOn, defs.voiceTimerSpeak.key);
+    expect(defs.timersTtsEngine.defaultValue, '');
+    expect(defs.timersTtsLanguage.dependsOn, defs.timersTtsEngine.key);
+    expect(defs.timersTtsVoice.dependsOn, defs.timersTtsEngine.key);
+    expect(defs.voiceTimerAlertPill.section, 'Pills');
+  });
+
+  test('the pill rows show only with Show timers as pills on', () async {
+    SharedPreferences.setMockInitialValues({'ks.voice.enabled': true});
+    final bus = EventBus();
+    final log = Logger();
+    final s = SettingsManager(bus, CommandRegistry(log), log);
+    await s.init();
+    final rows = [
+      defs.voiceTimerNameInPill,
+      defs.voiceTimerPillScale,
+      defs.voiceTimerAlertPill,
+      defs.voiceTimerNameOnAlert,
+    ];
+    for (final d in rows) {
+      expect(s.visible(d), isFalse, reason: d.key);
+    }
+    await s.set(defs.voiceTimerPills, true);
+    for (final d in rows) {
+      expect(s.visible(d), isTrue, reason: d.key);
+    }
+  });
+
+  test(
+    'an install with pills stored moves to the full screen view once',
+    () async {
+      SharedPreferences.setMockInitialValues({'ks.voice.timer_pills': true});
+      final bus = EventBus();
+      final log = Logger();
+      var s = SettingsManager(bus, CommandRegistry(log), log);
+      await s.init();
+      expect(s.get(defs.voiceTimerPills), isFalse);
+      // Turned back on by hand, it stays on.
+      await s.set(defs.voiceTimerPills, true);
+      s = SettingsManager(bus, CommandRegistry(log), log);
+      await s.init();
+      expect(s.get(defs.voiceTimerPills), isTrue);
+    },
+  );
+
   test('the Home Assistant User Interface page holds both groups', () {
     final moved = [
       for (final d in defs.allSettings)
@@ -199,6 +313,39 @@ void main() {
     expect(defs.audioMicDevice.subpage, isNull);
   });
 
+  test('the equalizer is a page of its own under Microphone settings', () {
+    final keys = [for (final d in defs.allSettings) d.key];
+    final page = [
+      for (final d in defs.allSettings)
+        if (d.subpage == 'Equalizer') d.key,
+    ];
+    expect(page, [
+      defs.equalizerEnabled.key,
+      for (final band in defs.equalizerBands) band.key,
+      defs.equalizerPreamp.key,
+    ]);
+    expect(defs.subpageHints, contains('Equalizer'));
+    // The remote puts a page's entry row where its first setting sits.
+    expect(
+      keys.indexOf(defs.equalizerEnabled.key),
+      greaterThan(keys.indexOf(defs.micChannel.key)),
+    );
+    for (final d in defs.allSettings.where((d) => d.subpage == 'Equalizer')) {
+      // A speaker correction belongs to its device.
+      expect(d.perDevice, isTrue, reason: d.key);
+      expect(d.category, 'Screen & Audio');
+      if (d != defs.equalizerEnabled) {
+        expect(d.dependsOn, defs.equalizerEnabled.key, reason: d.key);
+      }
+    }
+    // Off and flat until someone sets it, with the preamp ready.
+    expect(defs.equalizerEnabled.defaultValue, isFalse);
+    expect(defs.equalizerPreamp.defaultValue, isTrue);
+    for (final band in defs.equalizerBands) {
+      expect(band.defaultValue, 0);
+    }
+  });
+
   test('the ESPHome Notifications page holds appearance and sound', () {
     final moved = [
       for (final d in defs.allSettings)
@@ -363,6 +510,7 @@ void main() {
       defs.btproxyEnabled.key,
       defs.btproxyScanDuty.key,
       defs.btproxyScreenOffScan.key,
+      defs.btproxyDeviceMac.key,
       defs.btproxyConnections.key,
       defs.btproxyMinConnectRssi.key,
       defs.btproxyMacLookup.key,
@@ -385,7 +533,7 @@ void main() {
     // The menu's own switch leads, then the action it gates, one per row,
     // then the apps a locked launcher offers.
     expect(moved.first, defs.kioskAllowDrawer.key);
-    expect(moved, hasLength(16));
+    expect(moved, hasLength(17));
     expect(moved.last, defs.kioskAllowedApps.key);
     // The protections stay on the page above: they are what kiosk mode is.
     expect(defs.kioskExitGesture.subpage, isNull);

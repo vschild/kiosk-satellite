@@ -296,6 +296,26 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingAssistantVolumeTitle",
     "description": "settingAssistantVolumeDescription",
   },
+  "audio.adaptive_volume": {
+    "title": "settingAdaptiveVolumeTitle",
+    "description": "settingAdaptiveVolumeDescription",
+  },
+  "audio.adaptive_volume_assistant": {
+    "title": "settingAdaptiveVolumeAssistantTitle",
+    "description": "settingAdaptiveVolumeAssistantDescription",
+  },
+  "audio.adaptive_volume_media": {
+    "title": "settingAdaptiveVolumeMediaTitle",
+    "description": "settingAdaptiveVolumeMediaDescription",
+  },
+  "audio.adaptive_volume_intercom": {
+    "title": "settingAdaptiveVolumeIntercomTitle",
+    "description": "settingAdaptiveVolumeIntercomDescription",
+  },
+  "audio.adaptive_volume_curve": {
+    "title": "settingAdaptiveVolumeCurveTitle",
+    "description": "settingAdaptiveVolumeCurveSliderDescription",
+  },
   "intercom.volume": {
     "title": "settingIntercomVolumeTitle",
     "description": "settingIntercomVolumeDescription",
@@ -324,6 +344,34 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingMicCaptureFormatTitle",
     "description": "settingMicCaptureFormatDescription",
   },
+  "audio.equalizer_enabled": {
+    "title": "settingEqualizerEnabledTitle",
+    "description": "settingEqualizerEnabledDescription",
+  },
+  "audio.equalizer_bass": {
+    "title": "settingEqualizerBand1Title",
+    "description": "settingEqualizerBand1Description",
+  },
+  "audio.equalizer_low_mid": {
+    "title": "settingEqualizerBand2Title",
+    "description": "settingEqualizerBand2Description",
+  },
+  "audio.equalizer_mid": {
+    "title": "settingEqualizerBand3Title",
+    "description": "settingEqualizerBand3Description",
+  },
+  "audio.equalizer_high_mid": {
+    "title": "settingEqualizerBand4Title",
+    "description": "settingEqualizerBand4Description",
+  },
+  "audio.equalizer_treble": {
+    "title": "settingEqualizerBand5Title",
+    "description": "settingEqualizerBand5Description",
+  },
+  "audio.equalizer_preamp": {
+    "title": "settingEqualizerPreampTitle",
+    "description": "settingEqualizerPreampDescription",
+  },
   "screensaver.enabled": {
     "title": "settingScreensaverEnabledTitle",
     "description": "settingScreensaverEnabledDescription",
@@ -331,6 +379,10 @@ const settingMessageIds = <String, Map<String, String>>{
   "screensaver.timeout_seconds": {
     "title": "settingScreensaverTimeoutSecondsTitle",
     "description": "settingScreensaverTimeoutSecondsDescription",
+  },
+  "screensaver.fade": {
+    "title": "settingScreensaverFadeTitle",
+    "description": "settingScreensaverFadeDescription",
   },
   "screensaver.mode": {
     "title": "settingScreensaverModeTitle",
@@ -515,6 +567,10 @@ const settingMessageIds = <String, Map<String, String>>{
   "screensaver.notification_brightness": {
     "title": "settingScreensaverNotificationBrightnessTitle",
     "description": "settingScreensaverNotificationBrightnessDescription",
+  },
+  "screensaver.touch_brightness_seconds": {
+    "title": "settingScreensaverTouchBrightnessSecondsTitle",
+    "description": "settingScreensaverTouchBrightnessSecondsDescription",
   },
   "screensaver.screen_off_minutes": {
     "title": "settingScreensaverScreenOffMinutesTitle",
@@ -1034,7 +1090,7 @@ const settingMessageIds = <String, Map<String, String>>{
   },
   "camera.auto_dismiss_seconds": {
     "title": "settingCameraAutoDismissSecondsTitle",
-    "description": "settingCameraAutoDismissSecondsDescription",
+    "description": "settingCameraAutoDismissCompassDescription",
   },
   "browser.auto_reload_on_error": {
     "title": "settingAutoReloadOnErrorTitle",
@@ -1079,6 +1135,10 @@ const settingMessageIds = <String, Map<String, String>>{
   "browser.ignore_ssl_errors": {
     "title": "settingIgnoreSslErrorsTitle",
     "description": "settingIgnoreSslErrorsDescription",
+  },
+  "browser.user_agent": {
+    "title": "settingBrowserUserAgentTitle",
+    "description": "settingBrowserUserAgentDescription",
   },
   "sendspin.player_source": {
     "title": "settingSendspinPlayerSourceTitle",
@@ -1338,7 +1398,11 @@ const settingMessageIds = <String, Map<String, String>>{
   },
   "intercom.ring_sound": {
     "title": "settingIntercomRingSoundTitle",
-    "description": "settingIntercomRingSoundDescription",
+    "description": "settingIntercomRingSoundVolumeDescription",
+  },
+  "intercom.ring_volume": {
+    "title": "settingIntercomRingVolumeTitle",
+    "description": "settingIntercomRingVolumeDescription",
   },
   "intercom.accept_announcements": {
     "title": "settingIntercomAcceptAnnouncementsTitle",
@@ -1406,7 +1470,7 @@ const settingMessageIds = <String, Map<String, String>>{
   },
   "kiosk.allow_drawer": {
     "title": "settingKioskAllowDrawerTitle",
-    "description": "settingKioskAllowDrawerDescription",
+    "description": "settingKioskAllowQuickControlsDescription",
   },
   "kiosk.allow_dashboard": {
     "title": "settingKioskAllowDashboardTitle",
@@ -1507,6 +1571,10 @@ const settingMessageIds = <String, Map<String, String>>{
   "lockdown.menu": {
     "title": "settingShowInKioskMenuTitle",
     "description": "settingUiDrawerItemsDescription",
+  },
+  "lockdown.auto_unlock_minutes": {
+    "title": "settingLockdownAutoUnlockMinutesTitle",
+    "description": "settingLockdownAutoUnlockMinutesDescription",
   },
   "lockdown.blackout": {
     "title": "settingLockdownBlackoutTitle",
@@ -1611,6 +1679,10 @@ const settingMessageIds = <String, Map<String, String>>{
   "btproxy.screen_off_scan": {
     "title": "settingBtproxyScreenOffScanTitle",
     "description": "settingBtproxyScreenOffScanDescription",
+  },
+  "btproxy.device_mac": {
+    "title": "settingBtproxyDeviceMacTitle",
+    "description": "settingBtproxyDeviceMacDescription",
   },
   "btproxy.connections": {
     "title": "settingBtproxyConnectionsTitle",
@@ -1792,6 +1864,10 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "screensaverOverlayForecast",
     "description": "screensaverOverlayForecastHelp",
   },
+  "screensaver.weather_bar_high_low": {
+    "title": "screensaverOverlayHighLow",
+    "description": "screensaverWeatherBarHighLowDescription",
+  },
   "screensaver.weather_bar_humidity": {
     "title": "screensaverOverlayHumidity",
     "description": "screensaverWeatherBarHumidityDescription",
@@ -1965,8 +2041,8 @@ const settingMessageIds = <String, Map<String, String>>{
     "description": "settingVoiceAnnouncementLingerDescription",
   },
   "voice.timer_pills": {
-    "title": "settingVoiceTimerPillsTitle",
-    "description": "settingVoiceTimerPillsDescription",
+    "title": "settingVoiceTimerPillsViewTitle",
+    "description": "settingVoiceTimerPillsViewDescription",
   },
   "voice.timer_name_in_pill": {
     "title": "settingVoiceTimerNameInPillTitle",
@@ -1996,6 +2072,18 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingVoiceTimerPhraseTitle",
     "description": "settingVoiceTimerPhraseDescription",
   },
+  "voice.timers_share": {
+    "title": "settingVoiceTimersShareTitle",
+    "description": "settingVoiceTimersShareDescription",
+  },
+  "voice.timers_share_with": {
+    "title": "settingVoiceTimersShareWithTitle",
+    "description": "settingVoiceTimersShareWithDescription",
+  },
+  "voice.timers_receive": {
+    "title": "settingVoiceTimersReceiveTitle",
+    "description": "settingVoiceTimersReceiveDescription",
+  },
   "voice.wake_sound": {
     "title": "settingVoiceWakeSoundTitle",
     "description": "settingVoiceWakeSoundDescription",
@@ -2003,6 +2091,10 @@ const settingMessageIds = <String, Map<String, String>>{
   "kiosk.allow_alarms": {
     "title": "settingKioskAllowAlarmsTitle",
     "description": "settingKioskAllowAlarmsDescription",
+  },
+  "kiosk.allow_timers": {
+    "title": "settingKioskAllowTimersTitle",
+    "description": "settingKioskAllowTimersDescription",
   },
   "screensaver.clock_alarm_takeover": {
     "title": "settingScreensaverClockAlarmTakeoverTitle",
@@ -2442,7 +2534,7 @@ const settingMessageIds = <String, Map<String, String>>{
   },
   "calendar.idle_close_minutes": {
     "title": "settingCalendarIdleCloseMinutesTitle",
-    "description": "settingCalendarIdleCloseMinutesDescription",
+    "description": "settingIdleCloseCompassDescription",
   },
   "kiosk.allow_calendar": {
     "title": "settingKioskAllowCalendarTitle",
@@ -2570,7 +2662,7 @@ const settingMessageIds = <String, Map<String, String>>{
   },
   "library.idle_close_minutes": {
     "title": "settingCalendarIdleCloseMinutesTitle",
-    "description": "settingCalendarIdleCloseMinutesDescription",
+    "description": "settingIdleCloseCompassDescription",
   },
   "kiosk.allow_music_library": {
     "title": "libraryTitle",
@@ -2611,5 +2703,61 @@ const settingMessageIds = <String, Map<String, String>>{
   "intercom.video_quality": {
     "title": "settingIntercomVideoQualityTitle",
     "description": "settingIntercomVideoQualityDescription",
+  },
+  "nav.style": {
+    "title": "settingNavStyleTitle",
+    "description": "settingNavStyleDescription",
+  },
+  "nav.compass_layout": {
+    "title": "settingNavCompassLayoutTitle",
+    "description": "settingNavCompassLayoutViewsDescription",
+  },
+  "nav.compass_animation": {
+    "title": "settingNavCompassAnimationTitle",
+    "description": "settingNavCompassAnimationDescription",
+  },
+  "nav.compass_position": {
+    "title": "settingNavCompassPositionTitle",
+    "description": "settingNavCompassPositionDescription",
+  },
+  "nav.compass_return_minutes": {
+    "title": "settingNavCompassReturnMinutesTitle",
+    "description": "settingNavCompassReturnMinutesDescription",
+  },
+  "nav.compass_menu_items": {
+    "title": "settingNavCompassMenuItemsTitle",
+    "description": "settingNavQuickControlsItemsDescription",
+  },
+  "web.geolocation": {
+    "title": "settingWebGeolocationTitle",
+    "description": "settingWebGeolocationDescription",
+  },
+  "timers.tts_engine": {
+    "title": "settingAlarmsTtsEngineTitle",
+    "description": "settingTimersTtsEngineDescription",
+  },
+  "timers.tts_language": {
+    "title": "settingAlarmsTtsLanguageTitle",
+    "description": "settingTimersTtsLanguageDescription",
+  },
+  "timers.tts_voice": {
+    "title": "settingAlarmsTtsVoiceTitle",
+    "description": "settingTimersTtsVoiceDescription",
+  },
+  "timers.show_before_end": {
+    "title": "settingTimersShowBeforeEndTitle",
+    "description": "settingTimersShowBeforeEndDescription",
+  },
+  "timers.menu": {
+    "title": "settingShowInKioskMenuTitle",
+    "description": "settingUiDrawerItemsDescription",
+  },
+  "timers.show_on_start": {
+    "title": "settingTimersShowOnStartTitle",
+    "description": "settingTimersShowOnStartDescription",
+  },
+  "timers.pause_screensaver": {
+    "title": "settingTimersPauseScreensaverTitle",
+    "description": "settingTimersPauseScreensaverDescription",
   },
 };

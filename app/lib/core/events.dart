@@ -412,6 +412,42 @@ class NoiseLevelChanged extends AppEvent {
   final bool held;
 }
 
+/// One clean window of room noise closed (issue #1450): the mean power of
+/// five seconds the kiosk did not play into, in dBFS, before the sensor's
+/// rounding and its 2 dB steps. Internal: adaptive volume counts windows,
+/// which [NoiseLevelChanged] leaves out when the level barely moved.
+class NoiseWindowMeasured extends AppEvent {
+  const NoiseWindowMeasured(this.dbfs);
+  final double dbfs;
+}
+
+/// A media player the echo canceller has no tap on started or stopped
+/// (DLNA). Internal: the room's noise level holds while one plays, the way
+/// it does for the players that are tapped.
+class UntappedPlaybackChanged extends AppEvent {
+  const UntappedPlaybackChanged({required this.source, required this.playing});
+  final String source;
+  final bool playing;
+}
+
+/// Adaptive volume's state moved (issue #1450): the room estimate it
+/// follows, in dBFS, and the share of its own slider each volume plays at,
+/// 0 to 1. A volume that does not follow the room is at 1. [noise] is null
+/// with no reading, and every share is then 1. Internal: the device and
+/// intercom managers apply the shares, both settings UIs draw the marker.
+class AdaptiveVolumeChanged extends AppEvent {
+  const AdaptiveVolumeChanged({
+    required this.noise,
+    required this.assistant,
+    required this.media,
+    required this.intercom,
+  });
+  final double? noise;
+  final double assistant;
+  final double media;
+  final double intercom;
+}
+
 /// A playback level sample from a native sound (mean |amplitude|, 0..1, at
 /// most ~20/s). Wire event: the page's reactive bar animates to audio it
 /// never touches.
@@ -498,9 +534,16 @@ class VoiceInteractionChanged extends AppEvent {
   final bool active;
   final InteractionSource source;
 
+  /// The reason an announcement from Home Assistant (the ESPHome announce
+  /// action) holds with. It ducks the music and pauses wake word detection
+  /// like a call, but the screensaver stays up under it (issue #1441).
+  static const announcementReason = 'intercom_announcement';
+
   /// What kind of interaction, as reported by the page: 'voice',
   /// 'announcement', 'ask_question', 'start_conversation', 'timer', 'media',
   /// or '' when the page did not say (the legacy pauseScreensaver fallback).
+  /// The intercom holds with 'intercom' for a call and with
+  /// [announcementReason] for an announcement from Home Assistant.
   /// Consumers may specialize on it; absence must always behave like the
   /// plain event.
   final String reason;
@@ -531,6 +574,20 @@ class VoiceTimersChanged extends AppEvent {
 
   @override
   Map<String, Object?> toJson() => {'timers': timers};
+}
+
+/// The timers this kiosk shows changed, its own or the ones another kiosk
+/// shares: one started, changed, finished or went. Carries the whole
+/// `timersStatus` shape so the remote admin redraws from the event alone.
+class TimersStateChanged extends AppEvent {
+  const TimersStateChanged(this.status);
+  final Map<String, Object?> status;
+
+  @override
+  String get wireName => 'timers';
+
+  @override
+  Map<String, Object?> toJson() => status;
 }
 
 // ── Alarms ─────────────────────────────────────────────────────────────
@@ -571,6 +628,19 @@ class IntercomCameraDemand extends AppEvent {
 class IntercomStateChanged extends AppEvent {
   const IntercomStateChanged(this.status);
   final Map<String, Object?> status;
+
+  /// Whether [status] has the card of an announcement from Home Assistant
+  /// on screen: while it plays and through its last words, never for one
+  /// that is audio only.
+  static bool announcementCard(Map<String, Object?> status) {
+    final call = status['call'];
+    final state = status['state'];
+    return call is Map &&
+        call['automated'] == true &&
+        call['audioOnly'] != true &&
+        call['outgoing'] != true &&
+        (state == 'listening' || state == 'ended');
+  }
 
   @override
   String get wireName => 'intercom';
@@ -977,6 +1047,36 @@ class CalendarViewChanged extends AppEvent {
   final String? view;
 }
 
+/// The page or view on screen changed: the dashboard, an overlay page, a
+/// KS page such as the calendar, a camera view, Now Playing or the menu.
+/// [mode] is the navigation style, classic or compass. [id] is the camera
+/// view's ID, null for every other view. Internal: plugins hear it as
+/// navigation.view.
+class NavigationViewChanged extends AppEvent {
+  const NavigationViewChanged({
+    required this.mode,
+    required this.view,
+    this.id,
+  });
+
+  final String mode;
+  final String view;
+  final String? id;
+
+  @override
+  Map<String, Object?> toJson() => {'mode': mode, 'view': view, 'id': id};
+
+  @override
+  bool operator ==(Object other) =>
+      other is NavigationViewChanged &&
+      other.mode == mode &&
+      other.view == view &&
+      other.id == id;
+
+  @override
+  int get hashCode => Object.hash(mode, view, id);
+}
+
 class CameraViewStateChanged extends AppEvent {
   const CameraViewStateChanged({
     required this.viewId,
@@ -1118,6 +1218,20 @@ class AirPlaySessionChanged extends AppEvent {
   final Map<String, Object?>? session;
 }
 
+/// A plugin player sent a new state while it is the pick, or null once it
+/// stopped being one (SDK `player`).
+class PluginPlayerStateChanged extends AppEvent {
+  const PluginPlayerStateChanged(this.pick, this.state);
+  final String pick;
+  final Map<String, Object?>? state;
+}
+
+/// A plugin player's queue changed, so a queue on screen reads it again.
+class PluginPlayerQueueChanged extends AppEvent {
+  const PluginPlayerQueueChanged(this.pick);
+  final String pick;
+}
+
 /// The followed player's state, title, artist or source moved (issue
 /// #741): what the ESPHome media sensors show. Published only on a real
 /// change, never for a position tick.
@@ -1240,10 +1354,14 @@ class VoiceTimerAction extends AppEvent {
     required this.entityId,
     required this.id,
     required this.action,
+    this.seconds = 0,
   });
   final String entityId;
   final String id;
   final String action;
+
+  /// The time an `add` or `remove` adds or takes away.
+  final int seconds;
 
   @override
   String get wireName => 'timer-action';
@@ -1253,7 +1371,22 @@ class VoiceTimerAction extends AppEvent {
     'entityId': entityId,
     'id': id,
     'action': action,
+    if (seconds > 0) 'seconds': seconds,
   };
+}
+
+/// Timers shared by other kiosks started or stopped ringing here. Native
+/// Voice Satellite arms the stop word and holds the screen for them as for
+/// its own.
+class SharedTimerAlertChanged extends AppEvent {
+  const SharedTimerAlertChanged(this.ringing);
+  final bool ringing;
+}
+
+/// The stop word, the action button or a cancel asked to end the ringing
+/// timers other kiosks shared.
+class SharedTimerDismissRequested extends AppEvent {
+  const SharedTimerDismissRequested();
 }
 
 /// The device certificate was replaced or renewed.

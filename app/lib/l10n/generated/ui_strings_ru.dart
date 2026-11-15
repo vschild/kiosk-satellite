@@ -2165,6 +2165,9 @@ class UiStringsRu extends UiStrings {
   String get gestureOpenAlarmList => 'Открыть список будильников';
 
   @override
+  String get gestureOpenTimers => 'Открыть таймеры';
+
+  @override
   String get gestureOpenNextAlarm => 'Открыть следующий будильник';
 
   @override
@@ -3132,6 +3135,9 @@ class UiStringsRu extends UiStrings {
   String get libraryTracks => 'Треки';
 
   @override
+  String get libraryGenres => 'Жанры';
+
+  @override
   String get libraryPlaylists => 'Плейлисты';
 
   @override
@@ -3767,6 +3773,13 @@ class UiStringsRu extends UiStrings {
       'Этого варианта больше нет в списке.';
 
   @override
+  String get pluginDashboardLink => 'Ссылка на панели';
+
+  @override
+  String get pluginDashboardLinkHint =>
+      'Укажите эту ссылку в действии нажатия кнопки на панели.';
+
+  @override
   String get pluginPlugin => 'Плагин';
 
   @override
@@ -3878,6 +3891,9 @@ class UiStringsRu extends UiStrings {
 
   @override
   String get pluginDragToReorder => 'Перетащите для изменения порядка';
+
+  @override
+  String get pluginDuplicate => 'Дублировать';
 
   @override
   String get pluginDone => 'Готово';
@@ -4047,6 +4063,9 @@ class UiStringsRu extends UiStrings {
 
   @override
   String get pluginNotListedChip => 'Нет в Плагинах сообщества';
+
+  @override
+  String get pluginReleaseNotes => 'Примечания к выпуску';
 
   @override
   String get pluginCharts => 'Графики';
@@ -5300,8 +5319,8 @@ class UiStringsRu extends UiStrings {
       'Закрывать при бездействии';
 
   @override
-  String get settingCalendarIdleCloseMinutesDescription =>
-      'Возвращаться к панели после этого времени без касаний.';
+  String get settingIdleCloseCompassDescription =>
+      'Возвращаться к панели после этого времени без касаний. В раскладке Compass вместо этого действует «Возвращаться в центр».';
 
   @override
   String get settingKioskAllowCalendarTitle => 'Календарь';
@@ -6021,8 +6040,8 @@ class UiStringsRu extends UiStrings {
   String get settingCameraAutoDismissSecondsTitle => 'Автозакрытие через';
 
   @override
-  String get settingCameraAutoDismissSecondsDescription =>
-      'Автоматически закрывать открытый вид камер; 0 оставляет его открытым. Заставка с камерами не затрагивается.';
+  String get settingCameraAutoDismissCompassDescription =>
+      'Закрывает открытый вид камер через это время. 0 оставляет его открытым. Заставка с камерами не затрагивается. В раскладке Compass вместо этого действует «Возвращаться в центр».';
 
   @override
   String get cameraStreamsPlayback => 'Воспроизведение';
@@ -7964,6 +7983,14 @@ class UiStringsRu extends UiStrings {
       'Включите, если прокси перестаёт передавать при выключенном экране. Больше нагрузки на ЦП.';
 
   @override
+  String get settingBtproxyDeviceMacTitle =>
+      'Использовать MAC-адрес устройства для Bluetooth';
+
+  @override
+  String get settingBtproxyDeviceMacDescription =>
+      'Позволяет интеграциям вроде Bermuda связать этот прокси с его устройством. Меняет адрес прокси в Home Assistant.';
+
+  @override
   String get settingBtproxyConnectionsTitle =>
       'Разрешить подключения устройств';
 
@@ -8691,6 +8718,10 @@ class UiStringsRu extends UiStrings {
   }
 
   @override
+  String get haReturnCompass =>
+      'При навигации Compass каждый вид панели в раскладке по тайм-ауту возвращается к выбранному для него виду.';
+
+  @override
   String get settingHaRotationEnabledTitle => 'Включить ротацию видов панели';
 
   @override
@@ -9034,8 +9065,15 @@ class UiStringsRu extends UiStrings {
   String get settingIntercomRingSoundTitle => 'Звук звонка';
 
   @override
-  String get settingIntercomRingSoundDescription =>
-      'Проигрывается на громкости уведомлений.';
+  String get settingIntercomRingSoundVolumeDescription =>
+      'Проигрывается на громкости звонка.';
+
+  @override
+  String get settingIntercomRingVolumeTitle => 'Громкость звонка';
+
+  @override
+  String get settingIntercomRingVolumeDescription =>
+      'Насколько громко звонит вызов, отдельно от громкости медиа.';
 
   @override
   String get settingIntercomAcceptAnnouncementsTitle => 'Принимать объявления';
@@ -9297,8 +9335,8 @@ class UiStringsRu extends UiStrings {
   String get settingKioskAllowDrawerTitle => 'Разрешить меню быстрых действий';
 
   @override
-  String get settingKioskAllowDrawerDescription =>
-      'Свайп от края открывает меню без жеста выхода или PIN, ограниченное действиями, выбранными ниже.';
+  String get settingKioskAllowQuickControlsDescription =>
+      'Показывает меню без жеста выхода или PIN, ограниченное действиями, выбранными ниже. В классической навигации его открывает свайп от края. В Compass это вид «Быстрые действия».';
 
   @override
   String get settingKioskAllowDashboardTitle => 'Панель';
@@ -9743,6 +9781,14 @@ class UiStringsRu extends UiStrings {
   @override
   String get settingLockdownEnabledDescription =>
       'Отключает взаимодействие с экраном до выключения из Home Assistant или жестом выхода.';
+
+  @override
+  String get settingLockdownAutoUnlockMinutesTitle =>
+      'Автоматически разблокировать через';
+
+  @override
+  String get settingLockdownAutoUnlockMinutesDescription =>
+      'Выключает режим блокировки через это время, если он включён из меню киоска. Установите 0, чтобы блокировка сохранялась.';
 
   @override
   String get settingLockdownBlackoutTitle => 'Гасить экран';
@@ -10690,6 +10736,204 @@ class UiStringsRu extends UiStrings {
   String get settingsLedEffects => 'Эффекты';
 
   @override
+  String get settingsGroupKioskSatellite => 'Kiosk Satellite';
+
+  @override
+  String get settingsMenuNavigation => 'Навигация';
+
+  @override
+  String get settingsMenuNavigationSummary => 'Классическая или Compass';
+
+  @override
+  String get navigationStyleSection => 'Стиль навигации';
+
+  @override
+  String get navigationLayoutSection => 'Раскладка Compass';
+
+  @override
+  String get navigationOptionsSection => 'Параметры Compass';
+
+  @override
+  String get settingNavStyleTitle => 'Стиль навигации';
+
+  @override
+  String get settingNavStyleDescription =>
+      'Классическая сохраняет боковое меню, «Потяните для обновления» и карусель панели. Compass переключает виды, расположенные крестом, свайпом.';
+
+  @override
+  String get settingNavCompassLayoutTitle => 'Раскладка Compass';
+
+  @override
+  String get settingNavCompassLayoutViewsDescription =>
+      'До двух видов с каждой стороны. Добавьте несколько видов панелей Home Assistant и по одному каждого другого типа.';
+
+  @override
+  String get settingNavCompassAnimationTitle => 'Анимация свайпа';
+
+  @override
+  String get settingNavCompassAnimationDescription =>
+      'Отдалить, чтобы показать соседние виды, или просто пролистнуть.';
+
+  @override
+  String get settingNavCompassPositionTitle =>
+      'Показывать положение при свайпе';
+
+  @override
+  String get settingNavCompassPositionDescription =>
+      'Небольшая карта того, где вы сейчас.';
+
+  @override
+  String get settingNavCompassReturnMinutesTitle => 'Возвращаться в центр';
+
+  @override
+  String get settingNavCompassReturnMinutesDescription =>
+      'Возвращаться к центральному виду, если столько времени никто не касается экрана. Установите 0, чтобы оставаться на виде.';
+
+  @override
+  String get settingNavCompassMenuItemsTitle => 'Пункты меню';
+
+  @override
+  String get settingNavQuickControlsItemsDescription =>
+      'Что показывает вид «Быстрые действия». Общее с боковым меню.';
+
+  @override
+  String get navigationClassic => 'Классическая';
+
+  @override
+  String get navigationCompass => 'Compass';
+
+  @override
+  String get navigationZoom => 'Масштаб';
+
+  @override
+  String get navigationSlide => 'Сдвиг';
+
+  @override
+  String get compassClassicViewHint => 'Вид Home Assistant с боковым меню.';
+
+  @override
+  String get compassCompassHint =>
+      'Свайп между видами, расположенными крестом.';
+
+  @override
+  String get compassLayoutViewsHint =>
+      'До двух видов с каждой стороны. Добавьте несколько видов панелей Home Assistant и по одному каждого другого типа. Коснитесь вида, чтобы изменить его, в том числе центральный.';
+
+  @override
+  String get compassOffNote =>
+      '«Потяните для обновления», карусель панели и свайп от края, открывающий боковое меню, отключены, пока включён Compass.';
+
+  @override
+  String get settingOffUnderCompass =>
+      'Отключено, пока включена навигация Compass.';
+
+  @override
+  String get compassQuickControlsView => 'Быстрые действия';
+
+  @override
+  String get compassHomeDashboard => 'Home Assistant';
+
+  @override
+  String get compassAppLauncher => 'Лаунчер приложений';
+
+  @override
+  String get compassCenter => 'Центр';
+
+  @override
+  String get compassAddTile => 'Добавить';
+
+  @override
+  String get compassAddView => 'Добавить вид';
+
+  @override
+  String get compassMoveIn => 'Ближе';
+
+  @override
+  String get compassMoveOut => 'Дальше';
+
+  @override
+  String get compassReplace => 'Заменить';
+
+  @override
+  String get compassRemove => 'Убрать';
+
+  @override
+  String get compassChange => 'Изменить';
+
+  @override
+  String get compassSideUp => 'Сверху';
+
+  @override
+  String get compassSideRight => 'Справа';
+
+  @override
+  String get compassSideDown => 'Снизу';
+
+  @override
+  String get compassSideLeft => 'Слева';
+
+  @override
+  String compassFirstView(String side) {
+    return '$side, первый вид';
+  }
+
+  @override
+  String compassSecondView(String side) {
+    return '$side, второй вид';
+  }
+
+  @override
+  String get compassAddAbove => 'Добавить вид сверху';
+
+  @override
+  String get compassAddBelow => 'Добавить вид снизу';
+
+  @override
+  String get compassAddLeft => 'Добавить вид слева';
+
+  @override
+  String get compassAddRight => 'Добавить вид справа';
+
+  @override
+  String get compassChangeCenter => 'Изменить центральный вид';
+
+  @override
+  String compassReplaceTitle(String name) {
+    return 'Заменить: $name';
+  }
+
+  @override
+  String get compassKindDashboard => 'Панель Home Assistant';
+
+  @override
+  String get compassKindDashboardHint =>
+      'Любой вид, свои страницы и страницы приложений';
+
+  @override
+  String get compassKindTaken => 'Уже размещено';
+
+  @override
+  String get compassKindUnavailable => 'Не настроено на этом киоске';
+
+  @override
+  String get compassKioskLocked => 'Киоск заблокирован';
+
+  @override
+  String get compassQuickControls => 'Быстрые действия';
+
+  @override
+  String get compassOpen => 'Открыть';
+
+  @override
+  String get compassStateOn => 'Вкл.';
+
+  @override
+  String get compassStateOff => 'Выкл.';
+
+  @override
+  String get compassHoldMode => 'Режим удержания';
+
+  @override
   String get settingAdaptiveBrightnessTitle => 'Адаптивная яркость';
 
   @override
@@ -10809,6 +11053,97 @@ class UiStringsRu extends UiStrings {
   }
 
   @override
+  String get settingAdaptiveVolumeTitle => 'Включить адаптивную громкость';
+
+  @override
+  String get settingAdaptiveVolumeDescription =>
+      'Уменьшать громкость по мере того, как в комнате становится тише, используя микрофон.';
+
+  @override
+  String get settingAdaptiveVolumeAssistantTitle => 'Ассистент';
+
+  @override
+  String get settingAdaptiveVolumeAssistantDescription =>
+      'Голосовые ответы и сигналы.';
+
+  @override
+  String get settingAdaptiveVolumeMediaTitle => 'Медиа';
+
+  @override
+  String get settingAdaptiveVolumeMediaDescription =>
+      'Музыка и видео. Задаётся в начале воспроизведения.';
+
+  @override
+  String get settingAdaptiveVolumeIntercomTitle => 'Интерком';
+
+  @override
+  String get settingAdaptiveVolumeIntercomDescription =>
+      'Звонки. Задаётся в начале звонка.';
+
+  @override
+  String get settingAdaptiveVolumeCurveTitle => 'Кривая громкости';
+
+  @override
+  String get settingAdaptiveVolumeCurveSliderDescription =>
+      'Громкость для каждого уровня шума в комнате, в процентах от ползунка этой громкости в разделе «Экран и звук».';
+
+  @override
+  String get screenAudioAdaptiveVolume => 'Адаптивная громкость';
+
+  @override
+  String get screenAudioAdaptiveVolumeHint =>
+      'Следовать шуму комнаты через микрофон';
+
+  @override
+  String get screenAudioAdaptiveVolumes => 'Громкости';
+
+  @override
+  String get screenAudioRoomNoise => 'Шум в комнате';
+
+  @override
+  String get screenAudioRoomNoiseNote =>
+      'Что измеряет микрофон, пока это устройство молчит.';
+
+  @override
+  String get screenAudioRoomNoiseHolds =>
+      'Показание удерживается, пока это устройство что-то воспроизводит. Изменения в комнате во время воспроизведения не учитываются.';
+
+  @override
+  String get screenAudioRoomNoiseNoReading =>
+      'Если показаний нет, включите адаптивную громкость или определение слова пробуждения и проверьте, что микрофон не заглушён.';
+
+  @override
+  String screenAudioDbfs(String level) {
+    return '$level dBFS';
+  }
+
+  @override
+  String get screenAudioVolumeCurveSliderHint =>
+      'Потяните точку или нажмите её, чтобы ввести точные значения. Проценты применяются к ползункам громкости ассистента, медиа и интеркома в разделе «Экран и звук»: при 100% звук играет на уровне ползунка, а при 50% так, как если бы ползунок стоял на половине.';
+
+  @override
+  String get screenAudioVolumeCurveNoise => 'Шум в комнате (dBFS)';
+
+  @override
+  String get screenAudioVolumeCurveAssistant => 'Ассистент (%)';
+
+  @override
+  String get screenAudioVolumeCurveMedia => 'Медиа (%)';
+
+  @override
+  String get screenAudioVolumeCurveIntercom => 'Интерком (%)';
+
+  @override
+  String screenAudioVolumeCurveNoiseRange(String low, String high) {
+    return 'Введите уровень шума от $low до $high dBFS';
+  }
+
+  @override
+  String screenAudioVolumeCurveLevelRange(String low, String high) {
+    return 'Введите громкость от $low% до $high%';
+  }
+
+  @override
   String get settingAudioMicDeviceTitle => 'Микрофон';
 
   @override
@@ -10832,6 +11167,61 @@ class UiStringsRu extends UiStrings {
   String screenAudioDisconnected(String name) {
     return '$name (не подключено)';
   }
+
+  @override
+  String get settingEqualizerEnabledTitle => 'Включить эквалайзер';
+
+  @override
+  String get settingEqualizerEnabledDescription =>
+      'Настраивает звучание музыки, ассистента, сигналов и интеркома. Звук видео и панелей не обрабатывается.';
+
+  @override
+  String get settingEqualizerBand1Title => '100 Гц';
+
+  @override
+  String get settingEqualizerBand1Description =>
+      'Низкие частоты. Маленькие динамики быстро начинают искажать звук при их усилении.';
+
+  @override
+  String get settingEqualizerBand2Title => '300 Гц';
+
+  @override
+  String get settingEqualizerBand2Description =>
+      'Нижняя середина. Ослабление убирает гулкое или бубнящее звучание.';
+
+  @override
+  String get settingEqualizerBand3Title => '1 кГц';
+
+  @override
+  String get settingEqualizerBand3Description =>
+      'Середина, где находится большая часть голоса.';
+
+  @override
+  String get settingEqualizerBand4Title => '3 кГц';
+
+  @override
+  String get settingEqualizerBand4Description =>
+      'Верхняя середина. Усиление делает речь разборчивее.';
+
+  @override
+  String get settingEqualizerBand5Title => '10 кГц';
+
+  @override
+  String get settingEqualizerBand5Description => 'Высокие частоты.';
+
+  @override
+  String get settingEqualizerPreampTitle => 'Автоматический предусилитель';
+
+  @override
+  String get settingEqualizerPreampDescription =>
+      'Снижает уровень на величину наибольшего усиления, чтобы динамик не искажал звук и подавление эха продолжало работать.';
+
+  @override
+  String get screenAudioEqualizer => 'Эквалайзер';
+
+  @override
+  String get screenAudioEqualizerHint =>
+      'Низкие, средние, высокие частоты, предусилитель';
 
   @override
   String get settingMicCaptureModeTitle => 'Режим захвата';
@@ -11904,6 +12294,13 @@ class UiStringsRu extends UiStrings {
       'Период бездействия до старта заставки.';
 
   @override
+  String get settingScreensaverFadeTitle => 'Плавное появление и исчезновение';
+
+  @override
+  String get settingScreensaverFadeDescription =>
+      'Заставка плавно появляется поверх панели и плавно исчезает при закрытии. Не действует для заставок «Медиа Home Assistant», «Веб-сайт» и «Потоки камер».';
+
+  @override
   String get settingScreensaverModeTitle => 'Режим заставки';
 
   @override
@@ -11953,6 +12350,14 @@ class UiStringsRu extends UiStrings {
   @override
   String get settingScreensaverNotificationBrightnessDescription =>
       'Снимать затемнение заставки, пока на экране уведомление.';
+
+  @override
+  String get settingScreensaverTouchBrightnessSecondsTitle =>
+      'Ярче при касании';
+
+  @override
+  String get settingScreensaverTouchBrightnessSecondsDescription =>
+      'Снимать затемнение заставки на это время после касания, которое её не закрывает. 0: выключено.';
 
   @override
   String get settingScreensaverScreenOffMinutesTitle => 'Выключать экран через';
@@ -13615,6 +14020,10 @@ class UiStringsRu extends UiStrings {
       'Называть каждое показание над его значением. Выключено: значения размером с температуру.';
 
   @override
+  String get screensaverWeatherBarHighLowDescription =>
+      'Показывать сегодняшний максимум и минимум, когда у сущности погоды есть ежедневный прогноз.';
+
+  @override
   String get screensaverWeatherBarHumidityDescription =>
       'Показывать влажность, когда сущность погоды её сообщает.';
 
@@ -14192,10 +14601,6 @@ class UiStringsRu extends UiStrings {
   String get voiceChimesPage => 'Сигналы';
 
   @override
-  String get voiceChimesHint =>
-      'Звуки пробуждения, готовности, ошибки, таймера и объявлений';
-
-  @override
   String get voiceChimesPreview => 'Предпросмотр на киоске';
 
   @override
@@ -14264,6 +14669,10 @@ class UiStringsRu extends UiStrings {
 
   @override
   String get voiceChimeVolumeDescription => 'Доля громкости ассистента.';
+
+  @override
+  String get voiceChimesSoundsHint =>
+      'Звуки пробуждения, готовности, ошибки и объявлений';
 
   @override
   String get settingVoiceShowCommandTitle => 'Показывать сказанное';
@@ -14437,9 +14846,6 @@ class UiStringsRu extends UiStrings {
   String get voiceConversationHint => 'Что показывает наложение и как долго';
 
   @override
-  String get voiceTimersHint => 'Плашки, оповещения, голосовые напоминания';
-
-  @override
   String get voiceSectionFollowUp => 'Уточнение';
 
   @override
@@ -14459,6 +14865,9 @@ class UiStringsRu extends UiStrings {
 
   @override
   String get voiceSectionTimerEnds => 'Когда таймер завершается';
+
+  @override
+  String get voiceSectionSharedTimers => 'Общие таймеры';
 
   @override
   String get voiceStatusEsphomeOff => 'Сервер ESPHome выключен.';
@@ -15061,11 +15470,11 @@ class UiStringsRu extends UiStrings {
   String get voiceTesterPlayRecent => 'Проиграть последние 10 с';
 
   @override
-  String get settingVoiceTimerPillsTitle => 'Показывать плашки таймеров';
+  String get settingVoiceTimerPillsViewTitle => 'Показывать таймеры плашками';
 
   @override
-  String get settingVoiceTimerPillsDescription =>
-      'Работающие таймеры плавают по экрану. Перетащите их куда угодно.';
+  String get settingVoiceTimerPillsViewDescription =>
+      'Таймеры плавают по экрану вместо открытия полноэкранного вида.';
 
   @override
   String get settingVoiceTimerNameInPillTitle => 'Показывать название таймера';
@@ -15126,6 +15535,78 @@ class UiStringsRu extends UiStrings {
   String settingVoiceTimerNamedPhraseDescription(String name) {
     return '$name заменяется названием таймера.';
   }
+
+  @override
+  String get settingVoiceTimersShareTitle => 'Общие таймеры';
+
+  @override
+  String get settingVoiceTimersShareDescription =>
+      'Таймеры, запущенные на этом киоске, также работают на выбранных вами киосках.';
+
+  @override
+  String get settingVoiceTimersShareWithTitle => 'Делиться с';
+
+  @override
+  String get settingVoiceTimersShareWithDescription =>
+      'Киоски, которые показывают таймеры этого киоска и звонят вместе с ним.';
+
+  @override
+  String get settingVoiceTimersReceiveTitle => 'Показывать общие таймеры';
+
+  @override
+  String get settingVoiceTimersReceiveDescription =>
+      'Таймеры, которыми делятся другие киоски, показываются и звонят здесь.';
+
+  @override
+  String get settingKioskAllowTimersTitle => 'Таймеры';
+
+  @override
+  String get settingKioskAllowTimersDescription =>
+      'Открывать вид таймеров из меню киоска.';
+
+  @override
+  String get settingsMenuTimersSummary =>
+      'Полноэкранный вид, плашки, общие таймеры';
+
+  @override
+  String get fleetTheKiosksPickedInShareWithTheTimerSound =>
+      'киоски, выбранные в «Делиться с», звук таймера';
+
+  @override
+  String get settingTimersTtsEngineDescription =>
+      'Сущность синтеза речи Home Assistant, которая произносит таймеры.';
+
+  @override
+  String get settingTimersTtsLanguageDescription =>
+      'Язык, на котором произносятся таймеры.';
+
+  @override
+  String get settingTimersTtsVoiceDescription =>
+      'Голос, которым произносятся таймеры.';
+
+  @override
+  String get settingTimersShowBeforeEndTitle =>
+      'Показывать вид таймеров перед завершением';
+
+  @override
+  String get settingTimersShowBeforeEndDescription =>
+      'За сколько до завершения таймера открывается вид таймеров.';
+
+  @override
+  String get settingTimersShowOnStartTitle =>
+      'Показывать вид таймеров при запуске таймера';
+
+  @override
+  String get settingTimersShowOnStartDescription =>
+      'Открывает вид таймеров при каждом запуске таймера.';
+
+  @override
+  String get settingTimersPauseScreensaverTitle =>
+      'Приостанавливать заставку, пока идёт таймер';
+
+  @override
+  String get settingTimersPauseScreensaverDescription =>
+      'Заставка не запускается, пока вид таймеров показывает идущий таймер.';
 
   @override
   String get voiceWakePage => 'Слово пробуждения';
@@ -15490,9 +15971,6 @@ class UiStringsRu extends UiStrings {
       'Язык моделей слов пробуждения Amazon. В списках слов пробуждения доступны слова пробуждения этого языка.';
 
   @override
-  String get voiceOptionAppLanguage => 'Язык Kiosk Satellite';
-
-  @override
   String get settingDisableCacheTitle => 'Отключить кэш';
 
   @override
@@ -15512,6 +15990,31 @@ class UiStringsRu extends UiStrings {
   @override
   String get settingIgnoreSslErrorsDescription =>
       'Принимать недоверенные или самоподписанные сертификаты. Используйте только в собственной сети: это отключает проверку сертификатов.';
+
+  @override
+  String get settingBrowserUserAgentTitle => 'Пользовательский User agent';
+
+  @override
+  String get settingBrowserUserAgentDescription =>
+      'Отправляется сайтам вместо стандартного User agent. Оставьте пустым, чтобы использовать стандартный.';
+
+  @override
+  String get webGeolocationSection => 'Геолокация HTML5';
+
+  @override
+  String get settingWebGeolocationTitle => 'Включить доступ к геолокации';
+
+  @override
+  String get settingWebGeolocationDescription =>
+      'Позволяет страницам читать местоположение устройства, например для погодного радара или карты. Запрашивать его могут только страницы, загруженные по HTTPS.';
+
+  @override
+  String get webGeolocationPermissionHeld =>
+      'Страницы могут читать местоположение устройства.';
+
+  @override
+  String get webGeolocationPermissionMissing =>
+      'Без этого разрешения страницы не могут читать местоположение устройства.';
 
   @override
   String get settingAutoReloadOnErrorTitle => 'Автоперезагрузка при ошибке';
@@ -16284,4 +16787,76 @@ class UiStringsRu extends UiStrings {
   @override
   String get voiceTimerDismissHint =>
       'Коснитесь, чтобы скрыть оповещение таймера.';
+
+  @override
+  String get voiceTimersViewTitle => 'Таймеры';
+
+  @override
+  String get voiceTimersEmpty => 'Нет таймеров';
+
+  @override
+  String get voiceTimerPause => 'Пауза';
+
+  @override
+  String get voiceTimerResume => 'Продолжить';
+
+  @override
+  String get voiceTimerDismiss => 'Скрыть';
+
+  @override
+  String get voiceTimerTimesUp => 'Время вышло';
+
+  @override
+  String get voiceTimerPaused => 'Приостановлено';
+
+  @override
+  String get voiceTimersShareNone => 'Киоски не выбраны';
+
+  @override
+  String get voiceTimersShareEmpty =>
+      'Другие киоски не найдены. Включите на каждом «Удалённое управление» и «Поиск других киосков».';
+
+  @override
+  String get voiceTimersShareOffline => 'Не в сети';
+
+  @override
+  String get timersVoiceSection => 'Голосовые таймеры';
+
+  @override
+  String get timersVoiceManage => 'Управление таймерами через Voice Satellite';
+
+  @override
+  String get timersVoiceHint =>
+      'Работает без Blueprint и диалогового LLM-агента.';
+
+  @override
+  String get voiceTimersShareSearch => 'Поиск киосков';
+
+  @override
+  String get voiceTimerSetATimer => 'Установить таймер';
+
+  @override
+  String get voiceTimerEditTimer => 'Изменить таймер';
+
+  @override
+  String get voiceTimerName => 'Название';
+
+  @override
+  String get voiceTimerHours => 'Часы';
+
+  @override
+  String get voiceTimerMinutes => 'Минуты';
+
+  @override
+  String get voiceTimerSeconds => 'Секунды';
+
+  @override
+  String get voiceTimerStartFailed => 'Не удалось запустить таймер.';
+
+  @override
+  String get timersManage => 'Управление таймерами';
+
+  @override
+  String get voiceTimerStartUnavailable =>
+      'Включите Voice Satellite на этом киоске, чтобы устанавливать таймеры здесь.';
 }

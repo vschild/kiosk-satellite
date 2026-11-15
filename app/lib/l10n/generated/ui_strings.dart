@@ -3891,6 +3891,12 @@ abstract class UiStrings {
   /// **'Open the alarm list'**
   String get gestureOpenAlarmList;
 
+  /// Gesture action that opens the full screen timers view.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the timers'**
+  String get gestureOpenTimers;
+
   /// Gesture action that opens the alarm that rings next on its details page.
   ///
   /// In en, this message translates to:
@@ -5565,6 +5571,12 @@ abstract class UiStrings {
   /// **'Tracks'**
   String get libraryTracks;
 
+  /// Library list of a Music Assistant library's genres, under Tracks.
+  ///
+  /// In en, this message translates to:
+  /// **'Genres'**
+  String get libraryGenres;
+
   /// Library list and search filter.
   ///
   /// In en, this message translates to:
@@ -6720,6 +6732,18 @@ abstract class UiStrings {
   /// Visible label, help or status in this section.
   ///
   /// In en, this message translates to:
+  /// **'Dashboard link'**
+  String get pluginDashboardLink;
+
+  /// Visible label, help or status in this section.
+  ///
+  /// In en, this message translates to:
+  /// **'Point a dashboard button\'s tap action at this link.'**
+  String get pluginDashboardLinkHint;
+
+  /// Visible label, help or status in this section.
+  ///
+  /// In en, this message translates to:
   /// **'Plugin'**
   String get pluginPlugin;
 
@@ -6903,6 +6927,12 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Drag to reorder'**
   String get pluginDragToReorder;
+
+  /// Button in the row editor of a plugin list setting that turns the open row into a new row holding a copy of it. Save then adds the copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Duplicate'**
+  String get pluginDuplicate;
 
   /// Button that keeps the changes to a nested row and returns to the row that holds it, in the row editor of a plugin list setting.
   ///
@@ -7197,6 +7227,12 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Not listed in Community Plugins'**
   String get pluginNotListedChip;
+
+  /// Heading in the update review above the notes the plugin's author wrote for the new version. Shown in capitals.
+  ///
+  /// In en, this message translates to:
+  /// **'Release notes'**
+  String get pluginReleaseNotes;
 
   /// Visible label, help or status in this section.
   ///
@@ -9277,8 +9313,8 @@ abstract class UiStrings {
   /// Setting description.
   ///
   /// In en, this message translates to:
-  /// **'Returns to the dashboard after no touch for this long.'**
-  String get settingCalendarIdleCloseMinutesDescription;
+  /// **'Returns to the dashboard after no touch for this long. In the Compass layout, Return to center applies instead.'**
+  String get settingIdleCloseCompassDescription;
 
   /// Setting label.
   ///
@@ -10501,8 +10537,8 @@ abstract class UiStrings {
   /// Help below this setting.
   ///
   /// In en, this message translates to:
-  /// **'Close an opened camera view on its own; 0 keeps it up. The camera screensaver is unaffected.'**
-  String get settingCameraAutoDismissSecondsDescription;
+  /// **'Closes an opened camera view after this long. 0 keeps it open. The camera screensaver is unaffected. In the Compass layout, Return to center applies instead.'**
+  String get settingCameraAutoDismissCompassDescription;
 
   /// Label or guidance in this section.
   ///
@@ -13862,6 +13898,18 @@ abstract class UiStrings {
   /// Setting label.
   ///
   /// In en, this message translates to:
+  /// **'Use the device MAC address for Bluetooth'**
+  String get settingBtproxyDeviceMacTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Lets integrations like Bermuda link this proxy to its device. Changes the proxy\'s address in Home Assistant.'**
+  String get settingBtproxyDeviceMacDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
   /// **'Allow device connections'**
   String get settingBtproxyConnectionsTitle;
 
@@ -15071,6 +15119,12 @@ abstract class UiStrings {
   /// **'Returns to \"{path}\" after the timeout.'**
   String haReturnPath(String path);
 
+  /// Return-to-home subpage destination while Compass navigation is on. Compass is the name of a navigation style and stays as is.
+  ///
+  /// In en, this message translates to:
+  /// **'With Compass navigation, each dashboard view in the layout returns to the view picked for it after the timeout.'**
+  String get haReturnCompass;
+
   /// Setting label.
   ///
   /// In en, this message translates to:
@@ -15668,8 +15722,20 @@ abstract class UiStrings {
   /// Help below this setting.
   ///
   /// In en, this message translates to:
-  /// **'Plays at the notification volume.'**
-  String get settingIntercomRingSoundDescription;
+  /// **'Plays at the ring volume.'**
+  String get settingIntercomRingSoundVolumeDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Ring volume'**
+  String get settingIntercomRingVolumeTitle;
+
+  /// Help below this setting.
+  ///
+  /// In en, this message translates to:
+  /// **'How loud a call rings, apart from the media volume.'**
+  String get settingIntercomRingVolumeDescription;
 
   /// Setting label.
   ///
@@ -16148,8 +16214,8 @@ abstract class UiStrings {
   /// Help below this setting.
   ///
   /// In en, this message translates to:
-  /// **'An edge swipe opens the menu without the exit gesture or PIN, limited to the actions selected below.'**
-  String get settingKioskAllowDrawerDescription;
+  /// **'Shows the menu without the exit gesture or PIN, limited to the actions selected below. In Classic navigation an edge swipe opens it. In Compass it is the Quick Controls view.'**
+  String get settingKioskAllowQuickControlsDescription;
 
   /// Setting label.
   ///
@@ -16906,6 +16972,18 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Disables screen interactions until turned off either from Home Assistant or with the exit gesture.'**
   String get settingLockdownEnabledDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock automatically after'**
+  String get settingLockdownAutoUnlockMinutesTitle;
+
+  /// Help below this setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Turns Lockdown Mode off after this long when it is started from the kiosk menu. Set to 0 to stay locked.'**
+  String get settingLockdownAutoUnlockMinutesDescription;
 
   /// Setting label.
   ///
@@ -18539,6 +18617,366 @@ abstract class UiStrings {
   /// **'Effects'**
   String get settingsLedEffects;
 
+  /// Heading above a group of Settings menu entries. The product name, keep it as is.
+  ///
+  /// In en, this message translates to:
+  /// **'Kiosk Satellite'**
+  String get settingsGroupKioskSatellite;
+
+  /// Settings menu entry for how the kiosk is moved around.
+  ///
+  /// In en, this message translates to:
+  /// **'Navigation'**
+  String get settingsMenuNavigation;
+
+  /// Summary under the Navigation entry. Classic and Compass are the two navigation styles.
+  ///
+  /// In en, this message translates to:
+  /// **'Classic or Compass'**
+  String get settingsMenuNavigationSummary;
+
+  /// Heading of the group that picks the navigation style.
+  ///
+  /// In en, this message translates to:
+  /// **'Navigation style'**
+  String get navigationStyleSection;
+
+  /// Heading of the group that places views around the center. Compass is the name of the navigation style.
+  ///
+  /// In en, this message translates to:
+  /// **'Compass layout'**
+  String get navigationLayoutSection;
+
+  /// Heading of the Compass settings group.
+  ///
+  /// In en, this message translates to:
+  /// **'Compass options'**
+  String get navigationOptionsSection;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Navigation style'**
+  String get settingNavStyleTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Classic keeps the drawer menu, pull to refresh and the dashboard carousel. Compass swipes between views laid out in a cross.'**
+  String get settingNavStyleDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Compass layout'**
+  String get settingNavCompassLayoutTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to two views on each side. Add several Home Assistant dashboard views and one of each other kind.'**
+  String get settingNavCompassLayoutViewsDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe animation'**
+  String get settingNavCompassAnimationTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Zoom out to show the views around, or slide straight across.'**
+  String get settingNavCompassAnimationDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Show position while swiping'**
+  String get settingNavCompassPositionTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'A small map of where you are.'**
+  String get settingNavCompassPositionDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Return to center'**
+  String get settingNavCompassReturnMinutesTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Go back to the center view after no touch for this long. Set to 0 to stay on the view.'**
+  String get settingNavCompassReturnMinutesDescription;
+
+  /// Setting label. Opens the Drawer menu items picker.
+  ///
+  /// In en, this message translates to:
+  /// **'Menu items'**
+  String get settingNavCompassMenuItemsTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'What the Quick Controls view shows. Shared with the drawer menu.'**
+  String get settingNavQuickControlsItemsDescription;
+
+  /// Navigation style option: the drawer menu.
+  ///
+  /// In en, this message translates to:
+  /// **'Classic'**
+  String get navigationClassic;
+
+  /// Navigation style option and feature name: views laid out in a cross you swipe between.
+  ///
+  /// In en, this message translates to:
+  /// **'Compass'**
+  String get navigationCompass;
+
+  /// Swipe animation option.
+  ///
+  /// In en, this message translates to:
+  /// **'Zoom'**
+  String get navigationZoom;
+
+  /// Swipe animation option.
+  ///
+  /// In en, this message translates to:
+  /// **'Slide'**
+  String get navigationSlide;
+
+  /// Description on the Classic choice card.
+  ///
+  /// In en, this message translates to:
+  /// **'Home Assistant view with drawer menu.'**
+  String get compassClassicViewHint;
+
+  /// Description on the Compass choice card.
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe between views laid out in a cross.'**
+  String get compassCompassHint;
+
+  /// Hint above the layout map.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to two views on each side. Add several Home Assistant dashboard views and one of each other kind. Tap a view to change it, the center one too.'**
+  String get compassLayoutViewsHint;
+
+  /// Note under the Compass options.
+  ///
+  /// In en, this message translates to:
+  /// **'Pull to refresh, the dashboard carousel and the edge swipe that opens the drawer menu are off while Compass is on.'**
+  String get compassOffNote;
+
+  /// Line under a setting that Compass navigation switches off, such as pull to refresh or the dashboard carousel.
+  ///
+  /// In en, this message translates to:
+  /// **'Off while Compass navigation is on.'**
+  String get settingOffUnderCompass;
+
+  /// Name of the view that replaces the drawer menu, at the far end of the left side.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick Controls'**
+  String get compassQuickControlsView;
+
+  /// The dashboard the kiosk starts on, as a view in the layout. The product name, keep it as is.
+  ///
+  /// In en, this message translates to:
+  /// **'Home Assistant'**
+  String get compassHomeDashboard;
+
+  /// View name.
+  ///
+  /// In en, this message translates to:
+  /// **'App Launcher'**
+  String get compassAppLauncher;
+
+  /// Label on the view in the middle of the layout.
+  ///
+  /// In en, this message translates to:
+  /// **'Center'**
+  String get compassCenter;
+
+  /// Empty place on the layout map that adds a view.
+  ///
+  /// In en, this message translates to:
+  /// **'Add'**
+  String get compassAddTile;
+
+  /// Row that adds a view to a side.
+  ///
+  /// In en, this message translates to:
+  /// **'Add view'**
+  String get compassAddView;
+
+  /// Button that moves a view closer to the center.
+  ///
+  /// In en, this message translates to:
+  /// **'Move in'**
+  String get compassMoveIn;
+
+  /// Button that moves a view away from the center.
+  ///
+  /// In en, this message translates to:
+  /// **'Move out'**
+  String get compassMoveOut;
+
+  /// Button that swaps a view for another.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace'**
+  String get compassReplace;
+
+  /// Button that takes a view out of the layout.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get compassRemove;
+
+  /// Button that picks another center view.
+  ///
+  /// In en, this message translates to:
+  /// **'Change'**
+  String get compassChange;
+
+  /// Side of the layout, above the center.
+  ///
+  /// In en, this message translates to:
+  /// **'Up'**
+  String get compassSideUp;
+
+  /// Side of the layout, right of the center.
+  ///
+  /// In en, this message translates to:
+  /// **'Right'**
+  String get compassSideRight;
+
+  /// Side of the layout, below the center.
+  ///
+  /// In en, this message translates to:
+  /// **'Down'**
+  String get compassSideDown;
+
+  /// Side of the layout, left of the center.
+  ///
+  /// In en, this message translates to:
+  /// **'Left'**
+  String get compassSideLeft;
+
+  /// Where the selected view sits.
+  ///
+  /// In en, this message translates to:
+  /// **'{side}, first view'**
+  String compassFirstView(String side);
+
+  /// Where the selected view sits.
+  ///
+  /// In en, this message translates to:
+  /// **'{side}, second view'**
+  String compassSecondView(String side);
+
+  /// Dialog title.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a view above'**
+  String get compassAddAbove;
+
+  /// Dialog title.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a view below'**
+  String get compassAddBelow;
+
+  /// Dialog title.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a view on the left'**
+  String get compassAddLeft;
+
+  /// Dialog title.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a view on the right'**
+  String get compassAddRight;
+
+  /// Dialog title.
+  ///
+  /// In en, this message translates to:
+  /// **'Change the center view'**
+  String get compassChangeCenter;
+
+  /// Dialog title.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace {name}'**
+  String compassReplaceTitle(String name);
+
+  /// View kind in the add dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Home Assistant dashboard'**
+  String get compassKindDashboard;
+
+  /// Hint under the dashboard choice.
+  ///
+  /// In en, this message translates to:
+  /// **'Any view, Custom Pages and app pages'**
+  String get compassKindDashboardHint;
+
+  /// Hint under a view kind the layout already holds.
+  ///
+  /// In en, this message translates to:
+  /// **'Already placed'**
+  String get compassKindTaken;
+
+  /// Hint under a view kind with nothing to show yet.
+  ///
+  /// In en, this message translates to:
+  /// **'Not set up on this kiosk'**
+  String get compassKindUnavailable;
+
+  /// Badge in the Quick Controls view header while kiosk mode is on.
+  ///
+  /// In en, this message translates to:
+  /// **'Kiosk locked'**
+  String get compassKioskLocked;
+
+  /// Heading over the switches and one-tap actions in the Quick Controls view.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick controls'**
+  String get compassQuickControls;
+
+  /// Heading over the pages the Quick Controls view opens, such as Calendar or Camera View.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get compassOpen;
+
+  /// State under a switch in the Quick Controls view that is on.
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get compassStateOn;
+
+  /// State under a switch in the Quick Controls view that is off.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get compassStateOff;
+
+  /// Name of the Hold Mode switch in the Quick Controls view. Use the same term as the drawer menu's Turn On Hold Mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold Mode'**
+  String get compassHoldMode;
+
   /// Setting label.
   ///
   /// In en, this message translates to:
@@ -18734,6 +19172,156 @@ abstract class UiStrings {
   /// Setting label.
   ///
   /// In en, this message translates to:
+  /// **'Enable adaptive volume'**
+  String get settingAdaptiveVolumeTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Lower the volume as the room gets quieter, using the microphone.'**
+  String get settingAdaptiveVolumeDescription;
+
+  /// Setting label. The switch that makes the Assistant volume follow the room noise. Also the label of its line on the volume curve.
+  ///
+  /// In en, this message translates to:
+  /// **'Assistant'**
+  String get settingAdaptiveVolumeAssistantTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice responses and chimes.'**
+  String get settingAdaptiveVolumeAssistantDescription;
+
+  /// Setting label. The switch that makes the Media volume follow the room noise. Also the label of its line on the volume curve.
+  ///
+  /// In en, this message translates to:
+  /// **'Media'**
+  String get settingAdaptiveVolumeMediaTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Music and video. Set when playback starts.'**
+  String get settingAdaptiveVolumeMediaDescription;
+
+  /// Setting label. The switch that makes the Intercom volume follow the room noise. Also the label of its line on the volume curve.
+  ///
+  /// In en, this message translates to:
+  /// **'Intercom'**
+  String get settingAdaptiveVolumeIntercomTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Calls. Set when a call starts.'**
+  String get settingAdaptiveVolumeIntercomDescription;
+
+  /// Setting label and the heading above the curve editor.
+  ///
+  /// In en, this message translates to:
+  /// **'Volume curve'**
+  String get settingAdaptiveVolumeCurveTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'The volume at each room noise level, as a percentage of that volume\'s slider under Screen & Audio.'**
+  String get settingAdaptiveVolumeCurveSliderDescription;
+
+  /// Name of the settings page.
+  ///
+  /// In en, this message translates to:
+  /// **'Adaptive volume'**
+  String get screenAudioAdaptiveVolume;
+
+  /// Hint under the row that opens the Adaptive volume page.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow the room noise with the microphone'**
+  String get screenAudioAdaptiveVolumeHint;
+
+  /// Heading above the switches that pick which volumes follow the room noise.
+  ///
+  /// In en, this message translates to:
+  /// **'Volumes'**
+  String get screenAudioAdaptiveVolumes;
+
+  /// Label of the live room noise reading.
+  ///
+  /// In en, this message translates to:
+  /// **'Room noise'**
+  String get screenAudioRoomNoise;
+
+  /// Help below the live room noise reading.
+  ///
+  /// In en, this message translates to:
+  /// **'What the microphone reads while this device is silent.'**
+  String get screenAudioRoomNoiseNote;
+
+  /// Note under the live room noise reading.
+  ///
+  /// In en, this message translates to:
+  /// **'The reading holds while this device plays. Changes in the room during playback are not used.'**
+  String get screenAudioRoomNoiseHolds;
+
+  /// Note under the room noise reading while there is none: what a reading needs.
+  ///
+  /// In en, this message translates to:
+  /// **'If there is no reading, turn on adaptive volume or wake word detection and check that the microphone is not muted.'**
+  String get screenAudioRoomNoiseNoReading;
+
+  /// A room noise level. dBFS is a unit and stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'{level} dBFS'**
+  String screenAudioDbfs(String level);
+
+  /// Hint under the volume curve editor.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag a point, or tap it to type exact values. The percentages apply to the Assistant, Media and Intercom volume sliders under Screen & Audio: 100% plays at the slider\'s level and 50% plays like the slider set to half.'**
+  String get screenAudioVolumeCurveSliderHint;
+
+  /// Field label in the dialog that edits one point of the volume curve.
+  ///
+  /// In en, this message translates to:
+  /// **'Room noise (dBFS)'**
+  String get screenAudioVolumeCurveNoise;
+
+  /// Field label in the dialog that edits one point of the volume curve.
+  ///
+  /// In en, this message translates to:
+  /// **'Assistant (%)'**
+  String get screenAudioVolumeCurveAssistant;
+
+  /// Field label in the dialog that edits one point of the volume curve.
+  ///
+  /// In en, this message translates to:
+  /// **'Media (%)'**
+  String get screenAudioVolumeCurveMedia;
+
+  /// Field label in the dialog that edits one point of the volume curve.
+  ///
+  /// In en, this message translates to:
+  /// **'Intercom (%)'**
+  String get screenAudioVolumeCurveIntercom;
+
+  /// Error under the room noise field when the value is out of range.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a room noise level between {low} and {high} dBFS'**
+  String screenAudioVolumeCurveNoiseRange(String low, String high);
+
+  /// Error under a volume field when the value is out of range.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a volume from {low}% to {high}%'**
+  String screenAudioVolumeCurveLevelRange(String low, String high);
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
   /// **'Microphone'**
   String get settingAudioMicDeviceTitle;
 
@@ -18772,6 +19360,102 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'{name} (not connected)'**
   String screenAudioDisconnected(String name);
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable equalizer'**
+  String get settingEqualizerEnabledTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Shapes the sound of music, the assistant, chimes and the intercom. Video and dashboard sounds are not equalized.'**
+  String get settingEqualizerEnabledDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'100 Hz'**
+  String get settingEqualizerBand1Title;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Bass. Small speakers distort early with a boost here.'**
+  String get settingEqualizerBand1Description;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'300 Hz'**
+  String get settingEqualizerBand2Title;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Low mids. A cut takes out a boxy or boomy sound.'**
+  String get settingEqualizerBand2Description;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'1 kHz'**
+  String get settingEqualizerBand3Title;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Mids, where most of a voice sits.'**
+  String get settingEqualizerBand3Description;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'3 kHz'**
+  String get settingEqualizerBand4Title;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'High mids. A boost makes speech clearer.'**
+  String get settingEqualizerBand4Description;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'10 kHz'**
+  String get settingEqualizerBand5Title;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Treble.'**
+  String get settingEqualizerBand5Description;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic preamp'**
+  String get settingEqualizerPreampTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Lowers the level by the largest boost so the speaker does not distort and echo cancellation keeps working.'**
+  String get settingEqualizerPreampDescription;
+
+  /// Heading, choice, status or guidance shown in this group.
+  ///
+  /// In en, this message translates to:
+  /// **'Equalizer'**
+  String get screenAudioEqualizer;
+
+  /// Heading, choice, status or guidance shown in this group.
+  ///
+  /// In en, this message translates to:
+  /// **'Bass, mids, treble, preamp'**
+  String get screenAudioEqualizerHint;
 
   /// Setting label.
   ///
@@ -20648,6 +21332,18 @@ abstract class UiStrings {
   /// Setting label.
   ///
   /// In en, this message translates to:
+  /// **'Fade in and out'**
+  String get settingScreensaverFadeTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'The screensaver fades in over the dashboard and fades out when dismissed. Not for the Home Assistant Media, Website or Camera Streams screensavers.'**
+  String get settingScreensaverFadeDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
   /// **'Screensaver mode'**
   String get settingScreensaverModeTitle;
 
@@ -20728,6 +21424,18 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Lift the screensaver dimming while a notification is on screen.'**
   String get settingScreensaverNotificationBrightnessDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Brighten for touch interactions'**
+  String get settingScreensaverTouchBrightnessSecondsTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Lift the screensaver dimming for this long after a touch that does not dismiss it. Set to 0 to turn it off.'**
+  String get settingScreensaverTouchBrightnessSecondsDescription;
 
   /// Setting label.
   ///
@@ -23588,6 +24296,12 @@ abstract class UiStrings {
   /// Weather Mood clock or weather information bar control.
   ///
   /// In en, this message translates to:
+  /// **'Show today\'s high and low when the weather entity has a daily forecast.'**
+  String get screensaverWeatherBarHighLowDescription;
+
+  /// Weather Mood clock or weather information bar control.
+  ///
+  /// In en, this message translates to:
   /// **'Show humidity when the weather entity reports it.'**
   String get screensaverWeatherBarHumidityDescription;
 
@@ -24608,12 +25322,6 @@ abstract class UiStrings {
   /// Chime selection, playback or help shown on the device and in Remote Admin.
   ///
   /// In en, this message translates to:
-  /// **'Wake, done, error, timer and announcement sounds'**
-  String get voiceChimesHint;
-
-  /// Chime selection, playback or help shown on the device and in Remote Admin.
-  ///
-  /// In en, this message translates to:
   /// **'Preview on kiosk'**
   String get voiceChimesPreview;
 
@@ -24736,6 +25444,12 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'A share of the assistant volume.'**
   String get voiceChimeVolumeDescription;
+
+  /// Summary under Chimes: the sounds the page holds.
+  ///
+  /// In en, this message translates to:
+  /// **'Wake, done, error and announcement sounds'**
+  String get voiceChimesSoundsHint;
 
   /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
   ///
@@ -25046,12 +25760,6 @@ abstract class UiStrings {
   /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
   ///
   /// In en, this message translates to:
-  /// **'Pills, alerts, spoken reminders'**
-  String get voiceTimersHint;
-
-  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
-  ///
-  /// In en, this message translates to:
   /// **'Follow-up'**
   String get voiceSectionFollowUp;
 
@@ -25090,6 +25798,12 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'When a timer ends'**
   String get voiceSectionTimerEnds;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared timers'**
+  String get voiceSectionSharedTimers;
 
   /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
   ///
@@ -26144,14 +26858,14 @@ abstract class UiStrings {
   /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
   ///
   /// In en, this message translates to:
-  /// **'Show timer pills'**
-  String get settingVoiceTimerPillsTitle;
+  /// **'Show timers as pills'**
+  String get settingVoiceTimerPillsViewTitle;
 
   /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
   ///
   /// In en, this message translates to:
-  /// **'Running timers float over the screen. Drag them anywhere.'**
-  String get settingVoiceTimerPillsDescription;
+  /// **'Timers float over the screen instead of opening the full screen view.'**
+  String get settingVoiceTimerPillsViewDescription;
 
   /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
   ///
@@ -26248,6 +26962,120 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'{name} is replaced with the timer name.'**
   String settingVoiceTimerNamedPhraseDescription(String name);
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Share timers'**
+  String get settingVoiceTimersShareTitle;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Timers started on this kiosk also run on the kiosks you pick.'**
+  String get settingVoiceTimersShareDescription;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Share with'**
+  String get settingVoiceTimersShareWithTitle;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The kiosks that show and ring the timers of this one.'**
+  String get settingVoiceTimersShareWithDescription;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Show shared timers'**
+  String get settingVoiceTimersReceiveTitle;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Timers shared by other kiosks show and ring here.'**
+  String get settingVoiceTimersReceiveDescription;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Timers'**
+  String get settingKioskAllowTimersTitle;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the timers view from the kiosk menu.'**
+  String get settingKioskAllowTimersDescription;
+
+  /// Summary under Timers in the settings menu: what the page holds.
+  ///
+  /// In en, this message translates to:
+  /// **'Full screen view, pills, shared timers'**
+  String get settingsMenuTimersSummary;
+
+  /// What stays per kiosk when the Timers category syncs. Share with and Timer sound are setting names.
+  ///
+  /// In en, this message translates to:
+  /// **'the kiosks picked in Share with, the timer sound'**
+  String get fleetTheKiosksPickedInShareWithTheTimerSound;
+
+  /// Description of Text to speech engine on the Timers page. Keep Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The Home Assistant text to speech entity that speaks timers.'**
+  String get settingTimersTtsEngineDescription;
+
+  /// Description of Language on the Timers page.
+  ///
+  /// In en, this message translates to:
+  /// **'The language timers are spoken in.'**
+  String get settingTimersTtsLanguageDescription;
+
+  /// Description of Voice on the Timers page.
+  ///
+  /// In en, this message translates to:
+  /// **'The voice that speaks timers.'**
+  String get settingTimersTtsVoiceDescription;
+
+  /// Slider from 30 seconds to 5 minutes: how long before a timer ends the full screen timers view opens again.
+  ///
+  /// In en, this message translates to:
+  /// **'Show Timers view when near completion'**
+  String get settingTimersShowBeforeEndTitle;
+
+  /// Description of that slider.
+  ///
+  /// In en, this message translates to:
+  /// **'How long before a timer ends the Timers view opens.'**
+  String get settingTimersShowBeforeEndDescription;
+
+  /// Switch: whether starting a timer opens the full screen timers view.
+  ///
+  /// In en, this message translates to:
+  /// **'Show Timers view when a timer starts'**
+  String get settingTimersShowOnStartTitle;
+
+  /// Description of that switch.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the Timers view each time a timer is started.'**
+  String get settingTimersShowOnStartDescription;
+
+  /// Switch: the screensaver does not start while the timers view is open with a running timer. The screensaver is held back, not stopped for good.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause screensaver while a timer runs'**
+  String get settingTimersPauseScreensaverTitle;
+
+  /// Description of that switch.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the screensaver from starting while the Timers view shows a running timer.'**
+  String get settingTimersPauseScreensaverDescription;
 
   /// Translate the visible label or help. Keep model names and technical identifiers unchanged.
   ///
@@ -26837,12 +27665,6 @@ abstract class UiStrings {
   /// **'The language of Amazon\'s wake word models. The wake word selects offer the wake words it has.'**
   String get settingVoiceAmazonLocaleDescription;
 
-  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
-  ///
-  /// In en, this message translates to:
-  /// **'Kiosk Satellite\'s language'**
-  String get voiceOptionAppLanguage;
-
   /// Setting label.
   ///
   /// In en, this message translates to:
@@ -26878,6 +27700,48 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Accept untrusted or self-signed certificates. Use only on your own network, since it disables certificate verification.'**
   String get settingIgnoreSslErrorsDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom user agent'**
+  String get settingBrowserUserAgentTitle;
+
+  /// Help below this setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent to websites in place of the default user agent. Leave empty to use the default.'**
+  String get settingBrowserUserAgentDescription;
+
+  /// Heading of the group with the switch that lets web pages read the device location through the browser's Geolocation API. HTML5 Geolocation is the name of that browser feature.
+  ///
+  /// In en, this message translates to:
+  /// **'HTML5 Geolocation'**
+  String get webGeolocationSection;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable geolocation access'**
+  String get settingWebGeolocationTitle;
+
+  /// Help below this setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Lets pages read the device location, such as a weather radar or a map. Only pages loaded over HTTPS can ask for it.'**
+  String get settingWebGeolocationDescription;
+
+  /// Line under the Location permission row while the permission is granted and Enable geolocation access is on. Pages are the web pages the kiosk shows.
+  ///
+  /// In en, this message translates to:
+  /// **'Pages can read the device location.'**
+  String get webGeolocationPermissionHeld;
+
+  /// Line under the Location permission row while the permission is missing and Enable geolocation access is on. Pages are the web pages the kiosk shows.
+  ///
+  /// In en, this message translates to:
+  /// **'Without this pages cannot read the device location.'**
+  String get webGeolocationPermissionMissing;
 
   /// Setting label.
   ///
@@ -28192,6 +29056,144 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Tap to dismiss the timer alert.'**
   String get voiceTimerDismissHint;
+
+  /// Name of the full screen timers view: its heading, its kiosk menu entry and its Compass view.
+  ///
+  /// In en, this message translates to:
+  /// **'Timers'**
+  String get voiceTimersViewTitle;
+
+  /// Shown in the timers view when no timer runs.
+  ///
+  /// In en, this message translates to:
+  /// **'No timers'**
+  String get voiceTimersEmpty;
+
+  /// Button that pauses a running timer.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get voiceTimerPause;
+
+  /// Button that resumes a paused timer.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume'**
+  String get voiceTimerResume;
+
+  /// Button that stops a ringing timer.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get voiceTimerDismiss;
+
+  /// Label beside the name of a timer that finished and rings.
+  ///
+  /// In en, this message translates to:
+  /// **'Time\'s up'**
+  String get voiceTimerTimesUp;
+
+  /// Label beside the name of a paused timer.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get voiceTimerPaused;
+
+  /// Value of the Share with row when no kiosk is picked.
+  ///
+  /// In en, this message translates to:
+  /// **'No kiosks picked'**
+  String get voiceTimersShareNone;
+
+  /// Shown in the Share with picker when no other kiosk is on the network list.
+  ///
+  /// In en, this message translates to:
+  /// **'No other kiosks found. Turn on the remote admin and Find other kiosks on each one.'**
+  String get voiceTimersShareEmpty;
+
+  /// Beside a picked kiosk that is not on the network right now.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get voiceTimersShareOffline;
+
+  /// Heading of the group about setting timers by voice.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice timers'**
+  String get timersVoiceSection;
+
+  /// Row that opens the guide about timers by voice. Keep Voice Satellite unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage timers using Voice Satellite'**
+  String get timersVoiceManage;
+
+  /// Description under that row. A blueprint is a Home Assistant template for a script.
+  ///
+  /// In en, this message translates to:
+  /// **'Works without a blueprint or an LLM conversation agent.'**
+  String get timersVoiceHint;
+
+  /// Hint in the search box of the kiosk picker.
+  ///
+  /// In en, this message translates to:
+  /// **'Search kiosks'**
+  String get voiceTimersShareSearch;
+
+  /// Button that opens the wheels for a new timer, and the title over them.
+  ///
+  /// In en, this message translates to:
+  /// **'Set a timer'**
+  String get voiceTimerSetATimer;
+
+  /// Title over the wheels that change the time a running timer has left.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit timer'**
+  String get voiceTimerEditTimer;
+
+  /// Label of the optional name of a new timer.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get voiceTimerName;
+
+  /// Caption over the hours wheel of a timer's length.
+  ///
+  /// In en, this message translates to:
+  /// **'Hours'**
+  String get voiceTimerHours;
+
+  /// Caption over the minutes wheel of a timer's length.
+  ///
+  /// In en, this message translates to:
+  /// **'Minutes'**
+  String get voiceTimerMinutes;
+
+  /// Caption over the seconds wheel of a timer's length.
+  ///
+  /// In en, this message translates to:
+  /// **'Seconds'**
+  String get voiceTimerSeconds;
+
+  /// Shown when Home Assistant did not take a timer set by hand.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start the timer.'**
+  String get voiceTimerStartFailed;
+
+  /// Row that opens the timers view from the settings page.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage timers'**
+  String get timersManage;
+
+  /// Shown in place of the Set a timer button while the kiosk cannot start timers. Keep Voice Satellite unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on Voice Satellite on this kiosk to set timers here.'**
+  String get voiceTimerStartUnavailable;
 }
 
 class _UiStringsDelegate extends LocalizationsDelegate<UiStrings> {
