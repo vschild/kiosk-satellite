@@ -2203,7 +2203,7 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
     }
     _starting = true;
     try {
-      await _startSession(forNowPlaying: forNowPlaying);
+      await _startSession(forNowPlaying: forNowPlaying, byHand: byHand);
     } finally {
       _starting = false;
     }
@@ -2478,7 +2478,10 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
 
   /// The session half of [start], split out so a start that is still
   /// applying its first frame cannot be handed to Android underneath it.
-  Future<void> _startSession({required bool forNowPlaying}) async {
+  Future<void> _startSession({
+    required bool forNowPlaying,
+    required bool byHand,
+  }) async {
     _active = true;
     _startedForNowPlaying = forNowPlaying;
     _openedByHand = byHand;
