@@ -13,5 +13,15 @@
   "screensaverDetectionMotionPrecedence": "Sluiten bij beweging staat aan en heeft voorrang. Gezichtsdetectie blijft daarom inactief totdat bewegingsdetectie wordt uitgeschakeld.",
   "screensaverDetectionFaceTuning": "Framesnelheid, camerakeuze en opstartvertraging worden ingesteld bij de camera-instellingen.",
   "screensaverDetectionAndroidUnsupported": "Niet beschikbaar op deze Android-versie.",
-  "screensaverDetectionX86Unsupported": "Niet beschikbaar op x86-apparaten."
+  "screensaverDetectionX86Unsupported": "Niet beschikbaar op x86-apparaten.",
+  "settingScreensaverFaceWhoTitle": "Gezichten detecteren",
+  "settingScreensaverFaceWhoDescription": "Met Gekozen personen sluiten of uitstellen alleen de personen die hieronder zijn gekozen de schermbeveiliging.",
+  "screensaverFaceWhoOptionAnyone": "Iedereen",
+  "screensaverFaceWhoOptionPeople": "Gekozen personen",
+  "settingScreensaverFacePeopleTitle": "Personen",
+  "settingScreensaverFacePeopleDescription": "Kies wie de schermbeveiliging kan sluiten of uitstellen door naar de kiosk te kijken. Is er niemand gekozen, dan kan iedereen die herkend wordt dat.",
+  "screensaverFacePeopleNone": "Iedereen die herkend wordt",
+  "screensaverGroundControlVisionMatch": "Ground Control Vision Match",
+  "settingScreensaverFaceLockTitle": "Alleen gekozen personen sluiten hem",
+  "settingScreensaverFaceLockDescription": "Aanraken, knoppen, beweging, sensoren en gebaren van iemand anders sluiten de schermbeveiliging niet meer. Kiosk Satellite en Home Assistant kunnen dat nog wel."
 }

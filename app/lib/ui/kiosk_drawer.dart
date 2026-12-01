@@ -85,7 +85,8 @@ class KioskDrawer extends StatelessWidget {
             c.intercom.enabled &&
             c.intercom.available,
       'alarms' => allowed(defs.kioskAllowAlarms),
-      'timers' => allowed(defs.kioskAllowTimers),
+      'timers' =>
+        allowed(defs.kioskAllowTimers) && c.settings.get(defs.timersEnabled),
       'calendar' => allowed(defs.kioskAllowCalendar),
       // Once some source is set up to browse.
       'music_library' =>
@@ -101,8 +102,7 @@ class KioskDrawer extends StatelessWidget {
             c.settings.get(defs.sendspinPlayerActive),
       'now_playing' =>
         allowed(defs.kioskAllowSendspinPlayer) &&
-            c.settings.get(defs.sendspinPlayerActive) &&
-            c.settings.get(defs.sendspinFullscreen),
+            c.settings.get(defs.sendspinPlayerActive),
       'screensaver' => allowed(defs.kioskAllowScreensaver),
       'lockdown' => allowed(defs.kioskAllowLockdown),
       'hold' => allowed(defs.kioskAllowHold),

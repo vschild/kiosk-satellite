@@ -50,6 +50,7 @@ class SettingDef<T> {
     this.multiline = false,
     this.placeholder,
     this.linksTo,
+    this.groundControl,
   });
 
   final String key;
@@ -182,6 +183,13 @@ class SettingDef<T> {
   /// synced; [defaultValue] only keeps the type.
   final String? linksTo;
 
+  /// A setting outside Settings > Ground Control that only works with it:
+  /// `vision` for Vision Match, `voice` for Voice Match. Both UIs mark its
+  /// row with a GC tag in that feature's icon, and a tap on the tag says
+  /// what Ground Control is. Shown only while the feature is on, through
+  /// [dependsOn].
+  final String? groundControl;
+
   /// Example text shown in the empty editor instead of [description] —
   /// a code sample reads better than prose where code is expected.
   final String? placeholder;
@@ -278,6 +286,12 @@ const Map<String, String> subpageHints = {
   'Assistant': 'Pipelines, follow-ups',
   'Realtime': 'OpenAI, xAI Grok, Gemini, tools, talk over answers',
   'Conversation': 'What the overlay shows and for how long',
+  'Companion screens':
+      'Show voice sessions on other kiosks or another kiosk\'s here',
+  // Ground Control's feature pages.
+  'Voice Match': 'Recognition, Trimming and Isolation',
+  'Vision Match':
+      'Face recognition, detection, hand gestures and presence detection',
   // Its entry row sits under the tester, not with the three pages above.
   'Wake word diagnostics':
       'Recent activations and near misses with audio clips',
@@ -1106,6 +1120,19 @@ const kioskDisablePullRefresh = SettingDef<bool>(
   offNote: 'settingOffUnderCompass',
 );
 
+// At a Glance tap actions run whether kiosk mode is on or not, as gestures
+// do. This is the kiosk-time opt-out, the Disable Gestures twin.
+const kioskDisableGlanceActions = SettingDef<bool>(
+  key: 'kiosk.disable_glance_actions',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Disable At a Glance tap actions',
+  description:
+      'Ignore the tap actions of At a Glance entities while kiosk mode is on.',
+  category: 'Kiosk',
+  dependsOn: 'kiosk.enabled',
+);
+
 // Gestures themselves are not a kiosk feature: anything configured on the
 // Gestures page works whenever the app is running. This is the kiosk-time
 // opt-out for the locked-down tablet whose owner wants nothing hidden
@@ -1175,6 +1202,45 @@ const handGestureHoldSeconds = SettingDef<num>(
       'Hold the same finger gesture for this long before its action runs. '
       'Increase this to reduce accidental triggers.',
   category: 'Gestures',
+);
+
+/// Gestures > Ground Control Vision Match: whose raised fingers run Show
+/// fingers gestures, anyone or the chosen people recognized at the kiosk.
+/// Touch, clap and button gestures are not affected.
+const gesturesFaceWho = SettingDef<String>(
+  key: 'gestures.face_who',
+  type: SettingType.select,
+  defaultValue: 'anyone',
+  title: 'Finger gestures for',
+  description:
+      'With Chosen people, Show fingers gestures run only while one of the '
+      'people picked below is recognized at the kiosk.',
+  category: 'Gestures',
+  section: 'Ground Control Vision Match',
+  options: ['anyone', 'people'],
+  optionLabels: {'anyone': 'Anyone', 'people': 'Chosen people'},
+  // The gate lives on Ground Control's Vision Match page, so it is the
+  // second gate: the first must share the row's page.
+  alsoDependsOn: 'vision_match.face_recognition',
+  groundControl: 'vision',
+);
+
+/// Who can run finger gestures on Chosen people, stored like
+/// [voiceMatchPeople]. With nobody chosen, anyone recognized.
+const gesturesFacePeople = SettingDef<String>(
+  key: 'gestures.face_people',
+  type: SettingType.string,
+  defaultValue: '[]',
+  title: 'People',
+  description:
+      'Choose who can run finger gestures. If nobody is chosen, anyone '
+      'recognized can.',
+  category: 'Gestures',
+  section: 'Ground Control Vision Match',
+  dependsOn: 'gestures.face_who',
+  dependsOnValue: 'people',
+  normalizer: normalizeVoiceMatchPeople,
+  groundControl: 'vision',
 );
 
 Object normalizeHandGestureHold(Object value) =>
@@ -1273,6 +1339,7 @@ const kioskAllowTimers = SettingDef<bool>(
   section: 'Allowed Actions',
   subpage: 'Allowed Actions',
   dependsOn: 'kiosk.allow_drawer',
+  alsoDependsOn: 'timers.enabled',
 );
 
 const kioskAllowCalendar = SettingDef<bool>(
@@ -1413,6 +1480,9 @@ const kioskAllowedApps = SettingDef<String>(
 // gesture below replaces the kiosk one, so the two can share a value
 // without ever being armed together.
 
+// Per device (issue #1505): the switch is this kiosk's live state, and a
+// fleet sync would unlock a follower locked on its own. The rest of the
+// Lockdown setup still travels with its category.
 const lockdownEnabled = SettingDef<bool>(
   key: 'lockdown.enabled',
   type: SettingType.boolean,
@@ -1422,6 +1492,7 @@ const lockdownEnabled = SettingDef<bool>(
       'Disables screen interactions until turned off either from Home '
       'Assistant or with the exit gesture.',
   category: 'Lockdown',
+  perDevice: true,
 );
 
 /// Where the kiosk menu's Lockdown Mode row had its own switch. A link to
@@ -1482,6 +1553,38 @@ const lockdownAllowScreensaver = SettingDef<bool>(
   dependsOn: 'lockdown.enabled',
 );
 
+/// The At a Glance entities run their tap actions on the screensaver while
+/// Lockdown Mode holds. The shield lets touches through while the
+/// screensaver shows and the in-app shield passes only the ones that land
+/// on an entity with a tap action; everything else stays locked. Off by
+/// default: a locked tablet answers no touch.
+const lockdownAllowGlance = SettingDef<bool>(
+  key: 'lockdown.allow_glance',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Allow At a Glance tap actions',
+  description:
+      'Lets the At a Glance entities run their tap actions on the '
+      'screensaver while locked. The rest of the screen stays locked.',
+  category: 'Lockdown',
+  dependsOn: 'lockdown.allow_screensaver',
+);
+
+/// Voice Satellite keeps listening while Lockdown Mode holds: the wake
+/// word engine stays on, and the answer shows under the shield, which
+/// still takes every touch. Off by default: a locked tablet answers
+/// neither touch nor voice.
+const lockdownAllowVoice = SettingDef<bool>(
+  key: 'lockdown.allow_voice',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Allow Voice Satellite',
+  description:
+      'Keeps listening for the wake word while locked. Touches stay blocked.',
+  category: 'Lockdown',
+  dependsOn: 'lockdown.enabled',
+);
+
 const lockdownExitGesture = SettingDef<String>(
   key: 'lockdown.exit_gesture',
   type: SettingType.select,
@@ -1502,6 +1605,110 @@ const lockdownExitGesture = SettingDef<String>(
   },
   dependsOn: 'lockdown.enabled',
 );
+
+/// Kiosk Mode > Ground Control Vision Match: the menu opens after the exit
+/// gesture without the PIN while one of the chosen people is recognized at
+/// the kiosk.
+const kioskFaceSkipPin = SettingDef<String>(
+  key: 'kiosk.face_skip_pin',
+  type: SettingType.select,
+  defaultValue: 'nobody',
+  title: 'Skip the PIN for',
+  description:
+      'With Chosen people, the menu opens after the exit gesture without the '
+      'PIN while one of the people picked below is recognized at the kiosk.',
+  category: 'Kiosk',
+  section: 'Ground Control Vision Match',
+  options: ['nobody', 'people'],
+  optionLabels: {'nobody': 'Nobody', 'people': 'Chosen people'},
+  dependsOn: 'kiosk.enabled',
+  alsoDependsOn: 'vision_match.face_recognition',
+  groundControl: 'vision',
+);
+
+/// Who can skip the kiosk PIN, stored like [voiceMatchPeople]. With nobody
+/// chosen, anyone recognized.
+const kioskFacePeople = SettingDef<String>(
+  key: 'kiosk.face_people',
+  type: SettingType.string,
+  defaultValue: '[]',
+  title: 'People',
+  description:
+      'Choose who can skip the PIN. If nobody is chosen, anyone recognized '
+      'can.',
+  category: 'Kiosk',
+  section: 'Ground Control Vision Match',
+  dependsOn: 'kiosk.face_skip_pin',
+  dependsOnValue: 'people',
+  normalizer: normalizeVoiceMatchPeople,
+  groundControl: 'vision',
+);
+
+/// Lockdown Mode > Ground Control Vision Match: Lockdown Mode is turned off
+/// when one of the chosen people arrives at the kiosk, and the exit gesture
+/// skips the kiosk PIN while one of them is there. Shown with Lockdown Mode
+/// off too, since it acts on a lock from Home Assistant.
+const lockdownFaceDisable = SettingDef<String>(
+  key: 'lockdown.face_disable',
+  type: SettingType.select,
+  defaultValue: 'nobody',
+  title: 'Disable Lockdown Mode for',
+  description:
+      'With Chosen people, Lockdown Mode is turned off when one of the people '
+      'picked below is recognized at the kiosk. Leave this on Nobody if you '
+      'lock the screen to clean it.',
+  category: 'Lockdown',
+  section: 'Ground Control Vision Match',
+  options: ['nobody', 'people'],
+  optionLabels: {'nobody': 'Nobody', 'people': 'Chosen people'},
+  alsoDependsOn: 'vision_match.face_recognition',
+  groundControl: 'vision',
+);
+
+const lockdownFacePeople = SettingDef<String>(
+  key: 'lockdown.face_people',
+  type: SettingType.string,
+  defaultValue: '[]',
+  title: 'People',
+  description:
+      'Choose who Lockdown Mode is turned off for. If nobody is chosen, it is '
+      'turned off for anyone recognized.',
+  category: 'Lockdown',
+  section: 'Ground Control Vision Match',
+  dependsOn: 'lockdown.face_disable',
+  dependsOnValue: 'people',
+  normalizer: normalizeVoiceMatchPeople,
+  groundControl: 'vision',
+);
+
+/// Lockdown Mode on again [lockdownFaceRelockAfter] after none of the
+/// chosen people is in view. Off by default.
+const lockdownFaceRelock = SettingDef<bool>(
+  key: 'lockdown.face_relock',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Turn Lockdown Mode back on',
+  description:
+      'Turn Lockdown Mode back on 10 seconds after none of the chosen people '
+      'are in view.',
+  category: 'Lockdown',
+  section: 'Ground Control Vision Match',
+  dependsOn: 'lockdown.face_disable',
+  dependsOnValue: 'people',
+  groundControl: 'vision',
+);
+
+/// How long after the last chosen person was in view Turn Lockdown Mode
+/// back on locks again.
+const lockdownFaceRelockAfter = Duration(seconds: 10);
+
+/// Whether one of the people stored in [peopleJson] (as [voiceMatchPeople])
+/// is in [inView], the Ground Control person ids Face Recognition names at
+/// the kiosk. With nobody stored, anyone recognized counts.
+bool chosenInView(Set<String> inView, String peopleJson) {
+  final chosen = {for (final p in decodeVoiceMatchPeople(peopleJson)) p.id};
+  return chosen.isEmpty ? inView.isNotEmpty : inView.any(chosen.contains);
+}
 
 // ── App Launcher ───────────────────────────────────────────────────────
 // The minimal app selector (issue #114): a dedicated kiosk that doubles as
@@ -4138,11 +4345,27 @@ const screensaverMediaRecursive = SettingDef<bool>(
 // How long a video slide plays (issue #1298). Videos play to their end by
 // default, as they always have. 'interval' cuts one off once the slideshow's
 // seconds per photo run out, so a long clip does not hold the screen for
-// minutes. Each slideshow mode has its own row, like its interval.
-const _videoLengthOptions = ['full', 'interval'];
+// minutes. The numbers are a cap in seconds of their own (issue #1500): a
+// short clip still plays to its end and a long one stops at the cap, without
+// tying videos to how long photos show. Each slideshow mode has its own row,
+// like its interval.
+const _videoLengthOptions = [
+  'full',
+  'interval',
+  '15',
+  '30',
+  '60',
+  '120',
+  '300',
+];
 const _videoLengthLabels = {
   'full': 'Whole video',
   'interval': 'Same as photos',
+  '15': 'Up to 15 seconds',
+  '30': 'Up to 30 seconds',
+  '60': 'Up to 1 minute',
+  '120': 'Up to 2 minutes',
+  '300': 'Up to 5 minutes',
 };
 const _videoLengthDescription = 'How long each video plays before the next.';
 
@@ -5057,6 +5280,44 @@ const screensaverImmichFill = SettingDef<String>(
   dependsOn: 'screensaver.immich_validated',
 );
 
+// A photo cropped to fill the screen slides so the faces Immich detected in
+// it stay in view, instead of keeping the middle and cutting off heads
+// (issue #1552). The boxes come from the face.read endpoint, so a key
+// without that permission keeps the centered crop.
+const screensaverImmichCropFaces = SettingDef<bool>(
+  key: 'screensaver.immich_crop_faces',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Crop around faces',
+  description:
+      'Photos cropped to fill the screen keep the faces Immich found in '
+      'view. Needs the face.read permission.',
+  category: 'Screensaver',
+  section: 'Slideshow',
+  subpage: 'Immich Media screensaver',
+  dependsOn: 'screensaver.immich_fill',
+  dependsOnValue: ['smart', 'always'],
+);
+
+// Videos follow Fill the screen like photos (issue #1298), and with Always
+// a portrait video on a landscape screen loses most of its frame. Off shows
+// every video whole between black bars while photos keep filling the
+// screen (issue #1586).
+const screensaverImmichCropVideos = SettingDef<bool>(
+  key: 'screensaver.immich_crop_videos',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Crop videos',
+  description:
+      'Videos are cropped to fill the screen like photos. Turn off to show '
+      'every video whole.',
+  category: 'Screensaver',
+  section: 'Slideshow',
+  subpage: 'Immich Media screensaver',
+  dependsOn: 'screensaver.immich_fill',
+  dependsOnValue: ['smart', 'always'],
+);
+
 // Two portrait photos side by side instead of one framed by empty screen:
 // the pair fills a landscape panel the way a single portrait shot never
 // can. On by default, like Fill the screen's Smart setting, since filling
@@ -5100,6 +5361,65 @@ const screensaverImmichEdgeTaps = SettingDef<bool>(
   section: 'Slideshow',
   subpage: 'Immich Media screensaver',
   dependsOn: 'screensaver.immich_validated',
+);
+
+// A bar along the top or bottom edge that fills over each slide's hold, so a
+// photo worth calling someone over for says how long it has left (issue
+// #1522). Videos fill it over their own length unless Video length holds
+// them to Seconds per image.
+const screensaverImmichProgressBar = SettingDef<bool>(
+  key: 'screensaver.immich_progress_bar',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Show progress bar',
+  description: 'A thin bar shows the time left before the next slide.',
+  category: 'Screensaver',
+  section: 'Slideshow',
+  subpage: 'Immich Media screensaver',
+  dependsOn: 'screensaver.immich_validated',
+);
+
+const screensaverImmichProgressBarPosition = SettingDef<String>(
+  key: 'screensaver.immich_progress_bar_position',
+  type: SettingType.select,
+  defaultValue: 'bottom',
+  title: 'Progress bar position',
+  description: 'The edge of the screen the progress bar runs along.',
+  category: 'Screensaver',
+  section: 'Slideshow',
+  subpage: 'Immich Media screensaver',
+  options: ['top', 'bottom'],
+  optionLabels: {'top': 'Top', 'bottom': 'Bottom'},
+  dependsOn: 'screensaver.immich_progress_bar',
+);
+
+const screensaverImmichProgressBarColor = SettingDef<String>(
+  key: 'screensaver.immich_progress_bar_color',
+  type: SettingType.string,
+  defaultValue: '255,255,255',
+  title: 'Progress bar color',
+  description: 'The color of the progress bar.',
+  category: 'Screensaver',
+  section: 'Slideshow',
+  subpage: 'Immich Media screensaver',
+  dependsOn: 'screensaver.immich_progress_bar',
+);
+
+// Stops short of 100 percent, which would hide the bar the switch shows.
+const screensaverImmichProgressBarTransparency = SettingDef<num>(
+  key: 'screensaver.immich_progress_bar_transparency',
+  type: SettingType.number,
+  defaultValue: 20,
+  title: 'Progress bar transparency',
+  description: 'How much of the photo shows through the progress bar.',
+  category: 'Screensaver',
+  section: 'Slideshow',
+  subpage: 'Immich Media screensaver',
+  dependsOn: 'screensaver.immich_progress_bar',
+  min: 0,
+  max: 90,
+  step: 5,
+  unit: '%',
 );
 
 const screensaverImmichCache = SettingDef<bool>(
@@ -5939,6 +6259,99 @@ const screensaverGlanceNowPlaying = SettingDef<bool>(
 /// readable across a room, which is the whole point of the row.
 const screensaverGlanceMax = 4;
 
+// A tap on a chip that has a tap action runs it, and the screensaver stays
+// up. This adds a buzz to that tap, at the strength the dashboard's
+// Haptics use. On by default: the tap runs something in the room, and the
+// buzz says it landed without anyone looking at the chip. A device
+// without a vibration motor ignores it.
+const screensaverGlanceHaptics = SettingDef<bool>(
+  key: 'screensaver.glance_haptics',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Haptic feedback',
+  description:
+      'Vibrate when you tap an entity that has a tap action. Requires a '
+      'vibration motor.',
+  category: 'Screensaver',
+  section: 'At a Glance',
+  subpage: 'At a Glance',
+  dependsOn: 'screensaver.glance_enabled',
+);
+
+// The audible twin of Haptic feedback, for the devices without a
+// vibration motor: a short wooden tock when a tap runs an action. It plays
+// on the media stream, the volume slider being a share of the media
+// volume.
+const screensaverGlanceTapSound = SettingDef<bool>(
+  key: 'screensaver.glance_tap_sound',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Play tap sounds',
+  description:
+      'Play a short sound when you tap an entity that has a tap action.',
+  category: 'Screensaver',
+  section: 'At a Glance',
+  subpage: 'At a Glance',
+  dependsOn: 'screensaver.glance_enabled',
+);
+
+const screensaverGlanceTapSoundVolume = SettingDef<num>(
+  key: 'screensaver.glance_tap_sound_volume',
+  type: SettingType.number,
+  defaultValue: 50,
+  min: 5,
+  max: 100,
+  step: 5,
+  unit: '%',
+  title: 'Tap sound volume',
+  description: 'How loud the tap sound plays, as a share of the media volume.',
+  category: 'Screensaver',
+  section: 'At a Glance',
+  subpage: 'At a Glance',
+  dependsOn: 'screensaver.glance_tap_sound',
+);
+
+/// At a Glance > Ground Control Vision Match > Detect faces: who can run
+/// the entities' tap actions, anyone or the chosen people recognized at
+/// the kiosk. A tap from anyone else does nothing and leaves the
+/// screensaver up.
+const screensaverGlanceFaceWho = SettingDef<String>(
+  key: 'screensaver.glance_face_who',
+  type: SettingType.select,
+  defaultValue: 'anyone',
+  title: 'Detect faces',
+  description:
+      'With Chosen people, tap actions run only while one of the people '
+      'picked below is recognized at the kiosk.',
+  category: 'Screensaver',
+  section: 'Ground Control Vision Match',
+  subpage: 'At a Glance',
+  options: ['anyone', 'people'],
+  optionLabels: {'anyone': 'Anyone', 'people': 'Chosen people'},
+  dependsOn: 'screensaver.glance_enabled',
+  alsoDependsOn: 'vision_match.face_recognition',
+  groundControl: 'vision',
+);
+
+/// Who can run the tap actions on Chosen people, stored like
+/// [voiceMatchPeople]. With nobody chosen, anyone recognized.
+const screensaverGlanceFacePeople = SettingDef<String>(
+  key: 'screensaver.glance_face_people',
+  type: SettingType.string,
+  defaultValue: '[]',
+  title: 'People',
+  description:
+      'Choose who can run the tap actions. If nobody is chosen, anyone '
+      'recognized can.',
+  category: 'Screensaver',
+  section: 'Ground Control Vision Match',
+  subpage: 'At a Glance',
+  dependsOn: 'screensaver.glance_face_who',
+  dependsOnValue: 'people',
+  normalizer: normalizeVoiceMatchPeople,
+  groundControl: 'vision',
+);
+
 // default because turning it on asks for the camera. When on, the camera runs
 // only while the screensaver is showing.
 const screensaverDismissOnMotion = SettingDef<bool>(
@@ -6147,6 +6560,70 @@ const facePreview = SettingDef<bool>(
   section: 'Camera Preview',
   subpage: 'Face Detection',
   dependsOn: 'screensaver.dismiss_on_face',
+);
+
+/// Ground Control Vision Match > Detect faces: whose face dismisses or
+/// postpones the screensaver, anyone or the chosen people, as Voice Match's
+/// Answer picks who a kiosk answers. The group is the one every feature
+/// that reacts to Face Recognition uses.
+const screensaverFaceWho = SettingDef<String>(
+  key: 'screensaver.face_who',
+  type: SettingType.select,
+  defaultValue: 'anyone',
+  title: 'Detect faces',
+  description:
+      'With Chosen people, only the people picked below dismiss or postpone '
+      'the screensaver.',
+  category: 'Screensaver',
+  section: 'Ground Control Vision Match',
+  subpage: 'Face Detection',
+  options: ['anyone', 'people'],
+  optionLabels: {'anyone': 'Anyone', 'people': 'Chosen people'},
+  dependsOn: 'screensaver.dismiss_on_face',
+  alsoDependsOn: 'vision_match.face_recognition',
+  groundControl: 'vision',
+);
+
+/// The people whose face dismisses or postpones the screensaver, on Chosen
+/// people, stored like [voiceMatchPeople]. With nobody chosen, anyone
+/// recognized.
+const screensaverFacePeople = SettingDef<String>(
+  key: 'screensaver.face_people',
+  type: SettingType.string,
+  defaultValue: '[]',
+  title: 'People',
+  description:
+      'Choose who can dismiss or postpone the screensaver by looking at the '
+      'kiosk. If nobody is chosen, anyone recognized can.',
+  category: 'Screensaver',
+  section: 'Ground Control Vision Match',
+  subpage: 'Face Detection',
+  dependsOn: 'screensaver.face_who',
+  dependsOnValue: 'people',
+  normalizer: normalizeVoiceMatchPeople,
+  groundControl: 'vision',
+);
+
+/// On Chosen people, nothing at the kiosk but a chosen person's face
+/// dismisses the screensaver: touch, keys, motion, the other sensors and
+/// gestures from anyone else are ignored and the screensaver takes no
+/// touches. Kiosk Satellite's own features and Home Assistant still
+/// dismiss it. It stays locked while Face Recognition can't run.
+const screensaverFaceLock = SettingDef<bool>(
+  key: 'screensaver.face_lock',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Only chosen people dismiss it',
+  description:
+      'Touch, buttons, motion, sensors and gestures from anyone else no '
+      'longer dismiss the screensaver. Kiosk Satellite and Home Assistant '
+      'still can.',
+  category: 'Screensaver',
+  section: 'Ground Control Vision Match',
+  subpage: 'Face Detection',
+  dependsOn: 'screensaver.face_who',
+  dependsOnValue: 'people',
+  groundControl: 'vision',
 );
 
 const facePreviewSeconds = SettingDef<num>(
@@ -6360,6 +6837,39 @@ const cameraScanScreenLight = SettingDef<bool>(
   hidden: true,
   perDevice: true,
 );
+
+/// Extra clockwise turn on top of the orientation the camera reports
+/// (issue #1616). Some vendor HALs report one fixed orientation for every
+/// USB webcam, so the frames arrive sideways and cannot be fixed on the
+/// device. Applied natively to every frame reader: face and hand
+/// detection, Vision Match, the camera preview, plugins, snapshots and the
+/// RTSP and intercom video. Per device, since it depends on how the camera
+/// is mounted.
+const cameraRotation = SettingDef<String>(
+  key: 'camera.rotation',
+  type: SettingType.select,
+  defaultValue: '0',
+  title: 'Camera rotation',
+  description: 'Turn the camera image if it shows sideways or upside down.',
+  category: 'Camera',
+  options: ['0', '90', '180', '270'],
+  optionLabels: {
+    '0': 'Automatic',
+    '90': '90° clockwise',
+    '180': '180°',
+    '270': '90° counterclockwise',
+  },
+  dependsOn: 'camera.enabled',
+  perDevice: true,
+);
+
+/// The [cameraRotation] value in degrees, 0 for anything unknown.
+int cameraRotationDegrees(String value) => switch (value) {
+  '90' => 90,
+  '180' => 180,
+  '270' => 270,
+  _ => 0,
+};
 
 // The tiers are the standard 4:3 ladder (640x480, 960x720, 1440x1080)
 // that Android cameras virtually always offer, so the "p" labels match
@@ -6806,6 +7316,22 @@ const cameraRtspDateTimeBackground = SettingDef<bool>(
   dependsOn: 'camera.rtsp.datetime',
 );
 
+// The camera flash as a steady light (issue #1574), for example to watch
+// a 3D printer on the camera stream at night. It needs no camera session of
+// the app's, so it does not gate on the Camera switch. Hidden where the
+// device has no flash (deviceHiddenKeys, filled at boot by the flashlight
+// manager). Per device: the light belongs to the spot this kiosk watches.
+const cameraFlashlight = SettingDef<bool>(
+  key: 'camera.flashlight',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Turn on flashlight',
+  description: 'Use the camera flash as a steady light.',
+  category: 'Camera',
+  section: 'Flashlight',
+  perDevice: true,
+);
+
 String? validateRtspPort(Object? value) {
   final port = value is num ? value : num.tryParse('$value');
   return port == null ||
@@ -7011,7 +7537,7 @@ const micGainDb = SettingDef<num>(
   type: SettingType.number,
   defaultValue: 0,
   min: -24,
-  max: 24,
+  max: 36,
   step: 1,
   unit: ' dB',
   title: 'Microphone gain',
@@ -7559,7 +8085,7 @@ const voiceEngine1 = SettingDef<String>(
   title: 'Wake word 1',
   description: 'What answers wake word 1.',
   category: 'Voice Satellite',
-  options: ['assist', 'openai', 'xai', 'gemini'],
+  options: ['assist', 'openai', 'xai', 'gemini', 'vercel'],
   hidden: true,
 );
 
@@ -7570,12 +8096,13 @@ const voiceEngine2 = SettingDef<String>(
   title: 'Wake word 2',
   description: 'What answers wake word 2.',
   category: 'Voice Satellite',
-  options: ['assist', 'openai', 'xai', 'gemini'],
+  options: ['assist', 'openai', 'xai', 'gemini', 'vercel'],
   hidden: true,
 );
 
 // Realtime: wake words answered by a speech to speech model, full duplex.
-// OpenAI, xAI Grok and Google Gemini side by side, each with its own connection, and the
+// OpenAI, xAI Grok, Google Gemini and Vercel AI Gateway side by side, each
+// with its own connection, and the
 // conversation and the tools shared. A provider's settings are edited in
 // its Configure dialog, which saves them only once they connect: the
 // Providers group shows one row per provider in their place
@@ -7910,6 +8437,104 @@ const voiceRealtimeGeminiValidated = SettingDef<String>(
   perDevice: true,
 );
 
+const voiceRealtimeVercelApiKey = SettingDef<String>(
+  key: 'voice.realtime_vercel_api_key',
+  type: SettingType.password,
+  defaultValue: '',
+  title: 'API key',
+  description: 'Leave empty when a relay adds it.',
+  category: 'Voice Satellite',
+  subpage: 'Realtime',
+  section: 'Providers',
+  secret: true,
+  dependsOn: 'voice.enabled',
+);
+
+/// The gateway's realtime models, each named after its provider
+/// (SettingsManager's realtime catalog); '' is its default.
+const voiceRealtimeVercelModel = SettingDef<String>(
+  key: 'voice.realtime_vercel_model',
+  type: SettingType.select,
+  defaultValue: '',
+  title: 'Model',
+  description: 'The speech to speech model that answers.',
+  category: 'Voice Satellite',
+  subpage: 'Realtime',
+  section: 'Providers',
+  options: [''],
+  optionLabels: {'': 'Provider default'},
+  dependsOn: 'voice.enabled',
+);
+
+/// The voices of the model's provider; '' is that provider's default.
+const voiceRealtimeVercelVoice = SettingDef<String>(
+  key: 'voice.realtime_vercel_voice',
+  type: SettingType.select,
+  defaultValue: '',
+  title: 'Voice',
+  description: 'How the assistant sounds.',
+  category: 'Voice Satellite',
+  subpage: 'Realtime',
+  section: 'Providers',
+  options: [''],
+  optionLabels: {'': 'Provider default'},
+  dependsOn: 'voice.enabled',
+);
+
+/// OpenAI's reasoning effort, which reaches only the gateway's OpenAI
+/// models: Gemini read its thinking aloud and the others have none.
+const voiceRealtimeVercelReasoning = SettingDef<String>(
+  key: 'voice.realtime_vercel_reasoning',
+  type: SettingType.select,
+  defaultValue: '',
+  title: 'Reasoning effort',
+  description:
+      'More effort answers harder questions better. Only for '
+      'openai/gpt-realtime-2 models.',
+  category: 'Voice Satellite',
+  subpage: 'Realtime',
+  section: 'Providers',
+  options: ['', 'minimal', 'low', 'medium', 'high', 'xhigh'],
+  optionLabels: {
+    '': 'Model default',
+    'minimal': 'Minimal',
+    'low': 'Low',
+    'medium': 'Medium',
+    'high': 'High',
+    'xhigh': 'Extra high',
+  },
+  dependsOn: 'voice.enabled',
+);
+
+const voiceRealtimeVercelEndpoint = SettingDef<String>(
+  key: 'voice.realtime_vercel_endpoint',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Endpoint',
+  description:
+      'Leave empty to use the provider. Use a relay on your network to keep '
+      'this kiosk offline.',
+  category: 'Voice Satellite',
+  subpage: 'Realtime',
+  section: 'Providers',
+  placeholder: 'Provider default',
+  dependsOn: 'voice.enabled',
+);
+
+/// What Vercel's last successful Save & Validate checked: a hash of
+/// its endpoint and key. The Assistant selects offer it only while that
+/// still matches. Per device: each kiosk reaches the provider on its own.
+const voiceRealtimeVercelValidated = SettingDef<String>(
+  key: 'voice.realtime_vercel_validated',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Realtime connection validated',
+  description: '',
+  category: 'Voice Satellite',
+  hidden: true,
+  perDevice: true,
+);
+
 /// The settings each provider's Configure dialog holds, by provider id.
 /// Neither UI draws them as rows: the first one's place in the Providers
 /// group takes the provider's row, the others add nothing.
@@ -7933,6 +8558,13 @@ const realtimeProviderSettings = <String, List<SettingDef<String>>>{
     voiceRealtimeGeminiVoice,
     voiceRealtimeGeminiEndpoint,
     voiceRealtimeGeminiReasoning,
+  ],
+  'vercel': [
+    voiceRealtimeVercelApiKey,
+    voiceRealtimeVercelModel,
+    voiceRealtimeVercelVoice,
+    voiceRealtimeVercelEndpoint,
+    voiceRealtimeVercelReasoning,
   ],
 };
 
@@ -8099,6 +8731,522 @@ const voiceRealtimeMcpToken = SettingDef<String>(
   secret: true,
   dependsOn: 'voice.realtime_tools',
   dependsOnValue: 'custom',
+);
+
+// Ground Control: Kiosk Satellite Ground Control, a Home Assistant app or
+// Docker container, runs what is too heavy for a kiosk on a capable machine.
+// The kiosk signs in with its Home Assistant token and finds it by mDNS
+// unless an address is set. Its features have their own pages: Voice Match
+// under Voice Satellite.
+
+const groundControlEnabled = SettingDef<bool>(
+  key: 'ground_control.enabled',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Enable Ground Control',
+  description:
+      'Connect to Kiosk Satellite Ground Control, which runs Voice Match and '
+      'Vision Match on a capable machine.',
+  category: 'Ground Control',
+);
+
+const groundControlAddress = SettingDef<String>(
+  key: 'ground_control.address',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Address',
+  description:
+      'Leave empty to find Ground Control on the network. Enter one for '
+      'Ground Control on another network.',
+  category: 'Ground Control',
+  placeholder: '192.168.1.10:10900',
+  dependsOn: 'ground_control.enabled',
+);
+
+// Ground Control's feature pages, Voice Match and Vision Match, follow
+// Connection on its page.
+
+// Vision Match, with Ground Control: the camera's face and hand looks run on
+// Ground Control instead of this device, each feature by its own switch. The
+// camera and motion detection stay here, and motion still decides when a
+// frame is worth sending. A feature on Ground Control waits for it when it
+// doesn't answer: the models on this device stand in only with it off.
+
+const visionMatchEnabled = SettingDef<bool>(
+  key: 'vision_match.enabled',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Enable Vision Match',
+  description:
+      'Face Detection, Hand Gestures and Face Recognition. Needs Ground '
+      'Control.',
+  category: 'Ground Control',
+  subpage: 'Vision Match',
+  dependsOn: 'camera.enabled',
+  alsoDependsOn: 'ground_control.enabled',
+);
+
+/// Dismiss and Postpone on face, on Ground Control.
+const visionMatchFaceDetection = SettingDef<bool>(
+  key: 'vision_match.face_detection',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Enable Face Detection',
+  description:
+      'Run face detection on Ground Control. Disable to run on-device.',
+  category: 'Ground Control',
+  subpage: 'Vision Match',
+  section: 'Face Detection',
+  dependsOn: 'vision_match.enabled',
+);
+
+/// Vision Match > Face Detection > Presence sensors: the Presence and
+/// Looking at the kiosk binary sensors in Home Assistant, from Ground
+/// Control's face looks (VisionPresence). Off by default: with it on the
+/// camera stays bound and faces are looked for after motion with the screen
+/// off too.
+const visionMatchPresenceSensors = SettingDef<bool>(
+  key: 'vision_match.presence_sensors',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Presence sensors',
+  description:
+      'Add the Presence and Looking at the kiosk sensors to Home Assistant. '
+      'The camera stays on and faces are checked whenever something moves, '
+      'even with the screen off.',
+  category: 'Ground Control',
+  subpage: 'Vision Match',
+  section: 'Face Detection',
+  dependsOn: 'vision_match.enabled',
+  alsoDependsOn: 'vision_match.face_detection',
+);
+
+/// Who is looking at the kiosk, from the faces enrolled on Ground Control,
+/// in the Face sensor. Needs Face Detection on Ground Control: its looks are
+/// what Ground Control recognizes.
+const visionMatchFaceRecognition = SettingDef<bool>(
+  key: 'vision_match.face_recognition',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Enable Face Recognition',
+  description:
+      'Recognize who is looking at the kiosk and show it in the Face sensor. '
+      'Needs Face Detection on Ground Control.',
+  category: 'Ground Control',
+  subpage: 'Vision Match',
+  section: 'Face Recognition',
+  dependsOn: 'vision_match.enabled',
+  alsoDependsOn: 'vision_match.face_detection',
+);
+
+/// Confirm voices with faces: a voice under the recognition threshold is
+/// taken for the person Face Recognition sees at the kiosk, when they are
+/// also the closest voiceprint. Off by default: a guest talking while
+/// someone enrolled stands at the kiosk can then be taken for them now and
+/// then.
+const visionMatchFaceConfirmsVoice = SettingDef<bool>(
+  key: 'vision_match.face_confirms_voice',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Confirm voices with faces',
+  description:
+      "Accept a close voice match when the same person's face is recognized "
+      'at the kiosk. Only the person with the closest voiceprint can be '
+      'matched this way.',
+  category: 'Ground Control',
+  subpage: 'Vision Match',
+  section: 'Face Recognition',
+  dependsOn: 'vision_match.face_recognition',
+  alsoDependsOn: 'voice_match.enabled',
+);
+
+/// Vision Match > Recognition cards: a card with the person's picture and
+/// name when someone arrives at the kiosk (RecognitionCards). Shown again
+/// for the same person after [recognitionArrivalAway] away.
+const visionMatchShowArrivals = SettingDef<bool>(
+  key: 'vision_match.show_arrivals',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Show arrivals',
+  description:
+      "Show a card with the person's picture and name when someone is "
+      'recognized at the kiosk. It shows again for the same person after they '
+      'have been away for a minute.',
+  category: 'Ground Control',
+  subpage: 'Vision Match',
+  section: 'Recognition cards',
+  dependsOn: 'vision_match.face_recognition',
+);
+
+/// A small card each time a recognized face lets something through: the
+/// kiosk PIN skipped, Lockdown Mode turned off, a voice confirmed.
+const visionMatchShowActions = SettingDef<bool>(
+  key: 'vision_match.show_actions',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Show face actions',
+  description:
+      'Show a small card each time something on the kiosk changes because a '
+      'face was recognized.',
+  category: 'Ground Control',
+  subpage: 'Vision Match',
+  section: 'Recognition cards',
+  dependsOn: 'vision_match.face_recognition',
+);
+
+/// The corner both cards show in. While the camera preview shows, they show
+/// beside it in the preview's corner instead.
+const visionMatchCardPosition = SettingDef<String>(
+  key: 'vision_match.card_position',
+  type: SettingType.select,
+  defaultValue: 'bottom_left',
+  title: 'Card position',
+  description:
+      'The corner of the screen where both cards show. While the camera '
+      'preview shows, they show next to it.',
+  category: 'Ground Control',
+  subpage: 'Vision Match',
+  section: 'Recognition cards',
+  options: cornerOptions,
+  optionLabels: cornerLabels,
+  dependsOn: 'vision_match.face_recognition',
+);
+
+/// How long someone has to be out of view before their arrival card shows
+/// again.
+const recognitionArrivalAway = Duration(minutes: 1);
+
+/// Vision Match > Used in other settings: rows to the settings outside
+/// Ground Control that react to Face Recognition, with their value.
+const visionMatchLinkFaceWho = SettingDef<String>(
+  key: 'vision_match.link_face_who',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Detect faces',
+  description: 'Screensaver > Face Detection > Ground Control Vision Match',
+  category: 'Ground Control',
+  subpage: 'Vision Match',
+  section: 'Used in other settings',
+  dependsOn: 'vision_match.face_recognition',
+  linksTo: 'screensaver.face_who',
+);
+
+const visionMatchLinkScreensaverLock = SettingDef<String>(
+  key: 'vision_match.link_screensaver_lock',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Only chosen people dismiss it',
+  description: 'Screensaver > Face Detection > Ground Control Vision Match',
+  category: 'Ground Control',
+  subpage: 'Vision Match',
+  section: 'Used in other settings',
+  dependsOn: 'vision_match.face_recognition',
+  linksTo: 'screensaver.face_lock',
+);
+
+const visionMatchLinkKioskPin = SettingDef<String>(
+  key: 'vision_match.link_kiosk_pin',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Skip the PIN for',
+  description: 'Kiosk Mode > Ground Control Vision Match',
+  category: 'Ground Control',
+  subpage: 'Vision Match',
+  section: 'Used in other settings',
+  dependsOn: 'vision_match.face_recognition',
+  linksTo: 'kiosk.face_skip_pin',
+);
+
+const visionMatchLinkLockdownDisable = SettingDef<String>(
+  key: 'vision_match.link_lockdown_disable',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Disable Lockdown Mode for',
+  description: 'Lockdown Mode > Ground Control Vision Match',
+  category: 'Ground Control',
+  subpage: 'Vision Match',
+  section: 'Used in other settings',
+  dependsOn: 'vision_match.face_recognition',
+  linksTo: 'lockdown.face_disable',
+);
+
+const visionMatchLinkLockdownRelock = SettingDef<String>(
+  key: 'vision_match.link_lockdown_relock',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Turn Lockdown Mode back on',
+  description: 'Lockdown Mode > Ground Control Vision Match',
+  category: 'Ground Control',
+  subpage: 'Vision Match',
+  section: 'Used in other settings',
+  dependsOn: 'vision_match.face_recognition',
+  linksTo: 'lockdown.face_relock',
+);
+
+const visionMatchLinkGestureWho = SettingDef<String>(
+  key: 'vision_match.link_gesture_who',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Finger gestures for',
+  description: 'Gestures > Ground Control Vision Match',
+  category: 'Ground Control',
+  subpage: 'Vision Match',
+  section: 'Used in other settings',
+  dependsOn: 'vision_match.face_recognition',
+  linksTo: 'gestures.face_who',
+);
+
+const visionMatchLinkGlanceWho = SettingDef<String>(
+  key: 'vision_match.link_glance_who',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Detect faces',
+  description: 'Screensaver > At a Glance > Ground Control Vision Match',
+  category: 'Ground Control',
+  subpage: 'Vision Match',
+  section: 'Used in other settings',
+  dependsOn: 'vision_match.face_recognition',
+  linksTo: 'screensaver.glance_face_who',
+);
+
+const visionMatchLinkCalendarFocus = SettingDef<String>(
+  key: 'vision_match.link_calendar_focus',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Focus on who is at the kiosk',
+  description: 'Calendar > Ground Control Vision Match',
+  category: 'Ground Control',
+  subpage: 'Vision Match',
+  section: 'Used in other settings',
+  dependsOn: 'vision_match.face_recognition',
+  linksTo: 'calendar.face_focus',
+);
+
+/// The People setting each Chosen people option lists, for the values on
+/// Vision Match > Used in other settings.
+const groundControlPeopleOf = {
+  'screensaver.face_who': screensaverFacePeople,
+  'kiosk.face_skip_pin': kioskFacePeople,
+  'lockdown.face_disable': lockdownFacePeople,
+  'gestures.face_who': gesturesFacePeople,
+  'screensaver.glance_face_who': screensaverGlanceFacePeople,
+};
+
+/// Show fingers gestures, on Ground Control.
+const visionMatchHandGestures = SettingDef<bool>(
+  key: 'vision_match.hand_gestures',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Enable Hand Gestures',
+  description:
+      'Run palm and fingers gestures detection on Ground Control. Disable to '
+      'run on-device.',
+  category: 'Ground Control',
+  subpage: 'Vision Match',
+  section: 'Hand Gestures',
+  dependsOn: 'vision_match.enabled',
+);
+
+// Voice Match, with Ground Control: Recognition (who is talking), Trimming
+// (other voices cut out between the user's words, and the command ends when
+// they stop) and Isolation (other voices removed under their words too).
+
+const voiceMatchEnabled = SettingDef<bool>(
+  key: 'voice_match.enabled',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Enable Voice Match',
+  description:
+      'Who is talking, and only their voice in the command. Needs Ground '
+      'Control.',
+  category: 'Ground Control',
+  subpage: 'Voice Match',
+  dependsOn: 'voice.enabled',
+  alsoDependsOn: 'ground_control.enabled',
+);
+
+/// Who this kiosk answers: anyone, or only the people chosen in
+/// [voiceMatchPeople].
+const voiceMatchPolicy = SettingDef<String>(
+  key: 'voice_match.policy',
+  type: SettingType.select,
+  defaultValue: 'anyone',
+  title: 'Answer',
+  description: 'Chosen people ignores the TV, guests and everyone else.',
+  category: 'Ground Control',
+  subpage: 'Voice Match',
+  section: 'Recognition',
+  options: ['anyone', 'people'],
+  optionLabels: {'anyone': 'Anyone', 'people': 'Chosen people'},
+  dependsOn: 'voice_match.enabled',
+);
+
+/// The people this kiosk answers with [voiceMatchPolicy] on Chosen people,
+/// as a JSON list of `{id, name}`: the name keeps a pick readable while
+/// Ground Control is away. Nobody chosen answers anyone enrolled.
+const voiceMatchPeople = SettingDef<String>(
+  key: 'voice_match.people',
+  type: SettingType.string,
+  defaultValue: '[]',
+  title: 'People',
+  description:
+      'Who this kiosk answers. With nobody chosen, it answers anyone '
+      'enrolled.',
+  category: 'Ground Control',
+  subpage: 'Voice Match',
+  section: 'Recognition',
+  dependsOn: 'voice_match.policy',
+  dependsOnValue: 'people',
+  normalizer: normalizeVoiceMatchPeople,
+);
+
+/// One person picked in [voiceMatchPeople].
+typedef VoiceMatchPick = ({String id, String name});
+
+/// [voiceMatchPeople] read back, in order, each person once. Empty for a
+/// value that does not parse.
+List<VoiceMatchPick> decodeVoiceMatchPeople(String value) {
+  try {
+    final decoded = jsonDecode(value);
+    if (decoded is! List) return const [];
+    final seen = <String>{};
+    return [
+      for (final p in decoded)
+        if (p is Map && p['id'] is String && (p['id'] as String).isNotEmpty)
+          if (seen.add(p['id'] as String))
+            (
+              id: p['id'] as String,
+              name: p['name'] is String ? p['name'] as String : '',
+            ),
+    ];
+  } catch (_) {
+    return const [];
+  }
+}
+
+String encodeVoiceMatchPeople(List<VoiceMatchPick> people) => jsonEncode([
+  for (final p in people) {'id': p.id, 'name': p.name},
+]);
+
+/// Stores [voiceMatchPeople] as a clean list, so a hand-written API value
+/// that is not one reads as nobody chosen.
+Object normalizeVoiceMatchPeople(Object value) => encodeVoiceMatchPeople(
+  decodeVoiceMatchPeople(value is String ? value : ''),
+);
+
+const voiceMatchRejected = SettingDef<String>(
+  key: 'voice_match.rejected',
+  type: SettingType.select,
+  defaultValue: 'quiet',
+  title: 'Voice not chosen',
+  description: 'What happens when someone else says the wake word.',
+  category: 'Ground Control',
+  subpage: 'Voice Match',
+  section: 'Recognition',
+  options: ['quiet', 'chime'],
+  optionLabels: {'quiet': 'Stay quiet', 'chime': 'Play the error chime'},
+  dependsOn: 'voice_match.policy',
+  dependsOnValue: 'people',
+);
+
+/// A Speaker text sensor on this kiosk's ESPHome device, for automations
+/// and LLM agents (they read it with GetLiveContext on each turn).
+const voiceMatchSpeakerSensor = SettingDef<bool>(
+  key: 'voice_match.speaker_sensor',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Speaker sensor',
+  description:
+      'Adds a Speaker sensor to this kiosk in Home Assistant, for automations '
+      'and agent instructions.',
+  category: 'Ground Control',
+  subpage: 'Voice Match',
+  section: 'Recognition',
+  dependsOn: 'voice_match.enabled',
+);
+
+const voiceMatchShowSpeaker = SettingDef<bool>(
+  key: 'voice_match.show_speaker',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Show who is talking',
+  description:
+      "The speaker's name before the command on the voice overlay, in their "
+      'color. On a device with a light ring, the listening arc takes the '
+      'color.',
+  category: 'Ground Control',
+  subpage: 'Voice Match',
+  section: 'Recognition',
+  dependsOn: 'voice_match.enabled',
+);
+
+const voiceMatchAllowEnroll = SettingDef<bool>(
+  key: 'voice_match.allow_enroll',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Allow enrollment here',
+  description:
+      "Lets the Ground Control app record a person's voice with this kiosk's "
+      'microphone. The kiosk shows the text to read, or the light ring '
+      'shows the progress.',
+  category: 'Ground Control',
+  subpage: 'Voice Match',
+  section: 'Recognition',
+  dependsOn: 'voice_match.enabled',
+);
+
+/// Trimming: in follow mode Ground Control sends back only the user's
+/// speech. The key predates the name.
+const voiceMatchEndOnOtherVoice = SettingDef<bool>(
+  key: 'voice_match.end_on_other_voice',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Enable Trimming',
+  description:
+      'Other voices, like a TV or other people, are cut out between the '
+      'words of the person who said the wake word, and the command ends '
+      'when they stop.',
+  category: 'Ground Control',
+  subpage: 'Voice Match',
+  section: 'Trimming',
+  dependsOn: 'voice_match.enabled',
+);
+
+/// The Wake Word Aligner: with Talk right after the wake word on, Ground
+/// Control leaves the end of the wake word out of the command, when the
+/// Wake Word Aligner is on in its own settings too. Sent with each Trimming
+/// session as `wake_word_aligner`.
+const voiceMatchWakeWordAligner = SettingDef<bool>(
+  key: 'voice_match.wake_word_aligner',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Enable Wake Word Aligner',
+  description:
+      'The end of the wake word, like the "xa" of "Alexa", is left out of '
+      'the command. Needs the Wake Word Aligner on in Ground Control.',
+  category: 'Ground Control',
+  subpage: 'Voice Match',
+  section: 'Wake Word Aligner',
+  dependsOn: 'voice_match.end_on_other_voice',
+  alsoDependsOn: 'voice.seamless_wake',
+);
+
+/// Isolation: Ground Control also removes other voices under the user's
+/// words, when Isolation is on in its own settings too. Sent with each
+/// Trimming session as `isolation`.
+const voiceMatchIsolation = SettingDef<bool>(
+  key: 'voice_match.isolation',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Enable Isolation',
+  description:
+      'Other voices talking over the words of the person who said the wake '
+      'word are removed too. The command waits for it once they stop. Needs '
+      'Isolation on in Ground Control.',
+  category: 'Ground Control',
+  subpage: 'Voice Match',
+  section: 'Isolation',
+  dependsOn: 'voice_match.end_on_other_voice',
 );
 
 /// The mirrored selects by the key the kiosk's device gives each one.
@@ -8517,6 +9665,104 @@ const voiceAnnouncementLinger = SettingDef<num>(
   dependsOn: 'voice.enabled',
 );
 
+/// Companion screen mode: this kiosk stops being a voice satellite and
+/// shows the voice sessions of the kiosk that invited it instead. No
+/// microphone, no wake word and no Assist satellite in Home Assistant.
+///
+/// Nothing declares a dependency on it: the rows it hides are hidden by
+/// hand on both settings UIs, so flipping it never re-renders the page.
+const voiceCompanionMode = SettingDef<bool>(
+  key: 'voice.companion_mode',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Enable companion screen mode',
+  description:
+      'Display Voice Satellite sessions of another kiosk on this screen '
+      'instead of running Voice Satellite here.',
+  category: 'Voice Satellite',
+  subpage: 'Companion screens',
+  dependsOn: 'voice.enabled',
+  perDevice: true,
+);
+
+/// The Voice Satellite settings a companion screen hides: the kiosk whose
+/// session it is decides them. Everything else a companion screen hides is
+/// a whole page or a row of the Voice Satellite page, by hand on both UIs.
+const companionHiddenSettings = {
+  'voice.answer_linger',
+  'voice.results_linger',
+  'voice.announcement_linger',
+};
+
+/// Every companion screen setting. All of it belongs to the device: Fleet
+/// never syncs it and a clone of the kiosk does not take it along.
+const companionSettings = {
+  'voice.companion_mode',
+  'voice.companion_of',
+  'voice.companion_invite',
+  'voice.companion_screens',
+};
+
+/// The kiosk this companion screen shows, JSON `{id, name, address, port,
+/// tls, nonce, at}`; empty for none. The nonce of the accepted invitation
+/// is what the stream presents to it.
+const voiceCompanionOf = SettingDef<String>(
+  key: 'voice.companion_of',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Companion of',
+  description: 'Internal: the kiosk this companion screen shows.',
+  category: 'Voice Satellite',
+  hidden: true,
+  perDevice: true,
+  secret: true,
+);
+
+/// The invitation waiting on this companion screen, JSON `{nonce, from:
+/// {id, name, address, port, tls}, at, status}`: pending until answered,
+/// then accepted or declined until the inviting kiosk has read the answer.
+const voiceCompanionInvite = SettingDef<String>(
+  key: 'voice.companion_invite',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Companion screen invitation',
+  description: 'Internal: the invitation waiting for an answer.',
+  category: 'Voice Satellite',
+  hidden: true,
+  perDevice: true,
+  secret: true,
+);
+
+/// The companion screens of this kiosk, JSON list of `{id, name, address,
+/// port, tls, nonce, status, addedAt}` with status `pending`, `accepted`,
+/// `declined` or `left`.
+const voiceCompanionScreens = SettingDef<String>(
+  key: 'voice.companion_screens',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Companion screens',
+  description: 'Internal: the kiosks that show this one\'s voice sessions.',
+  category: 'Voice Satellite',
+  hidden: true,
+  perDevice: true,
+  secret: true,
+);
+
+/// The master switch for timers on this kiosk. Off, the ESPHome voice
+/// assistant stops offering timers, so Home Assistant's timer intents and
+/// its LLM timer tools leave this kiosk to your own setup (issue #1508).
+/// The Timers view, the pills, shared timers and the timer entities and
+/// actions go with it. Home Assistant reads the feature at connect, so a
+/// flip restarts the ESPHome server.
+const timersEnabled = SettingDef<bool>(
+  key: 'timers.enabled',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Enable timers',
+  description: 'Set timers on this kiosk by voice and by hand.',
+  category: 'Timers',
+);
+
 const voiceTimerPills = SettingDef<bool>(
   key: 'voice.timer_pills',
   type: SettingType.boolean,
@@ -8526,6 +9772,7 @@ const voiceTimerPills = SettingDef<bool>(
       'Timers float over the screen instead of opening the full screen view.',
   category: 'Timers',
   section: 'Pills',
+  dependsOn: 'timers.enabled',
 );
 
 const voiceTimerNameInPill = SettingDef<bool>(
@@ -8578,6 +9825,53 @@ const voiceMuteTimers = SettingDef<bool>(
   category: 'Timers',
   section: 'When a timer ends',
   dependsOn: 'voice.enabled',
+  alsoDependsOn: 'timers.enabled',
+);
+
+/// The choices of Silence after and Dismiss after, in seconds. 0 never
+/// does it.
+const _timerAlertLimits = ['0', '30', '60', '120', '300', '600', '900', '1800'];
+const _timerAlertLimitLabels = {
+  '0': 'Never',
+  '30': '30 seconds',
+  '60': '1 minute',
+  '120': '2 minutes',
+  '300': '5 minutes',
+  '600': '10 minutes',
+  '900': '15 minutes',
+  '1800': '30 minutes',
+};
+
+/// How long a finished timer rings before the sound stops. The alert stays
+/// on screen until it is dismissed. It counts from the last timer that
+/// finished, and covers the timers other kiosks share too.
+const timersSilenceAfter = SettingDef<String>(
+  key: 'timers.silence_after',
+  type: SettingType.select,
+  defaultValue: '0',
+  title: 'Silence after',
+  description: 'The finished timer stays on screen until it is dismissed.',
+  category: 'Timers',
+  section: 'When a timer ends',
+  dependsOn: 'timers.enabled',
+  options: _timerAlertLimits,
+  optionLabels: _timerAlertLimitLabels,
+);
+
+/// How long this kiosk's own finished timers stay before they are
+/// dismissed as a tap on Dismiss does. A timer another kiosk shares
+/// follows the setting of the kiosk it came from.
+const timersDismissAfter = SettingDef<String>(
+  key: 'timers.dismiss_after',
+  type: SettingType.select,
+  defaultValue: '0',
+  title: 'Dismiss after',
+  description: 'Clears a finished timer as if Dismiss was tapped.',
+  category: 'Timers',
+  section: 'When a timer ends',
+  dependsOn: 'timers.enabled',
+  options: _timerAlertLimits,
+  optionLabels: _timerAlertLimitLabels,
 );
 
 const voiceTimerNameOnAlert = SettingDef<bool>(
@@ -8600,6 +9894,7 @@ const voiceTimerSpeak = SettingDef<bool>(
   category: 'Timers',
   section: 'When a timer ends',
   dependsOn: 'voice.enabled',
+  alsoDependsOn: 'timers.enabled',
 );
 
 const voiceTimerPhrase = SettingDef<String>(
@@ -8674,6 +9969,26 @@ const timersPauseScreensaver = SettingDef<bool>(
   dependsOnValue: false,
 );
 
+/// The size of the names, buttons and other timers in the full screen
+/// Timers view (issue #1544). The time of the first timer takes the room
+/// they leave. On a small screen the view grows them only as far as the
+/// room allows, so the time stays large and nothing overlaps. Unlike the
+/// rows above, it applies with the pills on too: the view still opens
+/// from the menu, a gesture or Compass.
+const timersViewScale = SettingDef<num>(
+  key: 'timers.view_scale',
+  type: SettingType.number,
+  defaultValue: 100,
+  title: 'Timers view scale',
+  description: 'The size of the timer names and buttons in the Timers view.',
+  category: 'Timers',
+  min: 75,
+  max: 200,
+  step: 5,
+  unit: '%',
+  dependsOn: 'timers.enabled',
+);
+
 /// The kiosk menu's Timers row: a link to Drawer menu items, which decides
 /// every row, as on the Alarms page.
 const timersMenu = SettingDef<bool>(
@@ -8683,6 +9998,7 @@ const timersMenu = SettingDef<bool>(
   title: 'Show in the kiosk menu',
   description: 'Choose the items the drawer menu shows and their order.',
   category: 'Timers',
+  dependsOn: 'timers.enabled',
   linksTo: 'ui.drawer_items',
 );
 
@@ -8739,6 +10055,7 @@ const voiceTimersShare = SettingDef<bool>(
   category: 'Timers',
   section: 'Shared timers',
   dependsOn: 'voice.enabled',
+  alsoDependsOn: 'timers.enabled',
 );
 
 /// The kiosks this one shares its timers with: a JSON list of
@@ -8764,6 +10081,7 @@ const voiceTimersReceive = SettingDef<bool>(
   description: 'Timers shared by other kiosks show and ring here.',
   category: 'Timers',
   section: 'Shared timers',
+  dependsOn: 'timers.enabled',
 );
 
 const voiceWakeSound = SettingDef<bool>(
@@ -8822,6 +10140,7 @@ const voiceChimeTimer = SettingDef<String>(
   description: 'Repeats when a timer finishes until you dismiss it.',
   category: 'Timers',
   section: 'When a timer ends',
+  dependsOn: 'timers.enabled',
   perDevice: true,
   validator: validateNotificationSound,
 );
@@ -8903,6 +10222,7 @@ const voiceChimeTimerVolume = SettingDef<num>(
   description: 'A share of the assistant volume.',
   category: 'Timers',
   section: 'When a timer ends',
+  dependsOn: 'timers.enabled',
 );
 
 const voiceChimeAnnounceVolume = SettingDef<num>(
@@ -9499,6 +10819,8 @@ const haReturnHomeSeconds = SettingDef<num>(
 /// every surface stays in step and the state survives a restart. While on,
 /// the screensaver will not start, dashboard view rotation freezes in
 /// place, the return-home timer stands down and the display stays awake.
+/// Per device (issue #1505): it is this kiosk's live state, and a fleet
+/// sync would turn a follower's hold off again within minutes.
 const haHoldMode = SettingDef<bool>(
   key: 'ha.hold_mode',
   type: SettingType.boolean,
@@ -9510,6 +10832,7 @@ const haHoldMode = SettingDef<bool>(
   category: 'Home Assistant',
   section: 'Hold mode',
   subpage: 'Hold mode',
+  perDevice: true,
 );
 
 /// The forgotten-hold guard: a kiosk left on hold overnight never sleeps
@@ -9588,6 +10911,20 @@ const cameraPreferHls = SettingDef<bool>(
   description:
       'Stream Home Assistant cameras over HLS first. For devices that '
       'cannot play WebRTC; adds a few seconds of delay.',
+  category: 'Cameras',
+);
+
+// A live stream can take seconds to show its first frame, longer over
+// Wi-Fi (issue #1663). A still picture from each camera's snapshot source
+// fills the tile until then, and again while a dropped stream reconnects.
+// On by default: the tile is otherwise black, and each camera can turn its
+// own snapshot off.
+const cameraSnapshotWhileConnecting = SettingDef<bool>(
+  key: 'camera.snapshot_while_connecting',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Show a snapshot while connecting',
+  description: 'Show a still picture until the live stream starts.',
   category: 'Cameras',
 );
 
@@ -10382,9 +11719,11 @@ const sendspinPlayerShortcut = SettingDef<bool>(
 );
 
 // ── Now Playing (Sendspin section) ─────────────────────────────────────
-// The full-screen music display that stands in for the screensaver. Its
-// own page: the rows decide what the screen does while music plays, not
-// how the player plays it.
+// The full-screen music display. It opens from Compass, the drawer, the
+// floating player and the commands with the Sendspin player on, and
+// sendspin.fullscreen also lets it stand in for the screensaver. Its own
+// page: the rows decide what the screen does while music plays, not how
+// the player plays it.
 
 const sendspinFullscreen = SettingDef<bool>(
   key: 'sendspin.fullscreen',
@@ -10413,7 +11752,7 @@ const sendspinFullscreenSplit = SettingDef<bool>(
   category: 'Sendspin',
   subpage: 'Now Playing',
   section: 'Screensaver',
-  dependsOn: 'sendspin.fullscreen',
+  dependsOn: 'sendspin.player_active',
 );
 
 const sendspinFullscreenPhotoFill = SettingDef<String>(
@@ -10448,6 +11787,40 @@ const sendspinFullscreenOverrideBrightness = SettingDef<bool>(
   dependsOn: 'sendspin.fullscreen_split',
 );
 
+/// The cover out of the shared player (issue #1662): a narrow pane beside
+/// the screensaver has more use for the track details than a small cover.
+/// The blurred backdrop stays.
+const sendspinFullscreenSplitHideArt = SettingDef<bool>(
+  key: 'sendspin.fullscreen_split_hide_art',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Hide album art',
+  description:
+      'Show only the track details and controls while Now Playing is '
+      'shown alongside a screensaver.',
+  category: 'Sendspin',
+  subpage: 'Now Playing',
+  section: 'Screensaver',
+  dependsOn: 'sendspin.fullscreen_split',
+);
+
+/// The lyrics out of the shared player (issue #1662): the pane is too
+/// narrow to sing along with, so its button and the lyrics go. The full
+/// screen player keeps both.
+const sendspinFullscreenSplitHideLyrics = SettingDef<bool>(
+  key: 'sendspin.fullscreen_split_hide_lyrics',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Hide lyrics',
+  description:
+      'Remove the lyrics button and lyrics while Now Playing is shown '
+      'alongside a screensaver.',
+  category: 'Sendspin',
+  subpage: 'Now Playing',
+  section: 'Screensaver',
+  dependsOn: 'sendspin.fullscreen_split',
+);
+
 /// The transport on the full-screen view: the same previous, play/pause
 /// and next buttons the large floating card carries, plus a progress bar
 /// that seeks where the server allows it. With controls on screen a tap
@@ -10466,7 +11839,7 @@ const sendspinFullscreenControls = SettingDef<bool>(
   category: 'Sendspin',
   subpage: 'Now Playing',
   section: 'User Interface',
-  dependsOn: 'sendspin.fullscreen',
+  dependsOn: 'sendspin.player_active',
 );
 
 const sendspinFullscreenTextScale = SettingDef<num>(
@@ -10485,7 +11858,7 @@ const sendspinFullscreenTextScale = SettingDef<num>(
   max: 200,
   step: 5,
   unit: '%',
-  dependsOn: 'sendspin.fullscreen',
+  dependsOn: 'sendspin.player_active',
 );
 
 const sendspinFullscreenButtonScale = SettingDef<num>(
@@ -10535,7 +11908,7 @@ const sendspinFullscreenLayout = SettingDef<String>(
     'horizontal': 'Horizontal',
     'art_only': 'Album art only',
   },
-  dependsOn: 'sendspin.fullscreen',
+  dependsOn: 'sendspin.player_active',
 );
 
 /// The Horizontal mode switch [sendspinFullscreenLayout] replaced, as
@@ -10609,7 +11982,7 @@ const sendspinFullscreenMotion = SettingDef<bool>(
   category: 'Sendspin',
   subpage: 'Now Playing',
   section: 'User Interface',
-  dependsOn: 'sendspin.fullscreen',
+  dependsOn: 'sendspin.player_active',
 );
 
 /// Where the dashboard lands once Now Playing goes away (issue #899).
@@ -10633,7 +12006,7 @@ const sendspinFullscreenReturn = SettingDef<String>(
     'last': 'Last view',
     'custom': 'Chosen view',
   },
-  dependsOn: 'sendspin.fullscreen',
+  dependsOn: 'sendspin.player_active',
 );
 
 /// The view Chosen view goes to, picked from the instance's dashboards in
@@ -10662,7 +12035,7 @@ const sendspinFullscreenShortcut = SettingDef<bool>(
   category: 'Sendspin',
   subpage: 'Now Playing',
   section: 'User Interface',
-  dependsOn: 'sendspin.fullscreen',
+  dependsOn: 'sendspin.player_active',
   linksTo: 'ui.drawer_items',
 );
 
@@ -10678,7 +12051,7 @@ const sendspinSpeakerPill = SettingDef<bool>(
   category: 'Sendspin',
   subpage: 'Now Playing',
   section: 'User Interface',
-  dependsOn: 'sendspin.fullscreen',
+  dependsOn: 'sendspin.player_active',
 );
 
 /// The speakers the pill's group menu offers (issue #974), a JSON list of
@@ -10722,7 +12095,7 @@ const sendspinAudioQuality = SettingDef<bool>(
   category: 'Sendspin',
   subpage: 'Now Playing',
   section: 'User Interface',
-  dependsOn: 'sendspin.fullscreen',
+  dependsOn: 'sendspin.player_active',
 );
 
 /// Stores [sendspinSpeakerPillPlayers] as a clean list: strings only, each
@@ -10758,7 +12131,7 @@ const sendspinQueueArt = SettingDef<bool>(
   category: 'Sendspin',
   subpage: 'Now Playing',
   section: 'User Interface',
-  dependsOn: 'sendspin.fullscreen',
+  dependsOn: 'sendspin.player_active',
 );
 
 const sendspinLyrics = SettingDef<bool>(
@@ -12315,6 +13688,26 @@ const intercomHangupKeyRinging = SettingDef<String>(
   perDevice: true,
 );
 
+/// Buttons this kiosk puts on the screen of the kiosk it calls (issue
+/// #1504), such as Open gate on a kiosk by the gate. A JSON list of
+/// `{label, icon, action}`, the action a gesture action object. A tap on
+/// the other kiosk comes back here and runs the action on this kiosk. Kept
+/// on the kiosk it belongs to: an Open gate pushed to every kiosk in a
+/// fleet would show on every call.
+const intercomCallButtons = SettingDef<String>(
+  key: 'intercom.call_buttons',
+  type: SettingType.string,
+  defaultValue: '[]',
+  title: 'Call buttons',
+  description:
+      'Buttons on the screen of the kiosk you call. A tap runs the action '
+      'on this kiosk.',
+  category: 'Intercom',
+  section: 'Call buttons',
+  dependsOn: 'intercom.enabled',
+  perDevice: true,
+);
+
 /// Android KeyEvent codes for [intercomHangupKey]'s options.
 const intercomHangupKeyCodes = {
   'volume_up': 24,
@@ -12488,24 +13881,26 @@ String? _validateMusicPick(Object? value) {
   }
 }
 
-const alarmsSnoozeMinutes = SettingDef<String>(
+const alarmsSnoozeMinutes = SettingDef<num>(
   key: 'alarms.snooze_minutes',
-  type: SettingType.select,
-  defaultValue: '10',
+  type: SettingType.number,
+  defaultValue: 10,
   title: 'Snooze length',
   description: 'How long Snooze holds an alarm off.',
   category: 'Alarms',
   section: 'Defaults',
-  options: ['5', '10', '15', '20', '25', '30'],
-  optionLabels: {
-    '5': '5 minutes',
-    '10': '10 minutes',
-    '15': '15 minutes',
-    '20': '20 minutes',
-    '25': '25 minutes',
-    '30': '30 minutes',
-  },
+  min: 1,
+  max: 60,
+  step: 1,
+  unit: 'min',
 );
+
+/// The minutes in a snooze length stored before the slider, when it was
+/// a pick like '10' (issue #1585). Null for anything that is not 1 to 60.
+int? snoozeMinutesFrom(String pick) {
+  final minutes = int.tryParse(pick.trim());
+  return minutes != null && minutes >= 1 && minutes <= 60 ? minutes : null;
+}
 
 const alarmsSilenceAfterMinutes = SettingDef<String>(
   key: 'alarms.silence_after_minutes',
@@ -12540,6 +13935,29 @@ const alarmsSunriseMinutes = SettingDef<String>(
     '20': '20 minutes',
     '25': '25 minutes',
     '30': '30 minutes',
+  },
+);
+
+/// How long before an alarm the Clock and Weather Mood screensavers show a
+/// Skip button for its next ring (issue #1479). 0 is Off.
+const alarmsSkipMinutes = SettingDef<String>(
+  key: 'alarms.skip_minutes',
+  type: SettingType.select,
+  defaultValue: '10',
+  title: 'Skip button',
+  description:
+      'How long before an alarm the Clock and Weather Mood screensavers '
+      'show a button to skip it.',
+  category: 'Alarms',
+  section: 'Defaults',
+  options: ['0', '5', '10', '15', '30', '60'],
+  optionLabels: {
+    '0': 'Off',
+    '5': '5 minutes',
+    '10': '10 minutes',
+    '15': '15 minutes',
+    '30': '30 minutes',
+    '60': '60 minutes',
   },
 );
 
@@ -12739,6 +14157,26 @@ const calendarAllowDelete = SettingDef<bool>(
   section: 'Editing',
 );
 
+/// Calendar > Ground Control Vision Match: the calendars of the people
+/// Face Recognition names at the kiosk stand out. Their chips get a ring,
+/// their lanes come first in Day, Up next is the person at the kiosk's and
+/// New event starts on their calendar. Nothing is hidden or saved.
+const calendarFaceFocus = SettingDef<bool>(
+  key: 'calendar.face_focus',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Focus on who is at the kiosk',
+  description:
+      'Rings the chip of the person at the kiosk, puts their lane first in '
+      'Day and picks their calendar for new events.',
+  category: 'Calendar',
+  section: 'Ground Control Vision Match',
+  // The gate lives on Ground Control's Vision Match page, so it is the
+  // second gate, as for Finger gestures for.
+  alsoDependsOn: 'vision_match.face_recognition',
+  groundControl: 'vision',
+);
+
 /// Where the kiosk menu's Calendar row had its own switch. A link to
 /// Drawer menu items now (issue #1194), which decides every row.
 const calendarMenu = SettingDef<bool>(
@@ -12798,6 +14236,9 @@ String? validateCalendarList(Object? value) {
 /// a page of its own.
 const fleetSyncCategories = <(String, String, String)>[
   ('Navigation', 'Navigation', ''),
+  // Enable Ground Control, its address and its feature pages, Voice Match
+  // and Vision Match.
+  ('Ground Control', 'Ground Control', ''),
   // ha.satellite_entity stays per kiosk; its row (Assigned satellite) is
   // on the Voice Satellite page, so the note goes there.
   ('Home Assistant', 'Home Assistant', ''),
@@ -12851,6 +14292,7 @@ const fleetCredentials = <(String, String)>[
   ('voice.realtime_openai_api_key', 'OpenAI API key'),
   ('voice.realtime_xai_api_key', 'xAI API key'),
   ('voice.realtime_gemini_api_key', 'Gemini API key'),
+  ('voice.realtime_vercel_api_key', 'Vercel AI Gateway API key'),
   ('voice.realtime_mcp_token', 'MCP server token'),
   (fleetPluginSecrets, 'Plugin secrets'),
 ];
@@ -12867,6 +14309,7 @@ const fleetCredentialKeys = {
   'voice.realtime_openai_api_key',
   'voice.realtime_xai_api_key',
   'voice.realtime_gemini_api_key',
+  'voice.realtime_vercel_api_key',
   'voice.realtime_mcp_token',
   fleetPluginSecrets,
 };
@@ -13374,6 +14817,7 @@ const fleetFollowsKey = {
 
 /// What a new follower gets unless the leader says otherwise.
 const fleetDefaultCategories = {
+  'Ground Control',
   'Home Assistant',
   'Voice Satellite',
   'Browser',
@@ -13626,6 +15070,19 @@ String effectiveHostname(String typed, String deviceName) {
   final chosen = esphomeNodeSlug(typed);
   if (chosen.isNotEmpty) return chosen;
   return esphomeNodeFromDeviceName(deviceName);
+}
+
+/// The name this kiosk goes by in Ground Control: the hostname above,
+/// else `kiosk-satellite-` and the end of the fleet id (the Android ID),
+/// the name the Bluetooth proxy takes without one. So a kiosk with no
+/// device name and no mDNS name still connects (Ground Control #15).
+/// Empty only while the fleet id is not written yet.
+String groundControlDeviceId(String typed, String deviceName, String fleetId) {
+  final named = effectiveHostname(typed, deviceName);
+  if (named.isNotEmpty) return named;
+  final id = esphomeNodeSlug(fleetId).replaceAll('-', '');
+  if (id.isEmpty) return '';
+  return 'kiosk-satellite-${id.length > 6 ? id.substring(id.length - 6) : id}';
 }
 
 const uiLanguage = SettingDef<String>(
@@ -14004,8 +15461,71 @@ const ledIdleStyle = SettingDef<String>(
   description: 'How the lights show while idle.',
   category: 'LED Control',
   section: 'Idle',
-  options: ['solid', 'breathe'],
-  optionLabels: {'solid': 'Solid', 'breathe': 'Breathing'},
+  // The looks in LedScene's ledIdleLooks, in the same order.
+  options: [
+    'solid',
+    'breathe',
+    'pulse',
+    'heartbeat',
+    'wave',
+    'shimmer',
+    'sparkle',
+    'flicker',
+    'comet',
+    'marquee',
+    'sweep',
+    'fan',
+    'fill',
+    'twin_orbit',
+    'pendulum',
+    'rainbow',
+    'color_cycle',
+    'rainbow_comet',
+    'rainbow_sparkle',
+    'candlelight',
+    'campfire',
+    'lava',
+    'northern_lights',
+    'sunset',
+    'ocean',
+    'frost',
+    'forest',
+    'candy_cane',
+    'holiday',
+    'neon',
+  ],
+  optionLabels: {
+    'solid': 'Solid',
+    'breathe': 'Breathing',
+    'pulse': 'Pulse',
+    'heartbeat': 'Heartbeat',
+    'wave': 'Wave',
+    'shimmer': 'Shimmer',
+    'sparkle': 'Sparkle',
+    'flicker': 'Flicker',
+    'comet': 'Comet',
+    'marquee': 'Marquee',
+    'sweep': 'Sweep',
+    'fan': 'Fan',
+    'fill': 'Fill',
+    'twin_orbit': 'Twin orbit',
+    'pendulum': 'Pendulum',
+    'rainbow': 'Rainbow',
+    'color_cycle': 'Color cycle',
+    'rainbow_comet': 'Rainbow comet',
+    'rainbow_sparkle': 'Rainbow sparkle',
+    'candlelight': 'Candlelight',
+    'campfire': 'Campfire',
+    'lava': 'Lava',
+    'northern_lights': 'Northern lights',
+    'sunset': 'Sunset',
+    'ocean': 'Ocean',
+    'frost': 'Frost',
+    'forest': 'Forest',
+    'candy_cane': 'Candy cane',
+    'holiday': 'Holiday',
+    'neon': 'Neon',
+  },
   dependsOn: 'led.idle.enabled',
 );
 
@@ -14092,6 +15612,7 @@ const ledTimersEnabled = SettingDef<bool>(
   category: 'LED Control',
   section: 'Timers',
   dependsOn: 'led.enabled',
+  alsoDependsOn: 'timers.enabled',
 );
 
 const ledTimersBrightness = SettingDef<num>(
@@ -14369,9 +15890,12 @@ const List<SettingDef<Object>> allSettings = [
   kioskDisableContextMenus,
   kioskDisablePullRefresh,
   kioskDisableGestures,
+  kioskDisableGlanceActions,
   gestureMappings,
   clapStrictness,
   handGestureHoldSeconds,
+  gesturesFaceWho,
+  gesturesFacePeople,
   ...ledSettings,
   kioskAllowDrawer,
   kioskAllowDashboard,
@@ -14390,12 +15914,19 @@ const List<SettingDef<Object>> allSettings = [
   kioskAllowTheme,
   kioskAllowApps,
   kioskAllowedApps,
+  kioskFaceSkipPin,
+  kioskFacePeople,
   lockdownEnabled,
   lockdownMenu,
   lockdownAutoUnlockMinutes,
   lockdownBlackout,
   lockdownAllowScreensaver,
+  lockdownAllowGlance,
+  lockdownAllowVoice,
   lockdownExitGesture,
+  lockdownFaceDisable,
+  lockdownFacePeople,
+  lockdownFaceRelock,
   homeLauncherEnabled,
   homeKeepPinning,
   launcherEnabled,
@@ -14639,9 +16170,15 @@ const List<SettingDef<Object>> allSettings = [
   screensaverImmichShuffle,
   screensaverImmichTransition,
   screensaverImmichFill,
+  screensaverImmichCropFaces,
+  screensaverImmichCropVideos,
   screensaverImmichPairPortrait,
   screensaverImmichPairLandscape,
   screensaverImmichEdgeTaps,
+  screensaverImmichProgressBar,
+  screensaverImmichProgressBarPosition,
+  screensaverImmichProgressBarColor,
+  screensaverImmichProgressBarTransparency,
   screensaverImmichMetadata,
   screensaverImmichMetadataAlbum,
   screensaverImmichMetadataDate,
@@ -14687,6 +16224,11 @@ const List<SettingDef<Object>> allSettings = [
   // heading at the end of the subpage.
   screensaverGlanceEnabled,
   screensaverGlanceNowPlaying,
+  screensaverGlanceHaptics,
+  screensaverGlanceTapSound,
+  screensaverGlanceTapSoundVolume,
+  screensaverGlanceFaceWho,
+  screensaverGlanceFacePeople,
   screensaverGlanceEntities,
   screensaverGlanceScale,
   screensaverGlanceFont,
@@ -14703,6 +16245,9 @@ const List<SettingDef<Object>> allSettings = [
   screensaverDismissOnFace,
   screensaverDismissOnFaceScreenOffOnly,
   screensaverPostponeOnFace,
+  screensaverFaceWho,
+  screensaverFacePeople,
+  screensaverFaceLock,
   faceSensitivity,
   facePreview,
   facePreviewSeconds,
@@ -14717,6 +16262,7 @@ const List<SettingDef<Object>> allSettings = [
   screensaverPostponeOnPerson,
   cameraEnabled,
   cameraDevice,
+  cameraRotation,
   cameraScanScreenLight,
   cameraSnapshotResolution,
   cameraDisableDetectionSnapshots,
@@ -14747,6 +16293,7 @@ const List<SettingDef<Object>> allSettings = [
   cameraRtspDateTime,
   cameraRtspDateTimeBackground,
   cameraRtspTls,
+  cameraFlashlight,
   screensaverScheduleEnabled,
   screensaverSchedule,
   wakeWordEnabled,
@@ -14796,6 +16343,12 @@ const List<SettingDef<Object>> allSettings = [
   voiceRealtimeGeminiSearch,
   voiceRealtimeGeminiProactive,
   voiceRealtimeGeminiValidated,
+  voiceRealtimeVercelApiKey,
+  voiceRealtimeVercelModel,
+  voiceRealtimeVercelVoice,
+  voiceRealtimeVercelEndpoint,
+  voiceRealtimeVercelReasoning,
+  voiceRealtimeVercelValidated,
   voiceRealtimeInstructions,
   voiceRealtimeIdleSeconds,
   voiceRealtimeSpeed,
@@ -14805,6 +16358,36 @@ const List<SettingDef<Object>> allSettings = [
   voiceRealtimeTools,
   voiceRealtimeMcpUrl,
   voiceRealtimeMcpToken,
+  groundControlEnabled,
+  groundControlAddress,
+  voiceMatchEnabled,
+  voiceMatchPolicy,
+  voiceMatchPeople,
+  voiceMatchRejected,
+  voiceMatchSpeakerSensor,
+  voiceMatchShowSpeaker,
+  voiceMatchAllowEnroll,
+  voiceMatchEndOnOtherVoice,
+  voiceMatchWakeWordAligner,
+  voiceMatchIsolation,
+  visionMatchEnabled,
+  visionMatchFaceDetection,
+  visionMatchPresenceSensors,
+  visionMatchFaceRecognition,
+  visionMatchFaceConfirmsVoice,
+  visionMatchShowArrivals,
+  visionMatchShowActions,
+  visionMatchCardPosition,
+  visionMatchHandGestures,
+  // Used in other settings stays the last group on the page.
+  visionMatchLinkFaceWho,
+  visionMatchLinkScreensaverLock,
+  visionMatchLinkKioskPin,
+  visionMatchLinkLockdownDisable,
+  visionMatchLinkLockdownRelock,
+  visionMatchLinkGestureWho,
+  visionMatchLinkGlanceWho,
+  visionMatchLinkCalendarFocus,
   voiceWakeWordSensitivity,
   voiceWakeWordFineTune,
   voiceNoiseGate,
@@ -14828,11 +16411,17 @@ const List<SettingDef<Object>> allSettings = [
   voiceAnswerLinger,
   voiceResultsLinger,
   voiceAnnouncementLinger,
+  voiceCompanionMode,
+  voiceCompanionOf,
+  voiceCompanionInvite,
+  voiceCompanionScreens,
   // The Timers page, in its groups' order: the untitled card, Shared
   // timers, When a timer ends, Text to Speech, Pills.
+  timersEnabled,
   timersShowOnStart,
   timersShowBeforeEnd,
   timersPauseScreensaver,
+  timersViewScale,
   timersMenu,
   voiceTimersShare,
   voiceTimersShareWith,
@@ -14840,6 +16429,8 @@ const List<SettingDef<Object>> allSettings = [
   voiceChimeTimer,
   voiceChimeTimerVolume,
   voiceMuteTimers,
+  timersSilenceAfter,
+  timersDismissAfter,
   voiceTimerSpeak,
   voiceTimerPhrase,
   voiceTimerNamedPhrase,
@@ -14892,6 +16483,7 @@ const List<SettingDef<Object>> allSettings = [
   cameraAllowH265,
   cameraPreferMse,
   cameraPreferHls,
+  cameraSnapshotWhileConnecting,
   cameraSingleAudio,
   cameraPinchZoom,
   cameraAutoDismissSeconds,
@@ -14967,6 +16559,8 @@ const List<SettingDef<Object>> allSettings = [
   sendspinFullscreenSplit,
   sendspinFullscreenPhotoFill,
   sendspinFullscreenOverrideBrightness,
+  sendspinFullscreenSplitHideArt,
+  sendspinFullscreenSplitHideLyrics,
   sendspinLyricsEnabled,
   sendspinLyricsSource,
   sendspinLyricsFallback,
@@ -15076,6 +16670,7 @@ const List<SettingDef<Object>> allSettings = [
   intercomMaxCallMinutes,
   intercomHangupKey,
   intercomHangupKeyRinging,
+  intercomCallButtons,
   intercomVideo,
   intercomVideoQuality,
   intercomTls,
@@ -15091,6 +16686,7 @@ const List<SettingDef<Object>> allSettings = [
   alarmsSnoozeMinutes,
   alarmsSilenceAfterMinutes,
   alarmsSunriseMinutes,
+  alarmsSkipMinutes,
   alarmsPhrase,
   alarmsTtsEngine,
   alarmsTtsLanguage,
@@ -15103,6 +16699,7 @@ const List<SettingDef<Object>> allSettings = [
   calendarWeatherEntity,
   calendarAllowEdit,
   calendarAllowDelete,
+  calendarFaceFocus,
   calendarIdleCloseMinutes,
   calendarMenu,
 ];

@@ -9,6 +9,7 @@ import '../managers/settings/definitions.dart' as defs;
 import '../managers/voice/realtime/openai_realtime_backend.dart';
 import '../managers/voice/voice_manager.dart';
 import 'assist/assist_skins.dart';
+import 'companion_settings.dart';
 import 'kit.dart';
 import 'theme.dart';
 import 'toast.dart';
@@ -106,14 +107,19 @@ class VoiceStatusCard extends StatefulWidget {
   State<VoiceStatusCard> createState() => _VoiceStatusCardState();
 }
 
-class _VoiceStatusCardState extends State<VoiceStatusCard> {
+class _VoiceStatusCardState extends State<VoiceStatusCard>
+    with CompanionStatusReader {
   AppContainer get c => widget.container;
   StreamSubscription<Object?>? _wakeSub;
   StreamSubscription<Object?>? _statusSub;
 
   @override
+  AppContainer get companionContainer => widget.container;
+
+  @override
   void initState() {
     super.initState();
+    startCompanionStatus();
     c.voice.homeAssistant.addListener(_changed);
     _wakeSub = c.bus.on<WakeWordStateChanged>().listen((_) => _changed());
     // A turn starting or ending: the kiosk announces it for the status rows.
@@ -124,6 +130,7 @@ class _VoiceStatusCardState extends State<VoiceStatusCard> {
 
   @override
   void dispose() {
+    stopCompanionStatus();
     c.voice.homeAssistant.removeListener(_changed);
     _wakeSub?.cancel();
     _statusSub?.cancel();
@@ -153,6 +160,34 @@ class _VoiceStatusCardState extends State<VoiceStatusCard> {
         fontWeight: FontWeight.w500,
       ),
     );
+    // A companion screen: whether it shows the kiosk it is a companion of.
+    if (enabled && settings.companionScreen) {
+      final of = companionStatus['of'];
+      final state = of is Map ? '${of['state']}' : '';
+      return SettingsCard(
+        children: [
+          ...widget.rows.take(1),
+          SettingsRow(
+            title: Text(voiceText(context, 'Status')),
+            subtitle: Text(
+              of is Map
+                  ? l10n(context).voiceCompanionShowsSessionsOf('${of['name']}')
+                  : voiceText(
+                      context,
+                      'Companion screen. Waiting for an invitation.',
+                    ),
+            ),
+            trailing: statusWord(
+              of is Map
+                  ? companionLinkText(context, state)
+                  : voiceText(context, 'Not paired'),
+              state == 'connected' ? scheme.primary : scheme.tertiary,
+            ),
+          ),
+          ...widget.rows.skip(1),
+        ],
+      );
+    }
     final rows = <Widget>[
       ...widget.rows.take(1),
       if (enabled) ...[
@@ -514,16 +549,21 @@ Future<bool> showRealtimeProviderDialog(
       container.voice.realtimeStatus(provider).status !=
       RealtimeStatus.unconfigured;
 
+  // Vercel's voices are those of the model's provider, so they follow the
+  // model picked here.
+  final gateway = provider == RealtimeProvider.vercel;
+  List<String> choices(defs.SettingDef<String> def) =>
+      gateway && def == voiceDef
+      ? ['', ...VoiceManager.realtimeVoices(provider, model)]
+      : settings.optionsFor(def);
+
   Widget picker(
     BuildContext ctx,
     defs.SettingDef<String> def,
     String value,
     ValueChanged<String> onChanged,
   ) {
-    final options = [
-      ...settings.optionsFor(def),
-      if (!settings.optionsFor(def).contains(value)) value,
-    ];
+    final options = [...choices(def), if (!choices(def).contains(value)) value];
     String label(String option) => def.localizedOption(
       ctx,
       option,
@@ -533,6 +573,9 @@ Future<bool> showRealtimeProviderDialog(
       label: def.localizedTitle(ctx),
       helper: def.localizedDescription(ctx),
       child: DropdownButtonFormField<String>(
+        // A new list (Vercel's voices for another provider's model) starts
+        // the field over: it keeps the value it started with otherwise.
+        key: ValueKey('${def.key} ${options.join(',')}'),
         initialValue: value,
         isExpanded: true,
         decoration: const InputDecoration(),
@@ -617,7 +660,13 @@ Future<bool> showRealtimeProviderDialog(
                       ctx,
                       modelDef,
                       model,
-                      (v) => setDialogState(() => model = v),
+                      (v) => setDialogState(() {
+                        // Another provider's model: the voice picked was
+                        // the last one's.
+                        final voices = VoiceManager.realtimeVoices(provider, v);
+                        if (gateway && !voices.contains(voice)) voice = '';
+                        model = v;
+                      }),
                     ),
                     picker(
                       ctx,

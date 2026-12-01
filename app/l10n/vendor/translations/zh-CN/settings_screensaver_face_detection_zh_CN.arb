@@ -13,5 +13,15 @@
   "screensaverDetectionMotionPrecedence": "“检测到运动时关闭屏保”已开启，且优先于人脸检测。关闭该选项前，人脸检测不会运行。",
   "screensaverDetectionFaceTuning": "帧率、摄像头选择和启动延迟可在摄像头设置中调整。",
   "screensaverDetectionAndroidUnsupported": "此 Android 版本不支持。",
-  "screensaverDetectionX86Unsupported": "不支持 x86 设备。"
+  "screensaverDetectionX86Unsupported": "不支持 x86 设备。",
+  "settingScreensaverFaceWhoTitle": "检测人脸",
+  "settingScreensaverFaceWhoDescription": "选择“指定人员”时，只有下方选中的人才能关闭或推迟屏保。",
+  "screensaverFaceWhoOptionAnyone": "任何人",
+  "screensaverFaceWhoOptionPeople": "指定人员",
+  "settingScreensaverFacePeopleTitle": "人员",
+  "settingScreensaverFacePeopleDescription": "选择谁可以通过看向 Kiosk 来关闭或推迟屏保。如果没有选择任何人，任何已识别的人都可以。",
+  "screensaverFacePeopleNone": "任何已识别的人",
+  "screensaverGroundControlVisionMatch": "Ground Control Vision Match",
+  "settingScreensaverFaceLockTitle": "仅指定人员可关闭",
+  "settingScreensaverFaceLockDescription": "其他人的触摸、按键、移动、传感器和手势不再关闭屏保。Kiosk Satellite 和 Home Assistant 仍可关闭。"
 }

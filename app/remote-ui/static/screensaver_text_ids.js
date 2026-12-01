@@ -180,6 +180,11 @@ export const screensaverTextMessageIds = {
   "How long each video plays before the next.": "settingScreensaverVideoLengthDescription",
   "Whole video": "screensaverMediaVideoLengthFull",
   "Same as photos": "screensaverMediaVideoLengthInterval",
+  "Up to 15 seconds": "screensaverMediaVideoLength15",
+  "Up to 30 seconds": "screensaverMediaVideoLength30",
+  "Up to 1 minute": "screensaverMediaVideoLength60",
+  "Up to 2 minutes": "screensaverMediaVideoLength120",
+  "Up to 5 minutes": "screensaverMediaVideoLength300",
   "Shuffle": "settingScreensaverMediaShuffleTitle",
   "Play a folder in random order.": "settingScreensaverMediaShuffleDescription",
   "Include subfolders": "settingScreensaverMediaRecursiveTitle",
@@ -428,6 +433,9 @@ export const screensaverTextMessageIds = {
   "Name": "screensaverOverlayName",
   "Leave empty to use the Home Assistant name.": "screensaverOverlayNameHelp",
   "Displayed value": "screensaverOverlayValue",
+  "Tap action": "screensaverOverlayTapAction",
+  "Show confirmation": "screensaverOverlayShowConfirmation",
+  "Show a message when the action runs. Errors always show.": "screensaverOverlayShowConfirmationHelp",
   "State": "screensaverOverlayState",
   "Pick an entity.": "screensaverOverlayEntityRequired",
   "Searching…": "screensaverOverlaySearching",
@@ -646,5 +654,6 @@ export const screensaverTextMessageIds = {
   "Last quarter": "celestialMoonLastQuarter",
   "Waning crescent": "celestialMoonWaningCrescent",
   "When the display really powers off, the tablet's own power management takes over. Many Android models misbehave in that state: Wi-Fi naps or drops, Home Assistant entities go unavailable, the camera can be revoked and some models kill background apps. Some light sensors also stop reporting with the display off, so the screen may not turn back on by itself when the room brightens. What happens depends on the manufacturer.\n\nThe reliable alternative is Use a black screen instead. The panel looks just as dark and the app keeps full control.": "screensaverNightTurnOffWarning",
-  "Waiting for a GPS fix...": "screensaverCelestialWaitingForGps"
+  "Waiting for a GPS fix...": "screensaverCelestialWaitingForGps",
+  "Ground Control Vision Match": "screensaverGroundControlVisionMatch"
 };

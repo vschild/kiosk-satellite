@@ -59,5 +59,7 @@
   "compassStateOn": "Увімкнено",
   "compassStateOff": "Вимкнено",
   "compassHoldMode": "Утримання",
-  "settingOffUnderCompass": "Вимкнено, поки ввімкнено навігацію Compass."
+  "settingOffUnderCompass": "Вимкнено, поки ввімкнено навігацію Compass.",
+  "settingsMenuGroundControl": "Ground Control",
+  "settingsMenuGroundControlFeatures": "Voice Match і Vision Match"
 }

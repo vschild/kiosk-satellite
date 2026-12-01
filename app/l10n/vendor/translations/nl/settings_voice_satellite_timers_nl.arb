@@ -33,8 +33,16 @@
   "settingTimersTtsVoiceDescription": "De stem waarmee timers worden uitgesproken.",
   "settingTimersShowBeforeEndTitle": "Timerweergave tonen vlak voor het einde",
   "settingTimersShowBeforeEndDescription": "Hoe lang voor het einde van een timer de timerweergave opent.",
+  "settingTimersEnabledTitle": "Timers inschakelen",
+  "settingTimersEnabledDescription": "Zet timers op deze kiosk met je stem en met de hand.",
   "settingTimersShowOnStartTitle": "Timerweergave tonen wanneer een timer start",
   "settingTimersShowOnStartDescription": "Opent de timerweergave telkens wanneer een timer wordt gestart.",
   "settingTimersPauseScreensaverTitle": "Schermbeveiliging pauzeren terwijl een timer loopt",
-  "settingTimersPauseScreensaverDescription": "Voorkomt dat de schermbeveiliging start terwijl de timerweergave een lopende timer toont."
+  "settingTimersPauseScreensaverDescription": "Voorkomt dat de schermbeveiliging start terwijl de timerweergave een lopende timer toont.",
+  "settingTimersViewScaleTitle": "Grootte van de timerweergave",
+  "settingTimersViewScaleDescription": "De grootte van de timernamen en knoppen in de timerweergave.",
+  "settingTimersSilenceAfterTitle": "Dempen na",
+  "settingTimersSilenceAfterDescription": "De afgelopen timer blijft op het scherm tot hij wordt gesloten.",
+  "settingTimersDismissAfterTitle": "Sluiten na",
+  "settingTimersDismissAfterDescription": "Sluit een afgelopen timer alsof op Sluiten is getikt."
 }

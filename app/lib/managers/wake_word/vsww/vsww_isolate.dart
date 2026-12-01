@@ -13,6 +13,7 @@ import 'ort_init.dart';
 import 'ort_tensor_io.dart';
 import 'ort_float_runner.dart';
 import 'stream_matcher.dart';
+import 'window_level.dart';
 import '../wake_msg.dart';
 import '../near_miss.dart';
 import '../pcm16.dart';
@@ -87,6 +88,9 @@ class _Kw {
 
   OrtFloatRunner? runner;
 
+  /// When the silence veto last logged for this word.
+  int vetoLoggedMs = -(1 << 30);
+
   /// Set when the first-inference output check fails: the session is released
   /// and the model never scored again (removing mid-iteration would break the
   /// scoring loop).
@@ -99,7 +103,17 @@ class _IsolateWorker {
   late final _chunkTelemetry = ChunkTelemetry(_main);
 
   static const _chunkSamples = 1280;
+
+  /// A wake word match is dropped when both the whole window and its
+  /// loudest [_vetoSpanMs] read below this RMS (about -54 dBFS), and a stop
+  /// word match when the whole window does: speech that quiet is far from
+  /// the microphone.
   static const _rmsVeto = 0.002;
+  static const _vetoSpanMs = 500;
+
+  /// How often the veto logs one word's decisions, so a word that matches
+  /// on several windows in a row logs once.
+  static const _vetoLogEveryMs = 2000;
 
   final List<_Kw> _kws = [];
   LogMelExtractor? _extractor;
@@ -167,13 +181,16 @@ class _IsolateWorker {
       _nearMisses = msg['nearMisses'] == true;
       for (final md in (msg['models'] as List)) {
         final manifest = VswwManifest.fromJson(
-            jsonDecode(md['manifestJson'] as String) as Map<String, dynamic>);
+          jsonDecode(md['manifestJson'] as String) as Map<String, dynamic>,
+        );
         // One log-mel extractor feeds every model, so they must agree on the
         // feature shape. Rejecting a mismatch beats silently scoring a model
         // against features it was never trained on.
         if (_feature != null && !_sameFeature(_feature!, manifest.feature)) {
-          _log('warn',
-              'skipped "${md['id']}": feature config differs from the loaded models');
+          _log(
+            'warn',
+            'skipped "${md['id']}": feature config differs from the loaded models',
+          );
           continue;
         }
         final opts = OrtSessionOptions()
@@ -189,23 +206,26 @@ class _IsolateWorker {
         final scale = (md['confidenceScale'] as num?)?.toDouble() ?? 1.0;
         final decoder = CtcDecoder(manifest.ctc, confidenceScale: scale);
         final isStop = md['stop'] == true;
-        _kws.add(_Kw(
-          md['id'] as String,
-          md['wakeWord'] as String,
-          manifest,
-          session,
-          session.inputNames.first,
-          decoder,
-          StreamMatcher(manifest, decoder),
-          DetectionGate(manifest.runtime, confidenceScale: scale),
-          isStop: isStop,
-          playbackScale: (md['playbackConfidenceScale'] as num?)?.toDouble(),
-        ));
+        _kws.add(
+          _Kw(
+            md['id'] as String,
+            md['wakeWord'] as String,
+            manifest,
+            session,
+            session.inputNames.first,
+            decoder,
+            StreamMatcher(manifest, decoder),
+            DetectionGate(manifest.runtime, confidenceScale: scale),
+            isStop: isStop,
+            playbackScale: (md['playbackConfidenceScale'] as num?)?.toDouble(),
+          ),
+        );
         _feature ??= manifest.feature;
         _log(
-            'info',
-            'loaded "${md['id']}"${isStop ? ' (stop classifier)' : ''}'
-            '${scale == 1.0 ? '' : ', conf gate scale x${scale.toStringAsFixed(2)}'}');
+          'info',
+          'loaded "${md['id']}"${isStop ? ' (stop classifier)' : ''}'
+              '${scale == 1.0 ? '' : ', conf gate scale x${scale.toStringAsFixed(2)}'}',
+        );
       }
       if (_kws.isEmpty) {
         _main.send({'type': WakeMsg.error, 'message': 'no models loaded'});
@@ -217,10 +237,11 @@ class _IsolateWorker {
       _input = ReusableInputTensor.create([1, f.frames, f.nMels]);
       _runOptions = OrtRunOptions();
       _log(
-          'info',
-          _energyEnabled
-              ? 'energy gate on (wake rms $_wakeRms, sleep after $_sleepAfterChunks quiet chunks)'
-              : 'energy gate off');
+        'info',
+        _energyEnabled
+            ? 'energy gate on (wake rms $_wakeRms, sleep after $_sleepAfterChunks quiet chunks)'
+            : 'energy gate off',
+      );
       setPlayback(msg['playback'] == true);
       _main.send({'type': WakeMsg.ready});
     } catch (e) {
@@ -356,11 +377,11 @@ class _IsolateWorker {
     // whole 1.3 s window on every chunk. The ring is full, so its oldest
     // sample (the window's first) is at _head.
     double? windowRms;
-    double rms() => windowRms ??=
-        math.sqrt(extractor.sumSquares(ring, _head) / ring.length);
+    double rms() => windowRms ??= math.sqrt(
+      extractor.sumSquares(ring, _head) / ring.length,
+    );
 
-    final features =
-        extractor.extractRing(ring, _head, newSamples: newSamples);
+    final features = extractor.extractRing(ring, _head, newSamples: newSamples);
     _input!.write(features);
 
     for (final k in _kws) {
@@ -396,7 +417,7 @@ class _IsolateWorker {
         combined = streamRes;
       }
 
-      final matched = combined.matched && rms() >= _rmsVeto;
+      final matched = combined.matched && _passesVeto(k, rms(), nowMs);
       final fired = k.gate.update(
         matched: matched,
         matchedConfidence: combined.matchedConfidence,
@@ -472,8 +493,10 @@ class _IsolateWorker {
       if (fired && _tester) continue;
       if (fired) {
         if (k.isStop) {
-          _log('info',
-              'stop word detected (conf ${combined.matchedConfidence.toStringAsFixed(2)}, ed ${combined.editDistance})');
+          _log(
+            'info',
+            'stop word detected (conf ${combined.matchedConfidence.toStringAsFixed(2)}, ed ${combined.editDistance})',
+          );
           // Report and keep listening. We do NOT disarm ourselves: the card
           // owns the stop state and disarms us as part of tearing the
           // interruptible state down. Deciding here would fork that state.
@@ -497,9 +520,15 @@ class _IsolateWorker {
           });
           return;
         }
-        final wakeEnd = _wakeEndSample(k, combined, identical(combined, perWindow));
-        _log('info',
-            'detected "${k.id}" (conf ${combined.matchedConfidence.toStringAsFixed(2)}, ed ${combined.editDistance}, wake ended ${_absSamples - wakeEnd} samples back)');
+        final wakeEnd = _wakeEndSample(
+          k,
+          combined,
+          identical(combined, perWindow),
+        );
+        _log(
+          'info',
+          'detected "${k.id}" (conf ${combined.matchedConfidence.toStringAsFixed(2)}, ed ${combined.editDistance}, wake ended ${_absSamples - wakeEnd} samples back)',
+        );
         _detected = true;
         final conf = combined.matchedConfidence;
         _main.send({
@@ -522,6 +551,47 @@ class _IsolateWorker {
       }
     }
   }
+
+  /// Whether a match in a window of RMS [windowRms] is loud enough to keep.
+  ///
+  /// The whole window used to be the only measure, which on a quiet
+  /// microphone dropped a wake word said in a normal voice a few meters
+  /// away: the word fills about half the window and the quiet around it
+  /// pulls the RMS down. The loudest stretch of the window is measured too
+  /// and either one at the veto keeps the match, so every match the window
+  /// alone kept is still kept. A match the window alone would have dropped
+  /// is logged with both levels, kept or not.
+  ///
+  /// The stop word keeps the whole window as its only measure. It matches
+  /// much more loosely than a wake word and listens while the kiosk talks,
+  /// so a quiet stretch of the answer left over by echo cancellation must
+  /// not be enough to end it.
+  bool _passesVeto(_Kw k, double windowRms, int nowMs) {
+    if (windowRms >= _rmsVeto) return true;
+    if (k.isStop) return false;
+    final feature = _feature!;
+    final loudest = loudestRms(
+      _ring!,
+      _head,
+      feature.sampleRate * _vetoSpanMs ~/ 1000,
+      step: feature.hopSamples,
+    );
+    final kept = loudest >= _rmsVeto;
+    if (nowMs - k.vetoLoggedMs >= _vetoLogEveryMs) {
+      k.vetoLoggedMs = nowMs;
+      _log(
+        'info',
+        'silence veto: ${kept ? 'kept' : 'dropped'} a "${k.id}" match '
+            '(loudest $_vetoSpanMs ms ${_dbfs(loudest)}, '
+            'window ${_dbfs(windowRms)}, veto ${_dbfs(_rmsVeto)})',
+      );
+    }
+    return kept;
+  }
+
+  static String _dbfs(double rms) => rms > 0
+      ? '${(20 * math.log(rms) / math.ln10).toStringAsFixed(1)} dBFS'
+      : '-inf dBFS';
 
   /// Absolute sample index where the matched wake word ended.
   ///
@@ -630,17 +700,20 @@ class _IsolateWorker {
       final to = active ? playback : k.scale;
       k.decoder.confidenceScale = to;
       k.gate.confidenceScale = to;
-      moves.add('"${k.id}" conf gate scale x${from.toStringAsFixed(2)} -> '
-          'x${to.toStringAsFixed(2)}');
+      moves.add(
+        '"${k.id}" conf gate scale x${from.toStringAsFixed(2)} -> '
+        'x${to.toStringAsFixed(2)}',
+      );
     }
     if (moves.isEmpty) return;
     _log(
-        'info',
-        active
-            ? 'kiosk playing audio, wake word sensitivity raised '
+      'info',
+      active
+          ? 'kiosk playing audio, wake word sensitivity raised '
                 '(${moves.join(', ')})'
-            : 'kiosk playback ended, wake word sensitivity restored '
-                '(${moves.join(', ')})');
+          : 'kiosk playback ended, wake word sensitivity restored '
+                '(${moves.join(', ')})',
+    );
   }
 
   void stop() {

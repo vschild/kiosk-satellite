@@ -22,6 +22,148 @@ void main() {
     await settings.init();
   }
 
+  test(
+    'the Voice Match settings are on the Voice Match page under Ground Control',
+    () {
+      final vm = [
+        for (final d in defs.allSettings)
+          if (d.key.startsWith('voice_match.')) d,
+      ];
+      expect(vm.map((d) => d.key), [
+        'voice_match.enabled',
+        'voice_match.policy',
+        'voice_match.people',
+        'voice_match.rejected',
+        'voice_match.speaker_sensor',
+        'voice_match.show_speaker',
+        'voice_match.allow_enroll',
+        'voice_match.end_on_other_voice',
+        'voice_match.wake_word_aligner',
+        'voice_match.isolation',
+      ]);
+      for (final d in vm) {
+        expect(d.category, 'Ground Control', reason: d.key);
+        expect(d.subpage, 'Voice Match', reason: d.key);
+      }
+      // Grouped by the Voice Match features, as in Ground Control.
+      expect(
+        {for (final d in vm.skip(1)) d.key: d.section},
+        {
+          'voice_match.policy': 'Recognition',
+          'voice_match.people': 'Recognition',
+          'voice_match.rejected': 'Recognition',
+          'voice_match.speaker_sensor': 'Recognition',
+          'voice_match.show_speaker': 'Recognition',
+          'voice_match.allow_enroll': 'Recognition',
+          'voice_match.end_on_other_voice': 'Trimming',
+          'voice_match.wake_word_aligner': 'Wake Word Aligner',
+          'voice_match.isolation': 'Isolation',
+        },
+      );
+      // Isolation runs on what Trimming sends back, so it follows Trimming.
+      expect(
+        defs.voiceMatchIsolation.dependsOn,
+        'voice_match.end_on_other_voice',
+      );
+      expect(defs.voiceMatchIsolation.defaultValue, isTrue);
+      // The Wake Word Aligner works on the wake word a Trimming session
+      // sends, so it follows Trimming, in its own group after it. It only
+      // has something to do with Talk right after the wake word on.
+      expect(
+        defs.voiceMatchWakeWordAligner.dependsOn,
+        'voice_match.end_on_other_voice',
+      );
+      expect(
+        defs.voiceMatchWakeWordAligner.alsoDependsOn,
+        'voice.seamless_wake',
+      );
+      expect(defs.voiceMatchWakeWordAligner.defaultValue, isTrue);
+      // The switch follows Voice Satellite and Ground Control, the rest
+      // follow the switch (or the policy, for the chosen people and what
+      // happens to a voice that is not chosen).
+      expect(defs.voiceMatchEnabled.dependsOn, 'voice.enabled');
+      expect(defs.voiceMatchEnabled.alsoDependsOn, 'ground_control.enabled');
+      expect(defs.voiceMatchRejected.dependsOn, 'voice_match.policy');
+      expect(defs.voiceMatchRejected.dependsOnValue, 'people');
+      expect(defs.voiceMatchPeople.dependsOn, 'voice_match.policy');
+      expect(defs.voiceMatchPeople.dependsOnValue, 'people');
+      expect(defs.voiceMatchPolicy.options, ['anyone', 'people']);
+      expect(defs.voiceMatchPolicy.defaultValue, 'anyone');
+      final byPolicy = {defs.voiceMatchRejected, defs.voiceMatchPeople};
+      for (final d in vm.where(
+        (d) =>
+            d != defs.voiceMatchEnabled &&
+            d != defs.voiceMatchIsolation &&
+            d != defs.voiceMatchWakeWordAligner &&
+            !byPolicy.contains(d),
+      )) {
+        expect(d.dependsOn, 'voice_match.enabled', reason: d.key);
+      }
+      // Entry rows follow allSettings: Voice Match, then Vision Match.
+      final pages = <String>[];
+      for (final d in defs.allSettings) {
+        if (d.category == 'Ground Control' &&
+            d.subpage != null &&
+            !pages.contains(d.subpage)) {
+          pages.add(d.subpage!);
+        }
+      }
+      expect(pages, ['Voice Match', 'Vision Match']);
+      expect(defs.subpageHints['Voice Match'], isNotEmpty);
+      expect(defs.subpageHints['Vision Match'], isNotEmpty);
+      // Nothing about Voice Match is left on the Voice Satellite pages.
+      expect(
+        defs.allSettings.where(
+          (d) =>
+              d.category == 'Voice Satellite' &&
+              d.key.startsWith('voice_match.'),
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  test('the chosen people are stored by id and name, each once', () {
+    expect(defs.decodeVoiceMatchPeople('[]'), isEmpty);
+    expect(defs.decodeVoiceMatchPeople('not json'), isEmpty);
+    expect(defs.decodeVoiceMatchPeople('{"id": "a"}'), isEmpty);
+    final picks = defs.decodeVoiceMatchPeople(
+      '[{"id": "a", "name": "Ana"}, {"id": "a", "name": "Ana"}, {"id": "b"}, {"name": "x"}, 3]',
+    );
+    expect(picks, [(id: 'a', name: 'Ana'), (id: 'b', name: '')]);
+    expect(
+      defs.normalizeVoiceMatchPeople('[{"id": "a", "name": "Ana"}, 3]'),
+      '[{"id":"a","name":"Ana"}]',
+    );
+  });
+
+  test('Ground Control has its own page, with the connection on it', () {
+    final gc = [
+      for (final d in defs.allSettings)
+        if (d.key.startsWith('ground_control.')) d,
+    ];
+    expect(gc.map((d) => d.key), [
+      'ground_control.enabled',
+      'ground_control.address',
+    ]);
+    for (final d in gc) {
+      expect(d.category, 'Ground Control', reason: d.key);
+      expect(d.subpage, isNull, reason: d.key);
+    }
+    expect(defs.groundControlAddress.dependsOn, 'ground_control.enabled');
+    // The address sits with the switch, then the feature pages: Voice
+    // Match and Vision Match.
+    expect(defs.groundControlAddress.section, isNull);
+    expect(defs.voiceMatchEnabled.subpage, 'Voice Match');
+    expect(defs.visionMatchEnabled.subpage, 'Vision Match');
+    expect(defs.visionMatchEnabled.category, 'Ground Control');
+    // Nothing on the Voice Match page still connects to the service.
+    expect(
+      defs.allSettings.where((d) => d.key == 'voice_match.address'),
+      isEmpty,
+    );
+  });
+
   test('the timer settings are on the Timers page, the sound included', () {
     final timers = [
       for (final d in defs.allSettings)
@@ -44,8 +186,9 @@ void main() {
       ),
       isEmpty,
     );
-    // The pills switch shows for both voice runtimes.
-    expect(defs.voiceTimerPills.dependsOn, isNull);
+    // The pills switch shows for both voice runtimes, under Enable timers
+    // alone (issue #1508).
+    expect(defs.voiceTimerPills.dependsOn, defs.timersEnabled.key);
     // Timers is a fleet category of its own. Share with and the sound
     // stay on each kiosk.
     expect(defs.fleetCategoryOf(defs.voiceTimerPills), 'Timers');
@@ -57,17 +200,19 @@ void main() {
   test('the Timers groups run Shared timers, When a timer ends, Text to '
       'Speech, Pills', () {
     final sections = <String>[];
-    // The untitled card on top: the near completion slider, then the link
-    // to Drawer menu items.
+    // The untitled card on top: Enable timers, the near completion slider,
+    // then the link to Drawer menu items.
     expect(
       [
         for (final d in defs.allSettings)
           if (d.category == 'Timers' && d.section == null && !d.hidden) d.key,
       ],
       [
+        defs.timersEnabled.key,
         defs.timersShowOnStart.key,
         defs.timersShowBeforeEnd.key,
         defs.timersPauseScreensaver.key,
+        defs.timersViewScale.key,
         defs.timersMenu.key,
       ],
     );
@@ -77,6 +222,9 @@ void main() {
     expect(defs.timersShowBeforeEnd.max, 300);
     expect(defs.timersShowBeforeEnd.step, 30);
     expect(defs.timersMenu.linksTo, defs.uiDrawerItems.key);
+    expect(defs.timersViewScale.defaultValue, 100);
+    expect(defs.timersViewScale.min, 75);
+    expect(defs.timersViewScale.max, 200);
     for (final d in defs.allSettings) {
       if (d.hidden || d.category != 'Timers' || d.section == null) continue;
       if (sections.isEmpty || sections.last != d.section) {

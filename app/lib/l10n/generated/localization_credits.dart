@@ -24,10 +24,22 @@ const localizationCredits = <String, List<Map<String, String>>>{
       "login": "Limoniak"
     }
   ],
+  "it": [
+    {
+      "name": "spita90",
+      "login": "spita90"
+    }
+  ],
   "nl": [
     {
       "name": "rononline",
       "login": "rononline"
+    }
+  ],
+  "pl": [
+    {
+      "name": "ThePnx",
+      "login": "ThePnx"
     }
   ],
   "ru": [

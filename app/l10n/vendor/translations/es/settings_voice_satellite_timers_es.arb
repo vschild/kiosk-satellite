@@ -33,8 +33,16 @@
   "settingTimersTtsVoiceDescription": "La voz que lee los temporizadores.",
   "settingTimersShowBeforeEndTitle": "Mostrar la vista de temporizadores cerca del final",
   "settingTimersShowBeforeEndDescription": "Cuánto antes de que termine un temporizador se abre la vista de temporizadores.",
+  "settingTimersEnabledTitle": "Activar temporizadores",
+  "settingTimersEnabledDescription": "Pon temporizadores en este kiosko por voz y a mano.",
   "settingTimersShowOnStartTitle": "Mostrar la vista de temporizadores al iniciar un temporizador",
   "settingTimersShowOnStartDescription": "Abre la vista de temporizadores cada vez que se inicia un temporizador.",
   "settingTimersPauseScreensaverTitle": "Pausar el protector de pantalla mientras hay un temporizador en marcha",
-  "settingTimersPauseScreensaverDescription": "Evita que el protector de pantalla se inicie mientras la vista de temporizadores muestra un temporizador en marcha."
+  "settingTimersPauseScreensaverDescription": "Evita que el protector de pantalla se inicie mientras la vista de temporizadores muestra un temporizador en marcha.",
+  "settingTimersViewScaleTitle": "Escala de la vista de temporizadores",
+  "settingTimersViewScaleDescription": "El tamaño de los nombres y los botones de los temporizadores en la vista de temporizadores.",
+  "settingTimersSilenceAfterTitle": "Silenciar después de",
+  "settingTimersSilenceAfterDescription": "El temporizador finalizado sigue en pantalla hasta que se cierre.",
+  "settingTimersDismissAfterTitle": "Cerrar después de",
+  "settingTimersDismissAfterDescription": "Cierra un temporizador finalizado como si se tocara Cerrar."
 }

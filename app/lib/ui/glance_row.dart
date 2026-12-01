@@ -1,10 +1,14 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../app_container.dart';
 import '../l10n/messages.dart';
 import '../l10n/generated/ui_strings.dart';
+import '../managers/device/haptics.dart';
+import '../managers/device/tap_sound.dart';
 import '../managers/glance/glance_manager.dart';
 import '../managers/settings/definitions.dart' as defs;
 import 'clock_faces.dart';
@@ -200,15 +204,22 @@ class GlanceRow extends StatelessWidget {
                   children: [
                     for (final (index, entity) in entities.indexed) ...[
                       if (index > 0) SizedBox(width: spacing),
-                      _GlanceCard(
+                      GlanceTap(
+                        key: ValueKey(entity.entityId),
+                        container: container,
                         entity: entity,
                         scale: scale,
-                        bw: bw,
-                        hideName: hideNames,
-                        night: night,
-                        font: font,
-                        glass: glass,
-                        shadows: shadows,
+                        color: night,
+                        child: _GlanceCard(
+                          entity: entity,
+                          scale: scale,
+                          bw: bw,
+                          hideName: hideNames,
+                          night: night,
+                          font: font,
+                          glass: glass,
+                          shadows: shadows,
+                        ),
                       ),
                     ],
                   ],
@@ -239,15 +250,22 @@ class GlanceRow extends StatelessWidget {
                         if (column > 0) SizedBox(width: spacing),
                         SizedBox(
                           width: chip,
-                          child: _GlanceCard(
+                          child: GlanceTap(
+                            key: ValueKey(entity.entityId),
+                            container: container,
                             entity: entity,
                             scale: scale,
-                            bw: bw,
-                            hideName: hideNames,
-                            night: night,
-                            font: font,
-                            glass: glass,
-                            shadows: shadows,
+                            color: night,
+                            child: _GlanceCard(
+                              entity: entity,
+                              scale: scale,
+                              bw: bw,
+                              hideName: hideNames,
+                              night: night,
+                              font: font,
+                              glass: glass,
+                              shadows: shadows,
+                            ),
                           ),
                         ),
                       ],
@@ -302,12 +320,20 @@ class GlanceRow extends StatelessWidget {
                       SizedBox(
                         width: slot,
                         child: Center(
-                          child: _GlanceItem(
+                          child: GlanceTap(
+                            key: ValueKey(entity.entityId),
+                            container: container,
                             entity: entity,
                             scale: scale * fit,
-                            tint: night ?? tint,
-                            hideName: hideNames,
-                            font: font,
+                            color: night ?? tint,
+                            pill: false,
+                            child: _GlanceItem(
+                              entity: entity,
+                              scale: scale * fit,
+                              tint: night ?? tint,
+                              hideName: hideNames,
+                              font: font,
+                            ),
                           ),
                         ),
                       ),
@@ -322,6 +348,282 @@ class GlanceRow extends StatelessWidget {
       return glass != null && cards ? BackdropGroup(child: row) : row;
     },
   );
+}
+
+/// One entity on the row, and what a touch on it does. Every entity takes
+/// its own taps and the screensaver stays up, its dimming included: the
+/// touch is marked on its way down, ahead of the kiosk screen's own report
+/// of it, as the timer pills and the Now Playing controls do. Without a tap
+/// action a tap does nothing at all. A tap anywhere off the row still
+/// dismisses the screensaver.
+///
+/// The feedback, for an entity with a tap action: it sinks a little while
+/// pressed and springs back on release, a ripple spreads from the finger,
+/// and the outline lights once the action has run. A refused or failed
+/// action shakes the entity and lights its outline red instead. At night
+/// everything stays in the night color. Haptic feedback adds a buzz to the
+/// tap and Play tap sounds a short tock.
+class GlanceTap extends StatefulWidget {
+  const GlanceTap({
+    super.key,
+    required this.container,
+    required this.entity,
+    required this.scale,
+    required this.child,
+    this.color,
+    this.pill = true,
+  });
+
+  final AppContainer container;
+  final GlanceEntity entity;
+  final double scale;
+  final Widget child;
+
+  /// The color the feedback is drawn in: the night color or the clock
+  /// tint, null for white.
+  final Color? color;
+
+  /// The chips style: the ripple and the outline follow the stadium. The
+  /// floating text gets a rounded box around the item instead.
+  final bool pill;
+
+  @override
+  State<GlanceTap> createState() => _GlanceTapState();
+}
+
+class _GlanceTapState extends State<GlanceTap> with TickerProviderStateMixin {
+  // Made on first use, so an entity without a tap action, or one never
+  // tapped, holds no controllers at all.
+  AnimationController? _pressController;
+  AnimationController? _rippleController;
+  AnimationController? _outlineController;
+  AnimationController? _shakeController;
+
+  AnimationController get _press => _pressController ??= AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 110),
+    reverseDuration: const Duration(milliseconds: 320),
+  );
+  AnimationController get _ripple => _rippleController ??= AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 650),
+  );
+  AnimationController get _outline =>
+      _outlineController ??= AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 900),
+      );
+  AnimationController get _shake => _shakeController ??= AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 420),
+  );
+  Offset _origin = Offset.zero;
+  bool _failed = false;
+  bool _busy = false;
+
+  /// Night mode and the tinted clock refuse a red outline: it would be
+  /// the brightest thing on a screen dimmed for sleep.
+  static const _red = Color(0xFFE57373);
+
+  @override
+  void dispose() {
+    _pressController?.dispose();
+    _rippleController?.dispose();
+    _outlineController?.dispose();
+    _shakeController?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _tap() async {
+    final c = widget.container;
+    if (c.settings.get(defs.screensaverGlanceHaptics)) {
+      Haptics.tap(strength: c.settings.get(defs.haHapticsStrength));
+    }
+    if (c.settings.get(defs.screensaverGlanceTapSound)) {
+      TapSound.tock(
+        volume: c.settings.get(defs.screensaverGlanceTapSoundVolume) / 100,
+      );
+    }
+    if (_busy) return;
+    _busy = true;
+    unawaited(_ripple.forward(from: 0));
+    final outcome = await c.glance.tap(widget.entity);
+    _busy = false;
+    if (!mounted) return;
+    setState(() => _failed = outcome != GlanceTapOutcome.ran);
+    unawaited(_outline.forward(from: 0));
+    if (_failed) unawaited(_shake.forward(from: 0));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.entity.action == null) {
+      // Takes the tap so the screensaver stays up, and does nothing with
+      // it. The empty onTap wins the tap over the screensaver's own
+      // tap-to-wake underneath.
+      return Listener(
+        onPointerDown: (_) => widget.container.screensaver.markGlanceTouch(),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {},
+          child: widget.child,
+        ),
+      );
+    }
+    final color = widget.color ?? Colors.white;
+    return GlanceTapTarget(child: _actionTarget(color));
+  }
+
+  Widget _actionTarget(Color color) {
+    return Listener(
+      onPointerDown: (event) {
+        widget.container.screensaver.markGlanceTouch();
+        _origin = event.localPosition;
+        _press.forward();
+      },
+      onPointerUp: (_) => _press.reverse(),
+      onPointerCancel: (_) => _press.reverse(),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _tap,
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_press, _shake]),
+          builder: (context, child) {
+            final t = _shake.value;
+            // Three swings that die away, about the width of a hairline
+            // gap: enough to read as "no" without throwing the row about.
+            final dx = sin(t * pi * 6) * (1 - t) * 7 * widget.scale;
+            final pressed = Curves.easeOut.transform(_press.value);
+            return Transform.translate(
+              offset: Offset(dx, 0),
+              child: Transform.scale(scale: 1 - 0.05 * pressed, child: child),
+            );
+          },
+          child: CustomPaint(
+            foregroundPainter: _GlanceTapPainter(
+              ripple: _ripple,
+              outline: _outline,
+              origin: () => _origin,
+              color: color,
+              outlineColor: _failed && widget.color == null ? _red : color,
+              pill: widget.pill,
+              scale: widget.scale,
+            ),
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Marks an At a Glance entity that has a tap action, so Lockdown Mode's
+/// in-app shield can let a touch through to it and to nothing else (Allow
+/// At a Glance tap actions). Every marked entity on screen is in [boxes]
+/// while it is laid out.
+class GlanceTapTarget extends SingleChildRenderObjectWidget {
+  const GlanceTapTarget({super.key, super.child});
+
+  /// The marked entities on screen now.
+  static final boxes = <RenderBox>{};
+
+  /// Whether [global] lands on a marked entity.
+  static bool hits(Offset global) {
+    for (final box in boxes) {
+      if (!box.attached || !box.hasSize) continue;
+      if ((Offset.zero & box.size).contains(box.globalToLocal(global))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderTapTarget();
+}
+
+class _RenderTapTarget extends RenderProxyBox {
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    GlanceTapTarget.boxes.add(this);
+  }
+
+  @override
+  void detach() {
+    GlanceTapTarget.boxes.remove(this);
+    super.detach();
+  }
+}
+
+/// The ripple and the outline over a tapped entity. Paints nothing at
+/// rest, so an idle row costs no more than before.
+class _GlanceTapPainter extends CustomPainter {
+  _GlanceTapPainter({
+    required this.ripple,
+    required this.outline,
+    required this.origin,
+    required this.color,
+    required this.outlineColor,
+    required this.pill,
+    required this.scale,
+  }) : super(repaint: Listenable.merge([ripple, outline]));
+
+  final Animation<double> ripple;
+  final Animation<double> outline;
+  final Offset Function() origin;
+  final Color color;
+  final Color outlineColor;
+  final bool pill;
+  final double scale;
+
+  /// The shape the feedback follows. A StadiumBorder for the chips, the
+  /// pill's own shape. For the floating text a rounded box whose radius
+  /// never passes half its height (see _GlanceCard on over-sized RRects).
+  Path _shape(Rect rect) => pill
+      ? const StadiumBorder().getOuterPath(rect)
+      : (Path()..addRRect(
+          RRect.fromRectAndRadius(
+            rect.inflate(8 * scale),
+            Radius.circular(min(14 * scale, rect.height / 2 + 8 * scale)),
+          ),
+        ));
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final r = ripple.value;
+    if (r > 0 && r < 1) {
+      final reach = sqrt(size.width * size.width + size.height * size.height);
+      canvas.save();
+      canvas.clipPath(_shape(rect));
+      canvas.drawCircle(
+        origin(),
+        reach * Curves.easeOutCubic.transform(r),
+        Paint()..color = color.withValues(alpha: 0.3 * (1 - r)),
+      );
+      canvas.restore();
+    }
+    final o = outline.value;
+    if (o > 0 && o < 1) {
+      // Lit at once, then fading out.
+      final fade = 1 - Curves.easeIn.transform(o);
+      canvas.drawPath(
+        _shape(rect.deflate(0.75)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5 * scale
+          ..color = outlineColor.withValues(alpha: 0.85 * fade),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GlanceTapPainter old) =>
+      old.color != color ||
+      old.outlineColor != outlineColor ||
+      old.pill != pill ||
+      old.scale != scale;
 }
 
 /// The width a chip wants: its widest text line plus the fixed chrome

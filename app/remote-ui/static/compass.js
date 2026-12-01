@@ -173,7 +173,7 @@ function kindLabel(kind) {
 // The Music Library's sources are the device's to know, so it is offered.
 function configurable(kind) {
   switch (kind) {
-    case 'now_playing': return setting('sendspin.player_active') === true && setting('sendspin.fullscreen') === true;
+    case 'now_playing': return setting('sendspin.player_active') === true;
     case 'camera': return cameraViews().length > 0;
     case 'app_launcher': {
       let apps = [];
@@ -181,6 +181,7 @@ function configurable(kind) {
       return setting('launcher.enabled') === true && apps.length > 0;
     }
     case 'intercom': return setting('intercom.enabled') === true;
+    case 'timers': return setting('timers.enabled') !== false;
     default: return true;
   }
 }

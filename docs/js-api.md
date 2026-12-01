@@ -77,6 +77,32 @@ Every method returns a `Promise`. To match the defensive coding style of Voice S
 | `getFaceEnabled()` | `boolean` | Returns whether camera face detection is on. This reads false if "Dismiss on motion" takes precedence. |
 | `getProximityEnabled()` | `boolean` | Returns whether proximity sensor detection is on. This always returns false on devices lacking the physical sensor. |
 
+### Face Recognition
+
+| Method | Returns | Description |
+|---|---|---|
+| `getFaceRecognition()` | Object or `null` | Who [Face Recognition](vision-match.md#face-recognition) sees at the kiosk. Only pages on Home Assistant and [custom pages](custom-pages.md) get it. Any other site, and any frame inside a page, gets `null`. |
+
+`getFaceRecognition()` answers:
+
+| Field | Type | Description |
+|---|---|---|
+| `enabled` | `boolean` | Face Recognition is on. Everything else is empty or `null` while it is off. |
+| `name` | `string` | The person at the kiosk, as named in Ground Control. Empty when nobody known is in view. The same name as the **Face** sensor. |
+| `person` | `string` | Their Home Assistant person, such as `person.ana`, or empty. |
+| `color` | `string \| null` | Their color in Ground Control as `#RRGGBB`. |
+| `people` | `[{name, person, color}]` | Everyone recognized in view, the person at the kiosk first. The same people as the **People in view** sensor. |
+| `present` | `boolean \| null` | Someone is in front of the kiosk, looking at it or not. `null` while **Presence sensors** is off. |
+| `looking` | `boolean \| null` | A face looks at the screen. `null` while **Presence sensors** is off. |
+
+`kiosksatellite:face-recognition` carries the same object whenever it changes. `kiosksatellite:face-arrival` fires when someone recognized arrives at the kiosk and when they leave, on the same rule as the [face event](events.md#face) in Home Assistant. Both reach only the pages that `getFaceRecognition()` answers. A photo of an enrolled person can be recognized as them, so don't use these to unlock anything. See [Face Recognition Is Not Security](vision-match.md#face-recognition-is-not-security).
+
+```javascript
+window.addEventListener('kiosksatellite:face-arrival', (e) => {
+  if (e.detail.event === 'arrived') greet(e.detail.name);
+});
+```
+
 Motion events report via the `kiosksatellite:motion` event (detailed below). Faces report via `kiosksatellite:face`, and the proximity sensor reports via `kiosksatellite:proximity`. Enabling or configuring these detection methods is handled strictly in the app or remote admin settings, not by the web page.
 
 ### Wake Word
@@ -198,6 +224,8 @@ The API dispatches `CustomEvent`s directly on the `window` object:
 | `kiosksatellite:wakeword` | `{model, phrase}` | The native engine detected the wake word. Native microphone capture is **already fully stopped** when this fires, meaning the page may open `getUserMedia` immediately if it needs to. |
 | `kiosksatellite:motion` | `{}` | Camera motion was detected (rate-limited to 1 per second). |
 | `kiosksatellite:face` | `{}` | Someone is looking directly at the kiosk. Triggers when a camera facing face reaches the configured Face sensitivity threshold while Dismiss on face is actively watching (rate-limited to 1 per second). |
+| `kiosksatellite:face-recognition` | the `getFaceRecognition()` shape | Who Face Recognition sees at the kiosk changed. Home Assistant and custom pages only. See [Face Recognition](#face-recognition). |
+| `kiosksatellite:face-arrival` | `{event, name, person}` | Someone recognized arrived at the kiosk (`event` is `arrived`) or left it (`left`). Home Assistant and custom pages only. See [Face Recognition](#face-recognition). |
 | `kiosksatellite:proximity` | `{held}` | An object came close to the proximity sensor while Dismiss on proximity had it watching. Repeats every 5 seconds while the object remains close. `held` is `true` on repeat events and `false` on the initial approach. |
 | `kiosksatellite:person` | `{held}` | Someone is visible to the device's own person sensor (currently supported on Meta Portals) while Enable person sensor or Dismiss on person is on. Repeats every 2 seconds while they remain in view. `held` is `true` on repeat events and `false` upon arrival. |
 | `kiosksatellite:screenon` / `:screenoff` | `{}` | The screen power state changed. |
@@ -209,6 +237,7 @@ The API dispatches `CustomEvent`s directly on the `window` object:
 | `kiosksatellite:voice-chimes-changed` | `{filename: seconds}` | Selected local chime durations changed. Use these values for local microphone timing. Remote speakers continue to use Home Assistant sounds. |
 | `kiosksatellite:sound-ended` | `{id, error?}` | A `playSound` request naturally finished, failed (with the `error` string detailing why), or was manually stopped. This fires exactly once per sound. |
 | `kiosksatellite:voice-timers` | `{timers}` | Native Voice Satellite's timers changed. See [Native timers on a dashboard](#native-timers-on-a-dashboard). |
+| `kiosksatellite:timers` | the `getTimers()` shape | A timer the kiosk shows changed, its own or one another kiosk shares. See [All timers on a dashboard](#all-timers-on-a-dashboard). |
 | `kiosksatellite:intercom` | the `intercomStatus` shape | The intercom changed: a call placed, ringing, answered or ended, a broadcast coming in, the kiosks on the network. |
 | `kiosksatellite:intercom-mic` | `{hold}` | With `hold` true the intercom wants the microphone the page holds through `getUserMedia`, for a call or a broadcast, and waits two seconds for the page to stop its tracks before the call goes on listen only. With `hold` false the call is over and the page may open its capture again. Voice Satellite lets go of its own capture on this event and brings it back after. |
 | `kiosksatellite:ha-closed` | `{reason}` | The connection behind `ha.call` and `ha.subscribe` closed. Waiting commands reject with `connection_lost`. With subscriptions open, it reconnects and subscribes them again. |
@@ -277,7 +306,7 @@ It requires an additional VS-side hook (sitting outside the current surface of t
 
 ### Native timers on a dashboard
 
-A dashboard running on the kiosk can show and control native Voice Satellite's timers without a round trip through Home Assistant. These are the same timers the [`vs_list_timers` action](voice-satellite.md#home-assistant-entities-and-actions) lists.
+A dashboard running on the kiosk can show and control native Voice Satellite's timers without a round trip through Home Assistant. These are the same timers the [`vs_list_timers` action](voice-satellite.md#home-assistant-entities-and-actions) lists. They do not include the timers other kiosks share. For those, see [All timers on a dashboard](#all-timers-on-a-dashboard).
 
 | Method | Returns | Description |
 |---|---|---|
@@ -299,6 +328,34 @@ const addMinute = () =>
 ```
 
 Document replacement clears native timer presentation and stops alert audio. The new document restores countdowns from the satellite state. Timer positions remain stored per device.
+
+### All timers on a dashboard
+
+These methods cover every timer the kiosk shows, as the [Timers view](timers.md) lists them: its own and the ones other kiosks share with it through [Shared timers](timers.md#shared-timers). They can also start a timer.
+
+| Method | Returns | Description |
+|---|---|---|
+| `getTimers()` | `{canStart, now, timers}` | Every timer the kiosk shows, the ringing ones first. Each has `id`, `name`, `remaining`, `duration`, `active`, `finished`, `origin`, `canEdit` and `endsAt`. `remaining` and `duration` are seconds. `origin` is the name of the kiosk that shares the timer and is empty for the kiosk's own. `endsAt` is epoch milliseconds and is `null` while a timer is paused or ringing. `now` is the kiosk's clock when the list was made. `canStart` is `true` when `startTimer()` can start a timer. |
+| `controlTimer(id, action, {hours, minutes, seconds})` | `boolean` | Changes the timer with that `id`. `action` is `pause`, `resume`, `cancel`, `dismiss` or `set`. `dismiss` stops a ringing timer. `set` changes the time left to the duration given on a timer with `canEdit`. A longer time is cut to 23:59:59. A shared timer is changed on the kiosk that owns it. Resolves `false` for an unknown timer or action, or a `set` the timer does not allow. |
+| `startTimer({hours, minutes, seconds, name})` | `boolean` | Starts a timer on this kiosk through Home Assistant. A longer duration is cut to 23:59:59 and a duration of 0 resolves `false`. `name` is optional and cannot be changed later, since Home Assistant cannot rename a timer. Needs native Voice Satellite on the kiosk. Resolves `true` once Home Assistant has started the timer and `false` when it fails. |
+
+`kiosksatellite:timers` carries the `getTimers()` shape after every change: a timer starting, changing, being cancelled, finishing, its alert being dismissed or another kiosk sharing or removing one. Call `getTimers()` when the page loads, then follow the event. The event does not repeat while a timer runs, so count down from `endsAt`.
+
+`controlTimer()` resolves as soon as the change is sent, so the new state comes with the next `kiosksatellite:timers` event. A timer started with `startTimer()` is shared with the kiosks under **Share with** like any other.
+
+```javascript
+const ks = window.kioskSatellite;
+let state = { timers: [] };
+const draw = (detail) => { state = detail; /* render state.timers */ };
+window.addEventListener('kiosksatellite:timers', (e) => draw(e.detail));
+ks.getTimers().then((r) => r && draw(r));
+
+// A "Tea" button that starts a 4 minute timer.
+const tea = () => ks.startTimer({ minutes: 4, name: 'Tea' });
+
+// Pause or resume a timer from any kiosk.
+const toggle = (t) => ks.controlTimer(t.id, t.active ? 'pause' : 'resume');
+```
 
 ### Local Voice Satellite chimes
 

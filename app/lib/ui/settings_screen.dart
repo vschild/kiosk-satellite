@@ -40,6 +40,7 @@ import '../managers/person/person_sensor_manager.dart' show LogAccess;
 import '../managers/sendspin/session_player.dart' show SessionPlayer;
 import '../managers/sendspin/sendspin_manager.dart' show SendspinManager;
 import '../managers/plugins/plugin_players.dart' show PluginPlayers;
+import '../managers/screen/adaptive_light_manager.dart' show followsLightEntity;
 import '../managers/service/service_manager.dart'
     show batteryAdbHint, overlayAdbHint;
 import '../managers/settings/export_filename.dart';
@@ -61,6 +62,7 @@ import 'glance_rows.dart';
 import 'esphome_entity_picker.dart';
 import 'camera_settings.dart';
 import 'tls_settings.dart';
+import 'companion_settings.dart';
 import 'fleet_settings.dart';
 import 'camera_views_picker.dart';
 import 'dashboard_view_picker.dart';
@@ -78,6 +80,8 @@ import 'media_picker.dart';
 import 'theme.dart';
 import 'toast.dart';
 import 'voice_settings.dart';
+import 'ground_control_settings.dart';
+import 'ground_control_tag.dart';
 import 'mic_level_meter.dart';
 import 'settings_search.dart';
 import 'subpage_icons.dart';
@@ -184,6 +188,7 @@ List<Widget> _sectionedCards(
                   def.category == 'Home Assistant' ||
                   def.category == 'Screen & Audio' ||
                   def.category == 'Screensaver' ||
+                  def.category == 'Ground Control' ||
                   def.category == 'Voice Satellite' ||
                   def.category == 'Timers' ||
                   def.category == 'Browser' ||
@@ -245,6 +250,14 @@ const _updateDocsUrl =
 const _categories = <(String, String, Object, String)>[
   // How the kiosk is moved around: the drawer menu or Compass.
   ('Navigation', 'Navigation', Icons.explore_outlined, 'Classic or Compass'),
+  // Kiosk Satellite Ground Control and its features. It
+  // wears the Kiosk Satellite mark, as the Ground Control app does.
+  (
+    'Ground Control',
+    'Ground Control',
+    'assets/svg/kiosk-satellite.svg',
+    'Voice Match and Vision Match',
+  ),
   (
     'Home Assistant',
     'Home Assistant',
@@ -2544,43 +2557,47 @@ class _CategoryContentState extends State<_CategoryContent> {
             replace: _rowReplacements(container),
             after: _rowExtras(container),
           ),
-          SectionHeading(l10n(context).voiceTimersViewTitle),
-          SearchLandingTarget(
-            id: 'x:timers_manage',
-            child: TimersManageCard(container: container),
-          ),
-          ..._sectionedCards(
-            container,
-            [
-              for (final def in _inlineDefsFor('Timers'))
-                if (def.section != null) def,
-            ],
-            () => setState(() {}),
-            replace: _rowReplacements(container),
-            after: _rowExtras(container),
-          ),
-          // Timers by voice are Home Assistant's own, so this group only
-          // points at the guide.
-          SectionHeading(l10n(context).timersVoiceSection),
-          SettingsCard(
-            children: [
-              SearchLandingTarget(
-                id: 'x:timers_voice',
-                child: SettingsRow(
-                  leading: const Icon(Icons.record_voice_over_outlined),
-                  title: Text(l10n(context).timersVoiceManage),
-                  subtitle: Text(l10n(context).timersVoiceHint),
-                  trailing: const Icon(Icons.open_in_new),
-                  onTap: () {
-                    Navigator.of(context).popUntil((route) => route.isFirst);
-                    container.commands.execute('showLinkPage', {
-                      'url': _voiceTimersDocsUrl,
-                    });
-                  },
+          // With Enable timers off the page is the switch alone. Mirrored
+          // in timers.js.
+          if (container.settings.get(timersEnabled)) ...[
+            SectionHeading(l10n(context).voiceTimersViewTitle),
+            SearchLandingTarget(
+              id: 'x:timers_manage',
+              child: TimersManageCard(container: container),
+            ),
+            ..._sectionedCards(
+              container,
+              [
+                for (final def in _inlineDefsFor('Timers'))
+                  if (def.section != null) def,
+              ],
+              () => setState(() {}),
+              replace: _rowReplacements(container),
+              after: _rowExtras(container),
+            ),
+            // Timers by voice are Home Assistant's own, so this group only
+            // points at the guide.
+            SectionHeading(l10n(context).timersVoiceSection),
+            SettingsCard(
+              children: [
+                SearchLandingTarget(
+                  id: 'x:timers_voice',
+                  child: SettingsRow(
+                    leading: const Icon(Icons.record_voice_over_outlined),
+                    title: Text(l10n(context).timersVoiceManage),
+                    subtitle: Text(l10n(context).timersVoiceHint),
+                    trailing: const Icon(Icons.open_in_new),
+                    onTap: () {
+                      Navigator.of(context).popUntil((route) => route.isFirst);
+                      container.commands.execute('showLinkPage', {
+                        'url': _voiceTimersDocsUrl,
+                      });
+                    },
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ] else if (widget.category == 'Alarms') ...[
           // The Drawer menu items link on its own untitled card, then the list
           // itself (the full screen overlay, opened from here), then the
@@ -3135,6 +3152,13 @@ class _CategoryContentState extends State<_CategoryContent> {
   /// key and handed to every render of the category, the pages below it
   /// included, so a replacement follows its row onto its page.
   Map<String, Widget> _rowReplacements(AppContainer container) => {
+    // The buttons this kiosk puts on the screen of the kiosk it calls, in
+    // the plugin list editor. Mirrored on the remote (intercom.js).
+    if (widget.category == 'Intercom')
+      intercomCallButtons.key: SearchLandingTarget(
+        id: intercomCallButtons.key,
+        child: IntercomCallButtonsRow(container: container),
+      ),
     if (widget.category == 'ESPHome')
       esphomeExcludedEntities.key: SearchLandingTarget(
         id: esphomeExcludedEntities.key,
@@ -3155,6 +3179,26 @@ class _CategoryContentState extends State<_CategoryContent> {
         id: voiceTimersShareWith.key,
         child: SharedTimersShareWithRow(container: container),
       ),
+    // The people a kiosk on Chosen people answers: names and a checkbox
+    // list of everyone enrolled in Ground Control. Mirrored on the remote.
+    if (widget.category == 'Ground Control')
+      voiceMatchPeople.key: SearchLandingTarget(
+        id: voiceMatchPeople.key,
+        child: VoiceMatchPeopleRow(container: container),
+      ),
+    // The Ground Control Vision Match groups' People on Chosen people:
+    // the same picker.
+    for (final people in const [
+      (category: 'Screensaver', def: screensaverFacePeople),
+      (category: 'Kiosk', def: kioskFacePeople),
+      (category: 'Lockdown', def: lockdownFacePeople),
+      (category: 'Screensaver', def: screensaverGlanceFacePeople),
+    ])
+      if (widget.category == people.category)
+        people.def.key: SearchLandingTarget(
+          id: people.def.key,
+          child: VoiceMatchPeopleRow(container: container, def: people.def),
+        ),
     if (widget.category == 'Voice Satellite')
       voiceTtsOutput.key: SearchLandingTarget(
         id: voiceTtsOutput.key,
@@ -3357,8 +3401,12 @@ class _CategoryContentState extends State<_CategoryContent> {
     },
     // The Clock screensaver's Night mode (issue #391) has nothing to
     // watch without the sensor either: same disabled switch, same reason.
-    // Mirrored on the remote (notices.js, updateClockNightRows).
-    if (widget.category == 'Screensaver' && !container.device.hasLightSensor)
+    // The Home Assistant entity adaptive brightness follows stands in for
+    // a missing sensor (issue #1636). Mirrored on the remote (notices.js,
+    // updateClockNightRows).
+    if (widget.category == 'Screensaver' &&
+        !container.device.hasLightSensor &&
+        !followsLightEntity(container.settings))
       screensaverClockNight.key: SearchLandingTarget(
         id: screensaverClockNight.key,
         child: SwitchListTile(
@@ -3415,6 +3463,13 @@ class _CategoryContentState extends State<_CategoryContent> {
   /// Extra widgets rendered directly under a setting: notices, validate
   /// rows, live telemetry. Keyed and forwarded the same way.
   Map<String, Widget> _rowExtras(AppContainer container) => {
+    // Ground Control: whether the service was found, who is enrolled and
+    // Open for its app, under the switch and the address it uses (the
+    // address shows only with Ground Control on, and so do these).
+    groundControlAddress.key: GroundControlStatusRow(container: container),
+    // Under Enable Face Recognition: start the guided capture here.
+    if (container.settings.get(visionMatchFaceRecognition))
+      visionMatchFaceRecognition.key: FaceEnrollRow(container: container),
     if (widget.category == 'Sendspin')
       sendspinDuckPercent.key: AlbumArtCacheRow(container: container),
     // Under the key's copy box: paste one from another kiosk or make a
@@ -4143,22 +4198,29 @@ class _CategoryContentState extends State<_CategoryContent> {
       );
     }
 
-    // The curve draws as one editor in its setting's place (issue #1450).
-    // Mirrored on the remote (volume_curve.js).
+    // The curve draws as one editor in its setting's place (issue #1450),
+    // with a way to hear it under it. Mirrored on the remote
+    // (volume_curve.js, settings.js updateVolumeTestRows).
     if (widget.category == 'Screen & Audio' && subpage == 'Adaptive volume') {
-      return sectioned(
-        [
-          for (final def in _defsFor(widget.category))
-            if (def.subpage == subpage) def,
+      return [
+        ...sectioned(
+          [
+            for (final def in _defsFor(widget.category))
+              if (def.subpage == subpage) def,
+          ],
+          replace: {
+            ..._rowReplacements(container),
+            adaptiveVolumeCurve.key: SearchLandingTarget(
+              id: adaptiveVolumeCurve.key,
+              child: VolumeCurveEditor(container: container),
+            ),
+          },
+        ),
+        if (container.settings.get(adaptiveVolume)) ...[
+          SectionHeading(screenAudioText(context, 'Test volume')),
+          SettingsCard(children: [_VolumeTestRows(container: container)]),
         ],
-        replace: {
-          ..._rowReplacements(container),
-          adaptiveVolumeCurve.key: SearchLandingTarget(
-            id: adaptiveVolumeCurve.key,
-            child: VolumeCurveEditor(container: container),
-          ),
-        },
-      );
+      ];
     }
 
     if (widget.category == 'Screen & Audio' && subpage == 'Equalizer') {
@@ -4217,6 +4279,14 @@ class _CategoryContentState extends State<_CategoryContent> {
           if (def.subpage == subpage) def,
       ];
       switch (subpage) {
+        case 'Companion screens':
+          return [CompanionScreensPage(container: container)];
+        case 'Conversation' when container.settings.companionScreen:
+          // How long it stays is the kiosk's whose session it is.
+          return sectioned([
+            for (final def in pageDefs)
+              if (!companionHiddenSettings.contains(def.key)) def,
+          ]);
         case 'Assistant':
           return [
             SectionHeading(voiceText(context, 'Pipelines')),
@@ -4692,6 +4762,9 @@ extension on _CategoryContentState {
   List<Widget> _nativeVsContent(AppContainer container) {
     final settings = container.settings;
     final enabled = settings.get(voiceEnabled);
+    // A companion screen runs no satellite of its own: only the switch,
+    // the status and the pages about how the sessions look are left.
+    final companion = settings.companionScreen;
     void changed() => _rebuild();
     SettingTile tile(SettingDef<Object> def) =>
         SettingTile(container: container, def: def, onChanged: changed);
@@ -4702,7 +4775,7 @@ extension on _CategoryContentState {
           container: container,
           rows: [
             tile(voiceEnabled),
-            if (enabled) ...[
+            if (enabled && !companion) ...[
               tile(voiceMute),
               for (final def in [
                 wakeWordBackground,
@@ -4713,7 +4786,14 @@ extension on _CategoryContentState {
           ],
         ),
       ),
-      if (enabled) ...[
+      if (enabled && companion)
+        for (final page in const [
+          'Appearance',
+          'Conversation',
+          'Companion screens',
+        ])
+          _subpageEntryCard(container, 'Voice Satellite', page),
+      if (enabled && !companion) ...[
         for (final page in const [
           'Wake Word',
           'Assistant',
@@ -4721,6 +4801,7 @@ extension on _CategoryContentState {
           'Appearance',
           'Conversation',
           'Chimes',
+          'Companion screens',
         ])
           _subpageEntryCard(container, 'Voice Satellite', page),
         SectionHeading(voiceText(context, 'Wake Word Tester')),
@@ -6964,6 +7045,130 @@ class _RoomNoiseRowsState extends State<_RoomNoiseRows> {
   }
 }
 
+const _assistantTestHint =
+    'Plays a Voice Satellite announcement at the Assistant volume. Needs '
+    'Voice Satellite set up in Home Assistant.';
+const _mediaTestHint =
+    'Plays an ESPHome announcement at the Media volume. Needs Announcements '
+    'turned on under ESPHome.';
+const _volumeTestMessage = 'This is how loud an announcement plays right now.';
+
+/// Two buttons under the volume curve that play an announcement at the
+/// level the room picks now: one through Voice Satellite at the Assistant
+/// volume, one through the ESPHome announce action at the Media volume.
+/// Each waits for its feature to be set up. Settings stay on screen, so
+/// the curve can be changed and tried again. Mirrored on the remote
+/// (settings.js, updateVolumeTestRows).
+class _VolumeTestRows extends StatefulWidget {
+  const _VolumeTestRows({required this.container});
+
+  final AppContainer container;
+
+  @override
+  State<_VolumeTestRows> createState() => _VolumeTestRowsState();
+}
+
+class _VolumeTestRowsState extends State<_VolumeTestRows> {
+  static final _keys = {
+    voiceEnabled.key,
+    esphomeEnabled.key,
+    announcementsEnabled.key,
+  };
+
+  StreamSubscription<SettingChanged>? _sub;
+
+  /// The row playing now, 'assistant' or 'media'.
+  String? _playing;
+
+  /// The row whose last test failed, shown for a moment.
+  String? _failed;
+  Timer? _failedTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = widget.container.bus.on<SettingChanged>().listen((e) {
+      if (mounted && _keys.contains(e.key)) setState(() {});
+    });
+    widget.container.voice.homeAssistant.addListener(_changed);
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    _failedTimer?.cancel();
+    widget.container.voice.homeAssistant.removeListener(_changed);
+    super.dispose();
+  }
+
+  bool get _mediaReady {
+    final settings = widget.container.settings;
+    return settings.get(esphomeEnabled) && settings.get(announcementsEnabled);
+  }
+
+  Future<void> _test(String which) async {
+    final message = screenAudioText(context, _volumeTestMessage);
+    setState(() {
+      _playing = which;
+      _failed = null;
+    });
+    final r = which == 'assistant'
+        ? await widget.container.commands.execute('voiceTestAnnouncement', {
+            'message': message,
+          })
+        : await widget.container.commands.execute('announce', {
+            'message': message,
+            'audio_only': true,
+          });
+    if (!mounted) return;
+    setState(() {
+      _playing = null;
+      if (!r.ok) _failed = which;
+    });
+    if (!r.ok) {
+      _failedTimer?.cancel();
+      _failedTimer = Timer(const Duration(seconds: 2), () {
+        if (mounted) setState(() => _failed = null);
+      });
+    }
+  }
+
+  Widget _button(String which, bool ready) {
+    final label = _failed == which
+        ? 'Failed'
+        : _playing == which
+        ? 'Playing'
+        : 'Test';
+    return FilledButton.tonal(
+      onPressed: ready && _playing == null ? () => _test(which) : null,
+      child: Text(screenAudioText(context, label)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsRow(
+          title: Text(screenAudioText(context, 'Test Assistant volume')),
+          subtitle: Text(screenAudioText(context, _assistantTestHint)),
+          trailing: _button('assistant', widget.container.voice.canAnnounce),
+        ),
+        SettingsRow(
+          title: Text(screenAudioText(context, 'Test Media volume')),
+          subtitle: Text(screenAudioText(context, _mediaTestHint)),
+          trailing: _button('media', _mediaReady),
+        ),
+      ],
+    );
+  }
+}
+
 /// The ambient light sensor's reading, live off the sensor stream.
 class _AmbientLightRow extends StatefulWidget {
   const _AmbientLightRow({required this.container});
@@ -7507,7 +7712,7 @@ class _NotificationSoundTileState extends State<_NotificationSoundTile> {
     ];
     if (_isChime) {
       return SettingsRow(
-        title: Text(def.localizedTitle(context)),
+        title: settingTitle(context, def),
         subtitle: Text(def.localizedDescription(context)),
         stack: true,
         trailing: SizedBox(
@@ -11491,7 +11696,7 @@ class _SliderTileState extends State<_SliderTile> {
     return Column(
       children: [
         ListTile(
-          title: Text(def.localizedTitle(context)),
+          title: settingTitle(context, def),
           subtitle: Text(def.localizedDescription(context)),
           trailing: Text(
             _label(value),
@@ -11699,10 +11904,34 @@ class SettingTile extends StatelessWidget {
     // A row that stands for another setting: a plain row to it, mirrored
     // on the remote (rows.js).
     if (def.linksTo case final target?) {
+      // Vision Match > Used in other settings: the setting's value too.
+      final to = c.settings.defByKey(target);
+      final value = to?.groundControl == null
+          ? null
+          : groundControlValueText(context, c.settings, to!);
       return ListTile(
         title: Text(def.localizedTitle(context)),
         subtitle: Text(def.localizedDescription(context)),
-        trailing: const Icon(Icons.chevron_right),
+        trailing: value == null
+            ? const Icon(Icons.chevron_right)
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 220),
+                    child: Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.chevron_right),
+                ],
+              ),
         onTap: () => openSettingRow(context, c, target),
       );
     }
@@ -11718,7 +11947,7 @@ class SettingTile extends StatelessWidget {
     // shared picker, never typed as JSON.
     if (def.key == uiDrawerItems.key) {
       return ListTile(
-        title: Text(def.localizedTitle(context)),
+        title: settingTitle(context, def),
         subtitle: Text(def.localizedDescription(context)),
         trailing: const Icon(Icons.edit_outlined),
         onTap: () => _pickDrawerItems(context),
@@ -11733,7 +11962,7 @@ class SettingTile extends StatelessWidget {
             : c.settings.defByKey(def.offWhen!);
         final off = offBy != null && def.offBy(c.settings.get(offBy));
         return SwitchListTile(
-          title: Text(def.localizedTitle(context)),
+          title: settingTitle(context, def),
           subtitle: off
               ? Text(
                   '${def.localizedDescription(context)}\n'
@@ -11756,7 +11985,7 @@ class SettingTile extends StatelessWidget {
         final options = _optionsFor(def);
         if (options.isEmpty && def.key == cameraRtspResolution.key) {
           return ListTile(
-            title: Text(def.localizedTitle(context)),
+            title: settingTitle(context, def),
             subtitle: Text(
               cameraText(
                 context,
@@ -11818,7 +12047,7 @@ class SettingTile extends StatelessWidget {
               ? Color.fromARGB(255, parts[0]!, parts[1]!, parts[2]!)
               : const Color(0xFFFAFAFA);
           return ListTile(
-            title: Text(def.localizedTitle(context)),
+            title: settingTitle(context, def),
             subtitle: Text(def.localizedDescription(context)),
             trailing: GestureDetector(
               onTap: () async {
@@ -11858,7 +12087,7 @@ class SettingTile extends StatelessWidget {
           final isUrl = isClockBackgroundUrl(path);
           return SettingsRow(
             stack: true,
-            title: Text(def.localizedTitle(context)),
+            title: settingTitle(context, def),
             subtitle: Text(
               path.isEmpty
                   ? screensaverText(context, 'No photo selected')
@@ -11939,7 +12168,7 @@ class SettingTile extends StatelessWidget {
             count = (jsonDecode(value as String) as List).length;
           } catch (_) {}
           return ListTile(
-            title: Text(def.localizedTitle(context)),
+            title: settingTitle(context, def),
             subtitle: Text(
               count == 0
                   ? screensaverText(context, 'No photos selected')
@@ -11957,7 +12186,7 @@ class SettingTile extends StatelessWidget {
         // the moment the user understands why.
         if (def.key == screensaverLocalFolder.key) {
           return ListTile(
-            title: Text(def.localizedTitle(context)),
+            title: settingTitle(context, def),
             subtitle: Text(
               display,
               maxLines: 1,
@@ -12031,7 +12260,7 @@ class SettingTile extends StatelessWidget {
         // The screensaver's media is picked from Home Assistant, not typed.
         if (def.key == screensaverMediaId.key) {
           return ListTile(
-            title: Text(def.localizedTitle(context)),
+            title: settingTitle(context, def),
             subtitle: Text(
               display,
               maxLines: 1,
@@ -12066,7 +12295,7 @@ class SettingTile extends StatelessWidget {
         if (def.key == launcherApps.key) {
           final chosen = decodeLauncherApps(value as String);
           return ListTile(
-            title: Text(def.localizedTitle(context)),
+            title: settingTitle(context, def),
             subtitle: Text(
               chosen.isEmpty
                   ? launcherText(
@@ -12088,7 +12317,7 @@ class SettingTile extends StatelessWidget {
               : const <LauncherApp>[];
           if (apps.isEmpty) {
             return ListTile(
-              title: Text(def.localizedTitle(context)),
+              title: settingTitle(context, def),
               subtitle: Text(
                 kioskText(
                   context,
@@ -12133,7 +12362,7 @@ class SettingTile extends StatelessWidget {
         if (immichNamed != null) {
           final chosen = decodeImmichNamed(value as String);
           return ListTile(
-            title: Text(def.localizedTitle(context)),
+            title: settingTitle(context, def),
             subtitle: Text(
               chosen.isEmpty
                   ? screensaverText(context, immichNamed.empty)
@@ -12176,7 +12405,7 @@ class SettingTile extends StatelessWidget {
                 if (view.id == id) view,
           ];
           return ListTile(
-            title: Text(def.localizedTitle(context)),
+            title: settingTitle(context, def),
             subtitle: Text(
               views.isEmpty
                   ? screensaverText(
@@ -12213,7 +12442,7 @@ class SettingTile extends StatelessWidget {
             def.key == androidUpdateWindowEnd.key) {
           final current = value as String;
           return ListTile(
-            title: Text(def.localizedTitle(context)),
+            title: settingTitle(context, def),
             subtitle: Text(def.localizedDescription(context)),
             trailing: TimeBox(
               value: current,
@@ -12228,7 +12457,7 @@ class SettingTile extends StatelessWidget {
             def.key == screensaverImmichTakenTo.key) {
           final current = value as String;
           return ListTile(
-            title: Text(def.localizedTitle(context)),
+            title: settingTitle(context, def),
             subtitle: Text(def.localizedDescription(context)),
             trailing: DateBox(
               value: current,
@@ -12245,7 +12474,7 @@ class SettingTile extends StatelessWidget {
         if (def.key == btproxyKey.key || def.key == intercomKey.key) {
           return SettingsRow(
             stack: true,
-            title: Text(def.localizedTitle(context)),
+            title: settingTitle(context, def),
             subtitle: Text(def.localizedDescription(context)),
             trailing: CopyBox(
               value: value as String,
@@ -12254,7 +12483,7 @@ class SettingTile extends StatelessWidget {
           );
         }
         return ListTile(
-          title: Text(def.localizedTitle(context)),
+          title: settingTitle(context, def),
           // A multiline blob (pasted JavaScript) is edited, not read off the
           // row — the description carries the row instead.
           subtitle: Text(
@@ -12563,7 +12792,7 @@ class SettingTile extends StatelessWidget {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: Text(def.localizedTitle(context)),
+          title: settingTitle(context, def),
           content: SizedBox(
             width: def.multiline ? 560 : 420,
             child: TextField(
@@ -13662,7 +13891,7 @@ class _ToastsHiddenRow extends StatelessWidget {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
-          title: Text(def.localizedTitle(context)),
+          title: settingTitle(context, def),
           content: SizedBox(
             width: 420,
             child: EdgeFade(
@@ -13717,7 +13946,7 @@ class _ToastsHiddenRow extends StatelessWidget {
           ].join(', ');
     final field = ChoiceBox(text: text, onTap: () => _open(context));
     return SettingsRow(
-      title: Text(def.localizedTitle(context)),
+      title: settingTitle(context, def),
       stack: true,
       subtitle: Text(def.localizedDescription(context)),
       trailing: tightPane(context) ? field : SizedBox(width: 300, child: field),
@@ -13764,7 +13993,7 @@ class _WakeToScreensaverRow extends StatelessWidget {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
-          title: Text(def.localizedTitle(context)),
+          title: settingTitle(context, def),
           content: SizedBox(
             width: 420,
             child: EdgeFade(
@@ -13834,7 +14063,7 @@ class _WakeToScreensaverRow extends StatelessWidget {
           ].join(', ');
     final field = ChoiceBox(text: text, onTap: () => _open(context));
     return SettingsRow(
-      title: Text(def.localizedTitle(context)),
+      title: settingTitle(context, def),
       stack: true,
       subtitle: Text(def.localizedDescription(context)),
       trailing: tightPane(context) ? field : SizedBox(width: 300, child: field),

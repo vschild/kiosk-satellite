@@ -59,5 +59,7 @@
   "compassStateOn": "开",
   "compassStateOff": "关",
   "compassHoldMode": "页面保持模式",
-  "settingOffUnderCompass": "启用 Compass 导航时关闭。"
+  "settingOffUnderCompass": "启用 Compass 导航时关闭。",
+  "settingsMenuGroundControl": "Ground Control",
+  "settingsMenuGroundControlFeatures": "Voice Match 和 Vision Match"
 }

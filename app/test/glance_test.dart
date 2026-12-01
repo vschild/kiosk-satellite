@@ -387,19 +387,23 @@ void main() {
     final glancePage = defs.allSettings
         .where((d) => d.subpage == 'At a Glance')
         .toList();
-    // The switches lead under the subpage's own heading, the entities get
-    // a group of their own and the Appearance group closes the page.
+    // The switches lead under the subpage's own heading, then the Ground
+    // Control Vision Match group, the entities get a group of their own
+    // and the Appearance group closes the page.
     expect(
       [for (final d in glancePage) d.section],
       [
-        'At a Glance',
-        'At a Glance',
+        ...List.filled(5, 'At a Glance'),
+        ...List.filled(2, 'Ground Control Vision Match'),
         'Entities',
         ...List.filled(6, 'Appearance'),
       ],
     );
     expect(glancePage[1], defs.screensaverGlanceNowPlaying);
-    expect(glancePage[2], defs.screensaverGlanceEntities);
+    expect(glancePage[2], defs.screensaverGlanceHaptics);
+    expect(glancePage[3], defs.screensaverGlanceTapSound);
+    expect(glancePage[4], defs.screensaverGlanceTapSoundVolume);
+    expect(glancePage[7], defs.screensaverGlanceEntities);
     expect(glancePage.last.section, 'Appearance');
   });
 
@@ -455,7 +459,14 @@ void main() {
         bus.publish(const ScreensaverStateChanged(active: true));
         await settle();
         expect(ha.attempts, isEmpty);
+        // A track alone is not the view: only the screensaver's report of
+        // Now Playing on screen is.
         bus.publish(const SendspinNowPlayingChanged(active: true));
+        await settle();
+        expect(ha.attempts, isEmpty);
+        bus.publish(
+          const FullscreenViewChanged(view: 'nowPlaying', shown: true),
+        );
         await settle();
         expect(ha.attempts.length, 1);
         expect(ha.attempts.single, ['sensor.t']);
@@ -468,7 +479,7 @@ void main() {
         'ks.sendspin.fullscreen': true,
       });
       bus.publish(const ScreensaverStateChanged(active: true));
-      bus.publish(const SendspinNowPlayingChanged(active: true));
+      bus.publish(const FullscreenViewChanged(view: 'nowPlaying', shown: true));
       await settle();
       expect(ha.attempts, isEmpty);
     });
@@ -509,7 +520,9 @@ void main() {
         bus.publish(const ScreensaverStateChanged(active: true));
         await settle();
         expect(ha.attempts.length, 1);
-        bus.publish(const SendspinNowPlayingChanged(active: true));
+        bus.publish(
+          const FullscreenViewChanged(view: 'nowPlaying', shown: true),
+        );
         await settle();
         expect(ha.attempts.length, 1);
       },

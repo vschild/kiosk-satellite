@@ -49,7 +49,7 @@ Use **Settings > ESPHome > Excluded entities** to pick entities that should stay
 |---|---|---|
 | **Screen** | light | Controls the screen state (on or off) along with the panel brightness. |
 | **Screensaver active** | switch | Manually starts and stops the screensaver. |
-| **Now Playing** | switch | Reads "on" while the full screen Now Playing view is visible. Turning it on brings the view up (paused if the music is paused); turning it off dismisses the view. Requires the setting "Now Playing" instead of the screensaver to be on. |
+| **Now Playing** | switch | Reads "on" while the full screen Now Playing view is visible. Turning it on brings the view up (paused if the music is paused); turning it off dismisses the view. Requires a player on the Media Player page. |
 | **Volume** | number | Controls the media volume percentage. |
 | **Voice Satellite** | switch | Voice Satellite integration on the dashboard only. Starts and stops the voice engine on the page, identical to the Start and Stop buttons found in the kiosk's Voice Satellite settings. Requires a satellite bound to the kiosk (which is handled during the setup wizard or on the Voice Satellite settings page). Binding or unbinding a satellite will refresh the entity list on the next server start. |
 | **Postpone screensaver** | button | Restarts the idle countdown timer. |
@@ -84,11 +84,16 @@ Use **Settings > ESPHome > Excluded entities** to pick entities that should stay
 | **Speed** | sensor | Reports speed in meters per second (Home Assistant will automatically convert this to your preferred unit system). Requires **Report location** to be on and a physical GPS receiver. |
 | **Last location fix** | timestamp | Indicates when the GPS receiver last reported. Requires **Report location** to be on and a physical GPS receiver. The value is saved across restarts. |
 | **Motion** | binary sensor | Requires physical camera hardware. Will read "unknown" while the camera is toggled off. |
+| **Face** | text sensor | The name of the person at the kiosk as recognized by [Face Recognition](vision-match.md#face-recognition) on Ground Control. When several people are in view, this is the one with the highest score. Empty when nobody known is in view. Requires **Enable Face Recognition** under **Ground Control > Vision Match**. |
+| **People in view** | text sensor | A comma separated list of everyone Face Recognition recognizes in view, starting with the person at the kiosk (`Ana, Leo`). Empty when nobody known is in view. Requires **Enable Face Recognition** under **Ground Control > Vision Match**. |
+| **Presence** | binary sensor | On while someone is in front of the kiosk: a face seen by Vision Match on Ground Control, looking at the screen or turned away, or a raised hand while Show fingers gestures are set up. It turns off 30 seconds after the last look that found someone. Occupancy class. Requires **Presence sensors** under **Ground Control > Vision Match**. See [Presence Sensors](vision-match.md#presence-sensors). |
+| **Looking at the kiosk** | binary sensor | On while a face looks at the screen. It turns off 3 seconds after the last one. Requires **Presence sensors** under **Ground Control > Vision Match**. |
 | **Person** | binary sensor | Reports occupancy derived from an on device person sensor (currently supported on Meta Portals). Requires **Enable person sensor** under **Camera > Person Sensor** to be on, which triggers a device re registration. Will read "unknown" if the sensor cannot be read. See the [Meta Portal](portal.md) guide. |
 | **Next alarm** | timestamp | Displays the next scheduled alarm on the Android device itself, the kiosk's own [alarms](alarms.md) included. |
 | **Alarm ringing** | binary sensor | On while one of the kiosk's [alarms](alarms.md) rings. |
 | **Alarm snoozed until** | timestamp | When a snoozed alarm rings again. Reads unknown when nothing is snoozed. |
 | **Stop alarm**, **Snooze alarm** | button | Stop the ringing, snoozed or sunrise alarm, or snooze a ringing one. |
+| **Skip next alarm** | button | Skips the next ring of the kiosk's [alarms](alarms.md#skipping-the-next-alarm), however far away it is. A repeating alarm rings again on its next day and a one time alarm turns off. Does nothing while an alarm rings or is snoozed. |
 | **Last interaction** | timestamp | Records the timestamp of the last touch, spoken voice turn, or gesture based wake. The value is saved across restarts. |
 | **Next screensaver** | timestamp | Indicates exactly when the idle clock will trigger the screensaver. This updates on every touch, dismissal, or timeout change, allowing an automation to trigger off it directly, or a template to count down to it without the device needing to push a new value every single second. It reads "unknown" when nothing is actively counting down (e.g., if the screensaver is off, already showing, during a voice turn, in a camera view, in hold mode, or if another app is in front). Under a rapid stream of touches, it republishes at most once a minute, and always before the previously reported moment passes. |
 
@@ -109,10 +114,11 @@ Every item in this list corresponds directly to a kiosk setting. They are fully 
 | **Adaptive brightness** | switch | Follows the device's light sensor or the Home Assistant entity picked in its settings. |
 | **Camera enabled**, **Screensaver motion detection**, **Screensaver face detection** | switch | Requires physical camera hardware. The Camera enabled switch can be safely toggled throughout the day; the camera entities will remain listed. |
 | **RTSP Streaming** | switch | Enables or disables the RTSP server using the saved stream settings. Requires physical camera hardware. Camera enabled and Android camera permission must also be on. Changes sync with the local and remote settings pages without reconnecting ESPHome. |
+| **Flashlight** | switch | Turns the camera flashlight on or off. Requires a camera flash. Works with the camera off and while it streams. |
 | **Screensaver proximity detection** | switch | Requires a physical proximity sensor. |
 | **Screensaver schedule** | switch | Turns [scheduled screensavers](screensavers.md#schedule) on or off, the same as **Enable scheduled screensavers** on the device. The times themselves are set on the device. |
 | **Screensaver widgets** | switch | Shows or hides all [screensaver widgets](screensavers.md#widgets), the same as **Enable screensaver widgets** on the device. A running screensaver updates right away and the widget list stays as it is. |
-| **Now Playing alongside screensaver** | switch | Shows the screensaver beside Now Playing, the same as **Show alongside screensaver** on the Media Player page. A Now Playing view on screen changes layout right away. Listed with the **Now Playing** switch, so it requires the setting "Now Playing" instead of the screensaver to be on. |
+| **Now Playing alongside screensaver** | switch | Shows the screensaver beside Now Playing, the same as **Show alongside screensaver** on the Media Player page. A Now Playing view on screen changes layout right away. Listed with the **Now Playing** switch, so it requires a player on the Media Player page. |
 | **Intercom enabled** | switch | The [intercom's](intercom.md) master switch. Its state sensors and the answer mode appear while it is on. |
 | **Voice Satellite auto start** | switch | Voice Satellite integration on the dashboard only. Controls whether the voice engine starts automatically with the dashboard. This allows an automation to delay voice services on slower devices that need all their processing power for the initial dashboard load. Requires a bound satellite. |
 | **Theme** | select | Options are Auto, Light, or Dark. Selecting Light or Dark forcibly pins the dashboard theme, overriding both the on device schedule and the app theme sync for as long as it is active. If theme sync is enabled, pinning the theme will flip the app's internal screens as well. |
@@ -121,8 +127,8 @@ Every item in this list corresponds directly to a kiosk setting. They are fully 
 | **Camera facing** | select | Requires both a front and back physical camera. |
 | **Intercom do not disturb** | switch | The [intercom's](intercom.md) answer mode as Do not disturb, on or off. Listed while the intercom is on. |
 | **Intercom answer mode** | select | Ring, Answer automatically or Do not disturb. Listed while the intercom is on. |
-| **LED Control Idle** | light | Turns **Light up when idle** on the [LED Control](led-control.md) page on or off and sets its brightness and color. Listed on devices with lights Kiosk Satellite can drive, such as the Echo Dot, while **Enable LED Control** is on. |
-| **LED Control Idle Effect** | select | Solid or Breathing, the idle **Effect** on the [LED Control](led-control.md) page. Listed with the **LED Control Idle** light. |
+| **LED Control Idle** | light | Turns **Light up when idle** on the [LED Control](led-control.md) page on or off and sets its brightness, color and effect. Listed on devices with lights Kiosk Satellite can drive, such as the Echo Dot, while **Enable LED Control** is on. |
+| **LED Control Idle Effect** | select | The idle **Effect** on the [LED Control](led-control.md) page, such as Solid, Breathing or Rainbow. Listed with the **LED Control Idle** light. |
 | **Intercom volume** | number | The share of the master volume the other kiosk's voice and announcements play at, in percentage. Listed while the intercom is on. |
 
 ### Diagnostics
@@ -133,7 +139,7 @@ Every item in this list corresponds directly to a kiosk setting. They are fully 
 | **Charging** | binary sensor | Indicates if the device is currently receiving power. |
 | **CPU usage** | sensor | Reports how busy the CPU is as a percentage. Only available on devices that let an app measure CPU load. |
 | **CPU clock** | sensor | Reports the average clock speed of the active CPU cores in MHz. |
-| **CPU temperature** | sensor | Only available on devices that report thermal data. |
+| **CPU temperature** | sensor | Only available on devices that report thermal data. If a device blocks apps from its thermal files, Kiosk Satellite needs to be the device owner to read it. |
 | **Battery temperature** | sensor | Reports the battery temperature in °C from Android's battery report. Only devices with a battery that has a temperature sensor receive this entity. |
 | **RAM available**, **RAM total** | sensor | Reported in Megabytes (MB). |
 | **Internal storage free**, **Internal storage total** | sensor | Available space and capacity of Android's internal data partition in mebibytes (MiB). Refresh every minute. Free space includes a valid zero when the partition is full. |
@@ -421,7 +427,7 @@ The **Announcements** page under Settings, ESPHome holds:
     audio_only: false
 ```
 
-Leave `url` empty to speak the message, or leave `message` empty and give a `url` to play a file. `volume` is a share of the master volume from 0 to 1 for this one announcement; 0 keeps the media volume. `repeat` plays it that many times, up to ten; 0 is once. `repeat_pause` is the silence between plays in seconds, up to 30; 0 is 0.6. The chime plays once, before the first. The action answers with the clip's length in milliseconds through `response_variable`, and reports an error when announcements are off, the kiosk is in an intercom call, or Home Assistant could not speak the message. A message needs the kiosk's Home Assistant connection. On the [remote API](remote-api.md), the equivalent command is `announce` with the same arguments.
+Leave `url` empty to speak the message, or leave `message` empty and give a `url` to play a file. `volume` is a share of the master volume from 0 to 1 for this one announcement; 0 keeps the media volume. With the Media switch of [Adaptive volume](adaptive-volume.md) on, an announcement at the media volume follows the room, and one with a `volume` set keeps that volume. `repeat` plays it that many times, up to ten; 0 is once. `repeat_pause` is the silence between plays in seconds, up to 30; 0 is 0.6. The chime plays once, before the first. The action answers with the clip's length in milliseconds through `response_variable`, and reports an error when announcements are off, the kiosk is in an intercom call, or Home Assistant could not speak the message. A message needs the kiosk's Home Assistant connection. On the [remote API](remote-api.md), the equivalent command is `announce` with the same arguments.
 
 A new announcement replaces the one playing, so an automation can cut an alarm loop short with its own message. If two arrive close together, the newer one plays and the older one reports an error.
 

@@ -26,6 +26,7 @@ import {
   probeExternalMotion,
   updateAdaptiveBrightnessRows,
   updateAdaptiveVolumeRows,
+  updateVolumeTestRows,
   updateFaceRows,
   updateMotionCameraRows,
   syncScreenOffAdminNotice,
@@ -45,9 +46,11 @@ import {
 } from './pickers.js';
 import { loadSettings, refreshRealMacNote, syncSubpages, updateCelestialLocationRow, updateCelestialPermissionRows, updateWebGeolocationRows, updateClockNightAdminRows, updateOnvifEventsRows, updatePersonSensorRows, updateRtspRows } from './settings.js';
 import { dashboardField } from './dashboard_picker.js';
+import { describeGestureAction, loadPluginActionNames } from './gestures.js';
 import { drawerItemsText, openDrawerItemsPicker } from './drawer_items.js';
 import { compassLayoutRow, compassStyleRow } from './compass.js';
 import { KIOSK_ICON, openShareWithPicker, shareKiosksSpec, shareWithPicked, shareWithText } from './timers.js';
+import { PERSON_ICON, groundControlTag, groundControlValueText, openPeoplePicker, peopleChosen, peopleMissingText, peopleText, voiceMatchPeopleSpec } from './ground_control.js';
 import { SEARCH_CATEGORY_TABS, jumpToResult } from './search.js';
 import { updatePlayerRow } from './panels.js';
 import {
@@ -283,6 +286,7 @@ export function settingRow(s) {
   const info = document.createElement('div'); info.className = 'info';
   info.innerHTML = `<div class="name"></div><div class="desc"></div>`;
   info.querySelector('.name').textContent = s.title;
+  if (s.groundControl) info.querySelector('.name').append(' ', groundControlTag(s.groundControl));
   info.querySelector('.desc').textContent = s.description;
   row.appendChild(info);
   const save = async (value) => {
@@ -372,6 +376,10 @@ export function settingRow(s) {
     // the curve's lines, which come and go with the volumes that follow
     // the room.
     if (s.key === 'audio.adaptive_volume') updateAdaptiveVolumeRows();
+    // The Test volume buttons wait for Voice Satellite and announcements.
+    if (['voice.enabled', 'esphome.enabled', 'announcements.enabled'].includes(s.key)) {
+      updateVolumeTestRows();
+    }
     if (s.key.startsWith('audio.adaptive_volume_') || s.key === 'intercom.enabled') {
       document.dispatchEvent(new CustomEvent('ks-adaptivevolume'));
     }
@@ -639,6 +647,36 @@ export function settingRow(s) {
     return row;
   }
 
+  // People under Answer on Ground Control's Voice Match page, mirroring
+  // the device's row: the chosen people by name in a dropdown-style box that
+  // opens a checkbox dialog over everyone enrolled. A JSON list of {id, name}.
+  if (['voice_match.people', 'screensaver.face_people', 'kiosk.face_people', 'lockdown.face_people', 'gestures.face_people', 'screensaver.glance_face_people'].includes(s.key)) {
+    const missing = document.createElement('div');
+    missing.className = 'desc dp-missing';
+    missing.hidden = true;
+    row.querySelector('.info .name').after(missing);
+    const paint = () => {
+      field.setText(peopleText(s.key));
+      field.setIcon(peopleChosen(s.key));
+      missing.textContent = peopleMissingText(s.key);
+      missing.hidden = !missing.textContent;
+    };
+    const field = choiceBox(peopleText(s.key), async () => {
+      const value = await openPeoplePicker(s.title, s.key);
+      if (value == null) return;
+      await save(value);
+      paint();
+    }, { iconPath: PERSON_ICON });
+    const spec = voiceMatchPeopleSpec(s.key);
+    onListLoaded(spec.key, field.el, paint);
+    loadList(spec);
+    bindUpdate(field.el, paint);
+    paint();
+    row.classList.add('dp-field-row');
+    row.appendChild(field.el);
+    return row;
+  }
+
   // Share with on the Timers page, mirroring the device's row: the picked
   // kiosks by name in a dropdown-style box that opens a checkbox dialog
   // over the kiosks on the network. Stored as a JSON list of {id, name}.
@@ -705,6 +743,16 @@ export function settingRow(s) {
     chev.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"'
       + ' stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
       + '<path d="m9 18 6-6-6-6"/></svg>';
+    // Vision Match > Used in other settings: the setting's value too.
+    const linked = (state.settings || []).find((o) => o.key === s.linksTo);
+    if (linked?.groundControl) {
+      const val = document.createElement('span');
+      val.className = 'link-value';
+      const paint = () => { val.textContent = groundControlValueText(s.linksTo); };
+      paint();
+      row.updateSetting = () => { paint(); return true; };
+      row.appendChild(val);
+    }
     row.appendChild(chev);
     row.addEventListener('click', () => {
       const target = (state.settings || []).find((o) => o.key === s.linksTo);
@@ -1859,7 +1907,9 @@ export function settingRow(s) {
         list.appendChild(pickListRow({
           value: entity.entity_id,
           name: entity.custom_name || entity.name || null,
-          detail: entity.attribute || null,
+          // The attribute it displays and the tap action, whichever are set.
+          detail: [entity.attribute, entity.action?.type ? describeGestureAction(entity.action) : '']
+            .filter(Boolean).join(' · ') || null,
           trailing: [up, down, remove],
           onClick: async () => { if (await glanceEntityEditor(entity)) persist(); },
         }));
@@ -1884,6 +1934,8 @@ export function settingRow(s) {
     };
     paint();
     loadEntityList();
+    // A plugin's tap action shows the plugin's current names once they load.
+    if (chosen.some((e) => e.action?.type === 'plugin_action')) loadPluginActionNames().then(paint);
     return list;
   }
 

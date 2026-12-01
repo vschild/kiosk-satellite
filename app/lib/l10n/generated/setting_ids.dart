@@ -716,6 +716,14 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingScreensaverImmichFillTitle",
     "description": "settingScreensaverImmichFillDescription",
   },
+  "screensaver.immich_crop_faces": {
+    "title": "settingScreensaverImmichCropFacesTitle",
+    "description": "settingScreensaverImmichCropFacesDescription",
+  },
+  "screensaver.immich_crop_videos": {
+    "title": "settingScreensaverImmichCropVideosTitle",
+    "description": "settingScreensaverImmichCropVideosDescription",
+  },
   "screensaver.immich_pair_portrait": {
     "title": "settingScreensaverImmichPairPortraitTitle",
     "description": "settingScreensaverImmichPairPortraitDescription",
@@ -727,6 +735,22 @@ const settingMessageIds = <String, Map<String, String>>{
   "screensaver.immich_edge_taps": {
     "title": "settingScreensaverImmichEdgeTapsTitle",
     "description": "settingScreensaverImmichEdgeTapsDescription",
+  },
+  "screensaver.immich_progress_bar": {
+    "title": "settingScreensaverImmichProgressBarTitle",
+    "description": "settingScreensaverImmichProgressBarDescription",
+  },
+  "screensaver.immich_progress_bar_position": {
+    "title": "settingScreensaverImmichProgressBarPositionTitle",
+    "description": "settingScreensaverImmichProgressBarPositionDescription",
+  },
+  "screensaver.immich_progress_bar_color": {
+    "title": "settingScreensaverImmichProgressBarColorTitle",
+    "description": "settingScreensaverImmichProgressBarColorDescription",
+  },
+  "screensaver.immich_progress_bar_transparency": {
+    "title": "settingScreensaverImmichProgressBarTransparencyTitle",
+    "description": "settingScreensaverImmichProgressBarTransparencyDescription",
   },
   "screensaver.immich_cache": {
     "title": "settingScreensaverImmichCacheTitle",
@@ -884,6 +908,26 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingScreensaverGlanceNowPlayingTitle",
     "description": "settingScreensaverGlanceNowPlayingDescription",
   },
+  "screensaver.glance_haptics": {
+    "title": "settingScreensaverGlanceHapticsTitle",
+    "description": "settingScreensaverGlanceHapticsDescription",
+  },
+  "screensaver.glance_tap_sound": {
+    "title": "settingHaTapSoundTitle",
+    "description": "settingScreensaverGlanceTapSoundDescription",
+  },
+  "screensaver.glance_tap_sound_volume": {
+    "title": "settingHaTapSoundVolumeTitle",
+    "description": "settingScreensaverGlanceTapSoundVolumeDescription",
+  },
+  "screensaver.glance_face_who": {
+    "title": "settingScreensaverFaceWhoTitle",
+    "description": "settingScreensaverGlanceFaceWhoDescription",
+  },
+  "screensaver.glance_face_people": {
+    "title": "settingScreensaverFacePeopleTitle",
+    "description": "settingScreensaverGlanceFacePeopleDescription",
+  },
   "screensaver.dismiss_on_motion": {
     "title": "settingScreensaverDismissOnMotionTitle",
     "description": "settingScreensaverDismissOnMotionDescription",
@@ -959,6 +1003,10 @@ const settingMessageIds = <String, Map<String, String>>{
   "camera.device": {
     "title": "settingCameraDeviceTitle",
     "description": "settingCameraDeviceDescription",
+  },
+  "camera.rotation": {
+    "title": "settingCameraRotationTitle",
+    "description": "settingCameraRotationDescription",
   },
   "camera.snapshot_resolution": {
     "title": "settingCameraSnapshotResolutionTitle",
@@ -1079,6 +1127,10 @@ const settingMessageIds = <String, Map<String, String>>{
   "camera.prefer_hls": {
     "title": "settingCameraPreferHlsTitle",
     "description": "settingCameraPreferHlsDescription",
+  },
+  "camera.snapshot_while_connecting": {
+    "title": "settingCameraSnapshotWhileConnectingTitle",
+    "description": "settingCameraSnapshotWhileConnectingDescription",
   },
   "camera.single_audio": {
     "title": "settingCameraSingleAudioTitle",
@@ -1284,6 +1336,14 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingSendspinFullscreenOverrideBrightnessTitle",
     "description": "settingSendspinFullscreenOverrideBrightnessDescription",
   },
+  "sendspin.fullscreen_split_hide_art": {
+    "title": "settingSendspinFullscreenSplitHideArtTitle",
+    "description": "settingSendspinFullscreenSplitHideArtDescription",
+  },
+  "sendspin.fullscreen_split_hide_lyrics": {
+    "title": "settingSendspinFullscreenSplitHideLyricsTitle",
+    "description": "settingSendspinFullscreenSplitHideLyricsDescription",
+  },
   "sendspin.fullscreen_return": {
     "title": "settingSendspinFullscreenReturnTitle",
     "description": "settingSendspinFullscreenReturnDescription",
@@ -1424,6 +1484,10 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingIntercomHangupKeyRingingTitle",
     "description": "settingIntercomHangupKeyRingingDescription",
   },
+  "intercom.call_buttons": {
+    "title": "settingIntercomCallButtonsTitle",
+    "description": "settingIntercomCallButtonsDescription",
+  },
   "kiosk.enabled": {
     "title": "settingKioskEnabledTitle",
     "description": "settingKioskEnabledDescription",
@@ -1467,6 +1531,10 @@ const settingMessageIds = <String, Map<String, String>>{
   "kiosk.disable_gestures": {
     "title": "settingKioskDisableGesturesTitle",
     "description": "settingKioskDisableGesturesDescription",
+  },
+  "kiosk.disable_glance_actions": {
+    "title": "settingKioskDisableGlanceActionsTitle",
+    "description": "settingKioskDisableGlanceActionsDescription",
   },
   "kiosk.allow_drawer": {
     "title": "settingKioskAllowDrawerTitle",
@@ -1583,6 +1651,14 @@ const settingMessageIds = <String, Map<String, String>>{
   "lockdown.allow_screensaver": {
     "title": "settingLockdownAllowScreensaverTitle",
     "description": "settingLockdownAllowScreensaverDescription",
+  },
+  "lockdown.allow_glance": {
+    "title": "settingLockdownAllowGlanceTitle",
+    "description": "settingLockdownAllowGlanceDescription",
+  },
+  "lockdown.allow_voice": {
+    "title": "settingLockdownAllowVoiceTitle",
+    "description": "settingLockdownAllowVoiceDescription",
   },
   "lockdown.exit_gesture": {
     "title": "settingLockdownExitGestureTitle",
@@ -2056,6 +2132,14 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingVoiceMuteTimersTitle",
     "description": "settingVoiceMuteTimersDescription",
   },
+  "timers.silence_after": {
+    "title": "settingTimersSilenceAfterTitle",
+    "description": "settingTimersSilenceAfterDescription",
+  },
+  "timers.dismiss_after": {
+    "title": "settingTimersDismissAfterTitle",
+    "description": "settingTimersDismissAfterDescription",
+  },
   "voice.timer_alert_pill": {
     "title": "settingVoiceTimerAlertPillTitle",
     "description": "settingVoiceTimerAlertPillDescription",
@@ -2139,6 +2223,10 @@ const settingMessageIds = <String, Map<String, String>>{
   "alarms.sunrise_minutes": {
     "title": "settingAlarmsSunriseMinutesTitle",
     "description": "settingAlarmsSunriseMinutesDescription",
+  },
+  "alarms.skip_minutes": {
+    "title": "settingAlarmsSkipMinutesTitle",
+    "description": "settingAlarmsSkipMinutesDescription",
   },
   "alarms.tts_engine": {
     "title": "settingAlarmsTtsEngineTitle",
@@ -2267,6 +2355,26 @@ const settingMessageIds = <String, Map<String, String>>{
   "voice.realtime_gemini_proactive": {
     "title": "settingVoiceRealtimeGeminiProactiveTitle",
     "description": "settingVoiceRealtimeGeminiProactiveDescription",
+  },
+  "voice.realtime_vercel_api_key": {
+    "title": "settingVoiceRealtimeApiKeyTitle",
+    "description": "settingVoiceRealtimeApiKeyDescription",
+  },
+  "voice.realtime_vercel_endpoint": {
+    "title": "settingVoiceRealtimeEndpointTitle",
+    "description": "settingVoiceRealtimeEndpointDescription",
+  },
+  "voice.realtime_vercel_model": {
+    "title": "settingVoiceRealtimeModelTitle",
+    "description": "settingVoiceRealtimeModelDescription",
+  },
+  "voice.realtime_vercel_voice": {
+    "title": "settingVoiceRealtimeVoiceTitle",
+    "description": "settingVoiceRealtimeVoiceDescription",
+  },
+  "voice.realtime_vercel_reasoning": {
+    "title": "settingVoiceRealtimeReasoningTitle",
+    "description": "settingVoiceRealtimeVercelReasoningDescription",
   },
   "screensaver.media_metadata": {
     "title": "settingScreensaverMediaMetadataTitle",
@@ -2752,6 +2860,10 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingShowInKioskMenuTitle",
     "description": "settingUiDrawerItemsDescription",
   },
+  "timers.enabled": {
+    "title": "settingTimersEnabledTitle",
+    "description": "settingTimersEnabledDescription",
+  },
   "timers.show_on_start": {
     "title": "settingTimersShowOnStartTitle",
     "description": "settingTimersShowOnStartDescription",
@@ -2759,5 +2871,177 @@ const settingMessageIds = <String, Map<String, String>>{
   "timers.pause_screensaver": {
     "title": "settingTimersPauseScreensaverTitle",
     "description": "settingTimersPauseScreensaverDescription",
+  },
+  "timers.view_scale": {
+    "title": "settingTimersViewScaleTitle",
+    "description": "settingTimersViewScaleDescription",
+  },
+  "voice_match.enabled": {
+    "title": "settingVoiceMatchEnabledTitle",
+    "description": "settingVoiceMatchEnabledDescriptionCommand",
+  },
+  "voice_match.policy": {
+    "title": "settingVoiceMatchPolicyTitle",
+    "description": "settingVoiceMatchPolicyDescriptionChosen",
+  },
+  "voice_match.people": {
+    "title": "settingVoiceMatchPeopleTitle",
+    "description": "settingVoiceMatchPeopleDescription",
+  },
+  "voice_match.rejected": {
+    "title": "settingVoiceMatchRejectedTitleChosen",
+    "description": "settingVoiceMatchRejectedDescription",
+  },
+  "voice_match.end_on_other_voice": {
+    "title": "settingVoiceMatchTrimmingTitle",
+    "description": "settingVoiceMatchTrimmingDescription",
+  },
+  "voice_match.wake_word_aligner": {
+    "title": "settingVoiceMatchWakeWordAlignerTitle",
+    "description": "settingVoiceMatchWakeWordAlignerDescription",
+  },
+  "voice_match.isolation": {
+    "title": "settingVoiceMatchIsolationTitle",
+    "description": "settingVoiceMatchIsolationDescription",
+  },
+  "voice_match.speaker_sensor": {
+    "title": "settingVoiceMatchSpeakerSensorTitle",
+    "description": "settingVoiceMatchSpeakerSensorDescription",
+  },
+  "voice_match.show_speaker": {
+    "title": "settingVoiceMatchShowSpeakerTitle",
+    "description": "settingVoiceMatchShowSpeakerDescription",
+  },
+  "voice_match.allow_enroll": {
+    "title": "settingVoiceMatchAllowEnrollTitle",
+    "description": "settingVoiceMatchAllowEnrollDescriptionGroundControl",
+  },
+  "ground_control.enabled": {
+    "title": "settingGroundControlEnabledTitle",
+    "description": "settingGroundControlEnabledDescriptionVisionMatch",
+  },
+  "ground_control.address": {
+    "title": "settingGroundControlAddressTitle",
+    "description": "settingGroundControlAddressDescription",
+  },
+  "camera.flashlight": {
+    "title": "settingCameraFlashlightTitle",
+    "description": "settingCameraFlashlightDescription",
+  },
+  "vision_match.enabled": {
+    "title": "settingVisionMatchEnableTitle",
+    "description": "settingVisionMatchEnabledDescriptionGroundControl",
+  },
+  "vision_match.face_detection": {
+    "title": "settingVisionMatchFaceDetectionTitle",
+    "description": "settingVisionMatchFaceDetectionDescriptionGroundControl",
+  },
+  "vision_match.hand_gestures": {
+    "title": "settingVisionMatchHandGesturesTitle",
+    "description": "settingVisionMatchHandGesturesDescriptionGroundControl",
+  },
+  "vision_match.face_recognition": {
+    "title": "settingVisionMatchFaceRecognitionTitle",
+    "description": "settingVisionMatchFaceRecognitionDescriptionGroundControl",
+  },
+  "screensaver.face_who": {
+    "title": "settingScreensaverFaceWhoTitle",
+    "description": "settingScreensaverFaceWhoDescription",
+  },
+  "screensaver.face_people": {
+    "title": "settingScreensaverFacePeopleTitle",
+    "description": "settingScreensaverFacePeopleDescription",
+  },
+  "vision_match.face_confirms_voice": {
+    "title": "settingVisionMatchFaceConfirmsVoiceTitle",
+    "description": "settingVisionMatchFaceConfirmsVoiceDescription",
+  },
+  "vision_match.show_arrivals": {
+    "title": "settingVisionMatchShowArrivalsTitle",
+    "description": "settingVisionMatchShowArrivalsDescription",
+  },
+  "vision_match.show_actions": {
+    "title": "settingVisionMatchShowActionsTitle",
+    "description": "settingVisionMatchShowActionsGeneralDescription",
+  },
+  "vision_match.card_position": {
+    "title": "settingVisionMatchCardPositionTitle",
+    "description": "settingVisionMatchCardPositionDescription",
+  },
+  "vision_match.link_face_who": {
+    "title": "settingScreensaverFaceWhoTitle",
+    "description": "settingVisionMatchLinkFaceWhoDescription",
+  },
+  "screensaver.face_lock": {
+    "title": "settingScreensaverFaceLockTitle",
+    "description": "settingScreensaverFaceLockDescription",
+  },
+  "vision_match.link_screensaver_lock": {
+    "title": "settingScreensaverFaceLockTitle",
+    "description": "settingVisionMatchLinkFaceWhoDescription",
+  },
+  "kiosk.face_skip_pin": {
+    "title": "settingKioskFaceSkipPinTitle",
+    "description": "settingKioskFaceSkipPinDescription",
+  },
+  "kiosk.face_people": {
+    "title": "settingKioskFacePeopleTitle",
+    "description": "settingKioskFacePeopleDescription",
+  },
+  "lockdown.face_disable": {
+    "title": "settingLockdownFaceDisableTitle",
+    "description": "settingLockdownFaceDisableDescription",
+  },
+  "lockdown.face_people": {
+    "title": "settingKioskFacePeopleTitle",
+    "description": "settingLockdownFacePeopleDescription",
+  },
+  "lockdown.face_relock": {
+    "title": "settingLockdownFaceRelockTitle",
+    "description": "settingLockdownFaceRelockDescription",
+  },
+  "vision_match.link_kiosk_pin": {
+    "title": "settingKioskFaceSkipPinTitle",
+    "description": "settingVisionMatchLinkKioskPinDescription",
+  },
+  "vision_match.link_lockdown_disable": {
+    "title": "settingLockdownFaceDisableTitle",
+    "description": "settingVisionMatchLinkLockdownDescription",
+  },
+  "vision_match.link_lockdown_relock": {
+    "title": "settingLockdownFaceRelockTitle",
+    "description": "settingVisionMatchLinkLockdownDescription",
+  },
+  "vision_match.presence_sensors": {
+    "title": "settingVisionMatchPresenceSensorsTitle",
+    "description": "settingVisionMatchPresenceSensorsDescription",
+  },
+  "vision_match.link_gesture_who": {
+    "title": "settingGesturesFaceWhoTitle",
+    "description": "settingVisionMatchLinkGestureWhoDescription",
+  },
+  "vision_match.link_glance_who": {
+    "title": "settingScreensaverFaceWhoTitle",
+    "description": "settingVisionMatchLinkGlanceWhoDescription",
+  },
+  "gestures.face_who": {
+    "title": "settingGesturesFaceWhoTitle",
+    "description": "settingGesturesFaceWhoDescription",
+  },
+  "gestures.face_people": {
+    "title": "settingGesturesFacePeopleTitle",
+    "description": "settingGesturesFacePeopleDescription",
+  },
+  "calendar.face_focus": {
+    "title": "settingCalendarFaceFocusTitle",
+    "description": "settingCalendarFaceFocusDescription",
+  },
+  "vision_match.link_calendar_focus": {
+    "title": "settingCalendarFaceFocusTitle",
+    "description": "settingVisionMatchLinkCalendarFocusDescription",
+  },
+  "voice.companion_mode": {
+    "title": "settingVoiceCompanionModeTitle",
+    "description": "settingVoiceCompanionModeDescription",
   },
 };

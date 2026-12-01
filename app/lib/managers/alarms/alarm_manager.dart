@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -49,6 +50,7 @@ class AlarmStatus {
     this.takeover,
     this.sunriseStart,
     this.next,
+    this.skip,
   });
 
   final AlarmPhase phase;
@@ -71,6 +73,12 @@ class AlarmStatus {
   /// alarm widget and the list.
   final ({String id, DateTime at})? next;
 
+  /// The ring the Clock and Weather Mood screensavers offer to skip: the
+  /// next one, inside the Skip button window, and the alarms set to it.
+  /// Null outside that window, while a ring or a snooze is going, and
+  /// with the window Off.
+  final ({List<String> ids, DateTime at})? skip;
+
   bool get active => phase != AlarmPhase.idle;
 
   /// The alarm's own view is up: a sunrise or a ring with no takeover.
@@ -89,6 +97,9 @@ class AlarmStatus {
     'next': next == null
         ? null
         : {'id': next!.id, 'at': next!.at.toUtc().toIso8601String()},
+    'skip': skip == null
+        ? null
+        : {'ids': skip!.ids, 'at': skip!.at.toUtc().toIso8601String()},
   };
 
   @override
@@ -102,7 +113,9 @@ class AlarmStatus {
       other.takeover == takeover &&
       other.sunriseStart == sunriseStart &&
       other.next?.id == next?.id &&
-      other.next?.at == next?.at;
+      other.next?.at == next?.at &&
+      listEquals(other.skip?.ids, skip?.ids) &&
+      other.skip?.at == skip?.at;
 
   @override
   int get hashCode => Object.hash(
@@ -114,6 +127,7 @@ class AlarmStatus {
     sunriseStart,
     next?.id,
     next?.at,
+    skip?.at,
   );
 }
 
@@ -134,6 +148,7 @@ class AlarmManager extends Manager {
     DateTime Function()? clock,
     MethodChannel? channel,
     this._userName,
+    this._tts,
   }) : _clock = clock ?? DateTime.now,
        _channel = channel ?? const MethodChannel('kiosk_satellite/alarms');
 
@@ -141,6 +156,16 @@ class AlarmManager extends Manager {
   final DateTime Function() _clock;
   final MethodChannel _channel;
   final Future<String> Function()? _userName;
+
+  /// Speaks a message in place of Home Assistant, for tests: engine,
+  /// language, voice and message in, audio out.
+  final Future<Uint8List?> Function(
+    String engine,
+    String language,
+    String voice,
+    String message,
+  )?
+  _tts;
 
   /// The mode a plugin holds the screensaver on, which wins over the
   /// schedule and the setting. Set by the app container.
@@ -196,7 +221,7 @@ class AlarmManager extends Manager {
   AlarmStatus get _s => status.value;
 
   Duration get _snooze => Duration(
-    minutes: int.tryParse(_settings.get(defs.alarmsSnoozeMinutes)) ?? 10,
+    minutes: _settings.get(defs.alarmsSnoozeMinutes).round().clamp(1, 60),
   );
 
   Duration get _silenceAfter => Duration(
@@ -205,6 +230,11 @@ class AlarmManager extends Manager {
 
   Duration get _sunriseLength => Duration(
     minutes: int.tryParse(_settings.get(defs.alarmsSunriseMinutes)) ?? 30,
+  );
+
+  /// How long before a ring the screensavers offer Skip; zero is Off.
+  Duration get _skipWindow => Duration(
+    minutes: int.tryParse(_settings.get(defs.alarmsSkipMinutes)) ?? 10,
   );
 
   @override
@@ -228,7 +258,8 @@ class AlarmManager extends Manager {
             _readAlarms();
             unawaited(_check());
           } else if (e.key == defs.alarmsSunriseMinutes.key ||
-              e.key == defs.alarmsSilenceAfterMinutes.key) {
+              e.key == defs.alarmsSilenceAfterMinutes.key ||
+              e.key == defs.alarmsSkipMinutes.key) {
             unawaited(_check());
           } else if (e.key == defs.kioskAllowAlarms.key && e.value != true) {
             visible.value = false;
@@ -545,6 +576,15 @@ class AlarmManager extends Manager {
         wakeAt = sunrise.at.subtract(_sunriseLength).millisecondsSinceEpoch;
       }
     }
+    // Skip shows on time rather than on the next tick. Only the Dart timer
+    // waits for it: the screensaver that shows it is already up.
+    int? skipAt;
+    final window = _skipWindow;
+    if (_s.phase == AlarmPhase.idle && window > Duration.zero) {
+      final ring = _nextOf(alarms.value, now);
+      final at = ring?.at.subtract(window);
+      if (at != null && at.isAfter(now)) skipAt = at.millisecondsSinceEpoch;
+    }
     if (_s.phase == AlarmPhase.ringing) {
       final silenceAt = _ringStarted?.add(_silenceAfter);
       _arm(silenceAt, now);
@@ -552,6 +592,7 @@ class AlarmManager extends Manager {
       final soonest = [
         ?ringAt,
         ?wakeAt,
+        ?skipAt,
       ].fold<int?>(null, (a, b) => a == null || b < a ? b : a);
       _arm(
         soonest == null ? null : DateTime.fromMillisecondsSinceEpoch(soonest),
@@ -933,6 +974,92 @@ class AlarmManager extends Manager {
   Future<void> _speakRing(Alarm alarm, DateTime at, int gen) async {
     final text = await spokenPhrase(alarm, at);
     if (text.isEmpty) return;
+    final path = await _phraseFile(text);
+    if (path == null) return;
+    if (gen != _ringGen || _s.phase != AlarmPhase.ringing) return;
+    log.info(name, 'speaking "$text" between the rings');
+    try {
+      await _channel.invokeMethod('speech', {'path': path});
+    } on MissingPluginException {
+      // Tests.
+    } catch (e) {
+      log.warn(name, 'could not add the phrase: $e');
+    }
+  }
+
+  /// How long after a ring, snooze or sunrise ends [say] still speaks, so
+  /// a confirmation like "Alarm off" lands after Stop.
+  static const sayGrace = Duration(seconds: 30);
+
+  /// The longest text [say] takes.
+  static const sayMaxLength = 250;
+
+  /// When the last ring, snooze or sunrise ended, for [sayGrace].
+  DateTime? _endedAt;
+
+  /// The quietest [say] plays in percent, the same floor as the alarm
+  /// volume.
+  static const sayMinPercent = 5;
+
+  /// Say [text] once in the Alarms voice, for a plugin that confirms a
+  /// snooze or a stop (issue #1585). Only around an alarm: during a sunrise
+  /// or a snooze, and up to [sayGrace] after one ends. A ringing alarm
+  /// refuses it: the ring would drown the words. It plays at the alarm
+  /// volume, or at [percent] when that is quieter, so a "Snooze 2" can be
+  /// soft. Null when it plays, else why not.
+  Future<String?> say(
+    String text, {
+    num? percent,
+    String source = 'command',
+  }) async {
+    final words = text.trim();
+    if (words.isEmpty || words.length > sayMaxLength) {
+      return 'the text must be 1 to $sayMaxLength characters';
+    }
+    if (percent != null && (percent < sayMinPercent || percent > 100)) {
+      return 'the percent must be $sayMinPercent to 100';
+    }
+    String? refused() {
+      if (_s.phase == AlarmPhase.ringing) return 'an alarm is ringing';
+      final ended = _endedAt;
+      if (!_s.active &&
+          (ended == null || _clock().difference(ended) > sayGrace)) {
+        return 'no alarm is going';
+      }
+      return null;
+    }
+
+    final early = refused();
+    if (early != null) return early;
+    final path = await _phraseFile(words);
+    if (path == null) return 'Home Assistant did not speak the text';
+    // A snooze can end while Home Assistant speaks.
+    final late = refused();
+    if (late != null) return late;
+    final alarm = _settings.get(defs.alarmsVolume).toDouble();
+    final level = percent == null ? alarm : math.min(alarm, percent / 100);
+    log.info(name, 'saying "$words" at ${(level * 100).round()}% ($source)');
+    try {
+      final played =
+          await _channel.invokeMethod<bool>('ring', {
+            'path': path,
+            'volume': level,
+            'loop': false,
+          }) ??
+          false;
+      _previewing = false;
+      return played ? null : 'the text did not play';
+    } on MissingPluginException {
+      return null;
+    } catch (e) {
+      log.warn(name, 'could not say the text: $e');
+      return 'the text did not play';
+    }
+  }
+
+  /// Has Home Assistant speak [text] in the Alarms voice and keeps the
+  /// audio on disk, or null when it could not.
+  Future<String?> _phraseFile(String text) async {
     final engine = _settings.get(defs.alarmsTtsEngine).trim();
     // A language or voice only goes with an engine picked by name.
     final language = engine.isEmpty
@@ -945,17 +1072,20 @@ class AlarmManager extends Manager {
     final key = '$engine|$language|$voice|$text';
     var path = _phrases[key];
     if (path == null || !File(path).existsSync()) {
-      final audio = await haSpeak(
-        base: _settings.get(defs.haUrl),
-        token: _settings.get(defs.haToken),
-        engine: engine,
-        language: language,
-        voice: voice,
-        message: text,
-      );
+      final tts = _tts;
+      final audio = tts != null
+          ? await tts(engine, language, voice, text)
+          : await haSpeak(
+              base: _settings.get(defs.haUrl),
+              token: _settings.get(defs.haToken),
+              engine: engine,
+              language: language,
+              voice: voice,
+              message: text,
+            );
       if (audio == null) {
-        log.warn(name, 'Home Assistant did not speak "$text"; ringing on');
-        return;
+        log.warn(name, 'Home Assistant did not speak "$text"');
+        return null;
       }
       try {
         final dir = await getTemporaryDirectory();
@@ -967,18 +1097,10 @@ class AlarmManager extends Manager {
         _phrases[key] = path;
       } catch (e) {
         log.warn(name, 'could not keep the phrase: $e');
-        return;
+        return null;
       }
     }
-    if (gen != _ringGen || _s.phase != AlarmPhase.ringing) return;
-    log.info(name, 'speaking "$text" between the rings');
-    try {
-      await _channel.invokeMethod('speech', {'path': path});
-    } on MissingPluginException {
-      // Tests.
-    } catch (e) {
-      log.warn(name, 'could not add the phrase: $e');
-    }
+    return path;
   }
 
   /// A one time alarm is spent once it rings, or once its sunrise is
@@ -1037,8 +1159,64 @@ class AlarmManager extends Manager {
     return true;
   }
 
+  /// Skip the next ring, and every alarm set to the same minute: a
+  /// repeating alarm rings again on its next day, a one time alarm turns
+  /// off. A sunrise going for that ring ends too. Nothing to skip while a
+  /// ring or a snooze is going, which Stop ends instead.
+  Future<bool> skip({String source = 'button'}) async {
+    final now = _clock();
+    final List<String> ids;
+    final DateTime at;
+    if (_s.phase == AlarmPhase.sunrise && _s.at != null) {
+      ids = _s.ids;
+      at = _s.at!;
+    } else if (_s.phase == AlarmPhase.idle) {
+      final next = _nextOf(alarms.value, now);
+      if (next == null) return false;
+      ids = _ringingAt(next.at, now);
+      at = next.at;
+    } else {
+      return false;
+    }
+    for (final id in ids) {
+      _handled[id] = at.millisecondsSinceEpoch;
+    }
+    await _spend(ids);
+    if (_s.phase == AlarmPhase.sunrise) {
+      await _finish('skipped ($source)', event: 'skipped');
+      return true;
+    }
+    log.info(name, '${_describe(ids)}: skipped the ${_hm(at)} ring ($source)');
+    _alarmEvent('skipped', ids);
+    _persist();
+    _publish();
+    await _schedule(_clock());
+    return true;
+  }
+
+  /// The alarms whose next ring is [at].
+  List<String> _ringingAt(DateTime at, DateTime now) => [
+    for (final a in alarms.value)
+      if (upcoming(a, now) == at) a.id,
+  ];
+
+  /// The ring Skip is offered for right now, see [AlarmStatus.skip].
+  ({List<String> ids, DateTime at})? _skippable(DateTime now) {
+    final window = _skipWindow;
+    if (window <= Duration.zero) return null;
+    final s = _s;
+    if (s.phase == AlarmPhase.sunrise && s.at != null) {
+      return s.at!.difference(now) <= window ? (ids: s.ids, at: s.at!) : null;
+    }
+    if (s.phase != AlarmPhase.idle) return null;
+    final next = _nextOf(alarms.value, now);
+    if (next == null || next.at.difference(now) > window) return null;
+    return (ids: _ringingAt(next.at, now), at: next.at);
+  }
+
   Future<void> _finish(String why, {String? event}) async {
     if (_s.active) {
+      _endedAt = _clock();
       log.info(name, '${_describe(_s.ids)}: $why');
       if (event != null) _alarmEvent(event, _s.ids);
     }
@@ -1228,6 +1406,7 @@ class AlarmManager extends Manager {
     takeover: takeover != null ? takeover() : _s.takeover,
     sunriseStart: _s.sunriseStart,
     next: _s.next,
+    skip: _s.skip,
   );
 
   List<String> _labels(List<String> ids) => [
@@ -1260,7 +1439,8 @@ class AlarmManager extends Manager {
   }
 
   void _publish() {
-    final next = _next(_clock());
+    final now = _clock();
+    final next = _next(now);
     final s = _s;
     final updated = AlarmStatus(
       phase: s.phase,
@@ -1273,6 +1453,7 @@ class AlarmManager extends Manager {
       takeover: s.takeover,
       sunriseStart: s.sunriseStart,
       next: next,
+      skip: _skippable(now),
     );
     status.value = updated;
     bus.publish(AlarmStateChanged(statusJson));
@@ -1383,7 +1564,8 @@ class AlarmManager extends Manager {
           description:
               'Every alarm with its next ring, and what is going on: '
               '{phase: idle|sunrise|ringing|snoozed, ids, labels, at, '
-              'snoozedUntil, takeover, next, alarms: [...]}.',
+              'snoozedUntil, takeover, next, skip: {ids, at} while the '
+              'screensavers offer Skip, alarms: [...]}.',
           quiet: true,
           handler: (_) async => CommandResult.ok(statusJson),
         ),
@@ -1477,12 +1659,58 @@ class AlarmManager extends Manager {
       )
       ..register(
         Command(
+          name: 'alarmSkip',
+          description:
+              'Skip the next ring, and every alarm set to the same minute: '
+              'a repeating alarm rings again on its next day, a one time '
+              'alarm turns off. Ends a sunrise going for that ring. Fails '
+              'while an alarm rings or is snoozed.',
+          handler: (p) async =>
+              await skip(source: '${p['source'] ?? 'command'}')
+              ? const CommandResult.ok()
+              : const CommandResult.fail('no alarm to skip'),
+        ),
+      )
+      ..register(
+        Command(
           name: 'alarmSnooze',
           description: 'Snooze the ringing alarm for the snooze length.',
           handler: (p) async =>
               await snooze(source: '${p['source'] ?? 'command'}')
               ? const CommandResult.ok()
               : const CommandResult.fail('no alarm is ringing'),
+        ),
+      )
+      ..register(
+        Command(
+          name: 'alarmSay',
+          description:
+              'Say a text once in the Alarms voice at the alarm volume, or '
+              'at a quieter volume. Works during a sunrise or a snooze and '
+              'up to 30 seconds after one ends, never while an alarm rings.',
+          params: const {
+            'text': 'Up to 250 characters',
+            'percent': 'Optional, 5-100, never above the alarm volume',
+          },
+          handler: (p) async {
+            final raw = p['percent'];
+            final percent = raw is num
+                ? raw
+                : raw is String
+                ? num.tryParse(raw.trim())
+                : null;
+            if (raw != null && percent == null) {
+              return const CommandResult.fail('percent must be a number');
+            }
+            final error = await say(
+              '${p['text'] ?? ''}',
+              percent: percent,
+              source: '${p['source'] ?? 'command'}',
+            );
+            return error == null
+                ? const CommandResult.ok()
+                : CommandResult.fail(error);
+          },
         ),
       )
       ..register(

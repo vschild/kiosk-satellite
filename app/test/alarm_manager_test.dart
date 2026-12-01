@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,6 +36,7 @@ void main() {
   Future<void> build(
     List<Map<String, Object?>> list, {
     Map<String, Object> extra = const {},
+    Future<Uint8List?> Function(String, String, String, String)? tts,
   }) async {
     SharedPreferences.setMockInitialValues({
       'ks.alarms.list': jsonEncode(list),
@@ -74,7 +76,14 @@ void main() {
         ),
       );
     }
-    alarms = AlarmManager(bus, commands, log, settings, clock: () => now);
+    alarms = AlarmManager(
+      bus,
+      commands,
+      log,
+      settings,
+      clock: () => now,
+      tts: tts,
+    );
     await alarms.init();
     await pumpEventQueue();
   }
@@ -175,6 +184,14 @@ void main() {
       expect(s.ids, ['a']);
     },
   );
+
+  test('any snooze length from the slider holds it off (#1585)', () async {
+    now = DateTime(2026, 10, 2, 7, 0, 5);
+    await build([daily('07:00')]);
+    await settings.set(defs.alarmsSnoozeMinutes, 3);
+    expect(await alarms.snooze(), isTrue);
+    expect(alarms.status.value.snoozedUntil, DateTime(2026, 10, 2, 7, 3, 5));
+  });
 
   test('stop ends it and the same ring never comes back', () async {
     now = DateTime(2026, 10, 2, 7, 0, 5);
@@ -302,6 +319,134 @@ void main() {
     await alarms.stop();
     expect(decodeAlarms(settings.get(defs.alarmsList)).single.on, isFalse);
     expect(alarms.status.value.next, isNull);
+  });
+
+  group('Skip before an alarm (#1479)', () {
+    test('shows inside the window only, and not with it Off', () async {
+      now = DateTime(2026, 10, 2, 6, 49);
+      await build([daily('07:00')]);
+      expect(alarms.status.value.skip, isNull);
+      now = DateTime(2026, 10, 2, 6, 50);
+      await alarms.check();
+      expect(alarms.status.value.skip?.at, DateTime(2026, 10, 2, 7));
+      expect(alarms.status.value.skip?.ids, ['a']);
+      await settings.set(defs.alarmsSkipMinutes, '0');
+      await pumpEventQueue();
+      expect(alarms.status.value.skip, isNull);
+      await settings.set(defs.alarmsSkipMinutes, '15');
+      now = DateTime(2026, 10, 2, 6, 46);
+      await alarms.check();
+      expect(alarms.status.value.skip?.at, DateTime(2026, 10, 2, 7));
+    });
+
+    test('skips one day of a repeating alarm and rings the next', () async {
+      now = DateTime(2026, 10, 2, 6, 55);
+      await build([daily('07:00')]);
+      expect(await alarms.skip(), isTrue);
+      expect(alarms.status.value.skip, isNull);
+      expect(alarms.status.value.next?.at, DateTime(2026, 10, 3, 7));
+      expect(decodeAlarms(settings.get(defs.alarmsList)).single.on, isTrue);
+      now = DateTime(2026, 10, 2, 7, 0, 1);
+      await alarms.check();
+      expect(alarms.status.value.phase, AlarmPhase.idle);
+      now = DateTime(2026, 10, 3, 7, 0, 1);
+      await alarms.check();
+      expect(alarms.status.value.phase, AlarmPhase.ringing);
+    });
+
+    test('turns a one time alarm off', () async {
+      now = DateTime(2026, 10, 2, 6, 55);
+      await build([
+        {'id': 'o', 'time': '07:00', 'date': '2026-10-02', 'on': true},
+      ]);
+      expect(await alarms.skip(), isTrue);
+      final stored = decodeAlarms(settings.get(defs.alarmsList)).single;
+      expect(stored.on, isFalse);
+      expect(alarms.status.value.next, isNull);
+    });
+
+    test('skips every alarm set to the same minute', () async {
+      now = DateTime(2026, 10, 2, 6, 55);
+      await build([
+        daily('07:00', id: 'a'),
+        {
+          'id': 'b',
+          'time': '07:00',
+          'days': [5],
+          'on': true,
+        },
+        daily('08:00', id: 'c'),
+      ]);
+      expect(alarms.status.value.skip?.ids, ['a', 'b']);
+      await alarms.skip();
+      now = DateTime(2026, 10, 2, 7, 0, 1);
+      await alarms.check();
+      expect(alarms.status.value.phase, AlarmPhase.idle);
+      expect(alarms.status.value.next?.id, 'c');
+    });
+
+    test('ends a sunrise and its ring', () async {
+      now = DateTime(2026, 10, 2, 6, 52);
+      await build([daily('07:00', sunrise: true)]);
+      expect(alarms.status.value.phase, AlarmPhase.sunrise);
+      expect(alarms.status.value.skip?.at, DateTime(2026, 10, 2, 7));
+      haEvents.clear();
+      expect(await alarms.skip(source: 'test'), isTrue);
+      expect(alarms.status.value.phase, AlarmPhase.idle);
+      expect(
+        calls.lastWhere((c) => c.$1 == 'alarmBrightness').$2['level'],
+        isNull,
+      );
+      expect(haEvents.map((e) => e.data['event_type']), ['skipped']);
+      now = DateTime(2026, 10, 2, 7, 0, 1);
+      await alarms.check();
+      expect(alarms.status.value.phase, AlarmPhase.idle);
+    });
+
+    test('a sunrise outside the window offers no Skip', () async {
+      now = DateTime(2026, 10, 2, 6, 40);
+      await build([daily('07:00', sunrise: true)]);
+      expect(alarms.status.value.phase, AlarmPhase.sunrise);
+      expect(alarms.status.value.skip, isNull);
+    });
+
+    test('nothing to skip while a ring or a snooze is going', () async {
+      now = DateTime(2026, 10, 2, 7, 0, 5);
+      await build([daily('07:00')]);
+      expect(alarms.status.value.skip, isNull);
+      expect(await alarms.skip(), isFalse);
+      await alarms.snooze();
+      expect(alarms.status.value.skip, isNull);
+      expect((await registry.execute('alarmSkip', const {})).ok, isFalse);
+    });
+
+    test('fires skipped and survives a restart', () async {
+      now = DateTime(2026, 10, 2, 6, 55);
+      await build([daily('07:00', label: 'Work')]);
+      haEvents.clear();
+      expect((await registry.execute('alarmSkip', const {})).ok, isTrue);
+      expect(haEvents.single.data['event_type'], 'skipped');
+      expect(haEvents.single.data['label'], 'Work');
+      await pumpEventQueue();
+      final runtime = settings.get(defs.alarmsRuntime);
+      await alarms.dispose();
+      now = DateTime(2026, 10, 2, 7, 0, 30);
+      await build(
+        [daily('07:00', label: 'Work')],
+        extra: {'ks.alarms.runtime': runtime},
+      );
+      expect(alarms.status.value.phase, AlarmPhase.idle);
+      expect(alarms.status.value.next?.at, DateTime(2026, 10, 3, 7));
+    });
+
+    test('editing a skipped alarm brings its ring back', () async {
+      now = DateTime(2026, 10, 2, 6, 55);
+      await build([daily('07:00')]);
+      await alarms.skip();
+      final alarm = alarms.alarms.value.single;
+      await alarms.save(alarm.copyWith(label: 'Gym'), allowDuplicate: true);
+      expect(alarms.status.value.next?.at, DateTime(2026, 10, 2, 7));
+    });
   });
 
   test('a snooze survives a restart', () async {
@@ -675,6 +820,119 @@ void main() {
         alarms.phraseFor(alarms.alarms.value.single, DateTime(2026, 10, 2, 7)),
         "It's 7:00 AM.",
       );
+    });
+  });
+
+  group('say (#1585)', () {
+    const channel = MethodChannel('kiosk_satellite/alarms');
+    late List<MethodCall> native;
+    late List<String> spoken;
+
+    Future<Uint8List?> tts(
+      String engine,
+      String language,
+      String voice,
+      String message,
+    ) async {
+      spoken.add(message);
+      return Uint8List.fromList(const [1, 2, 3]);
+    }
+
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    late Directory temp;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+    setUp(() {
+      native = [];
+      spoken = [];
+      temp = Directory.systemTemp.createTempSync('ks_alarm_say');
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        native.add(call);
+        return call.method == 'ring' ? true : null;
+      });
+      messenger.setMockMethodCallHandler(paths, (_) async => temp.path);
+    });
+    tearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      messenger.setMockMethodCallHandler(paths, null);
+      temp.deleteSync(recursive: true);
+    });
+
+    Iterable<MethodCall> rings() =>
+        native.where((c) => c.method == 'ring' && c.arguments['loop'] == false);
+
+    test('a snooze is said once at the alarm volume', () async {
+      now = DateTime(2026, 10, 2, 7, 0, 5);
+      await build([daily('07:00')], tts: tts);
+      expect(await alarms.snooze(), isTrue);
+      expect(await alarms.say('  Snooze 1, 10 minutes '), isNull);
+      expect(spoken, ['Snooze 1, 10 minutes']);
+      final ring = rings().single.arguments as Map;
+      expect(ring['volume'], settings.get(defs.alarmsVolume).toDouble());
+      expect(ring['path'], isNotEmpty);
+      // The same words again come from disk.
+      expect(await alarms.say('Snooze 1, 10 minutes'), isNull);
+      expect(spoken, hasLength(1));
+      expect(rings(), hasLength(2));
+    });
+
+    test('a percent only makes it quieter than the alarm', () async {
+      now = DateTime(2026, 10, 2, 7, 0, 5);
+      await build([daily('07:00')], tts: tts);
+      await settings.set(defs.alarmsVolume, 0.6);
+      await alarms.snooze();
+      expect(await alarms.say('Snooze 1', percent: 20), isNull);
+      expect(await alarms.say('Snooze 1', percent: 90), isNull);
+      expect(rings().map((c) => (c.arguments as Map)['volume']), [0.2, 0.6]);
+      expect(await alarms.say('Snooze 1', percent: 4), isNotNull);
+      expect(await alarms.say('Snooze 1', percent: 101), isNotNull);
+      expect(rings(), hasLength(2));
+    });
+
+    test('a ringing alarm and an idle one refuse it', () async {
+      now = DateTime(2026, 10, 2, 7, 0, 5);
+      await build([daily('07:00'), daily('09:00', id: 'b')], tts: tts);
+      expect(await alarms.say('Hello'), 'an alarm is ringing');
+      expect(await alarms.stop(), isTrue);
+      now = now.add(AlarmManager.sayGrace);
+      expect(await alarms.say('Alarm off'), isNull);
+      now = now.add(const Duration(seconds: 1));
+      expect(await alarms.say('Too late'), 'no alarm is going');
+      expect(spoken, ['Alarm off']);
+    });
+
+    test('empty and long texts are refused', () async {
+      now = DateTime(2026, 10, 2, 7, 0, 5);
+      await build([daily('07:00')], tts: tts);
+      await alarms.snooze();
+      expect(await alarms.say('  '), isNotNull);
+      expect(await alarms.say('x' * 251), isNotNull);
+      expect(spoken, isEmpty);
+    });
+
+    test('a ring that starts while Home Assistant speaks wins', () async {
+      now = DateTime(2026, 10, 2, 7, 0, 5);
+      await build(
+        [daily('07:00')],
+        tts: (engine, language, voice, message) async {
+          // The snooze ends while the words are made.
+          now = DateTime(2026, 10, 2, 7, 11);
+          await alarms.check();
+          return Uint8List.fromList(const [1]);
+        },
+      );
+      await alarms.snooze();
+      expect(await alarms.say('Snoozed'), 'an alarm is ringing');
+      expect(rings(), isEmpty);
+    });
+
+    test('the command answers why it did not speak', () async {
+      now = DateTime(2026, 10, 2, 9);
+      await build([daily('07:00')], tts: tts);
+      final result = await registry.execute('alarmSay', {'text': 'Hi'});
+      expect(result.ok, isFalse);
+      expect(result.error, 'no alarm is going');
     });
   });
 }

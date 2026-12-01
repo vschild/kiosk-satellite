@@ -92,6 +92,7 @@ class BtProxyManager extends Manager {
   StreamSubscription<SettingChanged>? _settingsSub;
   StreamSubscription<ShizukuStateChanged>? _shizukuSub;
   StreamSubscription<DeviceOwnerChanged>? _ownerSub;
+  StreamSubscription<DeviceSensorAppeared>? _sensorSub;
   StreamSubscription<HaEventRequested>? _eventSub;
   Timer? _restartDebounce;
   Future<void> _transition = Future.value();
@@ -218,6 +219,17 @@ class BtProxyManager extends Manager {
     }
   }
 
+  /// Closes Home Assistant's session so it connects again at once and reads
+  /// the voice configuration anew. False when it had no session.
+  Future<bool> voiceReconnect() async {
+    if (!voiceServing) return false;
+    try {
+      return await _channel.invokeMethod<bool>('voiceReconnect') == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Whether a Home Assistant session is subscribed to the voice assistant.
   Future<bool> voiceSubscribed() async {
     if (!voiceServing) return false;
@@ -240,10 +252,10 @@ class BtProxyManager extends Manager {
   }
 
   /// Whether this start should serve the voice assistant: the native
-  /// runtime with Voice Satellite enabled.
+  /// runtime with Voice Satellite enabled, and not as a companion screen.
   bool get _voiceWanted =>
       _settings.get(defs.voiceRuntime) == 'native' &&
-      _settings.get(defs.voiceEnabled);
+      _settings.voiceSatelliteOn;
 
   @override
   Future<void> init() async {
@@ -348,7 +360,24 @@ class BtProxyManager extends Manager {
       // once per connection.
       'voice.runtime',
       'voice.enabled',
+      'voice.companion_mode',
       'voice.wake_word_engine',
+      // Timers on or off: Home Assistant reads whether the satellite
+      // offers timers at connect, and the timer entities and actions
+      // follow the switch (issue #1508).
+      'timers.enabled',
+      // The Speaker sensor exists only while Voice Match and its Speaker
+      // sensor switch are on.
+      'ground_control.enabled',
+      'voice_match.enabled',
+      'voice_match.speaker_sensor',
+      // The Face sensor exists only while Face Recognition can run.
+      'camera.enabled',
+      'vision_match.enabled',
+      'vision_match.face_detection',
+      'vision_match.face_recognition',
+      // So do the Presence sensors, with their own switch.
+      'vision_match.presence_sensors',
     };
     // The remote admin server's settings, which decide the web page port
     // reported to Home Assistant (the device page's Visit link).
@@ -370,6 +399,16 @@ class BtProxyManager extends Manager {
       if (!_running || !_settings.get(defs.esphomeRealMac)) return;
       final mac = await adoptedWifiMac(_settings);
       if (_running && mac != null && mac != _liveMac) _scheduleRestart();
+    });
+    // A light or proximity sensor found after the catalog was served
+    // (issue #1674) has an entity only after a restart.
+    _sensorSub = bus.on<DeviceSensorAppeared>().listen((e) {
+      if (!_running) return;
+      log.info(
+        name,
+        '${e.sensor} sensor found late, restarting for its entity',
+      );
+      _scheduleRestart();
     });
     _shizukuSub = bus.on<ShizukuStateChanged>().listen((_) async {
       if (!_running) return;
@@ -657,6 +696,8 @@ class BtProxyManager extends Manager {
     _shizukuSub = null;
     await _ownerSub?.cancel();
     _ownerSub = null;
+    await _sensorSub?.cancel();
+    _sensorSub = null;
     await _eventSub?.cancel();
     _eventSub = null;
     await _stop();
@@ -809,6 +850,9 @@ class BtProxyManager extends Manager {
         'webserverPort': webserverPort,
         // The Assist satellite: Home Assistant creates it on this device.
         'voice': _voiceWanted,
+        // Off, the satellite offers no timers, so Home Assistant's timer
+        // intents and LLM timer tools leave this kiosk alone.
+        'timers': _settings.get(defs.timersEnabled),
       });
       _voiceLive = _voiceWanted;
       _running = true;

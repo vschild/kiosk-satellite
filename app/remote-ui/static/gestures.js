@@ -195,6 +195,7 @@ export function describeGestureAction(a) {
     case 'voice_mute': return gestureText('Mute or unmute Voice Satellite');
     case 'screensaver': return gestureText('Start the screensaver');
     case 'screensaver_stop': return gestureText('Stop the screensaver');
+    case 'toggle': return gestureText('Toggle');
     case 'hold_mode': return gestureText('Toggle hold mode');
     case 'ha_kiosk': return gestureText('Toggle HA kiosk mode');
     case 'launch_app': return t('gestureOpenApp', {package: a.package});
@@ -520,9 +521,13 @@ export async function configureGestureHaEvent(current) {
 }
 
 // The chooser, then the chosen type's own configuration dialog. Types with
-// nothing to configure resolve directly.
-export async function pickGestureAction(current) {
+// nothing to configure resolve directly. With toggle, Toggle leads the
+// list: an At a Glance entity's own toggle, with nothing to configure.
+export async function pickGestureAction(current, { toggle = false } = {}) {
   const items = [];
+  if (toggle) {
+    items.push({ name: gestureText('Toggle'), selected: current?.type === 'toggle', value: 'toggle', icon: 'toggle' });
+  }
   for (const [group, all] of GESTURE_ACTION_GROUPS) {
     const actions = isHeadless() ? all.filter(([value]) => !DISPLAY_ACTIONS.has(value)) : all;
     if (!actions.length) continue;
@@ -557,6 +562,7 @@ export async function pickGestureAction(current) {
     case 'alarms': case 'alarm_next': case 'timers':
     case 'music_library':
     case 'voice_wake': case 'voice_stop': case 'voice_mute':
+    case 'toggle':
       return { type };
     case 'navigate': return configureGestureNavigate(carried);
     case 'url': return configureGestureText(carried, {
@@ -918,6 +924,21 @@ export async function loadGestures() {
     group.appendChild(settingRow(hold));
     root.appendChild(group);
   }
+  // Mirrors the device's Ground Control Vision Match section: whose
+  // fingers run Show fingers gestures, with Face Recognition on.
+  const who = settings.find((s) => s.key === 'gestures.face_who');
+  if (who && !who.hidden) {
+    const heading = document.createElement('h2');
+    heading.className = 'card-title';
+    heading.textContent = gestureText('Ground Control Vision Match');
+    root.appendChild(heading);
+    const group = document.createElement('div');
+    group.className = 'card';
+    group.appendChild(settingRow(who));
+    const people = settings.find((s) => s.key === 'gestures.face_people');
+    if (people && !people.hidden) group.appendChild(settingRow(people));
+    root.appendChild(group);
+  }
 }
 
 /* ---- Settings ---- */
@@ -926,6 +947,7 @@ export async function loadGestures() {
 // device.
 export const CATEGORY_TABS = [
   ['tab-navigation', ['Navigation']],
+  ['tab-groundcontrol', ['Ground Control']],
   // The URL Filter page, which no setting draws (url_filter.js).
   ['tab-browser', ['Browser'], { extra: ['URL Filter'] }],
   ['tab-kiosk', ['Kiosk']],

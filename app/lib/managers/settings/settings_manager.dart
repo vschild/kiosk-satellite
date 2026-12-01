@@ -84,6 +84,8 @@ class SettingsManager extends Manager {
     voiceRealtimeXaiVoice.key: ('xai', false),
     voiceRealtimeGeminiModel.key: ('gemini', true),
     voiceRealtimeGeminiVoice.key: ('gemini', false),
+    voiceRealtimeVercelModel.key: ('vercel', true),
+    voiceRealtimeVercelVoice.key: ('vercel', false),
   };
 
   void updateRealtimeCatalog(
@@ -697,6 +699,19 @@ class SettingsManager extends Manager {
       await _prefs.setBool('${_prefix}wake_word.enabled', true);
       log.info(name, 'migrated wake_word.enabled to always-on');
     }
+    // Snooze length was a pick of 5 to 30 minutes and is now a slider of
+    // 1 to 60 (issue #1585). The stored pick carries straight over.
+    final snoozeKey = _prefix + alarmsSnoozeMinutes.key;
+    final snooze = _prefs.get(snoozeKey);
+    if (snooze is String) {
+      final minutes = snoozeMinutesFrom(snooze);
+      if (minutes == null) {
+        await _prefs.remove(snoozeKey);
+      } else {
+        await _prefs.setInt(snoozeKey, minutes);
+      }
+      log.info(name, 'migrated $snoozeKey ($snooze)');
+    }
     // "Fill the screen" was a switch in the four photo modes and is now a
     // choice of how far a photo may be cropped. The switch on is what
     // 'smart' does, so a stored bool carries straight over and nobody's
@@ -780,6 +795,17 @@ class SettingsManager extends Manager {
       await setInternal(timerPillsMigration, '1');
     }
   }
+
+  /// Voice Satellite is on and this kiosk runs it: the microphone, the
+  /// wake word and the Assist satellite in Home Assistant. Off for a
+  /// companion screen, which only shows another kiosk's voice sessions.
+  bool get voiceSatelliteOn => get(voiceEnabled) && !companionScreen;
+
+  /// Voice Satellite is on as a companion screen ([voiceCompanionMode]).
+  /// Never on a device without a screen: it only invites companion
+  /// screens.
+  bool get companionScreen =>
+      !Headless.active && get(voiceEnabled) && get(voiceCompanionMode);
 
   T get<T>(SettingDef<T> def) {
     final raw = _prefs.get(_prefix + def.key);
@@ -939,6 +965,12 @@ class SettingsManager extends Manager {
     if (def.key == screensaverScreenOffWakeToScreensaver.key && value is bool) {
       value = wakeToScreensaverFromSwitch(value);
     }
+    // A backup or a fleet leader from before the snooze slider still sends
+    // the pick as a string.
+    if (def.key == alarmsSnoozeMinutes.key && value is String) {
+      value = snoozeMinutesFrom(value);
+      if (value == null) return false;
+    }
     if (validate(def, value, batch: batch) != null) return false;
     switch (def.type) {
       case SettingType.boolean when value is bool:
@@ -1022,6 +1054,7 @@ class SettingsManager extends Manager {
         if (def.hidden || deviceHiddenKeys.contains(def.key)) 'hidden': true,
         if (def.multiline) 'multiline': true,
         if (def.linksTo != null) 'linksTo': def.linksTo,
+        if (def.groundControl != null) 'groundControl': def.groundControl,
         if (def.placeholder != null) 'placeholder': def.placeholder,
         if (def.options != null) 'options': optionsFor(def),
         if (def.key == cameraRtspResolution.key)
@@ -1097,6 +1130,10 @@ class SettingsManager extends Manager {
     // follows the original's leader.
     final importedFleetId = map[fleetId.key];
     map.removeWhere((k, _) => k.startsWith('fleet.'));
+    // So are companion screens, the mode included: the other kiosks know
+    // the original by its id, and which screen shows which kiosk is a
+    // choice for each device.
+    map.removeWhere((k, _) => companionSettings.contains(k));
     if (importedFleetId is String &&
         importedFleetId.isNotEmpty &&
         get(fleetId) == importedFleetId) {
