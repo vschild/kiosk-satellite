@@ -7,10 +7,10 @@
 </h1>
 
 <p align="center">
-<img src="https://img.shields.io/github/stars/jxlarrea/kiosk-satellite?style=for-the-badge&label=Stars&color=d6a102" alt="Stars">
-<a href="https://github.com/jxlarrea/kiosk-satellite/releases"><img src="https://img.shields.io/github/downloads/jxlarrea/kiosk-satellite/total?style=for-the-badge&label=Downloads&color=e8604c" alt="Downloads"></a>
-<a href="https://github.com/jxlarrea/kiosk-satellite/releases/latest"><img src="https://shields.io/github/v/release/jxlarrea/kiosk-satellite?style=for-the-badge&color=5da3a6" alt="version"></a>
-<a href="https://github.com/jxlarrea/kiosk-satellite/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/jxlarrea/kiosk-satellite/release.yml?style=for-the-badge&label=Build&color=3fbf5f" alt="Build"></a>
+<a href="https://github.com/jxlarrea/kiosk-satellite/stargazers"><img src="https://kiosksatellite.com/badges/stars.svg" alt="Stars"></a>
+<a href="https://github.com/jxlarrea/kiosk-satellite/releases"><img src="https://kiosksatellite.com/badges/downloads.svg" alt="Downloads"></a>
+<a href="https://github.com/jxlarrea/kiosk-satellite/releases/latest"><img src="https://kiosksatellite.com/badges/release.svg" alt="version"></a>
+<a href="https://github.com/jxlarrea/kiosk-satellite/actions/workflows/release.yml"><img src="https://kiosksatellite.com/badges/build.svg" alt="Build"></a>
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <a href="https://kiosksatellite.com/download/">Download</a> · <a href="https://kiosksatellite.com/#get-started">Get started</a> · <a href="https://kiosksatellite.com/docs/">Documentation</a>
+  <a href="https://kiosksatellite.com/download/">Download</a> · <a href="https://kiosksatellite.com/#get-started">Get started</a> · <a href="https://kiosksatellite.com/docs/">Docs</a> · <a href="https://github.com/jxlarrea/kiosk-satellite-ground-control">Ground Control</a>
 </p>
 
 <p align="center">
@@ -86,6 +86,22 @@ Also built in: [PIN-protected kiosk mode](https://kiosksatellite.com/docs/kiosk/
 <p align="center">
   <a href="assets/screenshots/now-playing.png"><img src="assets/screenshots/now-playing.png" alt="Now Playing with album artwork and music controls" width="320" /></a>
   <a href="assets/screenshots/camera-1.png"><img src="assets/screenshots/camera-1.png" alt="Live camera feeds in Kiosk Satellite" width="320" /></a>
+</p>
+
+## Ground Control
+
+[Ground Control](https://github.com/jxlarrea/kiosk-satellite-ground-control) is a companion service for Kiosk Satellite. It runs on a computer or server in your home and handles the voice and vision processing that kiosks don't have the computing power for. Install it as a Home Assistant app or run it in Docker on CPU (ARM and AMD64) or GPU (CUDA, OpenVINO and Vulkan).
+
+Kiosk Satellite Ground Control includes these two components:
+
+&bull; **[Voice Match](https://kiosksatellite.com/docs/voice-match/):** Speaker recognition, plus trimming and isolation that leave only the voice of the person who said the wake word, even when a TV or another person talks over them.
+
+https://github.com/user-attachments/assets/4485f1fc-af2a-4d17-a7de-2b0b3ebe7f3f
+
+&bull; **[Vision Match](https://kiosksatellite.com/docs/vision-match/):** Face Detection, Hand Gestures and Face Recognition on the kiosk's camera frames.
+
+<p align="center">
+  <img src="assets/vision-match-demo-lossy.gif" alt="Vision Match recognizing a face on a Kiosk Satellite dashboard" width="650" />
 </p>
 
 ## Get started

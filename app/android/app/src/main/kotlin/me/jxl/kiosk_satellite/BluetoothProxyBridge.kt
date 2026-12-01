@@ -73,6 +73,7 @@ class BluetoothProxyBridge(private val context: Context, messenger: BinaryMessen
                                 webserverPort =
                                     call.argument<Int>("webserverPort") ?: 0,
                                 voice = call.argument<Boolean>("voice") ?: false,
+                                timers = call.argument<Boolean>("timers") ?: true,
                                 onVoice = { kind, fields ->
                                     mainHandler.post {
                                         channel.invokeMethod("voice",
@@ -155,6 +156,8 @@ class BluetoothProxyBridge(private val context: Context, messenger: BinaryMessen
                 "status" -> result.success(BluetoothProxyRuntime.status())
                 "voiceSubscribed" ->
                     result.success(BluetoothProxyRuntime.voiceSubscribed())
+                "voiceReconnect" ->
+                    result.success(BluetoothProxyRuntime.dropVoiceSession())
                 "voiceRequest" -> result.success(
                     BluetoothProxyRuntime.sendVoiceRequest(
                         call.argument<Boolean>("start") ?: false,

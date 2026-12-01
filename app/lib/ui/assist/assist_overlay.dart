@@ -81,7 +81,7 @@ class AssistPluginSkinTouch extends StatelessWidget {
 }
 
 class _AssistOverlayState extends State<AssistOverlay>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   AppContainer get c => widget.container;
 
   StreamSubscription<SettingChanged>? _settingsSub;
@@ -127,6 +127,25 @@ class _AssistOverlayState extends State<AssistOverlay>
   /// still shows through it, so it cannot be hidden yet.
   bool _fadedIn = false;
 
+  /// A covering overlay's hide starts with the words: the command, the
+  /// answer and the result panels fade out over the backdrop, and only
+  /// then does the overlay stop covering and fade out itself.
+  ///
+  /// While it covers, Flutter draws into its SurfaceView. The hide moves it
+  /// back to the image view, and the paused SurfaceView keeps its last
+  /// frame until the next covering turn draws into it again. On some
+  /// devices (an Android 8.1 Lenovo ThinkSmart View on the legacy renderer)
+  /// that old frame shows for a refresh when the next turn switches back.
+  /// With the words gone first, it is the backdrop and the bar, much like
+  /// the new turn at that moment, instead of the previous answer.
+  bool _clearing = false;
+  int _clearGen = 0;
+  late final AnimationController _words = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 150),
+    value: 1,
+  );
+
   /// Whether the backdrop hides the screen under it: opaque, or blurred
   /// once the capture is in place. Lens Flares and the plugin skins draw
   /// over the live screen, and a docked bubble sits on it.
@@ -143,11 +162,12 @@ class _AssistOverlayState extends State<AssistOverlay>
   /// Reports whether the overlay hides the screen: the kiosk screen drops
   /// the dashboard's platform view from the frame and the browser stops
   /// compositing it. Hiding waits for the fade in; the report that it no
-  /// longer covers goes out the moment a hide starts, so the dashboard is
-  /// drawing again under the fade out.
+  /// longer covers goes out once the words have faded ([_clearing]), as the
+  /// fade out starts, so the dashboard is drawing again under the fade out.
   void _syncCovers() {
-    final view = c.voice.view.value;
-    final covers = _fadedIn && view.visible && _backdropCovers(view);
+    final view = _clearing ? _shown : c.voice.view.value;
+    final covers =
+        _fadedIn && (view.visible || _clearing) && _backdropCovers(view);
     if (c.voice.covers.value == covers) return;
     c.voice.covers.value = covers;
     c.browser.setCovered('voice', covered: covers);
@@ -226,6 +246,8 @@ class _AssistOverlayState extends State<AssistOverlay>
     _syncCovers();
     _frozenGen++;
     _frozen?.dispose();
+    _clearGen++;
+    _words.dispose();
     _settingsSub?.cancel();
     _errorSub?.cancel();
     _clearedSub?.cancel();
@@ -249,6 +271,42 @@ class _AssistOverlayState extends State<AssistOverlay>
   void _onView() {
     final next = c.voice.view.value;
     if (!mounted) return;
+    if (next.visible) {
+      _stopClearing();
+    } else if (_clearing) {
+      return;
+    } else if (_shown.visible && c.voice.covers.value) {
+      _clearWords();
+      return;
+    }
+    _applyView(next);
+  }
+
+  /// The words fade out while the overlay still covers ([_clearing]), and
+  /// the hide carries on once a frame without them has been drawn.
+  void _clearWords() {
+    final gen = ++_clearGen;
+    setState(() {
+      _clearing = true;
+      _lightbox = null;
+    });
+    _words.reverse().then((_) async {
+      // The frame the fade ended on goes to the screen before the next.
+      await SchedulerBinding.instance.endOfFrame;
+      if (gen != _clearGen || !mounted) return;
+      _clearing = false;
+      _applyView(c.voice.view.value);
+    });
+  }
+
+  /// A turn came back before the words had gone: it shows as it is.
+  void _stopClearing() {
+    _clearGen++;
+    _words.value = 1;
+    _clearing = false;
+  }
+
+  void _applyView(AssistView next) {
     _watchFrames(next.visible);
     if (next.visible) _clock.running = true;
     if (!next.visible) {
@@ -369,7 +427,7 @@ class _AssistOverlayState extends State<AssistOverlay>
 
   @override
   Widget build(BuildContext context) {
-    final visible = c.voice.view.value.visible;
+    final visible = c.voice.view.value.visible || _clearing;
     return IgnorePointer(
       ignoring: !visible,
       child: AnimatedOpacity(
@@ -569,16 +627,28 @@ class _AssistOverlayState extends State<AssistOverlay>
           level: _glide,
           clock: _clock,
         ),
-        if (view.phase == AssistPhase.announcement)
-          _announcement(context, skin, palette, scale, view)
-        else ...[
-          // With the whole conversation hidden, Jarvis, KITT and HAL show
-          // only their art: no thinking dots either.
-          if (!skin.art.hasTopSlot || !_conversationHidden)
-            _chat(context, skin, palette, scale, view, reactive),
-          if (primaryResult(view.results) case final result?)
-            _panel(context, skin, dark, scale, result),
-        ],
+        // The words, which a covering hide fades out first ([_clearing]).
+        Positioned.fill(
+          child: FadeTransition(
+            key: assistWordsKey,
+            opacity: _words,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (view.phase == AssistPhase.announcement)
+                  _announcement(context, skin, palette, scale, view)
+                else ...[
+                  // With the whole conversation hidden, Jarvis, KITT and
+                  // HAL show only their art: no thinking dots either.
+                  if (!skin.art.hasTopSlot || !_conversationHidden)
+                    _chat(context, skin, palette, scale, view, reactive),
+                  if (primaryResult(view.results) case final result?)
+                    _panel(context, skin, dark, scale, result),
+                ],
+              ],
+            ),
+          ),
+        ),
         if (_lightbox case (final kind, final value))
           Positioned.fill(child: _lightboxView(context, kind, value)),
       ],
@@ -757,30 +827,37 @@ class _AssistOverlayState extends State<AssistOverlay>
       // The bubble says it hears before anything is said.
       if (!said && !thinking && view.phase == AssistPhase.listening)
         _shadowSnapshot(
-          Text(
-            voiceText(context, 'Listening…'),
-            style: _text(
+          _commandLine(
+            skin,
+            _text(
               skin,
               palette.user,
               skin.userSize * lineScale,
               skin.userWeight,
               palette.userShadows,
             ),
+            '',
+            view.speaker,
+            view.speakerColor,
+            rest: voiceText(context, 'Listening…'),
           ),
         ),
       // A realtime transcript arrives as it is spoken, so it wraps: one line
       // would hide the words coming in.
       if (showCommand && view.command.isNotEmpty)
         _shadowSnapshot(
-          Text(
-            _commandText(skin, view.command),
-            style: _text(
+          _commandLine(
+            skin,
+            _text(
               skin,
               palette.user,
               skin.userSize * lineScale,
               skin.userWeight,
               palette.userShadows,
             ),
+            view.command,
+            view.speaker,
+            view.speakerColor,
           ),
         ),
       for (final tool in tools) _toolLine(skin, palette, lineScale, tool),
@@ -1149,6 +1226,64 @@ class _AssistOverlayState extends State<AssistOverlay>
   String _commandText(AssistSkin skin, String command) =>
       '${skin.prefix}${command.trim().replaceAll(RegExp(r'\s+'), ' ')}';
 
+  /// Whether the command lines name who is talking (Show who is talking).
+  bool get _showSpeaker =>
+      c.settings.get(defs.groundControlEnabled) &&
+      c.settings.get(defs.voiceMatchEnabled) &&
+      c.settings.get(defs.voiceMatchShowSpeaker);
+
+  /// A command line: who said it in their color, when Voice Match knows,
+  /// then the command. [rest] stands in for the command while there is
+  /// none yet (Listening… on the docked bubble).
+  Text _commandLine(
+    AssistSkin skin,
+    TextStyle style,
+    String command,
+    String speaker,
+    String? color, {
+    String rest = '',
+    TextAlign? textAlign,
+    int? maxLines,
+  }) {
+    final overflow = maxLines == null ? null : TextOverflow.ellipsis;
+    if (speaker.isEmpty || !_showSpeaker) {
+      return Text(
+        command.isEmpty ? rest : _commandText(skin, command),
+        textAlign: textAlign,
+        maxLines: maxLines,
+        overflow: overflow,
+        style: style,
+      );
+    }
+    final after = command.isEmpty
+        ? rest
+        : command.trim().replaceAll(RegExp(r'\s+'), ' ');
+    return Text.rich(
+      TextSpan(
+        children: [
+          if (skin.prefix.isNotEmpty) TextSpan(text: skin.prefix),
+          TextSpan(
+            text: speaker,
+            style: TextStyle(
+              color: speakerTextColor(color, style.color ?? Colors.white),
+              fontWeight: FontWeight.w600,
+              fontVariations: fontVariationsFor(
+                skin.font,
+                style.fontSize ?? 14,
+                FontWeight.w600,
+              ),
+            ),
+          ),
+          if (after.isNotEmpty) TextSpan(text: '  $after'),
+        ],
+      ),
+      textAlign: textAlign,
+      maxLines: maxLines,
+      overflow: overflow,
+      style: style,
+    );
+  }
+
   /// A line of chat text, as the skin's .vs-chat-msg rule draws it:
   /// line-height normal, the skin's font, weight and shadows.
   TextStyle _text(
@@ -1326,9 +1461,15 @@ class _AssistOverlayState extends State<AssistOverlay>
 
     /// How tall the lines above a turn's answer stand: its command and
     /// tool lines, each with its padding and the gap after it.
+    final showSpeaker = _showSpeaker;
+    // The command's line: the command, or who is talking before it is in.
+    bool commandLine(AssistTurn turn) =>
+        showCommand &&
+        (turn.command.isNotEmpty || (showSpeaker && turn.speaker.isNotEmpty));
+
     double aboveAnswer(AssistTurn turn) {
       var height = 0.0;
-      if (showCommand && turn.command.isNotEmpty) {
+      if (commandLine(turn)) {
         final line = textScaler.scale(skin.userSize * lineScale);
         height += line * skin.lineHeight + 8 + skin.gap;
       }
@@ -1351,18 +1492,20 @@ class _AssistOverlayState extends State<AssistOverlay>
     }) {
       final tools = showTools ? turn.tools : const <String>[];
       return [
-        if (showCommand && turn.command.isNotEmpty)
+        if (commandLine(turn))
           _msg(
             skin,
             chatWidth,
             key: ValueKey('$n.user'),
             fullWidth: true,
-            Text(
-              _commandText(skin, turn.command),
+            _commandLine(
+              skin,
+              userStyle,
+              turn.command,
+              turn.speaker,
+              turn.speakerColor,
               textAlign: textAlign,
               maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: userStyle,
             ),
           ),
         // Frozen indicator lines dim once a later turn starts thinking.
@@ -1478,6 +1621,21 @@ class _AssistOverlayState extends State<AssistOverlay>
   }
 }
 
+/// A person's ring color (`#RRGGBB`) as a name on [text]'s background.
+/// The ring colors are mid tones: on a dark skin they are lifted toward
+/// white, so the name reads as well as the words after it.
+Color speakerTextColor(String? hex, Color text) {
+  final v = int.tryParse((hex ?? '').replaceFirst('#', ''), radix: 16);
+  if (v == null) return text;
+  final color = Color(0xFF000000 | v);
+  return text.computeLuminance() > 0.5
+      ? Color.lerp(color, Colors.white, 0.45)!
+      : color;
+}
+
+/// The full-screen overlay's words, for tests.
+const assistWordsKey = ValueKey('assist-words');
+
 /// The docked caption's text against the skin's full-screen sizes.
 const dockedTextScale = 0.55;
 
@@ -1563,7 +1721,7 @@ Widget _shadowSnapshot(Text text) {
   }
   if (bleed == 0) return text;
   return TextSnapshot(
-    content: (text.data, text.style, text.textAlign),
+    content: (text.data ?? text.textSpan, text.style, text.textAlign),
     bleed: bleed.ceilToDouble(),
     child: text,
   );

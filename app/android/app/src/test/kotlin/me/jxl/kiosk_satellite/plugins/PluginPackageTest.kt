@@ -10,6 +10,32 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PluginPackageTest {
+    @Test fun pluginStorageIsMeasuredAndDeletedWithoutFollowingLinks() {
+        val root = Files.createTempDirectory("plugin-storage").toFile()
+        try {
+            val outside = File(root, "outside").apply { mkdirs() }
+            File(outside, "keep.txt").writeText("keep")
+            val storage = File(root, "plugin/files").apply { mkdirs() }
+            File(storage, "sounds").mkdirs()
+            File(storage, "sounds/rain.ogg").writeBytes(ByteArray(1000))
+            File(storage, "list.json").writeText("[]")
+            Files.createSymbolicLink(File(storage, "linked").toPath(), outside.toPath())
+            Files.createSymbolicLink(File(storage, "sounds/keep.txt").toPath(), File(outside, "keep.txt").toPath())
+            assertTrue(PluginPackage.isLink(File(storage, "linked")))
+            assertFalse(PluginPackage.isLink(File(storage, "sounds")))
+            assertEquals(1002L to 2, PluginPackage.treeSize(storage))
+            assertEquals(0L to 0, PluginPackage.treeSize(File(root, "missing")))
+            storage.listFiles()!!.forEach { PluginPackage.deleteTree(it) }
+            assertTrue(storage.isDirectory && storage.listFiles()!!.isEmpty())
+            assertEquals("keep", File(outside, "keep.txt").readText())
+            PluginPackage.deleteTree(File(root, "plugin"))
+            assertFalse(File(root, "plugin").exists())
+            assertTrue(File(outside, "keep.txt").isFile)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun displayGroupsValidateReferencesAndSettingGroups() {
         fun grouped(group: JSONObject): JSONObject = manifest().put("groups", org.json.JSONArray().put(group))
         val group = JSONObject().put("title", "Settings").put("readingsTitle", "Device readings")
@@ -265,6 +291,13 @@ class PluginPackageTest {
         rejects { PluginManifest(caps("voice.text")) }
         rejects { PluginManifest(caps("host.control", "voice.text")) }
         for (event in listOf("voice.text", "voice.level", "voice.overlay", "voice.skin", "voice.appearance")) assertTrue(PluginHostPolicy.validEvent(event))
+    }
+    @Test fun faceRecognitionIsAHostRead() {
+        fun caps(vararg names: String) = manifest().put("capabilities", org.json.JSONArray(names.toList()))
+        assertTrue("face.recognition" in PluginManifest(caps("host.read", "face.recognition")).capabilities)
+        rejects { PluginManifest(caps("face.recognition")) }
+        rejects { PluginManifest(caps("host.control", "face.recognition")) }
+        for (event in listOf("face.recognition", "face.arrival")) assertTrue(PluginHostPolicy.validEvent(event))
     }
     @Test fun screensaverModeStandsOnItsOwn() {
         fun caps(vararg names: String) = manifest().put("capabilities", org.json.JSONArray(names.toList()))

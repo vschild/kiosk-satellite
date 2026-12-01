@@ -22,8 +22,8 @@ With wake word detection on, the level comes from the capture that is already op
 | --- | --- | --- |
 | Enable adaptive volume | off | Lowers the volume as the room gets quieter. |
 | Room noise | | The room's level as the curve follows it, in dBFS. It holds while the device plays. |
-| Assistant | on | Voice responses, chimes, the timer sound and announcements follow the room. |
-| Media | off | Music and video follow the room. The volume is set when playback starts and holds until it stops. After about 10 seconds of pause the room is read again. |
+| Assistant | on | Voice responses, chimes, the timer sound and Voice Satellite announcements follow the room. |
+| Media | off | Music, video and ESPHome announcements follow the room. The volume is set when playback starts and holds until it stops. After about 10 seconds of pause the room is read again. |
 | Intercom | off | Calls follow the room. The volume is set when a call starts. The switch shows while the intercom is on. |
 
 ## Volume Curve
@@ -37,6 +37,17 @@ The percentages on the curve apply to the **Assistant volume**, **Media volume**
 - Tap a ring or the card under the chart to type the point's noise level and volumes. A noise level has to sit between the points before and after it, and a volume cannot be lower than on the point before or higher than on the point after.
 - A new curve starts at 50% in a room at -60 dBFS and reaches 100% at -30 dBFS.
 
+### Test Volume
+
+The **Test volume** group under the curve plays an announcement at the volume the room picks right now. The curve can be changed and tested again without leaving the page.
+
+| Row | What it plays |
+| --- | --- |
+| Test Assistant volume | A Voice Satellite announcement from Home Assistant at the **Assistant volume**. Needs Voice Satellite set up in Home Assistant. |
+| Test Media volume | An [ESPHome announcement](esphome.md#announcements) at the **Media volume**, with the chime set under ESPHome > Announcements. Needs **Enable announcements** turned on there. |
+
+Both are spoken by Home Assistant's text to speech, so they need the kiosk's Home Assistant connection. A button stays disabled until its feature is set up.
+
 ### Finding Your Noise Levels
 
 What a quiet room reads depends on the device and its microphone. Read the **Room noise** row while the room is quiet, and again with the TV on or people talking. Put the first point at the quiet reading and the last point at the loud one.
@@ -47,14 +58,15 @@ A change to the gain under **Microphone settings** moves the reading, so set the
 
 | Switch | What follows the room |
 | --- | --- |
-| Assistant | Text to speech, assistant answers, realtime conversations, chimes, the timer sound and announcements |
-| Media | Music from the Sendspin player, AirPlay and plugin players, and DLNA audio |
+| Assistant | Text to speech, assistant answers, realtime conversations, chimes, the timer sound and Voice Satellite announcements |
+| Media | Music from the Sendspin player, AirPlay and plugin players, DLNA audio and [ESPHome announcements](esphome.md#announcements) that play at the media volume |
 | Intercom | The other kiosk's voice during a call |
 
 These keep their own volume:
 
 - Alarms, which ring at the **Alarm volume**
 - The intercom's ring and the notification sound
+- ESPHome announcements with a `volume` set in the action
 - Sounds and video a dashboard page plays, touch sounds and audio from other apps
 
 Sound from the last group is not played by Kiosk Satellite's own players, so it counts as room noise. The **Master volume** is never changed.

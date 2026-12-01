@@ -88,8 +88,19 @@ internal class ApiServer(
      * no Assist satellite in Home Assistant.
      */
     private val voice: VoiceBackend? = null,
+    /**
+     * Whether the voice assistant offers timers. Off, Home Assistant
+     * registers no timer handler for the device, so its timer intents
+     * answer that the device has no timers and LLM agents get no timer
+     * tools for it.
+     */
+    private val voiceTimers: Boolean = true,
 ) {
-    private val voiceFlags: Int = if (voice != null) VoiceFeature.KIOSK else 0
+    private val voiceFlags: Int = when {
+        voice == null -> 0
+        voiceTimers -> VoiceFeature.KIOSK
+        else -> VoiceFeature.KIOSK and VoiceFeature.TIMERS.inv()
+    }
 
     private val featureFlags: Int = when {
         !bluetoothProxy -> 0
@@ -212,6 +223,22 @@ internal class ApiServer(
 
     /** Whether Home Assistant is subscribed to the voice assistant. */
     fun voiceSubscribed(): Boolean = voiceSession != null
+
+    /**
+     * Closes Home Assistant's session, the one subscribed to the voice
+     * assistant, so it connects again and asks for the voice configuration
+     * (the wake words its selects offer). No DisconnectRequest goes first:
+     * Home Assistant waits 5 seconds after a disconnect it expected and
+     * reconnects at once after one it did not. Reloading the ESPHome entry
+     * would do the same but also clears the device's timers from Home
+     * Assistant 2026.12 on. False when no session is subscribed.
+     */
+    fun dropVoiceSession(): Boolean {
+        val session = voiceSession ?: return false
+        log("closing session #${session.id} so Home Assistant reads the voice configuration again")
+        session.close("voice configuration changed")
+        return true
+    }
 
     /**
      * Ask Home Assistant to run a pipeline (start = true), or to stop the

@@ -17,6 +17,7 @@ import { adbHint, permissionSpecs } from './permissions.js';
 import { renderServicePage } from './service.js';
 import { renderShizukuPage } from './shizuku.js';
 import { CATEGORY_TABS } from './gestures.js';
+import { renderGroundControl } from './ground_control.js';
 import {
   updateAdaptiveBrightnessRows,
   updateAdaptiveVolumeRows,
@@ -320,7 +321,11 @@ async function flushSettingsUpdates() {
     // ringing in its own card (issue #991), Video calls reveals Video
     // quality and both Video calls and Answer mode gate Answer with camera
     // on, in place like the switches above.
-    if (!shapeChanged && ['intercom.hangup_key', 'intercom.video', 'intercom.answer_mode'].includes(setting.key)) {
+    // Show progress bar reveals its color and transparency in the Immich
+    // Slideshow card (issue #1522), and Fill the screen reveals Crop around
+    // faces there (issue #1552), in place the same way.
+    if (!shapeChanged && ['intercom.hangup_key', 'intercom.video', 'intercom.answer_mode',
+      'screensaver.immich_progress_bar', 'screensaver.immich_fill'].includes(setting.key)) {
       const byKey = Object.fromEntries(state.settings.map(s => [s.key, s]));
       if ((!rows.length && !depSatisfied(setting, byKey)) || (rows.length
           && rows.every(row => row.updateSetting?.() && syncGatedRows(setting.key, row)))) {
@@ -746,6 +751,7 @@ async function renderSettings({ cached = false } = {}) {
     }
     if (helperPage) renderUpdateHelper(panels.get('Optional update helper'), helperStatus);
     if (tabId === 'tab-browser') renderUrlFilterPage(panels.get('URL Filter'));
+    if (tabId === 'tab-groundcontrol') renderGroundControl(document.getElementById(tabId));
     if (tabId === 'tab-screensaver') renderPluginScreensaverEntry(document.getElementById(tabId), byKey['screensaver.mode']?.value);
   }
 

@@ -225,6 +225,40 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
   Timer? _scheduleTimer;
   bool _active = false;
   bool _paused = false;
+
+  /// Screensaver > Face Detection > Ground Control Vision Match > Only
+  /// chosen people dismiss it, while a screensaver shows: it takes no
+  /// touches and only a chosen face, Kiosk Satellite's own features and
+  /// Home Assistant end it. The kiosk screen absorbs the screensaver's
+  /// touches while this holds.
+  final faceLocked = ValueNotifier<bool>(false);
+
+  /// The setting is on and shows: Chosen people under Detect faces, with
+  /// Face Recognition on. Not whether Ground Control answers: the lock
+  /// holds while it can't, so only Kiosk Satellite and Home Assistant can
+  /// end the screensaver then.
+  bool get _faceLockOn =>
+      _settings.visible(defs.screensaverFaceLock) &&
+      _settings.get(defs.screensaverFaceLock);
+
+  void _syncFaceLock() => faceLocked.value = _active && _faceLockOn;
+
+  /// What the lock ignores: someone at the kiosk by hand or by sensor.
+  /// A chosen face comes in as 'face' ([_onFace] lets only them through),
+  /// and the postpone command ('remote') and a cast ('dlna') are the
+  /// kiosk's own.
+  static const _faceLockIgnores = {
+    'touch',
+    'pane_touch',
+    'touch_page',
+    'tap',
+    'screensaver_touch',
+    'key',
+    'close',
+    'motion',
+    'person',
+    'proximity',
+  };
   final _interactions = ActiveInteractions();
 
   /// "Turn screen off after": armed when a session starts (and re-armed on
@@ -236,8 +270,9 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
   /// One real minute, injectable for tests only.
   final Duration _screenOffUnit;
 
-  /// The ambient light the clock face reads (DeviceManager's lightLux, null
-  /// without a sensor), for Turn screen off at night.
+  /// The ambient light the clock face reads (the Home Assistant entity
+  /// adaptive brightness follows, else DeviceManager's lightLux, null
+  /// without either), for Turn screen off at night.
   final double? Function() _lightReading;
 
   /// Turn screen off at night after (issue #1060): one of its minutes, the
@@ -459,9 +494,11 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
   bool _voiceTurn = false;
   bool _restoreNowPlaying = false;
 
-  /// A launch on play that a voice turn or page interaction refused. Music
-  /// asked for by voice starts mid-turn, so the launch waits for the turn
-  /// to end instead of being dropped (issue #718).
+  /// A launch on play that a voice turn, the voice overlay or a page
+  /// interaction refused. Music asked for by voice starts mid-turn, so the
+  /// launch waits for the turn to end instead of being dropped (issue
+  /// #718). With Keep the answer on screen, the overlay outlasts the turn
+  /// and the launch waits for the overlay too (discussion #1566).
   bool _launchOnPlayPending = false;
 
   /// The session exists only to show Now Playing: playback launched it or
@@ -475,6 +512,11 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
   /// other view, so holds that only keep the screensaver from starting by
   /// itself do not apply to it, nor does Hold Mode.
   bool _openedByHand = false;
+
+  /// Whether someone opened the session on screen for Now Playing. False
+  /// for one the idle clock or a track starting brought up, where Now
+  /// Playing only stands in for the screensaver.
+  bool get openedByHand => _active && _openedByHand;
   bool _restoreForNowPlaying = false;
   Future<void>? _interactionStop;
   bool _cameraViewActive = false;
@@ -651,6 +693,18 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
 
   void markControlTouch() => _controlTouchAt = clock();
 
+  /// When a touch last landed on an At a Glance entity. It is a control
+  /// touch that also keeps the screensaver's dimming: someone tapping the
+  /// row in the middle of the night wants the screen to stay dim, so
+  /// Brighten for touch interactions leaves it alone.
+  DateTime? _glanceTouchAt;
+
+  void markGlanceTouch() {
+    final now = clock();
+    _controlTouchAt = now;
+    _glanceTouchAt = now;
+  }
+
   /// Set while the Celestial screensaver follows the device held up to the
   /// sky: someone moving the tablet around would otherwise read as motion,
   /// a face or something close, and close it. Cleared on stop.
@@ -693,10 +747,15 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
       if (e.reason == VoiceInteractionChanged.announcementReason) return;
       _paused = _interactions.update(e);
       // The native satellite's overlay draws over the screensaver, full
-      // screen or docked.
+      // screen or docked. An enrollment's reading screen is read from
+      // across the room, so the screensaver goes, and its dimmed
+      // brightness with it.
+      final enrolling =
+          e.active && e.reason == VoiceInteractionChanged.enrollmentReason;
       if (_paused &&
-          e.source != InteractionSource.native &&
-          !(_openedByHand && !_interactions.needsScreen)) {
+          (enrolling ||
+              (e.source != InteractionSource.native &&
+                  !(_openedByHand && !_interactions.needsScreen)))) {
         _stopForInteraction();
       }
       _resetIdleTimer();
@@ -727,6 +786,9 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
         unawaited(_applyVisuals());
       } else {
         _resetIdleTimer();
+        // The answer kept on screen outlasted the turn: Now Playing held
+        // back for it opens now.
+        if (!_paused) unawaited(_restoreAfterInteraction());
       }
     });
     bus.on<CameraViewStateChanged>().listen((event) {
@@ -850,7 +912,10 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
     // The room getting darker or lighter is what Turn screen off at night
     // answers to, session or not: between sessions it only keeps the
     // decision in step with the face's.
+    // Either source: the device sensor, or the Home Assistant entity
+    // adaptive brightness follows in its place (issue #1636).
     bus.on<LightLevelChanged>().listen((_) => _reviewNight());
+    bus.on<RoomLightChanged>().listen((_) => _reviewNight());
     // The last known reading stands until the sensor speaks, so the face
     // starts in the colors it left off in.
     _reviewNight();
@@ -892,15 +957,16 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
       // Launch on play (sendspin.fullscreen_on_play): playback starting
       // is the cue for the music display, not the idle clock. start()
       // keeps every refusal it has for a timed start (hold mode, a
-      // voice turn, another app in front, lockdown). A voice turn or page
-      // interaction only defers it: the launch runs once they end.
+      // voice turn, another app in front, lockdown). A voice turn, the
+      // voice overlay or a page interaction only defers it: the launch
+      // runs once they end.
       if (startedPlaying &&
           !_alarmOnTop &&
           allowsNowPlaying &&
           _settings.get(defs.sendspinFullscreen) &&
           _settings.get(defs.sendspinFullscreenOnPlay)) {
         log.info(name, 'Now Playing launched by playback');
-        _launchOnPlayPending = _paused || _voiceTurn;
+        _launchOnPlayPending = _paused || _voiceTurn || _assistOverlay;
         unawaited(start(forNowPlaying: true));
       }
     });
@@ -915,47 +981,17 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
       if (!_settings.get(defs.motionUseEntity)) return;
       _onMotion(held: e.held);
     });
-    bus.on<FaceDetected>().listen((_) {
-      // Same lockdown rule as motion.
-      if (_settings.get(defs.lockdownEnabled)) return;
-      if (!_showing) {
-        // Between screensavers a face can only postpone the next one,
-        // under Postpone on motion's rules: the postpone switch extends
-        // Dismiss on face and never acts on its own, and Dismiss on
-        // motion keeps precedence over both face legs.
-        if (_settings.get(defs.screensaverPostponeOnFace) &&
-            _settings.get(defs.screensaverDismissOnFace) &&
-            !_settings.get(defs.screensaverDismissOnMotion)) {
-          _resetIdleTimer();
-        }
-        return;
-      }
-      if (!_screenDark &&
-          _settings.get(defs.screensaverDismissOnFaceScreenOffOnly)) {
-        return;
-      }
-      // Dismiss on motion (or its schedule override) takes precedence:
-      // the native side does not look for faces while motion is on, and
-      // this double-gate keeps a stale tick from acting either way.
-      if (_motionPolicy ?? _settings.get(defs.screensaverDismissOnMotion)) {
-        return;
-      }
-      if (!(_facePolicy ?? _settings.get(defs.screensaverDismissOnFace))) {
-        return;
-      }
-      // Now Playing keeps its own policy; a face counts like motion there.
-      final showingNowPlaying = activeView.value != null && _nowPlayingTakeover;
-      if (showingNowPlaying &&
-          !nowPlayingShared &&
-          !_settings.get(defs.sendspinFullscreenMotion)) {
-        return;
-      }
-      // A wake to the screensaver dismisses nothing, so no camera preview.
-      if (_wakeToScreensaver('face')) return;
-      // Before the stop, so the camera preview's hold (MotionManager) is
-      // armed by the time the session's end reaches it.
-      bus.publish(const FaceDismissedScreensaver());
-      notifyActivity('face');
+    bus.on<FaceInViewChanged>().listen((e) {
+      final counted = _faceCounts;
+      _facesInView = {for (final p in e.people) p.id, ?e.id};
+      // The name a sighting was waiting for: act on it now. The next
+      // sighting is up to a second away.
+      if (!counted && _faceCounts && _faceUnnamed != null) _onFace();
+    });
+    bus.on<FaceDetected>().listen((_) => _onFace());
+    bus.on<FaceLockdownChanged>().listen((e) {
+      final id = e.id;
+      if (!e.locked && id != null) _lifted = (id: id, at: clock());
     });
     bus.on<PersonDetected>().listen((e) {
       // The device's own person sensor (discussion #353), under
@@ -1033,6 +1069,8 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
       if (_wakeToScreensaver('proximity')) return;
       notifyActivity('proximity');
     });
+    // The lock follows its setting and every setting it hangs on.
+    bus.on<SettingChanged>().listen((_) => _syncFaceLock());
     bus.on<SettingChanged>().listen((e) {
       if (e.key == defs.screensaverClockNight.key ||
           e.key == defs.screensaverClockNightLux.key ||
@@ -1092,6 +1130,17 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
           _cancelIdleTimer();
         } else {
           _resetIdleTimer();
+        }
+        // Lockdown Mode went off right after a face, most often the face
+        // that turned it off (Disable Lockdown Mode for): that face
+        // dismisses the screensaver now, without waiting for another look.
+        final seen = _faceUnderLockdown;
+        _faceUnderLockdown = null;
+        if (e.value == false &&
+            ((seen != null &&
+                    clock().difference(seen) <= _faceUnderLockdownFor) ||
+                _liftedFor != null)) {
+          _onFace();
         }
       }
       // Flipping the opt-in while locked applies immediately, both ways.
@@ -1329,6 +1378,14 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
       )
       ..register(
         Command(
+          name: 'isNowPlayingShown',
+          description: 'Whether the Now Playing view is on screen right now',
+          quiet: true,
+          handler: (_) async => CommandResult.ok(_nowPlayingShown),
+        ),
+      )
+      ..register(
+        Command(
           name: 'getScreensaverDue',
           description:
               'When the idle clock will start the screensaver, ISO 8601 UTC, '
@@ -1488,12 +1545,25 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
       source == 'touch' || source == 'pane_touch';
 
   void notifyActivity(String source) {
+    // Under Lockdown Mode no touch reaches the screensaver, except an At a
+    // Glance entity's with Allow At a Glance tap actions, which runs its
+    // action and must not dismiss or brighten it either. The shields
+    // normally keep every touch away; this holds while they let some by.
+    if (_active && _settings.get(defs.lockdownEnabled) && _isTouch(source)) {
+      return;
+    }
     final lit = _active && !_blanked;
     _handleActivity(source);
     // A touch that left the screensaver up is someone using the panel. A
     // touch that woke it from black is not: it only brought the
     // screensaver back.
-    if (source == 'touch' && lit && _active && !_blanked) _liftForTouch();
+    if (source == 'touch' &&
+        lit &&
+        _active &&
+        !_blanked &&
+        !_within(_glanceTouchAt)) {
+      _liftForTouch();
+    }
   }
 
   /// Lifts the dimming the way a notification does, for Brighten for touch
@@ -1545,6 +1615,12 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
     if (_active &&
         holdSensorDismiss &&
         const {'motion', 'face', 'person', 'proximity'}.contains(source)) {
+      return;
+    }
+    // Only chosen people dismiss it: waking a black screen back to the
+    // screensaver (above) is all a touch does.
+    if (_active && _faceLockOn && _faceLockIgnores.contains(source)) {
+      log.debug(name, 'only the chosen people dismiss it: $source ignored');
       return;
     }
     // Overlay controls consume their touch without dismissing the view.
@@ -1760,6 +1836,129 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
     _setIdleDue(clock().add(wait));
   }
 
+  /// Everyone Face Recognition names in view, for Detect faces.
+  Set<String> _facesInView = const {};
+
+  /// A sighting that did not count because Face Recognition had not named
+  /// the face yet, for as long as the name can still act on it. Sightings
+  /// come a second apart while someone keeps looking at the kiosk, so one
+  /// this old is a face that has left.
+  Timer? _faceUnnamed;
+  static const _faceUnnamedFor = Duration(milliseconds: 1500);
+
+  /// When a face last came while Lockdown Mode held. Disable Lockdown Mode
+  /// for turns it off on that same face a moment later, and the face then
+  /// counts at once instead of waiting for the next look.
+  DateTime? _faceUnderLockdown;
+  static const _faceUnderLockdownFor = Duration(seconds: 2);
+
+  /// Who Disable Lockdown Mode for turned Lockdown Mode off for, and when
+  /// (FaceLockdownChanged). They count as in view for Detect faces for
+  /// [_faceUnderLockdownFor]: turning Lockdown Mode off can restart the
+  /// camera (it gates finger gestures), which clears the names in view,
+  /// and the screensaver then waited for the next look to name them.
+  ({String id, DateTime at})? _lifted;
+
+  /// [_lifted]'s person while it holds.
+  String? get _liftedFor {
+    final lifted = _lifted;
+    if (lifted == null) return null;
+    if (clock().difference(lifted.at) > _faceUnderLockdownFor) {
+      _lifted = null;
+      return null;
+    }
+    return lifted.id;
+  }
+
+  /// The people in view for Detect faces: Face Recognition's, and the
+  /// person Lockdown Mode just went off for.
+  Set<String> get _countedInView {
+    final lifted = _liftedFor;
+    return lifted == null ? _facesInView : {..._facesInView, lifted};
+  }
+
+  /// Someone is looking at the kiosk: dismiss the screensaver or postpone
+  /// the next one, under the Face Detection settings.
+  void _onFace() {
+    // Same lockdown rule as motion.
+    if (_settings.get(defs.lockdownEnabled)) {
+      _faceUnderLockdown = clock();
+      return;
+    }
+    // Ground Control Vision Match > Detect faces: only someone recognized,
+    // or one of the chosen people. A face not named yet waits for its
+    // name (see the FaceInViewChanged listener) or for the next sighting.
+    if (!_faceCounts) {
+      _faceUnnamed?.cancel();
+      _faceUnnamed = Timer(_faceUnnamedFor, () => _faceUnnamed = null);
+      return;
+    }
+    _faceUnnamed?.cancel();
+    _faceUnnamed = null;
+    if (!_showing) {
+      // Between screensavers a face can only postpone the next one,
+      // under Postpone on motion's rules: the postpone switch extends
+      // Dismiss on face and never acts on its own, and Dismiss on
+      // motion keeps precedence over both face legs.
+      if (_settings.get(defs.screensaverPostponeOnFace) &&
+          _settings.get(defs.screensaverDismissOnFace) &&
+          !_settings.get(defs.screensaverDismissOnMotion)) {
+        _resetIdleTimer();
+        bus.publish(const FacePostponedScreensaver());
+      }
+      return;
+    }
+    if (!_screenDark &&
+        _settings.get(defs.screensaverDismissOnFaceScreenOffOnly)) {
+      return;
+    }
+    // Dismiss on motion (or its schedule override) takes precedence:
+    // the native side does not look for faces while motion is on, and
+    // this double-gate keeps a stale tick from acting either way. Not when
+    // only the chosen people dismiss it: motion does nothing then, and the
+    // faces are looked for.
+    if (!_faceLockOn &&
+        (_motionPolicy ?? _settings.get(defs.screensaverDismissOnMotion))) {
+      return;
+    }
+    if (!(_facePolicy ?? _settings.get(defs.screensaverDismissOnFace))) {
+      return;
+    }
+    // Now Playing keeps its own policy; a face counts like motion there.
+    final showingNowPlaying = activeView.value != null && _nowPlayingTakeover;
+    if (showingNowPlaying &&
+        !nowPlayingShared &&
+        !_settings.get(defs.sendspinFullscreenMotion)) {
+      return;
+    }
+    // A wake to the screensaver dismisses nothing, so no camera preview.
+    if (_wakeToScreensaver('face')) return;
+    // Before the stop, so the camera preview's hold (MotionManager) is
+    // armed by the time the session's end reaches it.
+    bus.publish(const FaceDismissedScreensaver());
+    notifyActivity('face');
+  }
+
+  /// Whether a face in view dismisses or postpones the screensaver under
+  /// Detect faces. Anyone when Face Recognition is off, since the
+  /// setting is then hidden.
+  bool get _faceCounts {
+    if (!_settings.visible(defs.screensaverFaceWho)) return true;
+    switch (_settings.get(defs.screensaverFaceWho)) {
+      // Recognized people, before the option went: the same as Chosen
+      // people with nobody chosen.
+      case 'recognized':
+        return _countedInView.isNotEmpty;
+      case 'people':
+        return defs.chosenInView(
+          _countedInView,
+          _settings.get(defs.screensaverFacePeople),
+        );
+      default:
+        return true;
+    }
+  }
+
   void _stopForInteraction() {
     if (!_active) return;
     final restore = activeView.value != null && _nowPlayingTakeover;
@@ -1775,9 +1974,12 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
     // Let it finish before bringing the player back over the page.
     await _interactionStop;
     if (!_restoreNowPlaying && !_launchOnPlayPending) return;
-    if (_paused || _voiceTurn) return;
+    // The overlay listener calls this again once the overlay goes.
+    if (_paused || _voiceTurn || _assistOverlay) return;
     final launchOnPlay =
-        _sendspinPlaying && _settings.get(defs.sendspinFullscreenOnPlay);
+        _sendspinPlaying &&
+        _settings.get(defs.sendspinFullscreen) &&
+        _settings.get(defs.sendspinFullscreenOnPlay);
     final launch = _restoreNowPlaying || launchOnPlay;
     final forNowPlaying = _restoreNowPlaying
         ? _restoreForNowPlaying
@@ -1785,7 +1987,10 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
     _restoreNowPlaying = false;
     _restoreForNowPlaying = false;
     _launchOnPlayPending = false;
-    if (!launch || !_nowPlayingTakeover) return;
+    // The session that was up has ended, so ask about the one to come.
+    if (!launch || !_nowPlayingCanShow || !_wantsNowPlaying(forNowPlaying)) {
+      return;
+    }
     _cancelIdleTimer();
     await start(forNowPlaying: forNowPlaying);
     if (!_active) _resetIdleTimer();
@@ -1824,13 +2029,22 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
       _settings.get(defs.screensaverMode);
 
   /// Whether the Sendspin "Now Playing" view is what the screensaver slot
-  /// actually shows right now.
-  bool get _nowPlayingTakeover =>
-      !_blanked &&
-      _sendspinNowPlaying &&
-      _settings.get(defs.sendspinFullscreen) &&
-      allowsNowPlaying &&
-      !_alarmOnTop;
+  /// actually shows right now: a session opened for the view always shows
+  /// it, and any other session only with "Now Playing" instead of the
+  /// screensaver on.
+  bool get _nowPlayingTakeover => _nowPlayingCanShow && sessionWantsNowPlaying;
+
+  /// Whether this session shows Now Playing while there is a track. The
+  /// screensaver view reads it too.
+  bool get sessionWantsNowPlaying => _wantsNowPlaying(_startedForNowPlaying);
+
+  bool _wantsNowPlaying(bool forNowPlaying) =>
+      forNowPlaying || _settings.get(defs.sendspinFullscreen);
+
+  /// Whether Now Playing has a track to show and nothing keeps it off the
+  /// screen: a blanked panel, an Off schedule or an alarm.
+  bool get _nowPlayingCanShow =>
+      !_blanked && _sendspinNowPlaying && allowsNowPlaying && !_alarmOnTop;
 
   /// An alarm owns the screen: one shows on this screensaver, or the
   /// followed player is lent to an alarm's music or the music picker's
@@ -2483,6 +2697,7 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
     required bool byHand,
   }) async {
     _active = true;
+    _syncFaceLock();
     _startedForNowPlaying = forNowPlaying;
     _openedByHand = byHand;
     _panelDark = false;
@@ -2604,6 +2819,7 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
       _nowPlayingShared = false;
       _tapChainStart = null;
       _controlTouchAt = null;
+      _glanceTouchAt = null;
       _slideTouchAt = null;
       await _applyVisuals();
       return true;
@@ -3152,6 +3368,7 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
     final fadeView = activeView.value;
     final fades = !_screenDark && fadesView(fadeView);
     _active = false;
+    _syncFaceLock();
     _endDimHold();
     _dropShots();
     // Read while the screensaver is still all there is on screen.
@@ -3295,11 +3512,13 @@ class ScreensaverManager extends Manager with WidgetsBindingObserver {
     _dreamWatch?.cancel();
     _resumeSettle?.cancel();
     _idleTimer?.cancel();
+    _faceUnnamed?.cancel();
     _scheduleTimer?.cancel();
     _screenOffTimer?.cancel();
     _nightTimer?.cancel();
     _endTouchLift();
     activeView.dispose();
+    faceLocked.dispose();
     pageReserve.dispose();
     clockNight.dispose();
     pluginTint.dispose();

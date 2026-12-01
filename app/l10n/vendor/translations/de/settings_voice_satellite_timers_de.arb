@@ -33,8 +33,16 @@
   "settingTimersTtsVoiceDescription": "Die Stimme, die die Timer vorliest.",
   "settingTimersShowBeforeEndTitle": "Timer-Ansicht kurz vor Ablauf anzeigen",
   "settingTimersShowBeforeEndDescription": "Wie lange vor dem Ablauf eines Timers die Timer-Ansicht geöffnet wird.",
+  "settingTimersEnabledTitle": "Timer aktivieren",
+  "settingTimersEnabledDescription": "Stelle Timer auf diesem Kiosk per Sprache und von Hand.",
   "settingTimersShowOnStartTitle": "Timer-Ansicht beim Start eines Timers anzeigen",
   "settingTimersShowOnStartDescription": "Öffnet die Timer-Ansicht bei jedem Start eines Timers.",
   "settingTimersPauseScreensaverTitle": "Bildschirmschoner pausieren, solange ein Timer läuft",
-  "settingTimersPauseScreensaverDescription": "Verhindert den Start des Bildschirmschoners, solange die Timer-Ansicht einen laufenden Timer zeigt."
+  "settingTimersPauseScreensaverDescription": "Verhindert den Start des Bildschirmschoners, solange die Timer-Ansicht einen laufenden Timer zeigt.",
+  "settingTimersViewScaleTitle": "Größe der Timer-Ansicht",
+  "settingTimersViewScaleDescription": "Die Größe der Timer-Namen und Schaltflächen in der Timer-Ansicht.",
+  "settingTimersSilenceAfterTitle": "Stumm nach",
+  "settingTimersSilenceAfterDescription": "Der abgelaufene Timer bleibt auf dem Bildschirm, bis er geschlossen wird.",
+  "settingTimersDismissAfterTitle": "Schließen nach",
+  "settingTimersDismissAfterDescription": "Schließt einen abgelaufenen Timer, als wäre Schließen getippt worden."
 }

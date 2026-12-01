@@ -18,6 +18,7 @@ For devices that were already using the **Dismiss on motion** feature before the
 | --- | --- | --- |
 | Enable camera | off | The master switch. All settings below depend on this being turned on. |
 | Camera | Front | Choose Front or Back. This single choice applies to every camera feature. On devices with only one camera, this picker acts as a plain label. A USB or monitor webcam that is the only camera shows as External. |
+| Camera rotation | Automatic | Turn the camera image 90° clockwise, 180° or 90° counterclockwise. Use it when the picture shows sideways or upside down, such as a USB webcam on a device that reports the wrong orientation for it. The rotation applies to snapshots, the RTSP and ONVIF stream, intercom video, the camera preview, face and hand detection, Vision Match and plugins. **Automatic** uses the orientation the camera reports. |
 | Snapshot resolution | 480p | Choose 480p, 720p, or 1080p on the 4:3 ladder. This maps to the nearest resolution the hardware offers. A single 480p frame is approximately 30 KB. |
 | Disable snapshots on detection | off | Prevent automatic snapshots triggered by detection while keeping motion, face, presence and gesture detection working. Manual requests and continuous snapshots can still capture images. |
 | Continuous snapshots | off | Capture a new snapshot for Home Assistant at a fixed, recurring interval. |
@@ -97,6 +98,10 @@ Two related switches are located elsewhere: with **Allow screensaver** turned on
 
 On a Meta Portal, **Camera > Person Sensor** exposes the Portal's built-in person detector to Home Assistant as a **Person** occupancy sensor. It does not use the app's camera or the Camera switch. See [Meta Portal](portal.md#person-sensor).
 
+## Flashlight
+
+On a device with a camera flash, **Camera > Flashlight** has a **Turn on flashlight** switch that turns the flash on as a steady light, for example to see a 3D printer on the RTSP stream at night. It does not need **Enable camera** and works while the camera streams, detects motion or takes snapshots. The light comes back on after another app or the barcode scanner releases the camera, and after the app restarts. If the quick settings tile turns the flashlight on or off, the switch follows. The switch is per device and Fleet Management never syncs it. The Flashlight group is hidden on devices without a flash.
+
 ## RTSP & ONVIF Streaming
 
 Open **Settings -> Camera -> RTSP & ONVIF Streaming**, after **Motion Sensor**, then turn on **Enable camera streaming**. The page reveals the stream settings and its URL. The Camera master switch and Android camera permission must also be enabled.
@@ -121,7 +126,9 @@ Resolution stays local to each device because cameras in a fleet can support dif
 
 Use RTSP over TCP in your viewer. The stream contains H.264 video and optional AAC microphone audio. For go2rtc, add the URL as a stream source. Frigate can record the H.264 stream without transcoding it. Authentication uses RTSP Digest. Enter the credentials in your client or use `rtsp://USERNAME:PASSWORD@DEVICE_IP:8554/camera`, with URL encoding for special characters.
 
-Choose **ONVIF** to let compatible clients discover the camera on your local network. The page shows the **ONVIF URL**, `http://DEVICE_IP:8080/onvif/device_service`. Use the selected port if you changed it. ONVIF exposes device information and a read-only media profile that points to the same RTSP stream. Configure video and audio in Kiosk Satellite settings. ONVIF requests use WS-Security UsernameToken authentication with the same credentials when authentication is enabled. Discovery uses WS-Discovery on multicast UDP port 3702. The camera announces when streaming starts and withdraws when it stops. ONVIF device information, discovery and stream profiles use the configured **Device name**. In Home Assistant, add the ONVIF integration and enable its automatic device search. This search uses WS-Discovery while the kiosk's `.local` name uses mDNS. Automatic discovery requires the client and camera to share a subnet or a WS-Discovery relay between their VLANs. An mDNS relay does not forward WS-Discovery traffic. If multicast discovery is unavailable, connect with the ONVIF URL. PTZ and ONVIF snapshots are not provided.
+Choose **ONVIF** to let compatible clients discover the camera on your local network. The page shows the **ONVIF URL**, `http://DEVICE_IP:8080/onvif/device_service`. Use the selected port if you changed it. ONVIF exposes device information and a read-only media profile that points to the same RTSP stream. Configure video and audio in Kiosk Satellite settings. ONVIF requests use WS-Security UsernameToken authentication with the same credentials when authentication is enabled. Discovery uses WS-Discovery on multicast UDP port 3702. The camera announces when streaming starts and withdraws when it stops. ONVIF device information, discovery and stream profiles use the configured **Device name**. In Home Assistant, add the ONVIF integration and enable its automatic device search. This search uses WS-Discovery while the kiosk's `.local` name uses mDNS. Automatic discovery requires the client and camera to share a subnet or a WS-Discovery relay between their VLANs. An mDNS relay does not forward WS-Discovery traffic. If multicast discovery is unavailable, connect with the ONVIF URL. PTZ is not provided.
+
+ONVIF also gives clients a snapshot URL, `http://DEVICE_IP:8080/onvif/snapshot`, which returns a JPEG of the current frame. UniFi Protect uses it for event thumbnails. With **Encrypt stream** on, the URL uses `https`. When authentication is enabled, the snapshot URL uses HTTP Digest authentication with the same credentials. While a viewer is streaming, the snapshot is the current video frame at the stream resolution and includes the date and time overlay. With no viewer, KS takes a camera snapshot at the **Snapshot resolution**, the same way as any other snapshot, so the app has to be in the foreground. These snapshots do not change the Home Assistant Camera entity. Requests less than a second apart get the same frame.
 
 ### Motion Events
 
@@ -169,6 +176,7 @@ With [ESPHome](esphome.md) **Expose kiosk entities** turned on, the camera adds 
 | RTSP Streaming | switch | Enables or disables RTSP using the saved stream settings. Appears under Configuration. |
 | Screensaver motion detection | switch | The remote Dismiss on motion toggle. Pairs nicely with the Camera enabled switch for staged wake ups. |
 | Screensaver face detection | switch | The remote Dismiss on face toggle. Motion maintains precedence on the device, allowing an automation to flip the motion switch to use faces by day and raw motion by night. |
+| Flashlight | switch | Turns the camera flashlight on or off, like **Turn on flashlight** in the settings. Only available on devices with a camera flash. |
 | Camera facing | select | The remote **Camera** pick: Front or Back, applying to every camera feature at once. Switching it captures a fresh frame from the newly selected camera a moment later, allowing an automation to flip a phone to its back camera for use as a baby monitor, and back again. Like the switches, it functions even with the camera off. Only available on devices with both cameras. |
 
 Disabling the camera keeps every one of these entities in place: the camera simply shows a "Camera off" frame, and the Motion sensor reads unknown until the camera is re-enabled. The entity list only changes if the hardware itself changes. This means an automation that arms the camera when someone is home and disarms it when they leave will never force the device to re-register with Home Assistant. On camera-less hardware, none of these entities will exist, though the Screenshot camera will be available either way.
@@ -200,7 +208,7 @@ The remote admin's Camera tab mirrors every setting available on the device and 
 
 * Motion analysis happens entirely locally on the device. Motion frames are never stored or transmitted; only the fact that motion occurred leaves the app.
 * A plugin with the `camera` capability receives camera frames and can do anything with them that its code does. Install only plugins you trust. The barcode scanner names the plugin that opened it.
-* Snapshots go to Home Assistant over ESPHome and to authorized remote admin clients. RTSP video is available only when enabled and requested by a viewer. Plain RTSP traffic is not encrypted, even with authentication enabled. Enable **Encrypt stream** to use RTSPS.
+* Snapshots go to Home Assistant over ESPHome, to authorized remote admin clients and, with ONVIF on, to clients of the ONVIF snapshot URL. RTSP video is available only when enabled and requested by a viewer. Plain RTSP traffic is not encrypted, even with authentication enabled. Enable **Encrypt stream** to use RTSPS.
 * The **Enable webcam access** setting located under Web Content is completely unrelated. That setting governs whether the dashboard web page itself may use the camera, not this specific feature.
 
 ## Encrypted streaming

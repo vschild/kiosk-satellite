@@ -201,6 +201,11 @@ class UiStringsFr extends UiStrings {
   }
 
   @override
+  String alarmsSkipAlarm(String time) {
+    return 'Passer l\'alarme de $time';
+  }
+
+  @override
   String get alarmsNextWidget => 'Prochaine alarme';
 
   @override
@@ -694,6 +699,11 @@ class UiStringsFr extends UiStrings {
 
   @override
   String get calendarEditingSection => 'Modification';
+
+  @override
+  String calendarUpNextFor(String name) {
+    return 'À suivre pour $name';
+  }
 
   @override
   String get cameraViewerTitle => 'Vue caméra';
@@ -1278,6 +1288,76 @@ class UiStringsFr extends UiStrings {
 
   @override
   String get esphomeTypeText => 'texte';
+
+  @override
+  String faceEnrollTitle(String name) {
+    return 'Enregistrement de $name';
+  }
+
+  @override
+  String faceEnrollStepOf(String step, String total) {
+    return 'Étape $step sur $total';
+  }
+
+  @override
+  String get faceEnrollStepLook => 'Regardez l\'écran';
+
+  @override
+  String get faceEnrollStepSideA => 'Tournez un peu la tête d\'un côté';
+
+  @override
+  String get faceEnrollStepSideB => 'Maintenant un peu de l\'autre côté';
+
+  @override
+  String get faceEnrollStepFar => 'Reculez d\'un pas';
+
+  @override
+  String get faceEnrollHintNoFace => 'Aucun visage visible';
+
+  @override
+  String get faceEnrollHintSeveral => 'Une seule personne devrait être visible';
+
+  @override
+  String get faceEnrollHintCloser => 'Approchez-vous un peu';
+
+  @override
+  String get faceEnrollHintFarther => 'Reculez encore un peu';
+
+  @override
+  String get faceEnrollHintTurnMore => 'Tournez un peu plus';
+
+  @override
+  String get faceEnrollHintTurnLess => 'Tournez un peu moins';
+
+  @override
+  String get faceEnrollHintOtherSide => 'Maintenant de l\'autre côté';
+
+  @override
+  String get faceEnrollHintDark => 'Trop sombre pour voir votre visage';
+
+  @override
+  String get faceEnrollHintOtherFace => 'C\'est un autre visage';
+
+  @override
+  String faceEnrollSaved(String name) {
+    return 'Visage enregistré pour $name';
+  }
+
+  @override
+  String get faceEnrollSavedPartly =>
+      'Une partie du visage a été enregistrée. Recommencez l\'enregistrement pour terminer.';
+
+  @override
+  String get faceEnrollTooShort =>
+      'Le visage n\'a pas été vu assez longtemps. Rien n\'a été sauvegardé.';
+
+  @override
+  String get faceEnrollUnavailable =>
+      'La reconnaissance faciale nécessite Ground Control avec Vision Match et la reconnaissance faciale activés.';
+
+  @override
+  String get faceEnrollLost =>
+      'La connexion à Ground Control a été perdue. Rien n\'a été sauvegardé.';
 
   @override
   String get filesUpload => 'Envoyer un fichier';
@@ -1988,6 +2068,9 @@ class UiStringsFr extends UiStrings {
   String get fleetGeminiApiKey => 'Clé API Gemini';
 
   @override
+  String get fleetVercelApiKey => 'Clé API Vercel AI Gateway';
+
+  @override
   String get fleetMcpServerToken => 'Jeton du serveur MCP';
 
   @override
@@ -2078,6 +2161,9 @@ class UiStringsFr extends UiStrings {
 
   @override
   String get gestureHoldMode => 'Basculer le mode maintien';
+
+  @override
+  String get gestureToggleEntity => 'Basculer';
 
   @override
   String get gestureRefresh => 'Actualiser le tableau de bord';
@@ -3922,6 +4008,29 @@ class UiStringsFr extends UiStrings {
   String get pluginRequired => 'Obligatoire';
 
   @override
+  String get pluginStorage => 'Stockage';
+
+  @override
+  String get pluginStorageFiles => 'Fichiers du plugin';
+
+  @override
+  String get pluginStorageClearTitle => 'Effacer les fichiers du plugin ?';
+
+  @override
+  String get pluginStorageClearMessage =>
+      'Ceci supprime les fichiers du plugin. Un plugin en cours d\'exécution redémarre sans eux.';
+
+  @override
+  String get pluginStorageReadError => 'Impossible de lire le stockage.';
+
+  @override
+  String get pluginStorageClearError => 'Impossible d\'effacer les fichiers.';
+
+  @override
+  String get pluginStorageNote =>
+      'Fichiers que le plugin a téléchargés ou enregistrés sur ce kiosque. La désinstallation du plugin les supprime.';
+
+  @override
   String get pluginAddPlugin => 'Ajouter un plugin';
 
   @override
@@ -5187,6 +5296,13 @@ class UiStringsFr extends UiStrings {
       'Le temps que met l\'écran à s\'éclaircir avant une alarme avec lever du soleil.';
 
   @override
+  String get settingAlarmsSkipMinutesTitle => 'Bouton Passer';
+
+  @override
+  String get settingAlarmsSkipMinutesDescription =>
+      'Combien de temps avant une alarme les économiseurs d\'écran Horloge et Ambiance météo affichent un bouton pour la passer.';
+
+  @override
   String get alarmsOption5Minutes => '5 minutes';
 
   @override
@@ -5203,6 +5319,12 @@ class UiStringsFr extends UiStrings {
 
   @override
   String get alarmsOption30Minutes => '30 minutes';
+
+  @override
+  String get alarmsOption60Minutes => '60 minutes';
+
+  @override
+  String get alarmsOptionOff => 'Désactivé';
 
   @override
   String get settingsMenuAlarms => 'Alarmes';
@@ -5401,6 +5523,14 @@ class UiStringsFr extends UiStrings {
       'les calendriers masqués par leurs pastilles';
 
   @override
+  String get settingCalendarFaceFocusTitle =>
+      'Mettre en avant la personne au kiosque';
+
+  @override
+  String get settingCalendarFaceFocusDescription =>
+      'Entoure la puce de la personne au kiosque, place sa colonne en premier dans Jour et choisit son calendrier pour les nouveaux événements.';
+
+  @override
   String get settingCameraEnabledTitle => 'Activer la caméra';
 
   @override
@@ -5412,6 +5542,25 @@ class UiStringsFr extends UiStrings {
 
   @override
   String get settingCameraDeviceDescription => 'Quelle caméra utiliser.';
+
+  @override
+  String get settingCameraRotationTitle => 'Rotation de la caméra';
+
+  @override
+  String get settingCameraRotationDescription =>
+      'Faites pivoter l\'image de la caméra si elle apparaît de côté ou à l\'envers.';
+
+  @override
+  String get cameraRotationAutomatic => 'Automatique';
+
+  @override
+  String get cameraRotationClockwise => '90° dans le sens horaire';
+
+  @override
+  String get cameraRotationUpsideDown => '180°';
+
+  @override
+  String get cameraRotationCounterclockwise => '90° dans le sens antihoraire';
 
   @override
   String get settingCameraSnapshotResolutionTitle =>
@@ -5454,6 +5603,16 @@ class UiStringsFr extends UiStrings {
 
   @override
   String get cameraOnlyCamera => 'La seule caméra que possède cet appareil.';
+
+  @override
+  String get cameraFlashlightHeading => 'Lampe torche';
+
+  @override
+  String get settingCameraFlashlightTitle => 'Allumer la lampe torche';
+
+  @override
+  String get settingCameraFlashlightDescription =>
+      'Utiliser le flash de la caméra comme éclairage continu.';
 
   @override
   String get settingMotionSensorTitle => 'Capteur de mouvement';
@@ -5974,6 +6133,14 @@ class UiStringsFr extends UiStrings {
   String get cameraStreamsEntityRequired => 'un entityId camera.* est requis';
 
   @override
+  String get cameraStreamsSnapshotSourceRequired =>
+      'snapshotSource doit être auto, entity ou off';
+
+  @override
+  String get cameraStreamsSnapshotEntityRequired =>
+      'un snapshotEntityId camera.* est requis';
+
+  @override
   String get cameraStreamsWhepRequired => 'une URL WHEP valide est requise';
 
   @override
@@ -6073,6 +6240,14 @@ class UiStringsFr extends UiStrings {
   @override
   String get settingCameraPreferHlsDescription =>
       'Diffuser d\'abord les caméras Home Assistant via HLS. Pour les appareils incapables de lire le WebRTC ; ajoute quelques secondes de délai.';
+
+  @override
+  String get settingCameraSnapshotWhileConnectingTitle =>
+      'Afficher un instantané pendant la connexion';
+
+  @override
+  String get settingCameraSnapshotWhileConnectingDescription =>
+      'Afficher une image fixe jusqu\'au démarrage du flux en direct.';
 
   @override
   String get settingCameraSingleAudioTitle =>
@@ -6229,6 +6404,21 @@ class UiStringsFr extends UiStrings {
   String get cameraStreamsFullscreen => 'Flux plein écran (facultatif)';
 
   @override
+  String get cameraStreamsSnapshot => 'Instantané pendant la connexion';
+
+  @override
+  String get cameraStreamsSnapshotOwn => 'De cette caméra';
+
+  @override
+  String get cameraStreamsSnapshotGo2Rtc => 'De Go2RTC';
+
+  @override
+  String get cameraStreamsSnapshotHaCamera => 'D\'une caméra Home Assistant';
+
+  @override
+  String get cameraStreamsSnapshotCamera => 'Caméra de l\'instantané';
+
+  @override
   String get cameraStreamsWhep => 'URL WHEP';
 
   @override
@@ -6241,6 +6431,23 @@ class UiStringsFr extends UiStrings {
 
   @override
   String get cameraStreamsLoadFailed => 'Impossible de charger les caméras.';
+
+  @override
+  String get cameraStreamsDeleteUnused => 'Supprimer les caméras inutilisées';
+
+  @override
+  String get cameraStreamsDeleteUnusedConfirm =>
+      'Supprimer les caméras inutilisées ?';
+
+  @override
+  String cameraStreamsOneUnusedCamera(String count) {
+    return '$count caméra n\'est dans aucune vue.';
+  }
+
+  @override
+  String cameraStreamsManyUnusedCameras(String count) {
+    return '$count caméras ne sont dans aucune vue.';
+  }
 
   @override
   String get cameraStreamsViews => 'Vues';
@@ -8558,6 +8765,254 @@ class UiStringsFr extends UiStrings {
   }
 
   @override
+  String get gestureGroundControlVisionMatch => 'Ground Control Vision Match';
+
+  @override
+  String get settingGesturesFaceWhoTitle => 'Gestes des doigts pour';
+
+  @override
+  String get settingGesturesFaceWhoDescription =>
+      'Avec Personnes choisies, les gestes Montrer des doigts ne s\'exécutent que lorsqu\'une des personnes choisies ci-dessous est reconnue au kiosque.';
+
+  @override
+  String get gesturesFaceWhoOptionAnyone => 'Tout le monde';
+
+  @override
+  String get gesturesFaceWhoOptionPeople => 'Personnes choisies';
+
+  @override
+  String get settingGesturesFacePeopleTitle => 'Personnes';
+
+  @override
+  String get settingGesturesFacePeopleDescription =>
+      'Choisissez qui peut utiliser les gestes des doigts. Si personne n\'est choisi, toute personne reconnue le peut.';
+
+  @override
+  String get settingGroundControlEnabledTitle => 'Activer Ground Control';
+
+  @override
+  String get settingGroundControlEnabledDescriptionVisionMatch =>
+      'Se connecter à Kiosk Satellite Ground Control, qui exécute Voice Match et Vision Match sur une machine puissante.';
+
+  @override
+  String get settingGroundControlAddressTitle => 'Adresse';
+
+  @override
+  String get settingGroundControlAddressDescription =>
+      'Laissez vide pour trouver Ground Control sur le réseau. Saisissez-en une pour Ground Control sur un autre réseau.';
+
+  @override
+  String get groundControlLooking =>
+      'Recherche de Ground Control sur le réseau.';
+
+  @override
+  String get groundControlWaitingApproval => 'En attente d\'approbation';
+
+  @override
+  String get groundControlApproveHint =>
+      'Approuvez ce kiosque sur la page Kiosks de l\'app Ground Control.';
+
+  @override
+  String get groundControlDeclined => 'Refusé';
+
+  @override
+  String get groundControlDeclinedHint =>
+      'Ce kiosque a été refusé dans l\'app Ground Control. Approuvez-le sur la page Kiosks.';
+
+  @override
+  String get groundControlNotAccepted => 'Non accepté';
+
+  @override
+  String get groundControlUnsignedBuild =>
+      'Cette version de Kiosk Satellite ne peut pas se connecter à Ground Control.';
+
+  @override
+  String get groundControlApp => 'App Ground Control';
+
+  @override
+  String get groundControlArchitecture => 'Architecture';
+
+  @override
+  String get groundControlRunsOn => 'S\'exécute sur';
+
+  @override
+  String get groundControlFeatures => 'Fonctionnalités';
+
+  @override
+  String get settingGroundControlVoiceMatchTitle => 'Voice Match';
+
+  @override
+  String get settingVisionMatchEnabledTitle => 'Vision Match';
+
+  @override
+  String get settingVisionMatchEnableTitle => 'Activer Vision Match';
+
+  @override
+  String get settingVisionMatchFaceDetectionTitle =>
+      'Activer la détection de visage';
+
+  @override
+  String get settingVisionMatchHandGesturesTitle =>
+      'Activer les gestes de la main';
+
+  @override
+  String get visionMatchFeaturesHint =>
+      'Reconnaissance et détection de visage, gestes de la main et détection de présence';
+
+  @override
+  String get settingVisionMatchEnabledDescriptionGroundControl =>
+      'Détection de visage, gestes de la main et reconnaissance faciale. Nécessite Ground Control.';
+
+  @override
+  String get settingVisionMatchFaceDetectionDescriptionGroundControl =>
+      'Exécuter la détection de visage sur Ground Control. Désactiver pour l\'exécuter sur l\'appareil.';
+
+  @override
+  String get settingVisionMatchHandGesturesDescriptionGroundControl =>
+      'Exécuter la détection des gestes de la paume et des doigts sur Ground Control. Désactiver pour l\'exécuter sur l\'appareil.';
+
+  @override
+  String get settingVisionMatchFaceRecognitionTitle =>
+      'Activer la reconnaissance faciale';
+
+  @override
+  String get settingVisionMatchFaceRecognitionDescriptionGroundControl =>
+      'Reconnaît qui regarde le kiosque et l\'affiche dans le capteur Face. Nécessite la détection de visage sur Ground Control.';
+
+  @override
+  String get groundControlFaceRecognition => 'Reconnaissance faciale';
+
+  @override
+  String get faceEnrollRowTitle => 'Enregistrer un visage';
+
+  @override
+  String get faceEnrollRowDescription =>
+      'Choisissez une personne, puis suivez les étapes à l\'écran. Cela prend environ une demi-minute.';
+
+  @override
+  String get faceEnrollPickTitle => 'Le visage de qui ?';
+
+  @override
+  String get faceEnrollNewPerson => 'Nouvelle personne';
+
+  @override
+  String get faceEnrollEnrolled => 'Visage enregistré';
+
+  @override
+  String get faceEnrollNameLabel => 'Nom';
+
+  @override
+  String get faceEnrollStart => 'Commencer';
+
+  @override
+  String get settingVisionMatchFaceConfirmsVoiceTitle =>
+      'Confirmer les voix par les visages';
+
+  @override
+  String get settingVisionMatchFaceConfirmsVoiceDescription =>
+      'Accepter une voix proche quand le visage de la même personne est reconnu devant le kiosque. Seule la personne à l\'empreinte vocale la plus proche peut être reconnue ainsi.';
+
+  @override
+  String get groundControlUsedElsewhere => 'Utilisé dans d\'autres paramètres';
+
+  @override
+  String get settingVisionMatchLinkFaceWhoDescription =>
+      'Économiseur d\'écran > Détection de visage > Ground Control Vision Match';
+
+  @override
+  String get groundControlValueOn => 'Activé';
+
+  @override
+  String get groundControlValueOff => 'Désactivé';
+
+  @override
+  String groundControlValuePeople(String option, String names) {
+    return '$option : $names';
+  }
+
+  @override
+  String get groundControlTagHint =>
+      'Un paramètre Ground Control. En savoir plus';
+
+  @override
+  String get groundControlTagTitle => 'Un paramètre Ground Control';
+
+  @override
+  String get groundControlTagVision =>
+      'Ce paramètre nécessite Kiosk Satellite Ground Control. Ground Control est une application distincte qui tourne sur un ordinateur de votre maison. Le paramètre utilise la reconnaissance faciale et ne s\'affiche que lorsque la reconnaissance faciale est activée dans Paramètres > Ground Control > Vision Match.';
+
+  @override
+  String get groundControlTagVoice =>
+      'Ce paramètre nécessite Kiosk Satellite Ground Control. Ground Control est une application distincte qui tourne sur un ordinateur de votre maison. Le paramètre utilise Voice Match et ne s\'affiche que lorsque Voice Match est activé dans Paramètres > Ground Control > Voice Match.';
+
+  @override
+  String get settingVisionMatchLinkKioskPinDescription =>
+      'Mode kiosque > Ground Control Vision Match';
+
+  @override
+  String get settingVisionMatchLinkLockdownDescription =>
+      'Mode verrouillage > Ground Control Vision Match';
+
+  @override
+  String get groundControlRecognitionCards => 'Cartes de reconnaissance';
+
+  @override
+  String get settingVisionMatchShowArrivalsTitle => 'Afficher les arrivées';
+
+  @override
+  String get settingVisionMatchShowArrivalsDescription =>
+      'Affiche une carte avec la photo et le nom de la personne quand quelqu\'un est reconnu devant le kiosque. Elle réapparaît pour la même personne après une absence d\'une minute.';
+
+  @override
+  String get settingVisionMatchShowActionsTitle =>
+      'Afficher les actions par visage';
+
+  @override
+  String get settingVisionMatchShowActionsGeneralDescription =>
+      'Affiche une petite carte chaque fois que quelque chose change sur le kiosque parce qu\'un visage a été reconnu.';
+
+  @override
+  String get settingVisionMatchCardPositionTitle => 'Position des cartes';
+
+  @override
+  String get settingVisionMatchCardPositionDescription =>
+      'Le coin de l\'écran où les deux cartes s\'affichent. Pendant l\'aperçu caméra, elles s\'affichent à côté.';
+
+  @override
+  String get recognitionCardPinSkipped => 'Code PIN ignoré';
+
+  @override
+  String get recognitionCardLockdownOff => 'Mode verrouillage désactivé';
+
+  @override
+  String get recognitionCardVoiceConfirmed => 'Voix confirmée';
+
+  @override
+  String get recognitionCardCalendarFocused => 'Calendrier mis en avant';
+
+  @override
+  String get recognitionCardGlanceActionAllowed => 'Action d\'appui autorisée';
+
+  @override
+  String get settingVisionMatchPresenceSensorsTitle => 'Capteurs de présence';
+
+  @override
+  String get settingVisionMatchPresenceSensorsDescription =>
+      'Ajoute les capteurs Presence et Looking at the kiosk à Home Assistant. La caméra reste allumée et les visages sont recherchés à chaque mouvement, même écran éteint.';
+
+  @override
+  String get settingVisionMatchLinkGestureWhoDescription =>
+      'Gestes > Ground Control Vision Match';
+
+  @override
+  String get settingVisionMatchLinkGlanceWhoDescription =>
+      'Économiseur d\'écran > En un coup d\'œil > Ground Control Vision Match';
+
+  @override
+  String get settingVisionMatchLinkCalendarFocusDescription =>
+      'Calendrier > Ground Control Vision Match';
+
+  @override
   String get haCustomPages => 'Pages personnalisées';
 
   @override
@@ -9384,6 +9839,19 @@ class UiStringsFr extends UiStrings {
   String get intercomOptionHangupRingingIgnore => 'Ignorer';
 
   @override
+  String get settingIntercomCallButtonsTitle => 'Boutons d\'appel';
+
+  @override
+  String get settingIntercomCallButtonsDescription =>
+      'Boutons sur l\'écran du kiosque appelé. Un appui exécute l\'action sur ce kiosque.';
+
+  @override
+  String get intercomCallButtonsAdd => 'Ajouter un bouton';
+
+  @override
+  String get intercomCallButtonIcon => 'Icône';
+
+  @override
   String get intercomTalkSection => 'Conversation';
 
   @override
@@ -9607,6 +10075,14 @@ class UiStringsFr extends UiStrings {
       'Ignorer les gestes de la page Gestes tant que le mode kiosque est activé.';
 
   @override
+  String get settingKioskDisableGlanceActionsTitle =>
+      'Désactiver les actions d\'appui d\'En un coup d\'œil';
+
+  @override
+  String get settingKioskDisableGlanceActionsDescription =>
+      'Ignorer les actions d\'appui des entités d\'En un coup d\'œil tant que le mode kiosque est activé.';
+
+  @override
   String get kioskGestureTaps5 => '5 appuis rapides';
 
   @override
@@ -9623,6 +10099,29 @@ class UiStringsFr extends UiStrings {
   @override
   String get kioskGestureNone =>
       'Désactivé (administration à distance uniquement)';
+
+  @override
+  String get kioskGroundControlVisionMatch => 'Ground Control Vision Match';
+
+  @override
+  String get settingKioskFaceSkipPinTitle => 'Ignorer le code PIN pour';
+
+  @override
+  String get settingKioskFaceSkipPinDescription =>
+      'Avec Personnes choisies, le menu s\'ouvre après le geste de sortie sans code PIN tant qu\'une des personnes choisies ci-dessous est reconnue devant le kiosque.';
+
+  @override
+  String get kioskFaceSkipPinNobody => 'Personne';
+
+  @override
+  String get kioskFaceSkipPinPeople => 'Personnes choisies';
+
+  @override
+  String get settingKioskFacePeopleTitle => 'Personnes';
+
+  @override
+  String get settingKioskFacePeopleDescription =>
+      'Choisissez qui peut ignorer le code PIN. Si personne n\'est choisi, toute personne reconnue le peut.';
 
   @override
   String get kioskForeground =>
@@ -9701,6 +10200,91 @@ class UiStringsFr extends UiStrings {
 
   @override
   String get settingLedIdleStyleOptionBreathe => 'Respiration';
+
+  @override
+  String get settingLedIdleStyleOptionPulse => 'Pulsation';
+
+  @override
+  String get settingLedIdleStyleOptionHeartbeat => 'Battement de cœur';
+
+  @override
+  String get settingLedIdleStyleOptionWave => 'Vague';
+
+  @override
+  String get settingLedIdleStyleOptionShimmer => 'Miroitement';
+
+  @override
+  String get settingLedIdleStyleOptionSparkle => 'Scintillement';
+
+  @override
+  String get settingLedIdleStyleOptionFlicker => 'Vacillement';
+
+  @override
+  String get settingLedIdleStyleOptionComet => 'Comète';
+
+  @override
+  String get settingLedIdleStyleOptionMarquee => 'Chenillard';
+
+  @override
+  String get settingLedIdleStyleOptionSweep => 'Balayage';
+
+  @override
+  String get settingLedIdleStyleOptionFan => 'Ventilateur';
+
+  @override
+  String get settingLedIdleStyleOptionFill => 'Remplissage';
+
+  @override
+  String get settingLedIdleStyleOptionTwinOrbit => 'Double orbite';
+
+  @override
+  String get settingLedIdleStyleOptionPendulum => 'Pendule';
+
+  @override
+  String get settingLedIdleStyleOptionRainbow => 'Arc-en-ciel';
+
+  @override
+  String get settingLedIdleStyleOptionColorCycle => 'Cycle de couleurs';
+
+  @override
+  String get settingLedIdleStyleOptionRainbowComet => 'Comète arc-en-ciel';
+
+  @override
+  String get settingLedIdleStyleOptionRainbowSparkle =>
+      'Scintillement arc-en-ciel';
+
+  @override
+  String get settingLedIdleStyleOptionCandlelight => 'Lueur de bougie';
+
+  @override
+  String get settingLedIdleStyleOptionCampfire => 'Feu de camp';
+
+  @override
+  String get settingLedIdleStyleOptionLava => 'Lave';
+
+  @override
+  String get settingLedIdleStyleOptionNorthernLights => 'Aurore boréale';
+
+  @override
+  String get settingLedIdleStyleOptionSunset => 'Coucher de soleil';
+
+  @override
+  String get settingLedIdleStyleOptionOcean => 'Océan';
+
+  @override
+  String get settingLedIdleStyleOptionFrost => 'Givre';
+
+  @override
+  String get settingLedIdleStyleOptionForest => 'Forêt';
+
+  @override
+  String get settingLedIdleStyleOptionCandyCane => 'Sucre d\'orge';
+
+  @override
+  String get settingLedIdleStyleOptionHoliday => 'Fêtes';
+
+  @override
+  String get settingLedIdleStyleOptionNeon => 'Néon';
 
   @override
   String get settingLedVoiceEnabledTitle => 'Afficher l\'activité vocale';
@@ -9902,6 +10486,21 @@ class UiStringsFr extends UiStrings {
       'Permet à l\'économiseur d\'écran de fonctionner pendant le verrouillage. L\'option « Fermer sur mouvement » reste désactivée tant que le verrouillage n\'est pas levé.';
 
   @override
+  String get settingLockdownAllowGlanceTitle =>
+      'Autoriser les actions d\'appui d\'En un coup d\'œil';
+
+  @override
+  String get settingLockdownAllowGlanceDescription =>
+      'Permet aux entités d\'En un coup d\'œil d\'exécuter leurs actions d\'appui sur l\'économiseur d\'écran pendant le verrouillage. Le reste de l\'écran reste verrouillé.';
+
+  @override
+  String get settingLockdownAllowVoiceTitle => 'Autoriser Voice Satellite';
+
+  @override
+  String get settingLockdownAllowVoiceDescription =>
+      'Continue d\'écouter le mot de réveil pendant le verrouillage. Les touchers restent bloqués.';
+
+  @override
   String get settingLockdownExitGestureTitle =>
       'Geste de sortie du verrouillage';
 
@@ -9919,6 +10518,25 @@ class UiStringsFr extends UiStrings {
   @override
   String get lockdownSearch =>
       'Bouclier tactile configurable depuis l\'administration à distance. Ses autorisations se trouvent sous Autorisations système requises.';
+
+  @override
+  String get settingLockdownFaceDisableTitle =>
+      'Désactiver le mode verrouillage pour';
+
+  @override
+  String get settingLockdownFaceDisableDescription =>
+      'Avec Personnes choisies, le mode verrouillage est désactivé quand une des personnes choisies ci-dessous est reconnue devant le kiosque. Laissez Personne si vous verrouillez l\'écran pour le nettoyer.';
+
+  @override
+  String get settingLockdownFacePeopleDescription =>
+      'Choisissez pour qui le mode verrouillage est désactivé. Si personne n\'est choisi, il est désactivé pour toute personne reconnue.';
+
+  @override
+  String get settingLockdownFaceRelockTitle => 'Réactiver le mode verrouillage';
+
+  @override
+  String get settingLockdownFaceRelockDescription =>
+      'Réactive le mode verrouillage 10 secondes après qu\'aucune des personnes choisies n\'est plus visible.';
 
   @override
   String get lockdownOverlayHeld =>
@@ -10414,6 +11032,22 @@ class UiStringsFr extends UiStrings {
 
   @override
   String get mediaFillAlways => 'Toujours';
+
+  @override
+  String get settingSendspinFullscreenSplitHideArtTitle =>
+      'Masquer la pochette';
+
+  @override
+  String get settingSendspinFullscreenSplitHideArtDescription =>
+      'Afficher uniquement les détails du morceau et les commandes lorsque Lecture en cours s\'affiche aux côtés d\'un économiseur d\'écran.';
+
+  @override
+  String get settingSendspinFullscreenSplitHideLyricsTitle =>
+      'Masquer les paroles';
+
+  @override
+  String get settingSendspinFullscreenSplitHideLyricsDescription =>
+      'Retirer le bouton des paroles et les paroles lorsque Lecture en cours s\'affiche aux côtés d\'un économiseur d\'écran.';
 
   @override
   String get mediaPickPlayer => 'Choisir un lecteur';
@@ -11038,6 +11672,12 @@ class UiStringsFr extends UiStrings {
   String get compassHoldMode => 'Mode maintien';
 
   @override
+  String get settingsMenuGroundControl => 'Ground Control';
+
+  @override
+  String get settingsMenuGroundControlFeatures => 'Voice Match et Vision Match';
+
+  @override
   String get settingAdaptiveBrightnessTitle => 'Luminosité adaptative';
 
   @override
@@ -11247,6 +11887,28 @@ class UiStringsFr extends UiStrings {
   String screenAudioVolumeCurveLevelRange(String low, String high) {
     return 'Saisissez un volume de $low % à $high %';
   }
+
+  @override
+  String get screenAudioVolumeTest => 'Tester le volume';
+
+  @override
+  String get screenAudioVolumeTestAssistant =>
+      'Tester le volume de l\'assistant';
+
+  @override
+  String get screenAudioVolumeTestAssistantHint =>
+      'Lit une annonce Voice Satellite au volume de l\'assistant. Voice Satellite doit être configuré dans Home Assistant.';
+
+  @override
+  String get screenAudioVolumeTestMedia => 'Tester le volume multimédia';
+
+  @override
+  String get screenAudioVolumeTestMediaHint =>
+      'Lit une annonce ESPHome au volume multimédia. Les annonces doivent être activées sous ESPHome.';
+
+  @override
+  String get screenAudioVolumeTestMessage =>
+      'Voici le volume d\'une annonce en ce moment.';
 
   @override
   String get settingAudioMicDeviceTitle => 'Microphone';
@@ -12300,6 +12962,16 @@ class UiStringsFr extends UiStrings {
   String get screensaverOverlayValue => 'Valeur affichée';
 
   @override
+  String get screensaverOverlayTapAction => 'Action d\'appui';
+
+  @override
+  String get screensaverOverlayShowConfirmation => 'Afficher la confirmation';
+
+  @override
+  String get screensaverOverlayShowConfirmationHelp =>
+      'Affiche un message lorsque l\'action s\'exécute. Les erreurs s\'affichent toujours.';
+
+  @override
   String get screensaverOverlayState => 'État';
 
   @override
@@ -12369,6 +13041,41 @@ class UiStringsFr extends UiStrings {
       'Non disponible sur les appareils x86.';
 
   @override
+  String get settingScreensaverFaceWhoTitle => 'Détecter les visages';
+
+  @override
+  String get settingScreensaverFaceWhoDescription =>
+      'Avec Personnes choisies, seules les personnes choisies ci-dessous ferment ou repoussent l\'économiseur d\'écran.';
+
+  @override
+  String get screensaverFaceWhoOptionAnyone => 'Tout le monde';
+
+  @override
+  String get screensaverFaceWhoOptionPeople => 'Personnes choisies';
+
+  @override
+  String get settingScreensaverFacePeopleTitle => 'Personnes';
+
+  @override
+  String get settingScreensaverFacePeopleDescription =>
+      'Choisissez qui peut fermer ou repousser l\'économiseur d\'écran en regardant le kiosque. Si personne n\'est choisi, toute personne reconnue le peut.';
+
+  @override
+  String get screensaverFacePeopleNone => 'Toute personne reconnue';
+
+  @override
+  String get screensaverGroundControlVisionMatch =>
+      'Ground Control Vision Match';
+
+  @override
+  String get settingScreensaverFaceLockTitle =>
+      'Seules les personnes choisies le ferment';
+
+  @override
+  String get settingScreensaverFaceLockDescription =>
+      'Le toucher, les boutons, le mouvement, les capteurs et les gestes de toute autre personne ne ferment plus l\'économiseur d\'écran. Kiosk Satellite et Home Assistant le peuvent toujours.';
+
+  @override
   String get settingFacePreviewTitle => 'Afficher l\'aperçu caméra';
 
   @override
@@ -12398,6 +13105,9 @@ class UiStringsFr extends UiStrings {
 
   @override
   String get screensaverDetectionPreviewSection => 'Aperçu caméra';
+
+  @override
+  String get facePreviewRecognized => 'Reconnu';
 
   @override
   String get settingScreensaverEnabledTitle => 'Économiseur d\'écran';
@@ -12756,6 +13466,29 @@ class UiStringsFr extends UiStrings {
       'Afficher la ligne sur la vue plein écran Lecture en cours. Elle reste masquée pendant l\'affichage des paroles.';
 
   @override
+  String get settingScreensaverGlanceHapticsTitle => 'Retour haptique';
+
+  @override
+  String get settingScreensaverGlanceHapticsDescription =>
+      'Vibrer lors d\'un appui sur une entité qui a une action d\'appui. Nécessite un moteur de vibration.';
+
+  @override
+  String get settingScreensaverGlanceTapSoundDescription =>
+      'Joue un son bref lors d\'un appui sur une entité qui a une action d\'appui.';
+
+  @override
+  String get settingScreensaverGlanceTapSoundVolumeDescription =>
+      'Volume du son d\'appui, en part du volume multimédia.';
+
+  @override
+  String get settingScreensaverGlanceFaceWhoDescription =>
+      'Avec Personnes choisies, les actions d\'appui ne s\'exécutent que lorsqu\'une des personnes choisies ci-dessous est reconnue au kiosque.';
+
+  @override
+  String get settingScreensaverGlanceFacePeopleDescription =>
+      'Choisissez qui peut utiliser les actions d\'appui. Si personne n\'est choisi, toute personne reconnue le peut.';
+
+  @override
   String get screensaverOverlayShowing => 'Affichées';
 
   @override
@@ -13105,6 +13838,21 @@ class UiStringsFr extends UiStrings {
       '« Désactivé » garde la photo entière entre des bandes noires. « Intelligent » agrandit les photos dont la forme est proche de celle de l\'écran et encadre les autres sur un arrière-plan flouté. « Toujours » agrandit chaque photo en coupant ce qui dépasse.';
 
   @override
+  String get settingScreensaverImmichCropFacesTitle =>
+      'Recadrer autour des visages';
+
+  @override
+  String get settingScreensaverImmichCropFacesDescription =>
+      'Les photos recadrées pour remplir l\'écran gardent en vue les visages détectés par Immich. Nécessite l\'autorisation face.read.';
+
+  @override
+  String get settingScreensaverImmichCropVideosTitle => 'Recadrer les vidéos';
+
+  @override
+  String get settingScreensaverImmichCropVideosDescription =>
+      'Les vidéos sont recadrées pour remplir l\'écran comme les photos. Désactivez pour afficher chaque vidéo en entier.';
+
+  @override
   String get settingScreensaverImmichPairPortraitTitle =>
       'Associer les photos portrait';
 
@@ -13127,6 +13875,44 @@ class UiStringsFr extends UiStrings {
   @override
   String get settingScreensaverImmichEdgeTapsDescription =>
       'Un appui sur le cinquième gauche ou droit de l\'écran affiche la diapositive précédente ou suivante au lieu de fermer l\'économiseur d\'écran.';
+
+  @override
+  String get settingScreensaverImmichProgressBarTitle =>
+      'Afficher la barre de progression';
+
+  @override
+  String get settingScreensaverImmichProgressBarDescription =>
+      'Une fine barre indique le temps restant avant la diapositive suivante.';
+
+  @override
+  String get settingScreensaverImmichProgressBarPositionTitle =>
+      'Position de la barre de progression';
+
+  @override
+  String get settingScreensaverImmichProgressBarPositionDescription =>
+      'Le bord de l\'écran le long duquel s\'affiche la barre de progression.';
+
+  @override
+  String get screensaverImmichProgressBarTop => 'En haut';
+
+  @override
+  String get screensaverImmichProgressBarBottom => 'En bas';
+
+  @override
+  String get settingScreensaverImmichProgressBarColorTitle =>
+      'Couleur de la barre de progression';
+
+  @override
+  String get settingScreensaverImmichProgressBarColorDescription =>
+      'La couleur de la barre de progression.';
+
+  @override
+  String get settingScreensaverImmichProgressBarTransparencyTitle =>
+      'Transparence de la barre de progression';
+
+  @override
+  String get settingScreensaverImmichProgressBarTransparencyDescription =>
+      'La part de la photo visible à travers la barre de progression.';
 
   @override
   String get screensaverMediaSlideshow => 'Diaporama';
@@ -13301,6 +14087,21 @@ class UiStringsFr extends UiStrings {
 
   @override
   String get screensaverMediaVideoLengthInterval => 'Comme les photos';
+
+  @override
+  String get screensaverMediaVideoLength15 => 'Jusqu\'à 15 secondes';
+
+  @override
+  String get screensaverMediaVideoLength30 => 'Jusqu\'à 30 secondes';
+
+  @override
+  String get screensaverMediaVideoLength60 => 'Jusqu\'à 1 minute';
+
+  @override
+  String get screensaverMediaVideoLength120 => 'Jusqu\'à 2 minutes';
+
+  @override
+  String get screensaverMediaVideoLength300 => 'Jusqu\'à 5 minutes';
 
   @override
   String get settingScreensaverImageIntervalDescription =>
@@ -14854,6 +15655,152 @@ class UiStringsFr extends UiStrings {
       'Sons de réveil, de fin, d\'erreur et d\'annonce';
 
   @override
+  String get voiceCompanionScreens => 'Écrans compagnons';
+
+  @override
+  String get voiceCompanionScreensHint =>
+      'Afficher les sessions vocales sur d\'autres kiosques ou celles d\'un autre kiosque ici';
+
+  @override
+  String get voiceCompanionPairedScreens => 'Écrans compagnons associés';
+
+  @override
+  String get voiceCompanionRemoved => 'Retiré';
+
+  @override
+  String get voiceCompanionNotConnected => 'Non connecté';
+
+  @override
+  String get voiceCompanionInvitation => 'Invitation';
+
+  @override
+  String get voiceCompanionInvitationRow =>
+      'Invitation à afficher ses sessions vocales sur cet écran.';
+
+  @override
+  String get voiceCompanionDecline => 'Refuser';
+
+  @override
+  String get voiceCompanionAccept => 'Accepter';
+
+  @override
+  String get voiceCompanionShows => 'Kiosque associé';
+
+  @override
+  String get voiceCompanionRefused =>
+      'Ce kiosque n\'a plus cet écran dans sa liste.';
+
+  @override
+  String get voiceCompanionShowsHere =>
+      'Ses sessions Voice Satellite s\'affichent sur cet écran.';
+
+  @override
+  String get voiceCompanionWaiting =>
+      'En attente d\'une invitation. Sur le kiosque dont cet écran doit afficher les sessions vocales, ouvrez Voice Satellite, Écrans compagnons et ajoutez celui-ci.';
+
+  @override
+  String get voiceCompanionStopTitle => 'Ne plus afficher ce kiosque ?';
+
+  @override
+  String get voiceCompanionStopMessage =>
+      'Ses sessions vocales ne s\'affichent plus ici. Il peut inviter à nouveau cet écran.';
+
+  @override
+  String get voiceCompanionRemove => 'Retirer';
+
+  @override
+  String get voiceCompanionAdd => 'Ajouter un écran compagnon';
+
+  @override
+  String get voiceCompanionAddHelp =>
+      'Un écran compagnon affiche les sessions Voice Satellite de ce kiosque. Activez d\'abord le mode écran compagnon sur ce kiosque.';
+
+  @override
+  String get voiceCompanionPending => 'En attente de son accord';
+
+  @override
+  String get voiceCompanionDeclined => 'A refusé l\'invitation';
+
+  @override
+  String get voiceCompanionLeft => 'N\'affiche plus ce kiosque';
+
+  @override
+  String get voiceCompanionShowsThis =>
+      'Affiche les sessions Voice Satellite de cet appareil.';
+
+  @override
+  String get voiceCompanionRemoveMessage =>
+      'Les sessions vocales de ce kiosque ne s\'affichent plus sur cet écran.';
+
+  @override
+  String get voiceCompanionUnsupported =>
+      'Nécessite une version plus récente de Kiosk Satellite';
+
+  @override
+  String get voiceCompanionModeOffThere =>
+      'Le mode écran compagnon y est désactivé';
+
+  @override
+  String get voiceCompanionShowsAnother => 'Affiche un autre kiosque';
+
+  @override
+  String get voiceCompanionNoKiosks =>
+      'Aucun autre kiosque trouvé sur ce réseau.';
+
+  @override
+  String get voiceCompanionInviteTitle => 'Invitation d\'écran compagnon';
+
+  @override
+  String get voiceCompanionInviteMessage =>
+      'Ses sessions vocales s\'affichent désormais sur cet écran. Vous pouvez arrêter à tout moment dans Paramètres, Voice Satellite, Écrans compagnons.';
+
+  @override
+  String get voiceCompanionStatusWaiting =>
+      'Écran compagnon. En attente d\'une invitation.';
+
+  @override
+  String get voiceCompanionNotPaired => 'Non associé';
+
+  @override
+  String get voiceCompanionErrorVoiceOff =>
+      'Voice Satellite est désactivé sur ce kiosque';
+
+  @override
+  String get voiceCompanionErrorOffline => 'Ce kiosque n\'est pas en ligne';
+
+  @override
+  String get voiceCompanionErrorListed => 'Ce kiosque est déjà dans la liste';
+
+  @override
+  String get voiceCompanionErrorNoAnswer => 'Ce kiosque n\'a pas répondu';
+
+  @override
+  String get voiceCompanionErrorRefused => 'Ce kiosque a refusé l\'invitation';
+
+  @override
+  String get voiceCompanionErrorNoScreen => 'Cet écran compagnon n\'existe pas';
+
+  @override
+  String get voiceCompanionErrorNoInvite => 'Aucune invitation en attente';
+
+  @override
+  String get voiceCompanionErrorNotCompanion =>
+      'Ce n\'est pas un écran compagnon';
+
+  @override
+  String get settingVoiceCompanionModeTitle =>
+      'Activer le mode écran compagnon';
+
+  @override
+  String get settingVoiceCompanionModeDescription =>
+      'Affiche sur cet écran les sessions Voice Satellite d\'un autre kiosque au lieu d\'exécuter Voice Satellite ici.';
+
+  @override
+  String voiceCompanionShowsSessionsOf(String name) {
+    return 'Affiche les sessions vocales de $name.';
+  }
+
+  @override
   String get settingVoiceShowCommandTitle => 'Afficher ce que vous avez dit';
 
   @override
@@ -15045,6 +15992,18 @@ class UiStringsFr extends UiStrings {
 
   @override
   String get voiceSectionSpeaker => 'Enceinte';
+
+  @override
+  String get voiceSectionRecognition => 'Recognition';
+
+  @override
+  String get voiceSectionTrimming => 'Trimming';
+
+  @override
+  String get voiceSectionWakeWordAligner => 'Wake Word Aligner';
+
+  @override
+  String get voiceSectionIsolation => 'Isolation';
 
   @override
   String get voiceSectionWakeCommand => 'Mot de réveil et commande';
@@ -15423,6 +16382,10 @@ class UiStringsFr extends UiStrings {
       'Plus d\'effort répond mieux aux questions difficiles. Nécessite un modèle qui réfléchit, comme gemini-3.8-live-extended-thinking.';
 
   @override
+  String get settingVoiceRealtimeVercelReasoningDescription =>
+      'Plus d\'effort répond mieux aux questions difficiles. Uniquement pour les modèles openai/gpt-realtime-2.';
+
+  @override
   String get settingVoiceRealtimeGeminiSearchTitle => 'Recherche Google';
 
   @override
@@ -15789,6 +16752,13 @@ class UiStringsFr extends UiStrings {
       'Combien de temps avant la fin d\'un minuteur la vue des minuteurs s\'ouvre.';
 
   @override
+  String get settingTimersEnabledTitle => 'Activer les minuteurs';
+
+  @override
+  String get settingTimersEnabledDescription =>
+      'Réglez des minuteurs sur ce kiosque à la voix et à la main.';
+
+  @override
   String get settingTimersShowOnStartTitle =>
       'Afficher la vue des minuteurs au démarrage d\'un minuteur';
 
@@ -15803,6 +16773,158 @@ class UiStringsFr extends UiStrings {
   @override
   String get settingTimersPauseScreensaverDescription =>
       'Empêche l\'économiseur d\'écran de démarrer tant que la vue des minuteurs affiche un minuteur en cours.';
+
+  @override
+  String get settingTimersViewScaleTitle => 'Taille de la vue des minuteurs';
+
+  @override
+  String get settingTimersViewScaleDescription =>
+      'La taille des noms et des boutons des minuteurs dans la vue des minuteurs.';
+
+  @override
+  String get settingTimersSilenceAfterTitle => 'Silence après';
+
+  @override
+  String get settingTimersSilenceAfterDescription =>
+      'Le minuteur terminé reste à l\'écran jusqu\'à ce qu\'il soit ignoré.';
+
+  @override
+  String get settingTimersDismissAfterTitle => 'Ignorer après';
+
+  @override
+  String get settingTimersDismissAfterDescription =>
+      'Ignore un minuteur terminé comme si vous aviez appuyé sur Ignorer.';
+
+  @override
+  String get settingVoiceMatchPolicyDescriptionChosen =>
+      'Avec Personnes choisies, la télé, les invités et tous les autres sont ignorés.';
+
+  @override
+  String get voiceMatchOptionPeople => 'Personnes choisies';
+
+  @override
+  String get settingVoiceMatchPeopleTitle => 'Personnes';
+
+  @override
+  String get settingVoiceMatchPeopleDescription =>
+      'À qui ce kiosque répond. Si personne n\'est choisi, il répond à toute personne enregistrée.';
+
+  @override
+  String get voiceMatchPeopleNone => 'Toute personne enregistrée';
+
+  @override
+  String get voiceMatchPeopleSearch => 'Rechercher des personnes';
+
+  @override
+  String get voiceMatchPeopleEmpty =>
+      'Personne n\'est encore enregistré dans Ground Control.';
+
+  @override
+  String get voiceMatchPeopleGone => 'N\'est plus dans Ground Control';
+
+  @override
+  String voiceMatchPeopleMissing(String names) {
+    return 'Introuvable dans ce Ground Control : $names. Choisissez à nouveau.';
+  }
+
+  @override
+  String get settingVoiceMatchRejectedTitleChosen => 'Voix non choisie';
+
+  @override
+  String get voiceMatchFeaturesHint => 'Recognition, Trimming et Isolation';
+
+  @override
+  String get settingVoiceMatchEnabledTitle => 'Activer Voice Match';
+
+  @override
+  String get settingVoiceMatchPolicyTitle => 'Répondre à';
+
+  @override
+  String get settingVoiceMatchRejectedDescription =>
+      'Ce qui se passe quand quelqu\'un d\'autre dit le mot de réveil.';
+
+  @override
+  String get settingVoiceMatchSpeakerSensorTitle => 'Capteur de locuteur';
+
+  @override
+  String get settingVoiceMatchSpeakerSensorDescription =>
+      'Ajoute à ce kiosque un capteur Speaker dans Home Assistant, pour les automatisations et les instructions d\'agent.';
+
+  @override
+  String get voiceMatchOptionAnyone => 'Tout le monde';
+
+  @override
+  String get voiceMatchOptionQuiet => 'Rester silencieux';
+
+  @override
+  String get voiceMatchOptionChime => 'Jouer le son d\'erreur';
+
+  @override
+  String get voiceMatchConnecting => 'Connexion';
+
+  @override
+  String get voiceMatchSearching => 'Recherche';
+
+  @override
+  String get voiceMatchNotReachable => 'Injoignable';
+
+  @override
+  String get voiceMatchSignInRefused => 'Connexion refusée';
+
+  @override
+  String get voiceMatchNobodyEnrolled => 'Personne n\'est encore enregistré.';
+
+  @override
+  String get voiceMatchTokenRefused =>
+      'Home Assistant a refusé le jeton de ce kiosque.';
+
+  @override
+  String get settingVoiceMatchShowSpeakerTitle => 'Afficher qui parle';
+
+  @override
+  String get settingVoiceMatchShowSpeakerDescription =>
+      'Le nom de la personne qui parle avant la commande sur la superposition vocale, dans sa couleur. Sur un appareil avec un anneau lumineux, l\'arc d\'écoute prend cette couleur.';
+
+  @override
+  String get settingVoiceMatchAllowEnrollTitle =>
+      'Autoriser l\'enregistrement ici';
+
+  @override
+  String get voiceMatchAppHint =>
+      'Personnes, enregistrement de la voix, sessions et réglages.';
+
+  @override
+  String get voiceMatchOpen => 'Ouvrir';
+
+  @override
+  String get settingVoiceMatchEnabledDescriptionCommand =>
+      'Qui parle, et seulement sa voix dans la commande. Nécessite Ground Control.';
+
+  @override
+  String get settingVoiceMatchAllowEnrollDescriptionGroundControl =>
+      'Permet à l\'app Ground Control d\'enregistrer la voix d\'une personne avec le micro de ce kiosque. Le kiosque affiche le texte à lire, ou l\'anneau lumineux affiche la progression.';
+
+  @override
+  String get settingVoiceMatchTrimmingTitle => 'Activer Trimming';
+
+  @override
+  String get settingVoiceMatchTrimmingDescription =>
+      'Les autres voix, comme une télé ou d\'autres personnes, sont coupées entre les mots de la personne qui a dit le mot d\'activation, et la commande se termine quand elle s\'arrête.';
+
+  @override
+  String get settingVoiceMatchWakeWordAlignerTitle =>
+      'Activer Wake Word Aligner';
+
+  @override
+  String get settingVoiceMatchWakeWordAlignerDescription =>
+      'La fin du mot de réveil, comme le \"xa\" de \"Alexa\", est retirée de la commande. Nécessite Wake Word Aligner activé dans Ground Control.';
+
+  @override
+  String get settingVoiceMatchIsolationTitle => 'Activer Isolation';
+
+  @override
+  String get settingVoiceMatchIsolationDescription =>
+      'Les autres voix qui parlent par-dessus les mots de la personne qui a dit le mot d\'activation sont aussi supprimées. La commande l\'attend une fois que la personne s\'arrête. Nécessite Isolation activé dans Ground Control.';
 
   @override
   String get voiceWakePage => 'Mot de réveil';
@@ -16876,6 +17998,117 @@ class UiStringsFr extends UiStrings {
   @override
   String get intercomSoundFormats =>
       'Choisissez un fichier MP3, OGG, WAV, FLAC, M4A ou AAC.';
+
+  @override
+  String voiceMatchEnrollTitle(String name) {
+    return 'Enregistrement de $name';
+  }
+
+  @override
+  String get voiceMatchEnrollStarting => 'Préparation…';
+
+  @override
+  String get voiceMatchEnrollReading => 'Lisez ceci à voix haute';
+
+  @override
+  String voiceMatchEnrollSeconds(String seconds, String target) {
+    return '$seconds sur $target s';
+  }
+
+  @override
+  String get voiceMatchEnrollOtherVoice =>
+      'Une autre voix parle. Ce passage est écarté.';
+
+  @override
+  String get voiceMatchEnrollSaving => 'Sauvegarde…';
+
+  @override
+  String get voiceMatchEnrollStop => 'Arrêter';
+
+  @override
+  String get voiceMatchEnrollTipWalk => 'Marchez lentement dans la pièce';
+
+  @override
+  String get voiceMatchEnrollTipTurn => 'Tournez-vous de temps en temps';
+
+  @override
+  String get voiceMatchEnrollTipTalk => 'Parlez comme pour donner une commande';
+
+  @override
+  String voiceMatchEnrollDone(String name) {
+    return 'La voix de $name est enregistrée';
+  }
+
+  @override
+  String voiceMatchEnrollDoneDetail(String seconds) {
+    return '$seconds s de voix ajoutées.';
+  }
+
+  @override
+  String get voiceMatchEnrollFailed => 'Rien n\'a été sauvegardé';
+
+  @override
+  String get voiceMatchEnrollTooShort =>
+      'Trop peu de voix pour sauvegarder. Lisez au moins 10 secondes.';
+
+  @override
+  String get voiceMatchEnrollLost => 'La connexion à Voice Match a été perdue.';
+
+  @override
+  String get voiceMatchEnrollNoMic => 'Le micro n\'est pas disponible.';
+
+  @override
+  String get voiceMatchEnrollStopped => 'Arrêté avant tout enregistrement.';
+
+  @override
+  String get voiceMatchEnrollPassage1 => 'Allume les lumières de la cuisine.';
+
+  @override
+  String get voiceMatchEnrollPassage2 => 'Mets un minuteur de dix minutes.';
+
+  @override
+  String get voiceMatchEnrollPassage3 => 'Quel temps fera-t-il demain ?';
+
+  @override
+  String get voiceMatchEnrollPassage4 =>
+      'Ajoute du lait et des œufs à la liste de courses.';
+
+  @override
+  String get voiceMatchEnrollPassage5 =>
+      'Mets de la musique douce dans le salon.';
+
+  @override
+  String get voiceMatchEnrollPassage6 =>
+      'Le matin était froid, alors nous sommes restés à l\'intérieur et avons fait des crêpes.';
+
+  @override
+  String get voiceMatchEnrollPassage7 =>
+      'Plus tard, nous avons marché jusqu\'au parc et regardé les chiens se poursuivre dans l\'herbe.';
+
+  @override
+  String get voiceMatchEnrollPassage8 =>
+      'Le soir, le vent s\'est levé et nous avons allumé un feu.';
+
+  @override
+  String get voiceMatchEnrollPassage9 =>
+      'Éteins toutes les lumières du rez-de-chaussée.';
+
+  @override
+  String get voiceMatchEnrollPassage10 => 'Quelle heure est-il à Tokyo ?';
+
+  @override
+  String get voiceMatchEnrollPassage11 =>
+      'Rappelle-moi d\'appeler le dentiste lundi.';
+
+  @override
+  String get voiceMatchEnrollPassage12 =>
+      'Combien de temps faut-il pour aller à l\'aéroport en voiture ?';
+
+  @override
+  String get voiceMatchEnrollPassage13 => 'Mets la musique en pause.';
+
+  @override
+  String get voiceMatchEnrollPassage14 => 'Bonne nuit.';
 
   @override
   String get voiceNoticeError => 'Erreur Voice Satellite';

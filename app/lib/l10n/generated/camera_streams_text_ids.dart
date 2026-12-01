@@ -95,6 +95,11 @@ const cameraStreamsTextMessageIds = <String, String>{
   "Stream name": "cameraStreamsStreamName",
   "Go2RTC stream name": "cameraStreamsGo2RtcStreamName",
   "Fullscreen stream (optional)": "cameraStreamsFullscreen",
+  "Snapshot while connecting": "cameraStreamsSnapshot",
+  "From this camera": "cameraStreamsSnapshotOwn",
+  "From Go2RTC": "cameraStreamsSnapshotGo2Rtc",
+  "From a Home Assistant camera": "cameraStreamsSnapshotHaCamera",
+  "Snapshot camera": "cameraStreamsSnapshotCamera",
   "WHEP URL": "cameraStreamsWhep",
   "Could not save the camera": "cameraStreamsSaveCameraFailed",
   "It will be removed from every view.": "cameraStreamsDeleteCameraHelp",
@@ -134,6 +139,8 @@ const cameraStreamsTextMessageIds = <String, String>{
   "valid serverId required": "cameraStreamsServerRequired",
   "streamName required": "cameraStreamsStreamRequired",
   "a camera.* entityId is required": "cameraStreamsEntityRequired",
+  "snapshotSource must be auto, entity or off": "cameraStreamsSnapshotSourceRequired",
+  "a camera.* snapshotEntityId is required": "cameraStreamsSnapshotEntityRequired",
   "valid WHEP URL required": "cameraStreamsWhepRequired",
   "camera not found": "cameraStreamsCameraNotFound",
   "cameraIds must be a list": "cameraStreamsListRequired",
@@ -146,5 +153,7 @@ const cameraStreamsTextMessageIds = <String, String>{
   "view not found": "cameraStreamsViewNotFound",
   "the default view cannot be deleted; empty it instead": "cameraStreamsDefaultViewDelete",
   "view has no cameras": "cameraStreamsViewEmpty",
-  "Home Assistant is not configured or unreachable": "cameraStreamsHaUnavailable"
+  "Home Assistant is not configured or unreachable": "cameraStreamsHaUnavailable",
+  "Delete unused cameras": "cameraStreamsDeleteUnused",
+  "Delete unused cameras?": "cameraStreamsDeleteUnusedConfirm"
 };

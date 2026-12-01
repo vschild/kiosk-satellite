@@ -177,6 +177,10 @@ test('Video length changes live and ignores unknown values', () => {
   assert.equal(c.CFG.mediaVideoLength, 'interval');
   c.window.__ksVideoLength('full');
   assert.equal(c.CFG.mediaVideoLength, 'full');
+  c.window.__ksVideoLength('60');
+  assert.equal(c.CFG.mediaVideoLength, '60');
+  c.window.__ksVideoLength('0');
+  assert.equal(c.CFG.mediaVideoLength, '60');
 });
 
 function videoHarness(cfg) {
@@ -234,6 +238,28 @@ test('Same as photos holds paused while the screen is dark', async () => {
   advance(5999);
   assert.equal(changes, 0);
   advance(1);
+  assert.equal(changes, 1);
+});
+
+test('a cap moves on from a long video at its own length, not the photo hold', async () => {
+  const { context: c, advance, videos, hass } = videoHarness({ mediaVideoLength: '15' });
+  let changes = 0;
+  await c.playItem(hass, 'v', ['v', 'w'], () => changes++, 10000);
+  videos[0].fire('playing');
+  advance(14999);
+  assert.equal(changes, 0);
+  advance(1);
+  assert.equal(changes, 1);
+});
+
+test('a cap lets a shorter video play to its end', async () => {
+  const { context: c, advance, videos, hass } = videoHarness({ mediaVideoLength: '60' });
+  let changes = 0;
+  await c.playItem(hass, 'v', ['v', 'w'], () => changes++, 10000);
+  videos[0].fire('playing');
+  advance(20000);
+  assert.equal(changes, 0);
+  videos[0].fire('ended');
   assert.equal(changes, 1);
 });
 
@@ -309,4 +335,52 @@ test('a single pick plays without browsing', async () => {
   await c.runMedia();
   assert.deepEqual(played, [c.CFG.mediaId]);
   assert.equal(sent.some((m) => m.type === 'media_source/browse_media'), false);
+});
+
+// A frame callback runs before that frame's style pass, so the entry style
+// has to be read before 'in' goes on or the browser has nothing to start
+// the transition from and the new slide cuts in (#1651).
+function transitionHarness(transition) {
+  const steps = [];
+  const el = {
+    classList: {
+      values: new Set(),
+      add(value) { this.values.add(value); if (value === 'in') steps.push('in'); },
+    },
+    style: { setProperty() {} },
+    querySelector() { return null; },
+    previousElementSibling: null,
+  };
+  const frames = [];
+  const c = vm.createContext({
+    CFG: { mediaTransition: transition },
+    Math,
+    content: { appendChild() { steps.push('append'); } },
+    getComputedStyle(node) {
+      assert.equal(node, el);
+      return { get opacity() { steps.push('style'); return '0'; } };
+    },
+    requestAnimationFrame(callback) { frames.push(callback); },
+    setTimeout() {},
+  });
+  vm.runInContext(source.slice(source.indexOf('const TRANSITION'), source.indexOf('/* ── Fill the screen')), c);
+  return { c, el, steps, frames };
+}
+
+for (const transition of ['fade', 'slide', 'zoom', 'kenburns', 'random']) {
+  test(`${transition} resolves the entry style before the slide goes in`, () => {
+    const { c, el, steps, frames } = transitionHarness(transition);
+    c.showElement(el, { still: true, holdMs: 5000 });
+    assert.deepEqual(steps, ['append', 'style']);
+    frames.forEach((frame) => frame());
+    assert.deepEqual(steps, ['append', 'style', 'in']);
+  });
+}
+
+test('no transition cuts straight in', () => {
+  const { c, el, steps, frames } = transitionHarness('none');
+  c.showElement(el, { still: true });
+  assert.deepEqual(steps, ['append']);
+  assert.equal(frames.length, 0);
+  assert.ok(el.classList.values.has('cut'));
 });

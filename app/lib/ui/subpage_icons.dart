@@ -34,7 +34,9 @@ const Map<String, Object> subpageIcons = {
   'Appearance': Icons.brush_outlined,
   'Assistant': Icons.forum_outlined,
   'Realtime': Icons.graphic_eq_rounded,
+  'Voice Match': Icons.record_voice_over_outlined,
   'Conversation': Icons.chat_bubble_outline,
+  'Companion screens': Icons.connected_tv_outlined,
   'Wake word diagnostics': Icons.troubleshoot_outlined,
   // Screen & Audio.
   'Microphone settings': Icons.mic_none_outlined,
@@ -59,6 +61,7 @@ const Map<String, Object> subpageIcons = {
   'Motion Detection': Icons.directions_walk,
   'Motion Sensor': Icons.directions_walk,
   'Person Sensor': Icons.sensor_occupied_outlined,
+  'Vision Match': Icons.visibility_outlined,
   'Face Detection': Icons.face_outlined,
   'Proximity Detection': Icons.sensors,
   'Person Detection': Icons.sensor_occupied_outlined,

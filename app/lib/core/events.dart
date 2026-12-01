@@ -227,6 +227,16 @@ class LightLevelChanged extends AppEvent {
   final double lux;
 }
 
+/// A light or proximity sensor that was missing at startup turned up later
+/// (issue #1674: a dynamic sensor registered after the process started).
+/// Internal: ESPHome restarts its server so the entity list includes it.
+class DeviceSensorAppeared extends AppEvent {
+  const DeviceSensorAppeared(this.sensor);
+
+  /// `light` or `proximity`.
+  final String sensor;
+}
+
 /// The light level adaptive brightness follows moved, or its source did
 /// (issue #911): the device's own sensor, or a Home Assistant entity in
 /// its place. [lux] is null while the source has nothing to report yet,
@@ -243,6 +253,17 @@ class AdaptiveLightChanged extends AppEvent {
   final String source;
   final double? lux;
   final bool live;
+}
+
+/// The room's light level moved, or its source did (issue #1636): the
+/// Home Assistant entity adaptive brightness follows, else the device
+/// sensor. Night mode and plugins read this one. Internal-only.
+class RoomLightChanged extends AppEvent {
+  const RoomLightChanged({required this.source, required this.lux});
+
+  /// `sensor` or `entity`.
+  final String source;
+  final double lux;
 }
 
 /// A GPS fix arrived (issue #363): the location manager relays the native
@@ -321,6 +342,12 @@ class FleetSyncChanged extends AppEvent {
 
   @override
   String get wireName => 'fleetsync';
+}
+
+/// Something about companion screens changed: the list, an invitation, a
+/// link coming up or going down.
+class CompanionChanged extends AppEvent {
+  const CompanionChanged();
 }
 
 /// The page's Home Assistant connection reported that the dashboard set
@@ -530,14 +557,40 @@ class VoiceInteractionChanged extends AppEvent {
     required this.active,
     this.reason = '',
     this.source = InteractionSource.command,
+    this.slot = 0,
+    this.wakeWord = '',
   });
   final bool active;
   final InteractionSource source;
+
+  /// The Assistant (1 or 2) answering a built-in Voice Satellite turn,
+  /// realtime conversation or vs_show, 0 for everything else (issue #1545).
+  final int slot;
+
+  /// The phrase of the wake word that started the turn, or '' when none
+  /// did (a vs_show, a conversation Home Assistant started).
+  final String wakeWord;
 
   /// The reason an announcement from Home Assistant (the ESPHome announce
   /// action) holds with. It ducks the music and pauses wake word detection
   /// like a call, but the screensaver stays up under it (issue #1441).
   static const announcementReason = 'intercom_announcement';
+
+  /// The reason a Voice Match enrollment on this kiosk holds with. Its
+  /// reading screen covers the whole display, so the screensaver is
+  /// dismissed for it and the display is at its normal brightness.
+  static const enrollmentReason = 'voice_match_enroll';
+
+  /// The reason a companion screen holds with while the kiosk it shows has
+  /// a voice session on screen: the screensaver waits and the music ducks
+  /// as for a turn of its own.
+  static const companionReason = 'companion';
+
+  /// The reason the settings screen holds with while it is open. It only
+  /// keeps ambient features away (the screensaver, the dashboard
+  /// rotation). Nobody is talking, so other apps' music and Sendspin
+  /// keep playing at full volume (issue #1603).
+  static const settingsReason = 'settings';
 
   /// What kind of interaction, as reported by the page: 'voice',
   /// 'announcement', 'ask_question', 'start_conversation', 'timer', 'media',
@@ -552,6 +605,70 @@ class VoiceInteractionChanged extends AppEvent {
 /// Native Voice Satellite moved between Home Assistant's assist_satellite
 /// states: idle, listening, processing or responding. Covers Assist turns
 /// and realtime conversations alike.
+/// Kiosk Satellite Ground Control became reachable, moved or went away.
+/// [baseUrl] is its http(s) address (no trailing slash), null when there
+/// is none to use: Voice Match off, not found, or the kiosk's token refused.
+class GroundControlServiceChanged extends AppEvent {
+  const GroundControlServiceChanged(this.baseUrl, {this.ticket});
+  final String? baseUrl;
+
+  /// What the session and enrollment sockets show the service: it took
+  /// this kiosk as Kiosk Satellite and it is approved.
+  final String? ticket;
+}
+
+/// Who is talking on this kiosk, for the Speaker sensor and the lights.
+/// Empty when nobody is identified (a new turn, an unknown voice).
+class VoiceSpeakerChanged extends AppEvent {
+  const VoiceSpeakerChanged(
+    this.name, {
+    this.color,
+    this.id,
+    this.by,
+    this.score,
+  });
+
+  /// Empty when a turn starts and for a voice nobody enrolled. That one
+  /// has a [score], a new turn has none.
+  final String name;
+
+  /// How close the voice was to the person's, 0 to 1. Null when a turn
+  /// starts and when the only person enrolled was taken without a check.
+  final double? score;
+
+  /// Ground Control's person id, null for a voice nobody enrolled.
+  final String? id;
+
+  /// How the voice was placed: `voice`, `wake_word` or `only_person`.
+  final String? by;
+
+  /// The person's ring color in Voice Match, `#RRGGBB`.
+  final String? color;
+}
+
+/// Voice Match asks this kiosk to record a person's voice (the Voice Match
+/// app started an enrollment here).
+class VoiceMatchEnrollRequested extends AppEvent {
+  const VoiceMatchEnrollRequested({
+    required this.personId,
+    required this.name,
+    this.color,
+    this.targetS = 45,
+  });
+  final String personId;
+  final String name;
+  final String? color;
+  final double targetS;
+}
+
+/// An enrollment on this kiosk changed, as VoiceMatchEnrollment.toJson
+/// gives it (`phase`, `speechS`, `targetS`, `color` ...). Null when the
+/// result card is gone. A `refused` phase never started.
+class VoiceMatchEnrollmentChanged extends AppEvent {
+  const VoiceMatchEnrollmentChanged(this.state);
+  final Map<String, Object?>? state;
+}
+
 class VoiceSatelliteStateChanged extends AppEvent {
   const VoiceSatelliteStateChanged(this.state, {this.announcement = false});
   final String state;
@@ -738,6 +855,162 @@ class FaceDetected extends AppEvent {
 /// every second or so for as long as someone stays.
 class FaceDismissedScreensaver extends AppEvent {
   const FaceDismissedScreensaver();
+}
+
+/// Face Recognition: who Ground Control sees at the kiosk, or nobody
+/// ([name] empty), and everyone it names in view ([people], the person at
+/// the kiosk first). Feeds the Face and People in view sensors, Faces that
+/// count and the camera preview.
+class FaceInViewChanged extends AppEvent {
+  const FaceInViewChanged({
+    this.id,
+    this.name = '',
+    this.score,
+    this.color,
+    this.people = const [],
+    this.colors = const {},
+  });
+  final String? id;
+  final String name;
+  final double? score;
+
+  /// The person's color on the kiosk, as Ground Control keeps it (#RRGGBB).
+  final String? color;
+  final List<({String id, String name})> people;
+
+  /// The colors of everyone in view, by person id, for the recognition
+  /// cards.
+  final Map<String, String> colors;
+}
+
+/// Vision Match > Presence sensors: someone is in front of the kiosk
+/// ([present]: a face, turned away or not, or a raised hand seen lately)
+/// and someone looks at the screen ([looking]). From Ground Control's
+/// looks (VisionPresence). Feeds the Presence and Looking at the kiosk
+/// binary sensors.
+class VisionPresenceChanged extends AppEvent {
+  const VisionPresenceChanged({required this.present, required this.looking});
+  final bool present;
+  final bool looking;
+}
+
+/// Someone Face Recognition named arrived at the kiosk: the person at the
+/// kiosk now, out of view for at least a minute before.
+/// Fires whether or not the arrival card shows. Home Assistant gets it as
+/// `esphome.kiosk_satellite_face`.
+class FaceArrived extends AppEvent {
+  const FaceArrived({required this.id, required this.name});
+  final String id;
+  final String name;
+}
+
+/// Someone who arrived has been out of view for a minute.
+class FaceLeft extends AppEvent {
+  const FaceLeft({required this.id, required this.name});
+  final String id;
+  final String name;
+}
+
+/// Calendar > Focus on who is at the kiosk put [name]'s calendar forward on
+/// screen: the calendar showed it for them for the first time since it
+/// opened or since someone else was the person at the kiosk. [id] is their
+/// Ground Control person id, for the action card.
+class FaceCalendarFocused extends AppEvent {
+  const FaceCalendarFocused({required this.id, required this.name});
+  final String id;
+  final String name;
+}
+
+/// At a Glance > Detect faces on Chosen people let a tap action run
+/// because this person is recognized at the kiosk. The recognition cards
+/// show it as an action.
+class FaceGlanceActionAllowed extends AppEvent {
+  const FaceGlanceActionAllowed({required this.id, required this.name});
+  final String id;
+  final String name;
+}
+
+/// Who Face Recognition sees at the kiosk changed, in the shape plugins
+/// with the face.recognition capability and Home Assistant and custom
+/// pages read it (GroundControlManager.faceRecognitionState). No
+/// wireName: the JS API hands it only to the pages allowed to see it.
+class FaceRecognitionChanged extends AppEvent {
+  const FaceRecognitionChanged(this.state);
+  final Map<String, Object?> state;
+}
+
+/// [FaceArrived] or [FaceLeft] with the person's Home Assistant person,
+/// as the `esphome.kiosk_satellite_face` event carries them, for plugins
+/// and pages. [type] is `arrived` or `left`. No wireName, like
+/// [FaceRecognitionChanged].
+class FaceArrivalReported extends AppEvent {
+  const FaceArrivalReported({
+    required this.type,
+    required this.name,
+    required this.person,
+  });
+  final String type;
+  final String name;
+  final String person;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'event': type,
+    'name': name,
+    'person': person,
+  };
+}
+
+/// Ground Control asked this kiosk to enroll a person's face, or someone
+/// started it here: the guided capture opens.
+class FaceEnrollRequested extends AppEvent {
+  const FaceEnrollRequested({
+    required this.personId,
+    required this.name,
+    this.color,
+  });
+  final String? personId;
+  final String name;
+  final String? color;
+}
+
+/// Skip the PIN for let an exit gesture through without the kiosk PIN
+/// because [name], one of the chosen people, was recognized at the kiosk.
+/// Reported to Ground Control's vision session.
+class FacePinSkipped extends AppEvent {
+  const FacePinSkipped({required this.lockdown, required this.name, this.id});
+
+  /// The lockdown exit gesture, not the kiosk one.
+  final bool lockdown;
+  final String name;
+
+  /// The person's Ground Control id, for the action card.
+  final String? id;
+}
+
+/// Disable Lockdown Mode for turned Lockdown Mode off because [name] was
+/// recognized at the kiosk, or Turn Lockdown Mode back on turned it on
+/// because nobody chosen was. Reported to Ground Control's vision session.
+class FaceLockdownChanged extends AppEvent {
+  const FaceLockdownChanged({required this.locked, this.name, this.id});
+  final bool locked;
+  final String? name;
+
+  /// The person's Ground Control id, for the action card.
+  final String? id;
+}
+
+/// Ground Control asked this kiosk to stop its face capture early, as its
+/// own Stop does.
+class FaceEnrollStopRequested extends AppEvent {
+  const FaceEnrollStopRequested();
+}
+
+/// A face put off the next screensaver (Postpone on face). Repeats with
+/// every face while someone stays. Vision Match reports it to Ground
+/// Control for the vision session it belongs to.
+class FacePostponedScreensaver extends AppEvent {
+  const FacePostponedScreensaver();
 }
 
 /// Someone is in view of the device's own person sensor (discussion #353,
@@ -1381,6 +1654,15 @@ class VoiceTimerAction extends AppEvent {
 class SharedTimerAlertChanged extends AppEvent {
   const SharedTimerAlertChanged(this.ringing);
   final bool ringing;
+}
+
+/// The timer ring on this kiosk went quiet under Silence after, or rings
+/// again for a timer that finished since. The finished timers stay on
+/// screen while it is quiet, so native Voice Satellite keeps the stop word
+/// but lets the music back.
+class TimerRingQuiet extends AppEvent {
+  const TimerRingQuiet(this.quiet);
+  final bool quiet;
 }
 
 /// The stop word, the action button or a cancel asked to end the ringing

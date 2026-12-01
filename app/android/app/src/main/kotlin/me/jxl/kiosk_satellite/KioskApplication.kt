@@ -95,6 +95,10 @@ class KioskApplication : Application(), CameraXConfig.Provider {
         // A deadlocked main thread takes every other recovery down with it
         // (issue #1166), so this one watches from its own thread.
         MainThreadWatchdog.start(this)
+        // Before Dart can ask for an unpin: a pin held by the last
+        // process would turn that unpin into an endless restart of the
+        // Activity (issue #1565).
+        KioskLock.endStalePin(this)
 
         // Before any bridge: they all read volume state through it.
         VolumeController.init(applicationContext)
@@ -107,7 +111,9 @@ class KioskApplication : Application(), CameraXConfig.Provider {
         // crash under Impeller get Skia instead (issue #127, RendererGuard),
         // and old GPUs that cannot hand Flutter's overlay frames back draw
         // the dashboard through a texture (issue #302). Both settle before
-        // Dart reads the settings they write.
+        // Dart reads the settings they write. A ROM can ask for both up
+        // front (issue #1646, RomRenderer).
+        RomRenderer.apply(this)
         WebViewCompositingGuard.check(this)
 
         // CameraX before the plugins: the QR scanner (mobile_scanner)
@@ -174,6 +180,7 @@ class KioskApplication : Application(), CameraXConfig.Provider {
         bluetoothProxy = BluetoothProxyBridge(applicationContext, messenger)
         TlsBridge(applicationContext, messenger)
         fleet = FleetBridge(applicationContext, messenger)
+        GroundControlBridge(applicationContext, messenger)
         intercomAudio = IntercomAudio(applicationContext, messenger)
         intercomVideo = IntercomVideo(messenger, engine.renderer)
         realtimeAudio = RealtimeAudio(applicationContext, messenger)
@@ -184,6 +191,7 @@ class KioskApplication : Application(), CameraXConfig.Provider {
         EventBroadcastBridge(applicationContext, messenger)
         HardwareKeys.attach(applicationContext, messenger)
         LedBridge(applicationContext, messenger)
+        Flashlight.register(applicationContext, messenger)
         SystemUpdateBridge(applicationContext, messenger)
         plugins = me.jxl.kiosk_satellite.plugins.PluginBridge(applicationContext, messenger)
         // Plugin overlays are platform views on the cached engine, built

@@ -16,8 +16,6 @@ import 'dashboard_views.dart';
 import '../home_assistant/custom_pages.dart';
 import 'interaction_stamp.dart';
 import '../sendspin/music_assistant_api.dart';
-import '../screensaver/screensaver_manager.dart'
-    show currentScreensaverScheduleEntry;
 import '../settings/definitions.dart' as defs;
 import '../sendspin/sendspin_manager.dart' show SendspinManager;
 import '../settings/settings_manager.dart';
@@ -145,16 +143,9 @@ class EspEntitySurface {
   bool _deviceCameraPresent = false;
   bool _screensaverActive = false;
 
-  /// Whether the Now Playing view has something to show, mirrored from
-  /// the Sendspin manager's event: with a session up, that is the view on
-  /// screen.
-  bool _nowPlayingActive = false;
-
-  bool get _nowPlayingShown =>
-      _screensaverActive &&
-      _nowPlayingActive &&
-      _settings.get(defs.sendspinFullscreen) &&
-      currentScreensaverScheduleEntry(_settings)?['now_playing'] != false;
+  /// Whether the Now Playing view is on screen, mirrored from the
+  /// screensaver's event.
+  bool _nowPlayingShown = false;
 
   /// Whether the Voice Satellite entities are in this run's catalog, so a
   /// push never names an entity Home Assistant was never told about.
@@ -169,6 +160,10 @@ class EspEntitySurface {
   /// catalog.
   bool _ledIdleListed = false;
 
+  /// Whether this device has a camera flashlight, so the Flashlight switch
+  /// is in this run's catalog.
+  bool _flashlightListed = false;
+
   /// Coalesces the burst of wake-word state changes one voice turn makes
   /// into a single read of the page's engine state.
   Timer? _vsNudge;
@@ -177,6 +172,34 @@ class EspEntitySurface {
   /// start moment genuinely moved (a 5-second tolerance:
   /// second-to-second jitter in "now minus uptime" is not a restart).
   final Map<String, DateTime?> _lastAnchor = {};
+  String _speaker = '';
+  String _face = '';
+  String _faces = '';
+
+  /// Who Face Recognition sees looking at the kiosk, from Ground Control.
+  bool get _faceSensor =>
+      _settings.get(defs.groundControlEnabled) &&
+      _settings.get(defs.cameraEnabled) &&
+      _settings.get(defs.visionMatchEnabled) &&
+      _settings.get(defs.visionMatchFaceDetection) &&
+      _settings.get(defs.visionMatchFaceRecognition);
+
+  /// Someone in front of the kiosk and someone looking at it, from Ground
+  /// Control's face looks (Vision Match > Presence sensors).
+  bool get _presenceSensors =>
+      _settings.get(defs.groundControlEnabled) &&
+      _settings.get(defs.cameraEnabled) &&
+      _settings.get(defs.visionMatchEnabled) &&
+      _settings.get(defs.visionMatchFaceDetection) &&
+      _settings.get(defs.visionMatchPresenceSensors);
+  bool _present = false;
+  bool _looking = false;
+
+  bool get _speakerSensor =>
+      _voiceNative &&
+      _settings.get(defs.groundControlEnabled) &&
+      _settings.get(defs.voiceMatchEnabled) &&
+      _settings.get(defs.voiceMatchSpeakerSensor);
 
   /// The Last interaction sensor's stamp (issue #241). Persisted like the
   /// last lux reading: with no broker to retain it, the store is what keeps
@@ -283,6 +306,8 @@ class EspEntitySurface {
           'mdi:video-wireless-outline',
           defs.cameraRtspEnabled,
         ),
+        // Listed only where the device has a flash (issue #1574).
+        'flashlight': ('Flashlight', 'mdi:flashlight', defs.cameraFlashlight),
         'screensaver_motion': (
           'Screensaver motion detection',
           'mdi:motion-sensor',
@@ -623,6 +648,12 @@ class EspEntitySurface {
         reboot.ok &&
         reboot.data is Map &&
         (reboot.data as Map)['supported'] == true;
+    // The Flashlight switch exists where the device has a flash.
+    final flash = await commands.execute('getFlashlightSupport', const {});
+    _flashlightListed =
+        flash.ok &&
+        flash.data is Map &&
+        (flash.data as Map)['supported'] == true;
     // The LED Control idle entities exist where the LED Control page works:
     // on a device with lights, which is the only place the LED manager
     // registers ledStatus, and with Enable LED Control on.
@@ -663,9 +694,7 @@ class EspEntitySurface {
     };
 
     final intercomOn = _settings.get(defs.intercomEnabled);
-    final nowPlayingListed =
-        _settings.get(defs.sendspinPlayerActive) &&
-        _settings.get(defs.sendspinFullscreen);
+    final nowPlayingListed = _settings.get(defs.sendspinPlayerActive);
     final catalog = <Map<String, Object?>>[
       // ── Controls ─────────────────────────────────────────────────────
       {
@@ -683,6 +712,12 @@ class EspEntitySurface {
           'name': 'LED Control Idle',
           'icon': 'mdi:led-on',
           'colorCapable': true,
+          // The Effect setting's looks, so an automation can pick one
+          // with the light.
+          'effects': [
+            for (final option in _settings.optionsFor(defs.ledIdleStyle))
+              defs.ledIdleStyle.optionLabels?[option] ?? option,
+          ],
           'category': 1,
         },
       {
@@ -693,8 +728,8 @@ class EspEntitySurface {
       },
       // The full-screen Now Playing view: on while it is on screen, and a
       // turn-on brings it up the way the kiosk menu entry does (a paused
-      // track opens paused). Only with the view enabled, like the menu
-      // entry: a switch that can only fail is worse than no switch.
+      // track opens paused). Only with the Sendspin player on, like the
+      // menu entry: a switch that can only fail is worse than no switch.
       if (nowPlayingListed)
         {
           'type': 'switch',
@@ -732,23 +767,35 @@ class EspEntitySurface {
           'name': 'Voice Satellite',
           'icon': 'mdi:account-voice',
         },
+        // Who is talking, from Kiosk Satellite Ground Control: empty when
+        // nobody is identified. LLM agents read it with GetLiveContext.
+        if (_speakerSensor)
+          {
+            'type': 'text_sensor',
+            'objectId': 'speaker',
+            'name': 'Speaker',
+            'icon': 'mdi:account-voice',
+          },
         // The timers on the kiosk, running or paused, and when the next
         // running one ends. ESPHome has no attributes, so the list itself
-        // is the vs_list_timers action's answer.
-        {
-          'type': 'sensor',
-          'objectId': 'vs_timers',
-          'name': 'VS Timers',
-          'icon': 'mdi:timer-outline',
-          'accuracyDecimals': 0,
-        },
-        {
-          'type': 'text_sensor',
-          'objectId': 'vs_next_timer',
-          'name': 'VS Next timer',
-          'icon': 'mdi:timer-sand',
-          'deviceClass': 'timestamp',
-        },
+        // is the vs_list_timers action's answer. Only with Enable timers
+        // on (issue #1508).
+        if (_timersNative) ...[
+          {
+            'type': 'sensor',
+            'objectId': 'vs_timers',
+            'name': 'VS Timers',
+            'icon': 'mdi:timer-outline',
+            'accuracyDecimals': 0,
+          },
+          {
+            'type': 'text_sensor',
+            'objectId': 'vs_next_timer',
+            'name': 'VS Next timer',
+            'icon': 'mdi:timer-sand',
+            'deviceClass': 'timestamp',
+          },
+        ],
       ],
       button(
         'postpone_screensaver',
@@ -782,6 +829,7 @@ class EspEntitySurface {
       button('bring_to_front', 'Bring to front', 'mdi:flip-to-front'),
       button('alarm_stop', 'Stop alarm', 'mdi:alarm-off'),
       button('alarm_snooze', 'Snooze alarm', 'mdi:alarm-snooze'),
+      button('alarm_skip', 'Skip next alarm', 'mdi:skip-next-outline'),
       if (_settings.get(defs.launcherEnabled))
         button('open_launcher', 'Open app launcher', 'mdi:apps'),
       // Only with a Music Assistant server address configured, exactly like
@@ -942,6 +990,43 @@ class EspEntitySurface {
           'name': 'Motion',
           'deviceClass': 'motion',
         },
+      // Who is looking at the kiosk, from Ground Control's Face
+      // Recognition: empty when nobody known is in view.
+      if (_faceSensor)
+        {
+          'type': 'text_sensor',
+          'objectId': 'face',
+          'name': 'Face',
+          'icon': 'mdi:face-recognition',
+        },
+      // Everyone Face Recognition names in view, the person at the kiosk
+      // first, comma separated: ESPHome text sensors have no attributes.
+      if (_faceSensor)
+        {
+          'type': 'text_sensor',
+          'objectId': 'people_in_view',
+          'name': 'People in view',
+          'icon': 'mdi:account-group',
+        },
+      // Someone in front of the kiosk, from Ground Control's face looks: a
+      // face turned away counts, and a raised hand. Occupancy, like the
+      // Portal's Person sensor.
+      if (_presenceSensors)
+        {
+          'type': 'binary_sensor',
+          'objectId': 'presence',
+          'name': 'Presence',
+          'deviceClass': 'occupancy',
+        },
+      // Someone looking at the screen: a face turned 30 degrees or less
+      // from the camera.
+      if (_presenceSensors)
+        {
+          'type': 'binary_sensor',
+          'objectId': 'looking',
+          'name': 'Looking at the kiosk',
+          'icon': 'mdi:eye',
+        },
       // Someone in view of the device's own person sensor (discussion
       // #353): occupancy, since it reports people at any angle, not a
       // face turned to the screen.
@@ -1082,8 +1167,10 @@ class EspEntitySurface {
                     e.key != 'screensaver_motion' &&
                     e.key != 'screensaver_face')) &&
             (proximityPresent || e.key != 'screensaver_proximity') &&
+            (e.key != 'flashlight' || _flashlightListed) &&
             (e.key != 'now_playing_alongside_screensaver' ||
                 nowPlayingListed) &&
+            (e.key != 'vs_mute_timers' || _timersNative) &&
             (!e.key.startsWith('vs_') || _voiceNative))
           {
             'type': 'switch',
@@ -1499,11 +1586,16 @@ class EspEntitySurface {
   /// and actions exist only then.
   bool get _voiceNative =>
       _settings.get(defs.voiceRuntime) == 'native' &&
-      _settings.get(defs.voiceEnabled);
+      _settings.voiceSatelliteOn;
+
+  /// Native Voice Satellite with Enable timers on: the timer sensors, the
+  /// Mute timers switch and the timer actions exist only then.
+  bool get _timersNative => _voiceNative && _settings.get(defs.timersEnabled);
 
   List<Map<String, Object?>> buildServices() => [
     ..._services,
     if (_voiceNative) ..._voiceServices,
+    if (_timersNative) ..._timerServices,
   ];
 
   /// Native Voice Satellite's actions: `esphome.<kiosk>_vs_wake` and friends.
@@ -1534,6 +1626,10 @@ class EspEntitySurface {
         {'name': 'duration', 'type': 'int'},
       ],
     },
+  ];
+
+  /// The timer actions, with Enable timers on.
+  static const _timerServices = <Map<String, Object?>>[
     // Starts a voice timer on this kiosk through Home Assistant's timer
     // intent, so it lives in Home Assistant like a spoken one.
     {
@@ -2013,8 +2109,9 @@ class EspEntitySurface {
       }),
     );
     _subs.add(
-      bus.on<SendspinNowPlayingChanged>().listen((e) {
-        _nowPlayingActive = e.active;
+      bus.on<FullscreenViewChanged>().listen((e) {
+        if (e.view != 'nowPlaying') return;
+        _nowPlayingShown = e.shown;
         _send('now_playing', _nowPlayingShown);
       }),
     );
@@ -2171,6 +2268,32 @@ class EspEntitySurface {
     _subs.add(
       bus.on<VoiceSatelliteStateChanged>().listen((e) {
         if (_voiceNative) _send('voice_satellite_state', e.state);
+      }),
+    );
+    _subs.add(
+      bus.on<VoiceSpeakerChanged>().listen((e) {
+        _speaker = e.name;
+        if (_speakerSensor) _send('speaker', e.name);
+      }),
+    );
+    _subs.add(
+      bus.on<FaceInViewChanged>().listen((e) {
+        _face = e.name;
+        _faces = e.people.map((p) => p.name).join(', ');
+        if (_faceSensor) {
+          _send('face', e.name);
+          _send('people_in_view', _faces);
+        }
+      }),
+    );
+    _subs.add(
+      bus.on<VisionPresenceChanged>().listen((e) {
+        _present = e.present;
+        _looking = e.looking;
+        if (_presenceSensors) {
+          _send('presence', e.present);
+          _send('looking', e.looking);
+        }
       }),
     );
     _subs.add(
@@ -2363,6 +2486,20 @@ class EspEntitySurface {
             source: 'esphome',
           );
         }
+        // The effect by its label or its stored value, in any case, so
+        // "Candy Cane" works as well as "candy_cane".
+        final effect = map['effect'];
+        if (effect is String) {
+          final want = effect.trim().toLowerCase();
+          final def = defs.ledIdleStyle;
+          for (final option in _settings.optionsFor(def)) {
+            if (option == want ||
+                def.optionLabels?[option]?.toLowerCase() == want) {
+              await _settings.set(def, option, source: 'esphome');
+              break;
+            }
+          }
+        }
         // A command that changed nothing gets its answer too.
         await _sendLedIdle();
       case 'screensaver_active':
@@ -2417,6 +2554,8 @@ class EspEntitySurface {
         await commands.execute('alarmStop', const {'source': 'esphome'});
       case 'alarm_snooze':
         await commands.execute('alarmSnooze', const {'source': 'esphome'});
+      case 'alarm_skip':
+        await commands.execute('alarmSkip', const {'source': 'esphome'});
       case 'load_start_url':
         await commands.execute('loadStartUrl', const {});
       case 'close_overlays':
@@ -2645,6 +2784,8 @@ class EspEntitySurface {
       unawaited(_sendLedIdle());
       return;
     }
+    // The effect shows on the light and on its own select below.
+    if (e.key == defs.ledIdleStyle.key) unawaited(_sendLedIdle());
     for (final entry in _settingSwitches.entries) {
       if (entry.value.$3.key == e.key) {
         _send(entry.key, e.value == true);
@@ -2760,10 +2901,8 @@ class EspEntitySurface {
         ? DateTime.tryParse(due.data as String)
         : null;
     _sendCountdown();
-    final player = await commands.execute('sendspinStatus', const {});
-    if (player.ok && player.data is Map) {
-      _nowPlayingActive = (player.data as Map)['fullscreenActive'] == true;
-    }
+    final shown = await commands.execute('isNowPlayingShown', const {});
+    if (shown.ok && shown.data is bool) _nowPlayingShown = shown.data as bool;
     await _send('screensaver_active', _screensaverActive);
     await _send('now_playing', _nowPlayingShown);
     final media = await commands.execute('mediaPlayerState', const {});
@@ -2800,6 +2939,7 @@ class EspEntitySurface {
           ? (voice.data as Map)['state']
           : null;
       await _send('voice_satellite_state', '${state ?? 'idle'}');
+      if (_speakerSensor) await _send('speaker', _speaker);
       final timers = await commands.execute('voiceTimers', const {});
       await _sendTimers([
         if (timers.ok && timers.data is Map)
@@ -2872,6 +3012,14 @@ class EspEntitySurface {
       if (match != null) await _send('dashboard_view', match);
     }
     await _sendMotionState();
+    if (_faceSensor) {
+      await _send('face', _face);
+      await _send('people_in_view', _faces);
+    }
+    if (_presenceSensors) {
+      await _send('presence', _present);
+      await _send('looking', _looking);
+    }
   }
 
   /// The kiosk's own Bluetooth links, and the proxy's connection budget
@@ -2942,8 +3090,10 @@ class EspEntitySurface {
     final channels = [
       for (final c in color) (int.tryParse(c.trim()) ?? 255).clamp(0, 255),
     ];
+    final style = _settings.get(defs.ledIdleStyle);
     await _send('led_idle', {
       'on': _settings.get(defs.ledIdleEnabled),
+      'effect': defs.ledIdleStyle.optionLabels?[style] ?? style,
       'brightness': (_settings.get(defs.ledIdleBrightness) / 100).clamp(
         0.0,
         1.0,

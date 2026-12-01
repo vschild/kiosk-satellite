@@ -485,7 +485,7 @@ class AnalyticsManager extends Manager {
     // Native voice that is off reports nothing: whatever the engine last
     // loaded is not what the kiosk listens for.
     final native = s.get(defs.voiceRuntime) == 'native';
-    final nativeOn = native && s.get(defs.voiceEnabled);
+    final nativeOn = native && s.voiceSatelliteOn;
     var wakeEngine = '';
     var wakeWord = '';
     var wakeWord2 = '';
@@ -582,6 +582,7 @@ class AnalyticsManager extends Manager {
           'vs_turns_openai',
           'vs_turns_xai',
           'vs_turns_gemini',
+          'vs_turns_vercel',
         ])
           k: counts[k] ?? 0,
       if (arbitration)
@@ -591,6 +592,8 @@ class AnalyticsManager extends Manager {
         for (final k in ['timers_started', 'timers_by_hand']) k: counts[k] ?? 0,
       if (s.get(defs.voiceTimersReceive))
         'timers_shared_received': counts['timers_shared_received'] ?? 0,
+      if (native && s.companionScreen)
+        'companion_sessions': counts['companion_sessions'] ?? 0,
     };
     // Timers: the switches of Settings > Timers, how many kiosks the timers
     // are shared with and roughly how often timers start, are set by hand
@@ -605,6 +608,10 @@ class AnalyticsManager extends Manager {
         'timers_show_before_end': s.get(defs.timersShowBeforeEnd).toInt(),
         'timers_pause_screensaver': s.get(defs.timersPauseScreensaver),
       },
+      'timers_view_scale': s.get(defs.timersViewScale).toInt(),
+      // Seconds, 0 for Never.
+      'timers_silence_after': int.tryParse(s.get(defs.timersSilenceAfter)) ?? 0,
+      'timers_dismiss_after': int.tryParse(s.get(defs.timersDismissAfter)) ?? 0,
       'timers_receive': s.get(defs.voiceTimersReceive),
       if (s.get(defs.voiceTimersReceive))
         'timers_shared_received': UsageCounters.bucket(
@@ -688,6 +695,14 @@ class AnalyticsManager extends Manager {
             s.get(defs.voiceRealtimeGeminiVoice),
           ),
         },
+        if (realtime.contains('vercel')) ...{
+          'vs_realtime_vercel_model': pick(
+            s.get(defs.voiceRealtimeVercelModel),
+          ),
+          'vs_realtime_vercel_voice': pick(
+            s.get(defs.voiceRealtimeVercelVoice),
+          ),
+        },
         'vs_wake_arbitration': arbitration,
         if (arbitration)
           'vs_wake_arbitration_window_ms': s
@@ -701,6 +716,121 @@ class AnalyticsManager extends Manager {
     // Alarms: how many the kiosk holds and of what kind, as counts. The
     // times, labels and tone files stay on the kiosk.
     final alarms = decodeAlarms(s.get(defs.alarmsList));
+
+    // Ground Control: the switches, how it was found and what it runs, as
+    // the last connection told it. People are a count, never their names,
+    // and the address itself stays on the kiosk. Voice Match keys carry
+    // their full name, so Vision Match can sit beside them.
+    final groundControl = <String, Object?>{
+      'gc_enabled': s.get(defs.groundControlEnabled),
+    };
+    if (s.get(defs.groundControlEnabled)) {
+      groundControl['gc_address'] =
+          s.get(defs.groundControlAddress).trim().isEmpty ? 'mdns' : 'manual';
+      try {
+        final r = await commands.execute('groundControlStatus', const {});
+        final data = r.data;
+        final version = data is Map ? '${data['version'] ?? ''}' : '';
+        // Empty until the first connection that got this far.
+        if (data is Map && version.isNotEmpty) {
+          final model = '${data['model'] ?? ''}';
+          groundControl['gc_version'] = version;
+          groundControl['gc_ha_app'] = data['haApp'] == true;
+          // How it is installed: the HA app, standalone Docker or Python,
+          // the architecture, the CUDA image's version (empty for the CPU
+          // image) and whether the speaker model runs on the GPU. Left
+          // out by a Ground Control that doesn't say.
+          final install = data['install'];
+          if (install is Map && install['install'] is String) {
+            String clip(Object? v) {
+              final t = '${v ?? ''}';
+              return t.length > 32 ? t.substring(0, 32) : t;
+            }
+
+            groundControl['gc_install'] = clip(install['install']);
+            groundControl['gc_arch'] = clip(install['arch']);
+            groundControl['gc_cuda'] = clip(install['cuda']);
+            groundControl['gc_on_gpu'] = install['onGpu'] == true;
+            if (install['gpu'] is String) {
+              groundControl['gc_gpu'] = clip(install['gpu']);
+            }
+          }
+          final people = data['people'];
+          groundControl['gc_people'] = people is List ? people.length : 0;
+          // Voice Match's speaker model, picked in Ground Control's own
+          // settings: accurate or light.
+          groundControl['voice_match_model'] = model.length > 64
+              ? model.substring(0, 64)
+              : model;
+        }
+      } catch (_) {}
+      final voiceMatch = s.voiceSatelliteOn && s.get(defs.voiceMatchEnabled);
+      groundControl['voice_match_enabled'] = voiceMatch;
+      if (voiceMatch) {
+        final chosen = s.get(defs.voiceMatchPolicy) == 'people';
+        final picked = defs
+            .decodeVoiceMatchPeople(s.get(defs.voiceMatchPeople))
+            .isNotEmpty;
+        groundControl['voice_match_policy'] = !chosen
+            ? 'anyone'
+            : (picked ? 'people' : 'enrolled');
+      }
+      // Vision Match: the switch, each feature it runs on Ground Control
+      // and, with Face Recognition on, the settings that act on faces. A
+      // feature under a switch that is off is left out. Who was chosen
+      // stays on the kiosk.
+      final visionMatch = s.get(defs.visionMatchEnabled);
+      groundControl['vision_match_enabled'] = visionMatch;
+      if (visionMatch) {
+        final faces = s.get(defs.visionMatchFaceDetection);
+        groundControl['vision_match_face_detection'] = faces;
+        groundControl['vision_match_hand_gestures'] = s.get(
+          defs.visionMatchHandGestures,
+        );
+        if (faces) {
+          groundControl['vision_match_presence_sensors'] = s.get(
+            defs.visionMatchPresenceSensors,
+          );
+          final recognition = s.get(defs.visionMatchFaceRecognition);
+          groundControl['vision_match_face_recognition'] = recognition;
+          if (recognition) {
+            groundControl['vision_match_confirm_voices'] =
+                voiceMatch && s.get(defs.visionMatchFaceConfirmsVoice);
+            groundControl['vision_match_show_arrivals'] = s.get(
+              defs.visionMatchShowArrivals,
+            );
+            groundControl['vision_match_show_actions'] = s.get(
+              defs.visionMatchShowActions,
+            );
+            // anyone or people for Detect faces and Finger gestures for,
+            // nobody or people for Skip the PIN for and Disable Lockdown
+            // Mode for.
+            groundControl['vision_match_screensaver_faces'] = s.get(
+              defs.screensaverFaceWho,
+            );
+            groundControl['vision_match_skip_pin'] = s.get(
+              defs.kioskFaceSkipPin,
+            );
+            final lockdownOff = s.get(defs.lockdownFaceDisable);
+            groundControl['vision_match_lockdown_off'] = lockdownOff;
+            groundControl['vision_match_lockdown_relock'] =
+                lockdownOff == 'people' && s.get(defs.lockdownFaceRelock);
+            groundControl['vision_match_finger_gestures'] = s.get(
+              defs.gesturesFaceWho,
+            );
+            groundControl['vision_match_calendar_focus'] = s.get(
+              defs.calendarFaceFocus,
+            );
+            groundControl['vision_match_glance_actions'] = s.get(
+              defs.screensaverGlanceFaceWho,
+            );
+            groundControl['vision_match_screensaver_lock'] =
+                s.visible(defs.screensaverFaceLock) &&
+                s.get(defs.screensaverFaceLock);
+          }
+        }
+      }
+    }
 
     // Who installs updates: Android itself for a device owner, the ADB
     // update helper, Shizuku, or the on-screen confirmation. Shizuku's own
@@ -746,6 +876,7 @@ class AnalyticsManager extends Manager {
       'wake_on_person': s.get(defs.screensaverDismissOnPerson),
       'wake_on_proximity': s.get(defs.screensaverDismissOnProximity),
       'voice_satellite': vs.state,
+      ..._companion(native),
       // The native satellite runs every turn itself; the switch is the
       // dashboard runtime's.
       'native_pipeline': native || s.get(defs.vsNativePipeline),
@@ -755,6 +886,7 @@ class AnalyticsManager extends Manager {
       'vs_skin': vs.skin,
       ...nativeVoice,
       ...timers,
+      ...groundControl,
       // The kiosk's own echo canceller, for everything that listens: the
       // switch, and the engine it actually ran with and why, which can
       // differ from the method picked (Automatic's verdict, or GTCRN
@@ -783,9 +915,11 @@ class AnalyticsManager extends Manager {
       'alarms_tone': s.get(defs.alarmsTone).trim().isEmpty
           ? 'built_in'
           : 'custom',
-      'alarms_snooze_minutes': s.get(defs.alarmsSnoozeMinutes),
+      // A string like before the slider, so earlier reports group with it.
+      'alarms_snooze_minutes': '${s.get(defs.alarmsSnoozeMinutes).round()}',
       'alarms_silence_after_minutes': s.get(defs.alarmsSilenceAfterMinutes),
       'alarms_sunrise_minutes': s.get(defs.alarmsSunriseMinutes),
+      'alarms_skip_minutes': s.get(defs.alarmsSkipMinutes),
       // Calendar: counts and picks only, never the calendars, their names
       // or the people.
       'calendars': calendars.where((c) => c.on).length,
@@ -856,6 +990,7 @@ class AnalyticsManager extends Manager {
       'gesture_actions': actions.toList()..sort(),
       'kiosk_mode': s.get(defs.kioskEnabled),
       'lockdown': s.get(defs.lockdownEnabled),
+      'lockdown_allow_voice': s.get(defs.lockdownAllowVoice),
       'app_launcher': s.get(defs.launcherEnabled),
       'home_launcher': s.get(defs.homeLauncherEnabled),
       'ha_kiosk_mode': s.get(defs.haKioskMode),
@@ -951,6 +1086,33 @@ class AnalyticsManager extends Manager {
   /// while the page is mid-load or showing something else, says nothing on
   /// its own, so an install that received a wake word config this session
   /// or heard the hook within the last week still reads 'integration'.
+  /// Companion screens: whether this kiosk is one, whether it is paired
+  /// and roughly how many sessions it showed, or how many companion
+  /// screens this kiosk has. Never the names or addresses of the kiosks.
+  Map<String, Object?> _companion(bool native) {
+    final s = _settings;
+    if (!native || !s.get(defs.voiceEnabled)) return const {};
+    if (s.companionScreen) {
+      return {
+        'companion_screen': true,
+        'companion_paired': s.get(defs.voiceCompanionOf).isNotEmpty,
+        'companion_sessions': UsageCounters.bucket(
+          _reportedCounts['companion_sessions'] ?? 0,
+        ),
+      };
+    }
+    var screens = 0;
+    try {
+      final list = jsonDecode(s.get(defs.voiceCompanionScreens));
+      if (list is List) {
+        screens = list
+            .where((e) => e is Map && e['status'] == 'accepted')
+            .length;
+      }
+    } catch (_) {}
+    return {'companion_screen': false, 'companion_screens': screens};
+  }
+
   Future<({String state, String skin})> _voiceSatellite({
     required bool configPushed,
   }) async {

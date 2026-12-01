@@ -71,5 +71,9 @@
   "settingVoiceEnabledDescription": "Перетворює цей кіоск на голосового асистента для Home Assistant через його сервер ESPHome.",
   "settingVoiceMuteTitle": "Вимкнути мікрофон",
   "settingVoiceMuteDescription": "Припинити прослуховування слова активації.",
-  "voiceSectionSharedTimers": "Спільні таймери"
+  "voiceSectionSharedTimers": "Спільні таймери",
+  "voiceSectionRecognition": "Recognition",
+  "voiceSectionTrimming": "Trimming",
+  "voiceSectionWakeWordAligner": "Wake Word Aligner",
+  "voiceSectionIsolation": "Isolation"
 }

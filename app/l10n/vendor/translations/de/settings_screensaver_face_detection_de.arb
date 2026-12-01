@@ -13,5 +13,15 @@
   "screensaverDetectionMotionPrecedence": "„Bei Bewegung schließen“ ist aktiviert und hat Vorrang. Die Gesichtserkennung bleibt deaktiviert, bis diese Funktion ausgeschaltet wird.",
   "screensaverDetectionFaceTuning": "Bildrate, Kamera und Startverzögerung werden in den Kamera-Einstellungen konfiguriert.",
   "screensaverDetectionAndroidUnsupported": "Auf dieser Android-Version nicht verfügbar.",
-  "screensaverDetectionX86Unsupported": "Auf x86-Geräten nicht verfügbar."
+  "screensaverDetectionX86Unsupported": "Auf x86-Geräten nicht verfügbar.",
+  "settingScreensaverFaceWhoTitle": "Gesichter erkennen",
+  "settingScreensaverFaceWhoDescription": "Mit Ausgewählte Personen schließen oder verschieben nur die unten ausgewählten Personen den Bildschirmschoner.",
+  "screensaverFaceWhoOptionAnyone": "Alle",
+  "screensaverFaceWhoOptionPeople": "Ausgewählte Personen",
+  "settingScreensaverFacePeopleTitle": "Personen",
+  "settingScreensaverFacePeopleDescription": "Wähle, wer den Bildschirmschoner durch einen Blick auf den Kiosk schließen oder aufschieben kann. Ist niemand ausgewählt, kann das jede erkannte Person.",
+  "screensaverFacePeopleNone": "Alle erkannten Personen",
+  "screensaverGroundControlVisionMatch": "Ground Control Vision Match",
+  "settingScreensaverFaceLockTitle": "Nur ausgewählte Personen schließen ihn",
+  "settingScreensaverFaceLockDescription": "Berührungen, Tasten, Bewegung, Sensoren und Gesten anderer Personen schließen den Bildschirmschoner nicht mehr. Kiosk Satellite und Home Assistant können es weiterhin."
 }

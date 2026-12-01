@@ -336,7 +336,7 @@ class WakeWordManager extends Manager
   bool get _arbitrationOn =>
       enabled &&
       _settings.get(defs.voiceRuntime) == 'native' &&
-      _settings.get(defs.voiceEnabled) &&
+      _settings.voiceSatelliteOn &&
       _settings.get(defs.voiceWakeArbitration);
 
   Duration get _arbitrationWindow => Duration(
@@ -467,6 +467,10 @@ class WakeWordManager extends Manager
   /// null when it is not recording (no tester open, diagnostics off).
   Uint8List? recentAudio(Duration length) => _engine.recentAudio(length);
 
+  /// The audio that held the last wake word (WakeWordEngine.wakeClip).
+  Uint8List? wakeClip([Duration length = const Duration(milliseconds: 2000)]) =>
+      _engine.wakeClip(length);
+
   /// Point the active engine's telemetry at our stream (or unhook it).
   /// Re-run whenever the running engine changes, so requesting a test
   /// before the engine is up — or across an engine switch — still lands on
@@ -491,7 +495,7 @@ class WakeWordManager extends Manager
   bool get inUse =>
       enabled &&
       (_settings.get(defs.voiceRuntime) == 'dashboard' ||
-          _settings.get(defs.voiceEnabled));
+          _settings.voiceSatelliteOn);
 
   /// The satellite is muted (the card said so when it released the mic).
   /// Carried on [WakeWordStateChanged] so the clap detector goes quiet too.
@@ -933,7 +937,8 @@ class WakeWordManager extends Manager
       }
       if (e.key == defs.wakeWordEnabled.key ||
           e.key == defs.wakeWordBackground.key ||
-          e.key == defs.lockdownEnabled.key) {
+          e.key == defs.lockdownEnabled.key ||
+          e.key == defs.lockdownAllowVoice.key) {
         _sync();
       } else if (e.key == defs.audioMicDevice.key) {
         // The engine reads its capture device when the mic opens, so a new
@@ -964,6 +969,7 @@ class WakeWordManager extends Manager
       } else if (e.key == defs.voiceWakeArbitration.key ||
           e.key == defs.voiceWakeArbitrationWindowMs.key ||
           e.key == defs.voiceEnabled.key ||
+          e.key == defs.voiceCompanionMode.key ||
           e.key == defs.voiceRuntime.key) {
         unawaited(_applyArbitration());
       } else if (e.key == defs.wakeWordPreferFp32.key) {
@@ -1567,11 +1573,13 @@ class WakeWordManager extends Manager
       '${available ? '' : ' (no native runner, reporting unavailable)'}',
     );
     await _sync();
-    // A fresh config owns no interruptible state yet, so it cannot want the
-    // stop word armed. Without this, a page reload would inherit the previous
-    // page's arming: it never disarms on the way out, and an unchanged config
-    // does not restart the engine.
-    await _engine.setStopWordActive(false);
+    // A page's arming does not outlive its config: a reloaded page would
+    // otherwise inherit the previous page's, which never disarms on the way
+    // out, and an unchanged config does not restart the engine. The native
+    // holders do outlive it. The native satellite pushes a config whenever
+    // its settings change (a custom model, the sensitivity), in the middle
+    // of an answer, an announcement or a ringing timer too.
+    await _engine.setStopWordActive(_stopWordHolders.isNotEmpty);
   }
 
   /// Stop detection and close the microphone until the next [configure]:
@@ -1595,9 +1603,9 @@ class WakeWordManager extends Manager
     );
   }
 
-  /// Who wants the stop word listening: the voice turn (TTS, a ringing
-  /// timer) and a ringing alarm arm it apart, and it stays armed while
-  /// either still wants it.
+  /// Who wants the stop word listening: the voice turn (TTS), a ringing
+  /// timer and a ringing alarm arm it apart, and it stays armed while any
+  /// of them still wants it.
   final _stopWordHolders = <String>{};
 
   /// Arm or disarm the stop word classifier for [holder]; false when none
@@ -1712,8 +1720,11 @@ class WakeWordManager extends Manager
     // answer voice any more than touch. The engine stops (mic closed) and
     // comes back through this same sync when the mode lifts, exactly as if
     // the wake word toggle had been flipped, without touching the setting.
-    final shouldRun =
-        enabled && available && !_settings.get(defs.lockdownEnabled);
+    // Allow Voice Satellite keeps it listening under the lock.
+    final lockdownMutes =
+        _settings.get(defs.lockdownEnabled) &&
+        !_settings.get(defs.lockdownAllowVoice);
+    final shouldRun = enabled && available && !lockdownMutes;
     // A config that switched runners (vsWakeWord -> microWakeWord) leaves the
     // previous engine running and holding the mic. Stop it before starting the
     // new one, or two engines fight over the microphone.
@@ -1750,6 +1761,11 @@ class WakeWordManager extends Manager
         );
         _runningEngine = _engine;
         _watchPlayback();
+        // A fresh engine starts disarmed, so the native holders arm it
+        // again (a config that restarted it, the mic coming back).
+        if (_stopWordHolders.isNotEmpty) {
+          await _engine.setStopWordActive(true);
+        }
         // A tester opened before this engine came up (or across an engine
         // switch) still gets its telemetry.
         if (_testers > 0) _applyTelemetry();

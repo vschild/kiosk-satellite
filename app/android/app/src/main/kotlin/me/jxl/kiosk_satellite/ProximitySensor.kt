@@ -53,8 +53,7 @@ import java.util.Locale
  * TYPE_PROXIMITY needs no permission on any Android version.
  */
 class ProximitySensor(context: Context, messenger: BinaryMessenger) {
-    private val sensorManager =
-        context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    private val lookup = SensorLookup(context, Sensor.TYPE_PROXIMITY)
 
     private val methods = MethodChannel(messenger, "kiosk_satellite/proximity_sensor")
     private val events = EventChannel(messenger, "kiosk_satellite/proximity_sensor_stream")
@@ -65,10 +64,8 @@ class ProximitySensor(context: Context, messenger: BinaryMessenger) {
     /** Probed once: the bound drivers cannot change while the app runs. */
     private val sensortek: SensortekDriver? by lazy { findSensortekDriver() }
 
-    /** The default TYPE_PROXIMITY sensor, else the first dynamic one. */
-    private fun findSensor(): Sensor? =
-        sensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY)
-            ?: sensorManager.getDynamicSensorList(Sensor.TYPE_PROXIMITY).firstOrNull()
+    /** The default TYPE_PROXIMITY sensor, else the first dynamic one (see [SensorLookup]). */
+    private fun findSensor(): Sensor? = lookup.find()
 
     private fun support(): Map<String, Any?> {
         val s = findSensor()
@@ -118,6 +115,8 @@ class ProximitySensor(context: Context, messenger: BinaryMessenger) {
         private val sensor: Sensor,
         private val sink: EventChannel.EventSink,
     ) : SensorEventListener {
+        /** The manager that returned [sensor], which has to register it. */
+        private val sensorManager = lookup.manager
         private val driver = sensortek
         private val rawCountSensor = isRawCountSensor(sensor.name, sensor.vendor)
         private val classifier = ProximityClassifier(
@@ -298,7 +297,10 @@ internal fun findSensortekDriver(
 }
 
 /** The name and vendor of each sensor listed for [isRawCountSensor]. */
-private val RAW_COUNT_SENSORS = setOf("Ltr578 Ambient Light Sensor" to "Liteon")
+private val RAW_COUNT_SENSORS = setOf(
+    "Ltr578 Ambient Light Sensor" to "Liteon",
+    "VCNL 4200 Proximity Sensor" to "Google",
+)
 
 /**
  * Whether this proximity sensor is known to report raw counts that rise as
@@ -311,6 +313,13 @@ private val RAW_COUNT_SENSORS = setOf("Ltr578 Ambient Light Sensor" to "Liteon")
  * another HAL, and a sensor reporting real distances would read backwards
  * as counts. The HAL gives the proximity sensor the light sensor's name,
  * which is what makes this pair specific.
+ *
+ * The Lenovo Smart Display 7 (#1675) has the same arrangement around a
+ * Vishay VCNL4200: its Android Things driver publishes the chip's raw
+ * reading unconverted and declares no range or resolution. The ThinkSmart
+ * View's LineageOS port names the same chip "VCNL4200_Proximity" by Vishay
+ * and reports distances, so only the Android Things name and vendor are
+ * listed.
  */
 internal fun isRawCountSensor(name: String, vendor: String): Boolean =
     (name to vendor) in RAW_COUNT_SENSORS

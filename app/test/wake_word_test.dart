@@ -63,6 +63,37 @@ class _FakeEngine extends WakeWordEngine {
   }
 }
 
+/// An engine with a stop classifier that, like the real ones, comes up
+/// disarmed after every start.
+class _StopEngine extends _FakeEngine {
+  bool armed = false;
+  int starts = 0;
+
+  @override
+  bool get supportsStopWord => true;
+
+  @override
+  Future<void> start({
+    required WakeWordConfig config,
+    required DetectionCallback onDetection,
+    StopDetectionCallback? onStopDetection,
+    EngineFailureCallback? onFailure,
+  }) async {
+    starts++;
+    armed = false;
+    _running = true;
+  }
+
+  @override
+  Future<void> stop() async {
+    armed = false;
+    _running = false;
+  }
+
+  @override
+  Future<void> setStopWordActive(bool active) async => armed = active;
+}
+
 /// An engine whose start takes a while, as a real one loading models does,
 /// counting how many starts overlap.
 class _SlowEngine extends _FakeEngine {
@@ -339,6 +370,114 @@ void main() {
     expect(engine.overlapped, 0);
     expect(engine.started.last, 'hey_jarvis');
     expect(engine.running, isTrue);
+  });
+
+  test('Lockdown Mode stops the engine unless Allow Voice Satellite keeps '
+      'it listening', () async {
+    await wakeWord.dispose();
+    await bus.dispose();
+    bus = EventBus();
+    commands = CommandRegistry(log);
+    settings = SettingsManager(bus, commands, log);
+    await settings.init();
+    final engine = _FakeEngine();
+    wakeWord = WakeWordManager(
+      bus,
+      commands,
+      log,
+      settings,
+      engines: {WakeWordEngineType.microWakeWord: engine},
+    );
+    await wakeWord.init();
+    await commands.execute('setWakeWordConfig', vsConfig);
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    await settle();
+    expect(engine.running, isTrue);
+    await settings.set(defs.lockdownEnabled, true);
+    await settle();
+    expect(engine.running, isFalse);
+    await settings.set(defs.lockdownAllowVoice, true);
+    await settle();
+    expect(engine.running, isTrue);
+    await settings.set(defs.lockdownEnabled, false);
+    await settle();
+    expect(engine.running, isTrue);
+  });
+
+  group('a new config keeps the native stop word holders', () {
+    // The native satellite pushes a config whenever its settings change (a
+    // custom model, the sensitivity), also while an answer, an announcement
+    // or a ringing timer holds the stop word. It disarmed until the next
+    // turn, so the stop word could not end what was playing.
+    late _StopEngine engine;
+
+    Map<String, Object?> config(String id) => {
+      ...vsConfig,
+      'models': [
+        {
+          'id': id,
+          'wakeWord': id,
+          'manifestUrl': 'http://ha.local:8123/$id.json',
+        },
+      ],
+    };
+
+    setUp(() async {
+      await wakeWord.dispose();
+      await bus.dispose();
+      bus = EventBus();
+      commands = CommandRegistry(log);
+      settings = SettingsManager(bus, commands, log);
+      await settings.init();
+      engine = _StopEngine();
+      wakeWord = WakeWordManager(
+        bus,
+        commands,
+        log,
+        settings,
+        engines: {WakeWordEngineType.microWakeWord: engine},
+      );
+      await wakeWord.init();
+      await commands.execute('setWakeWordConfig', config('okay_nabu'));
+    });
+
+    test('the same config pushed again leaves it armed', () async {
+      await wakeWord.setStopWordArmed(true, holder: 'timer');
+      expect(engine.armed, isTrue);
+      await commands.execute('setWakeWordConfig', config('okay_nabu'));
+      expect(engine.starts, 1, reason: 'an unchanged config keeps the engine');
+      expect(engine.armed, isTrue);
+    });
+
+    test('a config that restarts the engine arms the new one', () async {
+      await wakeWord.setStopWordArmed(true);
+      await commands.execute('setWakeWordConfig', config('hey_jarvis'));
+      expect(engine.starts, 2);
+      expect(engine.armed, isTrue);
+    });
+
+    test('it disarms once the last holder lets go', () async {
+      await wakeWord.setStopWordArmed(true);
+      await wakeWord.setStopWordArmed(true, holder: 'alarm');
+      await commands.execute('setWakeWordConfig', config('hey_jarvis'));
+      await wakeWord.setStopWordArmed(false);
+      expect(engine.armed, isTrue, reason: 'the alarm still holds it');
+      await wakeWord.setStopWordArmed(false, holder: 'alarm');
+      expect(engine.armed, isFalse);
+    });
+
+    test('a page arming does not outlive its config', () async {
+      // A reloaded page never disarms on the way out.
+      await commands.execute('setStopWordActive', const {'active': true});
+      expect(engine.armed, isTrue);
+      await commands.execute('setWakeWordConfig', config('okay_nabu'));
+      expect(engine.armed, isFalse);
+    });
   });
 
   group('the self-heal after a handoff', () {

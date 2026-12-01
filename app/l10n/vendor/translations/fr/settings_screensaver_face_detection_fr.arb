@@ -13,5 +13,15 @@
   "screensaverDetectionMotionPrecedence": "« Fermer sur mouvement » est activé et prend le dessus : la détection de visage reste inactive tant qu'il n'est pas désactivé.",
   "screensaverDetectionFaceTuning": "La fréquence d'images, le choix de la caméra et le délai de démarrage se règlent dans les paramètres de la Caméra.",
   "screensaverDetectionAndroidUnsupported": "Non disponible sur cette version d'Android.",
-  "screensaverDetectionX86Unsupported": "Non disponible sur les appareils x86."
+  "screensaverDetectionX86Unsupported": "Non disponible sur les appareils x86.",
+  "settingScreensaverFaceWhoTitle": "Détecter les visages",
+  "settingScreensaverFaceWhoDescription": "Avec Personnes choisies, seules les personnes choisies ci-dessous ferment ou repoussent l'économiseur d'écran.",
+  "screensaverFaceWhoOptionAnyone": "Tout le monde",
+  "screensaverFaceWhoOptionPeople": "Personnes choisies",
+  "settingScreensaverFacePeopleTitle": "Personnes",
+  "settingScreensaverFacePeopleDescription": "Choisissez qui peut fermer ou repousser l'économiseur d'écran en regardant le kiosque. Si personne n'est choisi, toute personne reconnue le peut.",
+  "screensaverFacePeopleNone": "Toute personne reconnue",
+  "screensaverGroundControlVisionMatch": "Ground Control Vision Match",
+  "settingScreensaverFaceLockTitle": "Seules les personnes choisies le ferment",
+  "settingScreensaverFaceLockDescription": "Le toucher, les boutons, le mouvement, les capteurs et les gestes de toute autre personne ne ferment plus l'économiseur d'écran. Kiosk Satellite et Home Assistant le peuvent toujours."
 }

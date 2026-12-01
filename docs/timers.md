@@ -12,6 +12,8 @@ A finished timer takes the top in its alert color with **Time's up** and a **Dis
 
 The X closes the view until the next timer starts, nears its end or finishes. The view closes by itself once the last timer is gone.
 
+**Timers view scale** under **Settings > Timers** sets the size of the timer names, the buttons and the list of other timers, from 75 to 200 percent. The time of the first timer fills the room that is left. On a small screen such as an Echo Show, the list shows fewer timers at once and the names and buttons grow only as far as the screen allows, so nothing overlaps and the time stays readable. With a long name, the kiosk name and **Time's up** move to a line under it.
+
 ### Timers and the screensaver
 
 The view sits under the screensaver, like the alarm list. A timer that starts dismisses the screensaver so the view shows, with **Show Timers view when a timer starts** on. A timer that only runs does not keep the screensaver away, so it comes back on its idle timer, unless **Pause screensaver while a timer runs** is on. The screensaver is dismissed and held back when a timer reaches the **Show Timers view when near completion** mark and when one finishes, so the view shows at full brightness. The screensaver can start again once the view is closed or that timer is gone.
@@ -44,9 +46,18 @@ The remote admin does the same from its **Timers** page. See [Remote admin](#rem
 
 A timer another kiosk shares can be changed and cancelled the same way. The change is made on the kiosk that owns it.
 
+A dashboard on the kiosk can list, change and start timers through the JS API too. See [All timers on a dashboard](js-api.md#all-timers-on-a-dashboard).
+
 ## When a timer finishes
 
 The timer sound repeats until the timer is dismissed with **Dismiss** or the stop word. **Timer sound** picks the sound, built in or from the sounds folder. **Timer sound volume** sets its level under the assistant volume. **Mute timer alerts** shows the alert without the sound.
+
+If nobody is around to dismiss a timer, two settings put a limit on the alert. Both are **Never** by default and can be set from 30 seconds to 30 minutes:
+
+- **Silence after** stops the sound after that long. The finished timer stays on screen until it is dismissed, so you can still see that it ended when you come back. Music paused or lowered for the alert comes back, and the stop word still dismisses the timer.
+- **Dismiss after** dismisses the finished timer after that long, as a tap on **Dismiss** does. The sound stops, the alert closes and Home Assistant gets the `dismissed` timer event.
+
+They work together. With **Silence after** at 1 minute and **Dismiss after** at 10 minutes, the timer rings for a minute and stays on screen for ten. Both count from the last timer that finished, so a second timer that finishes while the first one is quiet rings again.
 
 With **Speak when a timer ends** on, Home Assistant says a phrase between the sounds: "Your timer is up." or, for a named timer, "Your pasta timer is up." Both phrases can be changed. The **Text to Speech** group picks the engine, the language and the voice. With no engine picked, the first one Home Assistant has speaks it.
 
@@ -63,7 +74,7 @@ Home Assistant keeps a timer on the satellite it was started on. Shared timers s
 
 Each kiosk has its own list. The bedroom kiosk can share with the office, the kitchen and the living room while the kitchen kiosk shares only with the living room.
 
-On the kiosks picked, the timer shows in the Timers view or as a pill, with the name of the kiosk it comes from. The countdown and the alert stay in step with the kiosk that owns the timer. Pause, Cancel and Dismiss work from any of them and apply everywhere. Mute timer alerts, Speak when a timer ends and the pill settings are each kiosk's own.
+On the kiosks picked, the timer shows in the Timers view or as a pill, with the name of the kiosk it comes from. The countdown and the alert stay in step with the kiosk that owns the timer. Pause, Cancel and Dismiss work from any of them and apply everywhere. Mute timer alerts, Silence after, Speak when a timer ends and the pill settings are each kiosk's own. **Dismiss after** follows the kiosk that owns the timer: when it dismisses the timer, the alert closes on every kiosk.
 
 The timer stays in Home Assistant as before. Voice commands, the `vs_` actions, the timer sensors and the `esphome.kiosk_satellite_timer` event work only on the kiosk that owns it.
 
@@ -77,20 +88,33 @@ Requirements:
 
 The timer list is sent again every 30 seconds while timers run, which covers an update that got lost. Timers from a kiosk that sends nothing for 100 seconds are dropped.
 
+## Turning timers off
+
+If you handle timers your own way in Home Assistant, such as with custom intents, scripts or an LLM tool, turn off **Enable timers** under **Settings > Timers**. The kiosk then tells Home Assistant that it has no timers:
+
+- Home Assistant answers its own timer sentences on this kiosk with "Device does not support timers", and LLM agents get no timer tools for it. Your own intents and tools are the only ones left.
+- The Timers view, the pills and shared timers are gone. The kiosk does not share its timers and does not show the ones other kiosks share. The **Timers** row of the drawer menu is hidden and a swipe skips the Timers view of the Compass layout. A layout with Timers in the center shows the dashboard the kiosk starts on instead. The **Open the timers** gesture action and `ks://timers` do nothing.
+- The **VS Timers**, **VS Next timer** and **VS Mute timers** entities and the `vs_` timer actions are removed from the kiosk's ESPHome device.
+
+The rest of the Timers page hides while the switch is off and keeps its settings for when timers are back on. Turning the switch on or off restarts the kiosk's ESPHome server, so Home Assistant picks up the change within a few seconds. Timers running on the kiosk at that moment are cancelled and a ringing timer stops. [Alarms](alarms.md) are not affected.
+
 ## Timer settings
 
 **Settings > Timers** holds everything about timers:
 
 | Group | Setting | What it does |
 |---|---|---|
+| | Enable timers | On by default. Off, the kiosk has no timers and the other rows hide. See [Turning timers off](#turning-timers-off). |
 | | Show Timers view when a timer starts | On by default. Off, starting a timer leaves the screen as it is and the view waits for the near completion mark or the finish. Not shown with **Show timers as pills** on. |
 | | Show Timers view when near completion | From 30 seconds to 5 minutes, 1 minute by default. The Timers view opens again once a running timer has that long left, if it was closed or another view was opened after the timer started. The screensaver is dismissed and held. Each timer does it once. Not shown with **Show timers as pills** on. |
 | | Pause screensaver while a timer runs | Off by default. Keeps the screensaver from starting while the Timers view is open with a running timer on it. A paused timer does not count. The screensaver starts as usual once the view is closed or another view is in front. Not shown with **Show timers as pills** on. |
+| | Timers view scale | From 75 to 200 percent, 100 by default. The size of the timer names, the buttons and the list of other timers in the Timers view. See [The Timers view](#the-timers-view). |
 | | Show in the kiosk menu | Opens **Drawer menu items**, where the **Timers** row is turned on or off. |
 | Timers | Manage timers | Opens the Timers view. In the remote admin, the list of timers itself. |
 | Shared timers | Share timers, Share with, Show shared timers | Run this kiosk's timers on other kiosks too. See [Shared timers](#shared-timers). |
 | When a timer ends | Timer sound, Timer sound volume | The sound that repeats until the timer is dismissed, built in or from the sounds folder. Its volume is set under the assistant volume. |
 | | Mute timer alerts, Speak when a timer ends | **Mute timer alerts** shows the alert without the sound. **Speak when a timer ends** says a phrase between the alert sounds. |
+| | Silence after, Dismiss after | **Never** by default, or from 30 seconds to 30 minutes. **Silence after** stops the sound and keeps the finished timer on screen. **Dismiss after** dismisses it as a tap on **Dismiss** does. See [When a timer finishes](#when-a-timer-finishes). |
 | Text to Speech | Text to speech engine, Language, Voice | Shown with **Speak when a timer ends** on. The Home Assistant text to speech entity that speaks the phrase, with its language and voice. With no engine picked, the first one Home Assistant has speaks it. |
 | Pills | Show timers as pills | Off by default. Timers float over the screen instead of opening the full screen view and can be dragged anywhere. The rows below show only with it on. |
 | | Show the timer name, Timer pill scale | The name beside the time and the size of the pills. |
@@ -110,6 +134,8 @@ The kiosk's timers reach Home Assistant three ways:
 - **Entities.** **VS Timers** counts the timers that are running or paused. **VS Next timer** is a timestamp of when the soonest running timer ends. **VS Mute timers** is the **Mute timer alerts** switch. See [Home Assistant entities and actions](voice-satellite.md#home-assistant-entities-and-actions).
 - **Actions.** `vs_start_timer`, `vs_list_timers`, pause, resume, cancel and add or remove time, for automations and dashboard buttons. They are listed in the same section.
 - **Events.** Every timer fires an `esphome.kiosk_satellite_timer` event when it starts, changes, is cancelled, finishes or its alert is dismissed. See [Timer events](voice-satellite.md#timer-events).
+
+Home Assistant sends no timer changes while the kiosk is not connected to it. When the kiosk connects again, it checks its timers against the ones Home Assistant holds. A timer that finished in the meantime rings. A timer that was cancelled is removed. A paused or changed timer shows its new time. After an app restart, the timers Home Assistant still holds come back on screen. Home Assistant forgets its timers when it restarts, so the kiosk removes them as well, apart from any that would have finished by then, which ring.
 
 ## Fleets
 

@@ -9,7 +9,9 @@ import 'ui_strings_de.dart';
 import 'ui_strings_en.dart';
 import 'ui_strings_es.dart';
 import 'ui_strings_fr.dart';
+import 'ui_strings_it.dart';
 import 'ui_strings_nl.dart';
+import 'ui_strings_pl.dart';
 import 'ui_strings_ru.dart';
 import 'ui_strings_uk.dart';
 import 'ui_strings_zh.dart';
@@ -103,7 +105,9 @@ abstract class UiStrings {
     Locale('en'),
     Locale('es'),
     Locale('fr'),
+    Locale('it'),
     Locale('nl'),
+    Locale('pl'),
     Locale('ru'),
     Locale('uk'),
     Locale('zh'),
@@ -445,6 +449,12 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Alarm at {time}'**
   String alarmsAt(String time);
+
+  /// Button under the screensaver clock shortly before an alarm. Skips that one ring. {time} is a clock time.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip {time} alarm'**
+  String alarmsSkipAlarm(String time);
 
   /// Screensaver corner widget that shows the next alarm.
   ///
@@ -1315,6 +1325,12 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Editing'**
   String get calendarEditingSection;
+
+  /// Heading of the next event today of the person Face Recognition names at the kiosk, in the Schedule view. {name} is the person's name.
+  ///
+  /// In en, this message translates to:
+  /// **'Up next for {name}'**
+  String calendarUpNextFor(String name);
 
   /// Page title.
   ///
@@ -2365,6 +2381,126 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'text'**
   String get esphomeTypeText;
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'Enrolling {name}'**
+  String faceEnrollTitle(String name);
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'Step {step} of {total}'**
+  String faceEnrollStepOf(String step, String total);
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'Look at the screen'**
+  String get faceEnrollStepLook;
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn your head a little to one side'**
+  String get faceEnrollStepSideA;
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'Now a little to the other side'**
+  String get faceEnrollStepSideB;
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'Take a step back'**
+  String get faceEnrollStepFar;
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'No face in view'**
+  String get faceEnrollHintNoFace;
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'Only one person should be in view'**
+  String get faceEnrollHintSeveral;
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'Come a little closer'**
+  String get faceEnrollHintCloser;
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'Step back a little more'**
+  String get faceEnrollHintFarther;
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn a little more'**
+  String get faceEnrollHintTurnMore;
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn back a little'**
+  String get faceEnrollHintTurnLess;
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'Now to the other side'**
+  String get faceEnrollHintOtherSide;
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'Too dark to see your face'**
+  String get faceEnrollHintDark;
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'That\'s a different face'**
+  String get faceEnrollHintOtherFace;
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'Face enrolled for {name}'**
+  String faceEnrollSaved(String name);
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk. Shown when the capture stopped after the first step.
+  ///
+  /// In en, this message translates to:
+  /// **'Part of the face was enrolled. Enroll again to finish.'**
+  String get faceEnrollSavedPartly;
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'The face wasn\'t seen long enough. Nothing was saved.'**
+  String get faceEnrollTooShort;
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'Face Recognition needs Ground Control with Vision Match and Face Recognition on.'**
+  String get faceEnrollUnavailable;
+
+  /// Shown full screen on the kiosk while a person stands in front of its camera to enroll their face for Face Recognition. Keep Ground Control unchanged. Speak to the person in front of the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'The connection to Ground Control was lost. Nothing was saved.'**
+  String get faceEnrollLost;
 
   /// Translate the visible message. Keep placeholders and any technical names unchanged.
   ///
@@ -3546,6 +3682,12 @@ abstract class UiStrings {
   /// Visible label, help or status in this section.
   ///
   /// In en, this message translates to:
+  /// **'Vercel AI Gateway API key'**
+  String get fleetVercelApiKey;
+
+  /// Visible label, help or status in this section.
+  ///
+  /// In en, this message translates to:
   /// **'MCP server token'**
   String get fleetMcpServerToken;
 
@@ -3710,6 +3852,12 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Toggle hold mode'**
   String get gestureHoldMode;
+
+  /// Tap action that switches the tapped At a Glance entity on or off, or locks or unlocks it, from its current state. A verb, like a light switch's Toggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle'**
+  String get gestureToggleEntity;
 
   /// Label or guidance in this section.
   ///
@@ -6946,6 +7094,48 @@ abstract class UiStrings {
   /// **'Required'**
   String get pluginRequired;
 
+  /// Heading on a plugin's page above the files the plugin keeps on the kiosk, such as sounds it downloaded. Shown in capitals.
+  ///
+  /// In en, this message translates to:
+  /// **'Storage'**
+  String get pluginStorage;
+
+  /// Row title on a plugin's page for the files the plugin downloaded or saved on the kiosk. Also the title of the toast when clearing them fails. The size of the files shows under it.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugin files'**
+  String get pluginStorageFiles;
+
+  /// Title of the dialog that asks before deleting the files a plugin downloaded or saved on the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear plugin files?'**
+  String get pluginStorageClearTitle;
+
+  /// Message of the dialog that asks before deleting the files a plugin downloaded or saved on the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'This deletes the plugin\'s files. A running plugin restarts without them.'**
+  String get pluginStorageClearMessage;
+
+  /// Shown under Plugin files when the kiosk could not measure the plugin's files.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read storage.'**
+  String get pluginStorageReadError;
+
+  /// Toast message when deleting the plugin's files failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not clear the files.'**
+  String get pluginStorageClearError;
+
+  /// Note under Plugin files on a plugin's page.
+  ///
+  /// In en, this message translates to:
+  /// **'Files the plugin downloaded or saved on this kiosk. Uninstalling the plugin deletes them.'**
+  String get pluginStorageNote;
+
   /// Visible label, help or status in this section.
   ///
   /// In en, this message translates to:
@@ -9028,6 +9218,18 @@ abstract class UiStrings {
   /// **'How long the screen takes to brighten before a sunrise alarm.'**
   String get settingAlarmsSunriseMinutesDescription;
 
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip button'**
+  String get settingAlarmsSkipMinutesTitle;
+
+  /// Setting description.
+  ///
+  /// In en, this message translates to:
+  /// **'How long before an alarm the Clock and Weather Mood screensavers show a button to skip it.'**
+  String get settingAlarmsSkipMinutesDescription;
+
   /// Setting option: a length in minutes.
   ///
   /// In en, this message translates to:
@@ -9063,6 +9265,18 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'30 minutes'**
   String get alarmsOption30Minutes;
+
+  /// Setting option: a length in minutes.
+  ///
+  /// In en, this message translates to:
+  /// **'60 minutes'**
+  String get alarmsOption60Minutes;
+
+  /// Setting option: the Skip button never shows.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get alarmsOptionOff;
 
   /// Settings category name.
   ///
@@ -9388,6 +9602,18 @@ abstract class UiStrings {
   /// **'the calendars hidden with their chips'**
   String get fleetTheCalendarsHiddenWithTheirChips;
 
+  /// Setting label: the calendar puts the person Face Recognition names at the kiosk first.
+  ///
+  /// In en, this message translates to:
+  /// **'Focus on who is at the kiosk'**
+  String get settingCalendarFaceFocusTitle;
+
+  /// Setting description. The chip is the person's round button at the top of the calendar. Day is the name of the calendar's Day view.
+  ///
+  /// In en, this message translates to:
+  /// **'Rings the chip of the person at the kiosk, puts their lane first in Day and picks their calendar for new events.'**
+  String get settingCalendarFaceFocusDescription;
+
   /// Setting label.
   ///
   /// In en, this message translates to:
@@ -9411,6 +9637,42 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Which camera to use.'**
   String get settingCameraDeviceDescription;
+
+  /// Setting label: turns the picture from the device camera.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera rotation'**
+  String get settingCameraRotationTitle;
+
+  /// Help below this setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn the camera image if it shows sideways or upside down.'**
+  String get settingCameraRotationDescription;
+
+  /// Camera rotation choice: use the orientation the camera reports.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic'**
+  String get cameraRotationAutomatic;
+
+  /// Camera rotation choice: turn the camera image a quarter turn clockwise.
+  ///
+  /// In en, this message translates to:
+  /// **'90° clockwise'**
+  String get cameraRotationClockwise;
+
+  /// Camera rotation choice: turn the camera image upside down.
+  ///
+  /// In en, this message translates to:
+  /// **'180°'**
+  String get cameraRotationUpsideDown;
+
+  /// Camera rotation choice: turn the camera image a quarter turn counterclockwise.
+  ///
+  /// In en, this message translates to:
+  /// **'90° counterclockwise'**
+  String get cameraRotationCounterclockwise;
 
   /// Setting label.
   ///
@@ -9483,6 +9745,24 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'The only camera this device has.'**
   String get cameraOnlyCamera;
+
+  /// Section heading.
+  ///
+  /// In en, this message translates to:
+  /// **'Flashlight'**
+  String get cameraFlashlightHeading;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on flashlight'**
+  String get settingCameraFlashlightTitle;
+
+  /// Help below this setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the camera flash as a steady light.'**
+  String get settingCameraFlashlightDescription;
 
   /// Setting label.
   ///
@@ -10345,6 +10625,18 @@ abstract class UiStrings {
   /// Label or guidance in this section.
   ///
   /// In en, this message translates to:
+  /// **'snapshotSource must be auto, entity or off'**
+  String get cameraStreamsSnapshotSourceRequired;
+
+  /// Label or guidance in this section.
+  ///
+  /// In en, this message translates to:
+  /// **'a camera.* snapshotEntityId is required'**
+  String get cameraStreamsSnapshotEntityRequired;
+
+  /// Label or guidance in this section.
+  ///
+  /// In en, this message translates to:
   /// **'valid WHEP URL required'**
   String get cameraStreamsWhepRequired;
 
@@ -10503,6 +10795,18 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Stream Home Assistant cameras over HLS first. For devices that cannot play WebRTC; adds a few seconds of delay.'**
   String get settingCameraPreferHlsDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Show a snapshot while connecting'**
+  String get settingCameraSnapshotWhileConnectingTitle;
+
+  /// Help below this setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Show a still picture until the live stream starts.'**
+  String get settingCameraSnapshotWhileConnectingDescription;
 
   /// Setting label.
   ///
@@ -10783,6 +11087,36 @@ abstract class UiStrings {
   /// Label or guidance in this section.
   ///
   /// In en, this message translates to:
+  /// **'Snapshot while connecting'**
+  String get cameraStreamsSnapshot;
+
+  /// Label or guidance in this section.
+  ///
+  /// In en, this message translates to:
+  /// **'From this camera'**
+  String get cameraStreamsSnapshotOwn;
+
+  /// Label or guidance in this section.
+  ///
+  /// In en, this message translates to:
+  /// **'From Go2RTC'**
+  String get cameraStreamsSnapshotGo2Rtc;
+
+  /// Label or guidance in this section.
+  ///
+  /// In en, this message translates to:
+  /// **'From a Home Assistant camera'**
+  String get cameraStreamsSnapshotHaCamera;
+
+  /// Label or guidance in this section.
+  ///
+  /// In en, this message translates to:
+  /// **'Snapshot camera'**
+  String get cameraStreamsSnapshotCamera;
+
+  /// Label or guidance in this section.
+  ///
+  /// In en, this message translates to:
   /// **'WHEP URL'**
   String get cameraStreamsWhep;
 
@@ -10803,6 +11137,30 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Could not load cameras.'**
   String get cameraStreamsLoadFailed;
+
+  /// Label or guidance in this section.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete unused cameras'**
+  String get cameraStreamsDeleteUnused;
+
+  /// Label or guidance in this section.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete unused cameras?'**
+  String get cameraStreamsDeleteUnusedConfirm;
+
+  /// Label or guidance in this section.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} camera is not in any view.'**
+  String cameraStreamsOneUnusedCamera(String count);
+
+  /// Label or guidance in this section.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} cameras are not in any view.'**
+  String cameraStreamsManyUnusedCameras(String count);
 
   /// Label or guidance in this section.
   ///
@@ -14735,6 +15093,432 @@ abstract class UiStrings {
   /// **'{seconds} s'**
   String gestureHoldSeconds(String seconds);
 
+  /// Group heading for the settings that use Vision Match on Ground Control. Ground Control and Vision Match are names: keep them unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Ground Control Vision Match'**
+  String get gestureGroundControlVisionMatch;
+
+  /// Setting label: whose raised fingers run Show fingers gestures.
+  ///
+  /// In en, this message translates to:
+  /// **'Finger gestures for'**
+  String get settingGesturesFaceWhoTitle;
+
+  /// Setting help. Use the same name for the Show fingers gesture as elsewhere in the Gestures page.
+  ///
+  /// In en, this message translates to:
+  /// **'With Chosen people, Show fingers gestures run only while one of the people picked below is recognized at the kiosk.'**
+  String get settingGesturesFaceWhoDescription;
+
+  /// Option of Finger gestures for: anyone can run them.
+  ///
+  /// In en, this message translates to:
+  /// **'Anyone'**
+  String get gesturesFaceWhoOptionAnyone;
+
+  /// Option of Finger gestures for: only the people picked under People.
+  ///
+  /// In en, this message translates to:
+  /// **'Chosen people'**
+  String get gesturesFaceWhoOptionPeople;
+
+  /// Setting label: the people who can run finger gestures.
+  ///
+  /// In en, this message translates to:
+  /// **'People'**
+  String get settingGesturesFacePeopleTitle;
+
+  /// Setting help.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose who can run finger gestures. If nobody is chosen, anyone recognized can.'**
+  String get settingGesturesFacePeopleDescription;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable Ground Control'**
+  String get settingGroundControlEnabledTitle;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to Kiosk Satellite Ground Control, which runs Voice Match and Vision Match on a capable machine.'**
+  String get settingGroundControlEnabledDescriptionVisionMatch;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Address'**
+  String get settingGroundControlAddressTitle;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave empty to find Ground Control on the network. Enter one for Ground Control on another network.'**
+  String get settingGroundControlAddressDescription;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Looking for Ground Control on the network.'**
+  String get groundControlLooking;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for approval'**
+  String get groundControlWaitingApproval;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve this kiosk on the Kiosks page of the Ground Control app.'**
+  String get groundControlApproveHint;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Declined'**
+  String get groundControlDeclined;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'This kiosk was declined in the Ground Control app. Approve it on the Kiosks page.'**
+  String get groundControlDeclinedHint;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Not accepted'**
+  String get groundControlNotAccepted;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'This build of Kiosk Satellite can\'t connect to Ground Control.'**
+  String get groundControlUnsignedBuild;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Ground Control app'**
+  String get groundControlApp;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. The label of a value: the CPU architecture of the machine Ground Control runs on, such as amd64 or aarch64.
+  ///
+  /// In en, this message translates to:
+  /// **'Architecture'**
+  String get groundControlArchitecture;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. The label of a value: what Ground Control runs its models on, CPU or CUDA.
+  ///
+  /// In en, this message translates to:
+  /// **'Runs on'**
+  String get groundControlRunsOn;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Features'**
+  String get groundControlFeatures;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Voice Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice Match'**
+  String get settingGroundControlVoiceMatchTitle;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Vision Match'**
+  String get settingVisionMatchEnabledTitle;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable Vision Match'**
+  String get settingVisionMatchEnableTitle;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable Face Detection'**
+  String get settingVisionMatchFaceDetectionTitle;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable Hand Gestures'**
+  String get settingVisionMatchHandGesturesTitle;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Face recognition, detection, hand gestures and presence detection'**
+  String get visionMatchFeaturesHint;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Face Detection, Hand Gestures and Face Recognition. Needs Ground Control.'**
+  String get settingVisionMatchEnabledDescriptionGroundControl;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Run face detection on Ground Control. Disable to run on-device.'**
+  String get settingVisionMatchFaceDetectionDescriptionGroundControl;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Run palm and fingers gestures detection on Ground Control. Disable to run on-device.'**
+  String get settingVisionMatchHandGesturesDescriptionGroundControl;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable Face Recognition'**
+  String get settingVisionMatchFaceRecognitionTitle;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is. Face is the name of a sensor in Home Assistant.
+  ///
+  /// In en, this message translates to:
+  /// **'Recognize who is looking at the kiosk and show it in the Face sensor. Needs Face Detection on Ground Control.'**
+  String get settingVisionMatchFaceRecognitionDescriptionGroundControl;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Face Recognition'**
+  String get groundControlFaceRecognition;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Enroll a face'**
+  String get faceEnrollRowTitle;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a person, then follow the steps on the screen. It takes about half a minute.'**
+  String get faceEnrollRowDescription;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Whose face?'**
+  String get faceEnrollPickTitle;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'New person'**
+  String get faceEnrollNewPerson;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Face enrolled'**
+  String get faceEnrollEnrolled;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get faceEnrollNameLabel;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged. Vision Match is the feature's name, so it stays as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get faceEnrollStart;
+
+  /// Setting label. Keep Ground Control, Face Recognition, Vision Match, Voice Match, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm voices with faces'**
+  String get settingVisionMatchFaceConfirmsVoiceTitle;
+
+  /// Setting help. Keep Ground Control, Face Recognition, Vision Match, Voice Match, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept a close voice match when the same person\'s face is recognized at the kiosk. Only the person with the closest voiceprint can be matched this way.'**
+  String get settingVisionMatchFaceConfirmsVoiceDescription;
+
+  /// Section heading: settings on other pages that work with Face Recognition, each a link to it. Keep Ground Control, Face Recognition, Vision Match, Voice Match, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Used in other settings'**
+  String get groundControlUsedElsewhere;
+
+  /// Where the Faces that count setting is, as a path of page names. Use the translated names of these pages.
+  ///
+  /// In en, this message translates to:
+  /// **'Screensaver > Face Detection > Ground Control Vision Match'**
+  String get settingVisionMatchLinkFaceWhoDescription;
+
+  /// The value of a switch on another page.
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get groundControlValueOn;
+
+  /// The value of a switch on another page.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get groundControlValueOff;
+
+  /// Faces that count set to Chosen people, with the people chosen.
+  ///
+  /// In en, this message translates to:
+  /// **'{option}: {names}'**
+  String groundControlValuePeople(String option, String names);
+
+  /// Read by screen readers for the GC tag after the title of a setting that works with Ground Control. Keep Ground Control, Face Recognition, Vision Match, Voice Match, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'A Ground Control setting. Learn more'**
+  String get groundControlTagHint;
+
+  /// Title of the dialog a tap on the GC tag opens. Keep Ground Control, Face Recognition, Vision Match, Voice Match, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'A Ground Control setting'**
+  String get groundControlTagTitle;
+
+  /// Dialog text for a setting that needs Face Recognition. Keep Ground Control, Face Recognition, Vision Match, Voice Match, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'This setting needs Kiosk Satellite Ground Control. Ground Control is a separate app that runs on a computer in your home. The setting uses Face Recognition and only shows while Face Recognition is on in Settings > Ground Control > Vision Match.'**
+  String get groundControlTagVision;
+
+  /// Dialog text for a setting that needs Voice Match. Keep Ground Control, Face Recognition, Vision Match, Voice Match, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'This setting needs Kiosk Satellite Ground Control. Ground Control is a separate app that runs on a computer in your home. The setting uses Voice Match and only shows while Voice Match is on in Settings > Ground Control > Voice Match.'**
+  String get groundControlTagVoice;
+
+  /// Where the setting is, as a path of page names. Use the translated name of the Kiosk Mode page. Ground Control and Vision Match are names: keep them unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Kiosk Mode > Ground Control Vision Match'**
+  String get settingVisionMatchLinkKioskPinDescription;
+
+  /// Where the setting is, as a path of page names. Use the translated name of the Lockdown Mode page. Ground Control and Vision Match are names: keep them unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Lockdown Mode > Ground Control Vision Match'**
+  String get settingVisionMatchLinkLockdownDescription;
+
+  /// Section heading: the cards on the kiosk screen that show who Face Recognition named and what it let through. Keep Ground Control, Face Recognition, Vision Match, Voice Match, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Recognition cards'**
+  String get groundControlRecognitionCards;
+
+  /// Setting label. Keep Ground Control, Face Recognition, Vision Match, Voice Match, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Show arrivals'**
+  String get settingVisionMatchShowArrivalsTitle;
+
+  /// Setting help. Keep Ground Control, Face Recognition, Vision Match, Voice Match, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Show a card with the person\'s picture and name when someone is recognized at the kiosk. It shows again for the same person after they have been away for a minute.'**
+  String get settingVisionMatchShowArrivalsDescription;
+
+  /// Setting label. Keep Ground Control, Face Recognition, Vision Match, Voice Match, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Show face actions'**
+  String get settingVisionMatchShowActionsTitle;
+
+  /// Setting help. Keep Ground Control, Face Recognition, Vision Match, Voice Match, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Show a small card each time something on the kiosk changes because a face was recognized.'**
+  String get settingVisionMatchShowActionsGeneralDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Card position'**
+  String get settingVisionMatchCardPositionTitle;
+
+  /// Setting help.
+  ///
+  /// In en, this message translates to:
+  /// **'The corner of the screen where both cards show. While the camera preview shows, they show next to it.'**
+  String get settingVisionMatchCardPositionDescription;
+
+  /// Next to the person's picture on the small card on the kiosk screen: the kiosk PIN was not asked because a chosen person was recognized. Keep it to two or three words.
+  ///
+  /// In en, this message translates to:
+  /// **'PIN skipped'**
+  String get recognitionCardPinSkipped;
+
+  /// Next to the person's picture on the small card on the kiosk screen: Lockdown Mode was turned off because a chosen person was recognized. Keep it to two or three words.
+  ///
+  /// In en, this message translates to:
+  /// **'Lockdown Mode off'**
+  String get recognitionCardLockdownOff;
+
+  /// Next to the person's picture on the small card on the kiosk screen: a voice close to the person's voiceprint was accepted because their face was recognized. Keep it to two or three words.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice confirmed'**
+  String get recognitionCardVoiceConfirmed;
+
+  /// Next to the person's picture on the small card on the kiosk screen: the calendar put the person's calendar forward because their face was recognized (Settings > Calendar > Focus on who is at the kiosk). Keep it to two or three words.
+  ///
+  /// In en, this message translates to:
+  /// **'Calendar focused'**
+  String get recognitionCardCalendarFocused;
+
+  /// Next to the person's picture on the small card on the kiosk screen: a tap on an At a Glance entity ran its action because this person's face was recognized (Settings > Screensaver > At a Glance > Detect faces). Keep it to two or three words.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap action allowed'**
+  String get recognitionCardGlanceActionAllowed;
+
+  /// Setting label: binary sensors in Home Assistant for someone in front of the kiosk and someone looking at it. Keep Ground Control, Vision Match, Face Recognition, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Presence sensors'**
+  String get settingVisionMatchPresenceSensorsTitle;
+
+  /// Setting help. Presence and Looking at the kiosk are the names of the sensors in Home Assistant: keep them in English. Keep Ground Control, Vision Match, Face Recognition, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Add the Presence and Looking at the kiosk sensors to Home Assistant. The camera stays on and faces are checked whenever something moves, even with the screen off.'**
+  String get settingVisionMatchPresenceSensorsDescription;
+
+  /// Where the setting is, as a path of page names. Use the translated name of the Gestures page. Ground Control and Vision Match are names: keep them unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Gestures > Ground Control Vision Match'**
+  String get settingVisionMatchLinkGestureWhoDescription;
+
+  /// Where the setting is, as a path of page names. Use the translated names of the Screensaver and At a Glance pages. Ground Control and Vision Match are names: keep them unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Screensaver > At a Glance > Ground Control Vision Match'**
+  String get settingVisionMatchLinkGlanceWhoDescription;
+
+  /// Where the setting is, as a path of page names. Use the translated name of the Calendar page. Ground Control and Vision Match are names: keep them unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Calendar > Ground Control Vision Match'**
+  String get settingVisionMatchLinkCalendarFocusDescription;
+
   /// Name of the settings page and of the dashboard picker entry that lists a person's own HTML pages hosted in Home Assistant.
   ///
   /// In en, this message translates to:
@@ -16139,6 +16923,30 @@ abstract class UiStrings {
   /// **'Ignore'**
   String get intercomOptionHangupRingingIgnore;
 
+  /// Setting label and section heading. Buttons this kiosk adds to the screen of the kiosk it calls, such as Open gate.
+  ///
+  /// In en, this message translates to:
+  /// **'Call buttons'**
+  String get settingIntercomCallButtonsTitle;
+
+  /// Help below the list of call buttons.
+  ///
+  /// In en, this message translates to:
+  /// **'Buttons on the screen of the kiosk you call. A tap runs the action on this kiosk.'**
+  String get settingIntercomCallButtonsDescription;
+
+  /// Row that adds a call button to the list.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a button'**
+  String get intercomCallButtonsAdd;
+
+  /// Field label in the call button editor: the icon the button shows.
+  ///
+  /// In en, this message translates to:
+  /// **'Icon'**
+  String get intercomCallButtonIcon;
+
   /// Section heading.
   ///
   /// In en, this message translates to:
@@ -16511,6 +17319,18 @@ abstract class UiStrings {
   /// **'Ignore the gestures from the Gestures page while kiosk mode is on.'**
   String get settingKioskDisableGesturesDescription;
 
+  /// Setting label: the tap actions of the At a Glance entities on the screensaver are ignored while kiosk mode is on. Use the translated name of At a Glance.
+  ///
+  /// In en, this message translates to:
+  /// **'Disable At a Glance tap actions'**
+  String get settingKioskDisableGlanceActionsTitle;
+
+  /// Help below this setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Ignore the tap actions of At a Glance entities while kiosk mode is on.'**
+  String get settingKioskDisableGlanceActionsDescription;
+
   /// Exit gesture option. Keep the number of taps unchanged.
   ///
   /// In en, this message translates to:
@@ -16540,6 +17360,48 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Disabled (remote admin only)'**
   String get kioskGestureNone;
+
+  /// Group heading for the settings that use Face Recognition on Ground Control. Ground Control and Vision Match are names: keep them unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Ground Control Vision Match'**
+  String get kioskGroundControlVisionMatch;
+
+  /// Setting label: who can open the menu without the kiosk PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip the PIN for'**
+  String get settingKioskFaceSkipPinTitle;
+
+  /// Setting help.
+  ///
+  /// In en, this message translates to:
+  /// **'With Chosen people, the menu opens after the exit gesture without the PIN while one of the people picked below is recognized at the kiosk.'**
+  String get settingKioskFaceSkipPinDescription;
+
+  /// Option of Skip the PIN for: the PIN is always asked.
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody'**
+  String get kioskFaceSkipPinNobody;
+
+  /// Option of Skip the PIN for: the people picked under People.
+  ///
+  /// In en, this message translates to:
+  /// **'Chosen people'**
+  String get kioskFaceSkipPinPeople;
+
+  /// Setting label: the people who can skip the PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'People'**
+  String get settingKioskFacePeopleTitle;
+
+  /// Setting help.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose who can skip the PIN. If nobody is chosen, anyone recognized can.'**
+  String get settingKioskFacePeopleDescription;
 
   /// Label or guidance in this section.
   ///
@@ -16672,6 +17534,174 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Breathing'**
   String get settingLedIdleStyleOptionBreathe;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Pulse'**
+  String get settingLedIdleStyleOptionPulse;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Heartbeat'**
+  String get settingLedIdleStyleOptionHeartbeat;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Wave'**
+  String get settingLedIdleStyleOptionWave;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Shimmer'**
+  String get settingLedIdleStyleOptionShimmer;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Sparkle'**
+  String get settingLedIdleStyleOptionSparkle;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Flicker'**
+  String get settingLedIdleStyleOptionFlicker;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Comet'**
+  String get settingLedIdleStyleOptionComet;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Marquee'**
+  String get settingLedIdleStyleOptionMarquee;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Sweep'**
+  String get settingLedIdleStyleOptionSweep;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Fan'**
+  String get settingLedIdleStyleOptionFan;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Fill'**
+  String get settingLedIdleStyleOptionFill;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Twin orbit'**
+  String get settingLedIdleStyleOptionTwinOrbit;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Pendulum'**
+  String get settingLedIdleStyleOptionPendulum;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Rainbow'**
+  String get settingLedIdleStyleOptionRainbow;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Color cycle'**
+  String get settingLedIdleStyleOptionColorCycle;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Rainbow comet'**
+  String get settingLedIdleStyleOptionRainbowComet;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Rainbow sparkle'**
+  String get settingLedIdleStyleOptionRainbowSparkle;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Candlelight'**
+  String get settingLedIdleStyleOptionCandlelight;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Campfire'**
+  String get settingLedIdleStyleOptionCampfire;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Lava'**
+  String get settingLedIdleStyleOptionLava;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Northern lights'**
+  String get settingLedIdleStyleOptionNorthernLights;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Sunset'**
+  String get settingLedIdleStyleOptionSunset;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Ocean'**
+  String get settingLedIdleStyleOptionOcean;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Frost'**
+  String get settingLedIdleStyleOptionFrost;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Forest'**
+  String get settingLedIdleStyleOptionForest;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Candy cane'**
+  String get settingLedIdleStyleOptionCandyCane;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Holiday'**
+  String get settingLedIdleStyleOptionHoliday;
+
+  /// Option of the Effect setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Neon'**
+  String get settingLedIdleStyleOptionNeon;
 
   /// Setting label.
   ///
@@ -17009,6 +18039,30 @@ abstract class UiStrings {
   /// **'Lets the screensaver run while locked. Dismiss on motion stays deactivated until the lock lifts.'**
   String get settingLockdownAllowScreensaverDescription;
 
+  /// Setting label: the At a Glance entities on the screensaver still run their tap actions while the screen is locked. Use the translated name of At a Glance.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow At a Glance tap actions'**
+  String get settingLockdownAllowGlanceTitle;
+
+  /// Help below this setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Lets the At a Glance entities run their tap actions on the screensaver while locked. The rest of the screen stays locked.'**
+  String get settingLockdownAllowGlanceDescription;
+
+  /// Setting label: the wake word keeps working while the screen is locked. Voice Satellite is a name: keep it unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow Voice Satellite'**
+  String get settingLockdownAllowVoiceTitle;
+
+  /// Help below this setting. Use the same term for the wake word as elsewhere in the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Keeps listening for the wake word while locked. Touches stay blocked.'**
+  String get settingLockdownAllowVoiceDescription;
+
   /// Setting label.
   ///
   /// In en, this message translates to:
@@ -17038,6 +18092,36 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Remote-only touch shield. Set it up from the Remote Admin UI; its grants live under Required system permissions.'**
   String get lockdownSearch;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Disable Lockdown Mode for'**
+  String get settingLockdownFaceDisableTitle;
+
+  /// Setting help.
+  ///
+  /// In en, this message translates to:
+  /// **'With Chosen people, Lockdown Mode is turned off when one of the people picked below is recognized at the kiosk. Leave this on Nobody if you lock the screen to clean it.'**
+  String get settingLockdownFaceDisableDescription;
+
+  /// Setting help.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose who Lockdown Mode is turned off for. If nobody is chosen, it is turned off for anyone recognized.'**
+  String get settingLockdownFacePeopleDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn Lockdown Mode back on'**
+  String get settingLockdownFaceRelockTitle;
+
+  /// Setting help.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn Lockdown Mode back on 10 seconds after none of the chosen people are in view.'**
+  String get settingLockdownFaceRelockDescription;
 
   /// Granted overlay permission status.
   ///
@@ -17860,6 +18944,30 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Always'**
   String get mediaFillAlways;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide album art'**
+  String get settingSendspinFullscreenSplitHideArtTitle;
+
+  /// Help below this setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Show only the track details and controls while Now Playing is shown alongside a screensaver.'**
+  String get settingSendspinFullscreenSplitHideArtDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide lyrics'**
+  String get settingSendspinFullscreenSplitHideLyricsTitle;
+
+  /// Help below this setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove the lyrics button and lyrics while Now Playing is shown alongside a screensaver.'**
+  String get settingSendspinFullscreenSplitHideLyricsDescription;
 
   /// Label or guidance in this section.
   ///
@@ -18977,6 +20085,18 @@ abstract class UiStrings {
   /// **'Hold Mode'**
   String get compassHoldMode;
 
+  /// Kiosk Satellite Ground Control, the companion app that runs Voice Match on a capable machine. A product name: keep Ground Control unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Ground Control'**
+  String get settingsMenuGroundControl;
+
+  /// Summary under the Ground Control entry: the features Ground Control runs. Voice Match and Vision Match are product names: keep both unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice Match and Vision Match'**
+  String get settingsMenuGroundControlFeatures;
+
   /// Setting label.
   ///
   /// In en, this message translates to:
@@ -19318,6 +20438,42 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Enter a volume from {low}% to {high}%'**
   String screenAudioVolumeCurveLevelRange(String low, String high);
+
+  /// Heading above the rows that play a test announcement at the volume the room noise picks.
+  ///
+  /// In en, this message translates to:
+  /// **'Test volume'**
+  String get screenAudioVolumeTest;
+
+  /// Label of the row whose button plays a test announcement at the Assistant volume.
+  ///
+  /// In en, this message translates to:
+  /// **'Test Assistant volume'**
+  String get screenAudioVolumeTestAssistant;
+
+  /// Help below the Test Assistant volume row.
+  ///
+  /// In en, this message translates to:
+  /// **'Plays a Voice Satellite announcement at the Assistant volume. Needs Voice Satellite set up in Home Assistant.'**
+  String get screenAudioVolumeTestAssistantHint;
+
+  /// Label of the row whose button plays a test announcement at the Media volume.
+  ///
+  /// In en, this message translates to:
+  /// **'Test Media volume'**
+  String get screenAudioVolumeTestMedia;
+
+  /// Help below the Test Media volume row. Announcements is the name of a settings page under ESPHome.
+  ///
+  /// In en, this message translates to:
+  /// **'Plays an ESPHome announcement at the Media volume. Needs Announcements turned on under ESPHome.'**
+  String get screenAudioVolumeTestMediaHint;
+
+  /// The sentence Home Assistant speaks aloud when a volume test button is pressed.
+  ///
+  /// In en, this message translates to:
+  /// **'This is how loud an announcement plays right now.'**
+  String get screenAudioVolumeTestMessage;
 
   /// Setting label.
   ///
@@ -21137,6 +22293,24 @@ abstract class UiStrings {
   /// **'Displayed value'**
   String get screensaverOverlayValue;
 
+  /// Field label in the entity editor: the action a tap on the entity runs.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap action'**
+  String get screensaverOverlayTapAction;
+
+  /// Switch label in the entity editor: show the short on-screen message that confirms a Home Assistant tap action ran.
+  ///
+  /// In en, this message translates to:
+  /// **'Show confirmation'**
+  String get screensaverOverlayShowConfirmation;
+
+  /// Help under Show confirmation. Errors are the messages saying an action failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Show a message when the action runs. Errors always show.'**
+  String get screensaverOverlayShowConfirmationHelp;
+
   /// Label or guidance in this editor.
   ///
   /// In en, this message translates to:
@@ -21251,6 +22425,66 @@ abstract class UiStrings {
   /// **'Not available on x86 devices.'**
   String get screensaverDetectionX86Unsupported;
 
+  /// Setting label. Keep Ground Control, Face Recognition, Vision Match, Voice Match, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Detect faces'**
+  String get settingScreensaverFaceWhoTitle;
+
+  /// Setting help. Keep Ground Control, Face Recognition, Vision Match, Voice Match, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'With Chosen people, only the people picked below dismiss or postpone the screensaver.'**
+  String get settingScreensaverFaceWhoDescription;
+
+  /// Option of Faces that count: any face looking at the kiosk.
+  ///
+  /// In en, this message translates to:
+  /// **'Anyone'**
+  String get screensaverFaceWhoOptionAnyone;
+
+  /// Option of Faces that count: only the people picked below.
+  ///
+  /// In en, this message translates to:
+  /// **'Chosen people'**
+  String get screensaverFaceWhoOptionPeople;
+
+  /// Setting label: the people whose face counts.
+  ///
+  /// In en, this message translates to:
+  /// **'People'**
+  String get settingScreensaverFacePeopleTitle;
+
+  /// Setting help. Keep Ground Control, Face Recognition, Vision Match, Voice Match, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose who can dismiss or postpone the screensaver by looking at the kiosk. If nobody is chosen, anyone recognized can.'**
+  String get settingScreensaverFacePeopleDescription;
+
+  /// Shown in the People box when nobody is chosen.
+  ///
+  /// In en, this message translates to:
+  /// **'Anyone recognized'**
+  String get screensaverFacePeopleNone;
+
+  /// Group heading for the settings that use Vision Match on Ground Control. Ground Control and Vision Match are names: keep them unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Ground Control Vision Match'**
+  String get screensaverGroundControlVisionMatch;
+
+  /// Setting label, a switch shown on Chosen people: nothing but the face of one of the chosen people dismisses the screensaver at the kiosk. "It" is the screensaver.
+  ///
+  /// In en, this message translates to:
+  /// **'Only chosen people dismiss it'**
+  String get settingScreensaverFaceLockTitle;
+
+  /// Setting help. Buttons are the device's own keys. Keep Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Touch, buttons, motion, sensors and gestures from anyone else no longer dismiss the screensaver. Kiosk Satellite and Home Assistant still can.'**
+  String get settingScreensaverFaceLockDescription;
+
   /// Setting label.
   ///
   /// In en, this message translates to:
@@ -21304,6 +22538,12 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Camera Preview'**
   String get screensaverDetectionPreviewSection;
+
+  /// Under the person's name in the card next to the camera preview, when Face Recognition names them.
+  ///
+  /// In en, this message translates to:
+  /// **'Recognized'**
+  String get facePreviewRecognized;
 
   /// Setting label.
   ///
@@ -21898,6 +23138,42 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Show the row on the full-screen Now Playing view. It stays hidden while lyrics are showing.'**
   String get settingScreensaverGlanceNowPlayingDescription;
+
+  /// Setting label: vibrate when an entity with a tap action is tapped.
+  ///
+  /// In en, this message translates to:
+  /// **'Haptic feedback'**
+  String get settingScreensaverGlanceHapticsTitle;
+
+  /// Help below this setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Vibrate when you tap an entity that has a tap action. Requires a vibration motor.'**
+  String get settingScreensaverGlanceHapticsDescription;
+
+  /// Help below Play tap sounds: a short knock sound for a tap on an At a Glance entity that runs an action.
+  ///
+  /// In en, this message translates to:
+  /// **'Play a short sound when you tap an entity that has a tap action.'**
+  String get settingScreensaverGlanceTapSoundDescription;
+
+  /// Help below Tap sound volume. The slider is a percentage of the device's media volume.
+  ///
+  /// In en, this message translates to:
+  /// **'How loud the tap sound plays, as a share of the media volume.'**
+  String get settingScreensaverGlanceTapSoundVolumeDescription;
+
+  /// Setting help. Chosen people is the option label. Keep Ground Control, Face Recognition, Vision Match, Voice Match, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'With Chosen people, tap actions run only while one of the people picked below is recognized at the kiosk.'**
+  String get settingScreensaverGlanceFaceWhoDescription;
+
+  /// Setting help: the people who can run the entities' tap actions. Keep Ground Control, Face Recognition, Vision Match, Voice Match, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose who can run the tap actions. If nobody is chosen, anyone recognized can.'**
+  String get settingScreensaverGlanceFacePeopleDescription;
 
   /// Label or guidance in this editor.
   ///
@@ -22496,6 +23772,30 @@ abstract class UiStrings {
   /// Setting label.
   ///
   /// In en, this message translates to:
+  /// **'Crop around faces'**
+  String get settingScreensaverImmichCropFacesTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Photos cropped to fill the screen keep the faces Immich found in view. Needs the face.read permission.'**
+  String get settingScreensaverImmichCropFacesDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Crop videos'**
+  String get settingScreensaverImmichCropVideosTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Videos are cropped to fill the screen like photos. Turn off to show every video whole.'**
+  String get settingScreensaverImmichCropVideosDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
   /// **'Pair portrait photos'**
   String get settingScreensaverImmichPairPortraitTitle;
 
@@ -22528,6 +23828,66 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'A tap on the left or right fifth of the screen shows the previous or next slide instead of dismissing.'**
   String get settingScreensaverImmichEdgeTapsDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Show progress bar'**
+  String get settingScreensaverImmichProgressBarTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'A thin bar shows the time left before the next slide.'**
+  String get settingScreensaverImmichProgressBarDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Progress bar position'**
+  String get settingScreensaverImmichProgressBarPositionTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'The edge of the screen the progress bar runs along.'**
+  String get settingScreensaverImmichProgressBarPositionDescription;
+
+  /// Label or guidance in this section.
+  ///
+  /// In en, this message translates to:
+  /// **'Top'**
+  String get screensaverImmichProgressBarTop;
+
+  /// Label or guidance in this section.
+  ///
+  /// In en, this message translates to:
+  /// **'Bottom'**
+  String get screensaverImmichProgressBarBottom;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Progress bar color'**
+  String get settingScreensaverImmichProgressBarColorTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'The color of the progress bar.'**
+  String get settingScreensaverImmichProgressBarColorDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Progress bar transparency'**
+  String get settingScreensaverImmichProgressBarTransparencyTitle;
+
+  /// Help below the setting.
+  ///
+  /// In en, this message translates to:
+  /// **'How much of the photo shows through the progress bar.'**
+  String get settingScreensaverImmichProgressBarTransparencyDescription;
 
   /// Label or guidance in this section.
   ///
@@ -22810,6 +24170,36 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Same as photos'**
   String get screensaverMediaVideoLengthInterval;
+
+  /// Option of Video length: a video stops after 15 seconds, or at its end if it is shorter.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to 15 seconds'**
+  String get screensaverMediaVideoLength15;
+
+  /// Option of Video length: a video stops after 30 seconds, or at its end if it is shorter.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to 30 seconds'**
+  String get screensaverMediaVideoLength30;
+
+  /// Option of Video length: a video stops after 1 minute, or at its end if it is shorter.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to 1 minute'**
+  String get screensaverMediaVideoLength60;
+
+  /// Option of Video length: a video stops after 2 minutes, or at its end if it is shorter.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to 2 minutes'**
+  String get screensaverMediaVideoLength120;
+
+  /// Option of Video length: a video stops after 5 minutes, or at its end if it is shorter.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to 5 minutes'**
+  String get screensaverMediaVideoLength300;
 
   /// Help below the Seconds per image setting.
   ///
@@ -25454,6 +26844,258 @@ abstract class UiStrings {
   /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
   ///
   /// In en, this message translates to:
+  /// **'Companion screens'**
+  String get voiceCompanionScreens;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Show voice sessions on other kiosks or another kiosk\'s here'**
+  String get voiceCompanionScreensHint;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Paired companion screens'**
+  String get voiceCompanionPairedScreens;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed'**
+  String get voiceCompanionRemoved;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Not connected'**
+  String get voiceCompanionNotConnected;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Invitation'**
+  String get voiceCompanionInvitation;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Invitation to show its voice sessions on this screen.'**
+  String get voiceCompanionInvitationRow;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Decline'**
+  String get voiceCompanionDecline;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept'**
+  String get voiceCompanionAccept;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Paired kiosk'**
+  String get voiceCompanionShows;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'That kiosk no longer has this screen on its list.'**
+  String get voiceCompanionRefused;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Its Voice Satellite sessions are displayed on this screen.'**
+  String get voiceCompanionShowsHere;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for an invitation. On the kiosk whose voice sessions this screen should show, open Voice Satellite, Companion screens and add this one.'**
+  String get voiceCompanionWaiting;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop showing this kiosk?'**
+  String get voiceCompanionStopTitle;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Its voice sessions no longer show here. It can invite this screen again.'**
+  String get voiceCompanionStopMessage;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get voiceCompanionRemove;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a companion screen'**
+  String get voiceCompanionAdd;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'A companion screen shows this kiosk\'s Voice Satellite sessions. Turn on companion screen mode on that kiosk first.'**
+  String get voiceCompanionAddHelp;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for its OK'**
+  String get voiceCompanionPending;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Declined the invitation'**
+  String get voiceCompanionDeclined;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped showing this kiosk'**
+  String get voiceCompanionLeft;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Displays this device\'s Voice Satellite sessions.'**
+  String get voiceCompanionShowsThis;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'This kiosk\'s voice sessions no longer show on that screen.'**
+  String get voiceCompanionRemoveMessage;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs a newer Kiosk Satellite'**
+  String get voiceCompanionUnsupported;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Companion screen mode is off there'**
+  String get voiceCompanionModeOffThere;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Shows another kiosk'**
+  String get voiceCompanionShowsAnother;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'No other kiosks found on this network.'**
+  String get voiceCompanionNoKiosks;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Companion screen invitation'**
+  String get voiceCompanionInviteTitle;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Its voice sessions show on this screen from now on. You can stop at any time under Settings, Voice Satellite, Companion screens.'**
+  String get voiceCompanionInviteMessage;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Companion screen. Waiting for an invitation.'**
+  String get voiceCompanionStatusWaiting;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Not paired'**
+  String get voiceCompanionNotPaired;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice Satellite is off on this kiosk'**
+  String get voiceCompanionErrorVoiceOff;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'That kiosk is not online'**
+  String get voiceCompanionErrorOffline;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'That kiosk is already on the list'**
+  String get voiceCompanionErrorListed;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'That kiosk did not answer'**
+  String get voiceCompanionErrorNoAnswer;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'That kiosk refused the invitation'**
+  String get voiceCompanionErrorRefused;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'No such companion screen'**
+  String get voiceCompanionErrorNoScreen;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'No invitation is waiting'**
+  String get voiceCompanionErrorNoInvite;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Not a companion screen'**
+  String get voiceCompanionErrorNotCompanion;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable companion screen mode'**
+  String get settingVoiceCompanionModeTitle;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Display Voice Satellite sessions of another kiosk on this screen instead of running Voice Satellite here.'**
+  String get settingVoiceCompanionModeDescription;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged. {name} is a kiosk name.
+  ///
+  /// In en, this message translates to:
+  /// **'Shows the voice sessions of {name}.'**
+  String voiceCompanionShowsSessionsOf(String name);
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
   /// **'Show what you said'**
   String get settingVoiceShowCommandTitle;
 
@@ -25786,6 +27428,30 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Speaker'**
   String get voiceSectionSpeaker;
+
+  /// A section heading of the Ground Control Voice Match page. It is a Voice Match feature name: keep it in English.
+  ///
+  /// In en, this message translates to:
+  /// **'Recognition'**
+  String get voiceSectionRecognition;
+
+  /// A section heading of the Ground Control Voice Match page. It is a Voice Match feature name: keep it in English.
+  ///
+  /// In en, this message translates to:
+  /// **'Trimming'**
+  String get voiceSectionTrimming;
+
+  /// A section heading of the Ground Control Voice Match page. It is a Voice Match feature name: keep it in English.
+  ///
+  /// In en, this message translates to:
+  /// **'Wake Word Aligner'**
+  String get voiceSectionWakeWordAligner;
+
+  /// A section heading of the Ground Control Voice Match page. It is a Voice Match feature name: keep it in English.
+  ///
+  /// In en, this message translates to:
+  /// **'Isolation'**
+  String get voiceSectionIsolation;
 
   /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
   ///
@@ -26438,6 +28104,12 @@ abstract class UiStrings {
   /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
   ///
   /// In en, this message translates to:
+  /// **'More effort answers harder questions better. Only for openai/gpt-realtime-2 models.'**
+  String get settingVoiceRealtimeVercelReasoningDescription;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
   /// **'Google Search'**
   String get settingVoiceRealtimeGeminiSearchTitle;
 
@@ -27053,6 +28725,18 @@ abstract class UiStrings {
   /// **'How long before a timer ends the Timers view opens.'**
   String get settingTimersShowBeforeEndDescription;
 
+  /// Master switch: whether this kiosk has timers at all. Off, Home Assistant cannot set timers on it and the Timers view, pills and shared timers are gone.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable timers'**
+  String get settingTimersEnabledTitle;
+
+  /// Description of that switch.
+  ///
+  /// In en, this message translates to:
+  /// **'Set timers on this kiosk by voice and by hand.'**
+  String get settingTimersEnabledDescription;
+
   /// Switch: whether starting a timer opens the full screen timers view.
   ///
   /// In en, this message translates to:
@@ -27076,6 +28760,270 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Keep the screensaver from starting while the Timers view shows a running timer.'**
   String get settingTimersPauseScreensaverDescription;
+
+  /// Slider label, in percent: the size of the timer names, the buttons and the smaller timer cards in the full screen Timers view. The large time of the first timer fills the room that is left.
+  ///
+  /// In en, this message translates to:
+  /// **'Timers view scale'**
+  String get settingTimersViewScaleTitle;
+
+  /// Description of that slider.
+  ///
+  /// In en, this message translates to:
+  /// **'The size of the timer names and buttons in the Timers view.'**
+  String get settingTimersViewScaleDescription;
+
+  /// Setting label: how long a finished timer rings before its sound stops. Its options are lengths of time or Never.
+  ///
+  /// In en, this message translates to:
+  /// **'Silence after'**
+  String get settingTimersSilenceAfterTitle;
+
+  /// Description of that setting: only the sound stops, the alert stays.
+  ///
+  /// In en, this message translates to:
+  /// **'The finished timer stays on screen until it is dismissed.'**
+  String get settingTimersSilenceAfterDescription;
+
+  /// Setting label: how long a finished timer stays before it is dismissed by itself. Its options are lengths of time or Never.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss after'**
+  String get settingTimersDismissAfterTitle;
+
+  /// Description of that setting. Dismiss is the button on a ringing timer: use the same word as that button.
+  ///
+  /// In en, this message translates to:
+  /// **'Clears a finished timer as if Dismiss was tapped.'**
+  String get settingTimersDismissAfterDescription;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Chosen people ignores the TV, guests and everyone else.'**
+  String get settingVoiceMatchPolicyDescriptionChosen;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Chosen people'**
+  String get voiceMatchOptionPeople;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'People'**
+  String get settingVoiceMatchPeopleTitle;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Who this kiosk answers. With nobody chosen, it answers anyone enrolled.'**
+  String get settingVoiceMatchPeopleDescription;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Anyone enrolled'**
+  String get voiceMatchPeopleNone;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Search people'**
+  String get voiceMatchPeopleSearch;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody is enrolled in Ground Control yet.'**
+  String get voiceMatchPeopleEmpty;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'No longer in Ground Control'**
+  String get voiceMatchPeopleGone;
+
+  /// Shown under People when chosen people aren't on the Ground Control this kiosk is connected to, as after moving to another Ground Control. Keep Ground Control unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Not on this Ground Control: {names}. Choose again.'**
+  String voiceMatchPeopleMissing(String names);
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice not chosen'**
+  String get settingVoiceMatchRejectedTitleChosen;
+
+  /// Translate the visible label or help. Keep Recognition, Trimming, Isolation, Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Recognition, Trimming and Isolation'**
+  String get voiceMatchFeaturesHint;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable Voice Match'**
+  String get settingVoiceMatchEnabledTitle;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Answer'**
+  String get settingVoiceMatchPolicyTitle;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'What happens when someone else says the wake word.'**
+  String get settingVoiceMatchRejectedDescription;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Speaker sensor'**
+  String get settingVoiceMatchSpeakerSensorTitle;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Adds a Speaker sensor to this kiosk in Home Assistant, for automations and agent instructions.'**
+  String get settingVoiceMatchSpeakerSensorDescription;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Anyone'**
+  String get voiceMatchOptionAnyone;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Stay quiet'**
+  String get voiceMatchOptionQuiet;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Play the error chime'**
+  String get voiceMatchOptionChime;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting'**
+  String get voiceMatchConnecting;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Searching'**
+  String get voiceMatchSearching;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Not reachable'**
+  String get voiceMatchNotReachable;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in refused'**
+  String get voiceMatchSignInRefused;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody is enrolled yet.'**
+  String get voiceMatchNobodyEnrolled;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Home Assistant refused this kiosk\'s token.'**
+  String get voiceMatchTokenRefused;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Show who is talking'**
+  String get settingVoiceMatchShowSpeakerTitle;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The speaker\'s name before the command on the voice overlay, in their color. On a device with a light ring, the listening arc takes the color.'**
+  String get settingVoiceMatchShowSpeakerDescription;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow enrollment here'**
+  String get settingVoiceMatchAllowEnrollTitle;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'People, enrollment, sessions and settings.'**
+  String get voiceMatchAppHint;
+
+  /// Translate the visible label or help. Keep Voice Match, Voice Satellite, Kiosk Satellite, Home Assistant and ESPHome unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get voiceMatchOpen;
+
+  /// Translate the visible label or help. Keep Recognition, Trimming, Isolation, Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Who is talking, and only their voice in the command. Needs Ground Control.'**
+  String get settingVoiceMatchEnabledDescriptionCommand;
+
+  /// Translate the visible label or help. Keep Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Lets the Ground Control app record a person\'s voice with this kiosk\'s microphone. The kiosk shows the text to read, or the light ring shows the progress.'**
+  String get settingVoiceMatchAllowEnrollDescriptionGroundControl;
+
+  /// Translate the visible label or help. Keep Recognition, Trimming, Isolation, Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable Trimming'**
+  String get settingVoiceMatchTrimmingTitle;
+
+  /// Translate the visible label or help. Keep Recognition, Trimming, Isolation, Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Other voices, like a TV or other people, are cut out between the words of the person who said the wake word, and the command ends when they stop.'**
+  String get settingVoiceMatchTrimmingDescription;
+
+  /// Translate the visible label or help. Keep Recognition, Trimming, Isolation, Wake Word Aligner, Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable Wake Word Aligner'**
+  String get settingVoiceMatchWakeWordAlignerTitle;
+
+  /// Translate the visible label or help. Keep Recognition, Trimming, Isolation, Wake Word Aligner, Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The end of the wake word, like the \"xa\" of \"Alexa\", is left out of the command. Needs the Wake Word Aligner on in Ground Control.'**
+  String get settingVoiceMatchWakeWordAlignerDescription;
+
+  /// Translate the visible label or help. Keep Recognition, Trimming, Isolation, Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable Isolation'**
+  String get settingVoiceMatchIsolationTitle;
+
+  /// Translate the visible label or help. Keep Recognition, Trimming, Isolation, Ground Control, Voice Match, Voice Satellite, Kiosk Satellite and Home Assistant unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Other voices talking over the words of the person who said the wake word are removed too. The command waits for it once they stop. Needs Isolation on in Ground Control.'**
+  String get settingVoiceMatchIsolationDescription;
 
   /// Translate the visible label or help. Keep model names and technical identifiers unchanged.
   ///
@@ -28865,6 +30813,192 @@ abstract class UiStrings {
   /// **'Pick an MP3, OGG, WAV, FLAC, M4A or AAC file.'**
   String get intercomSoundFormats;
 
+  /// Shown full screen on the kiosk while a person reads aloud to enroll their voice in Voice Match. Keep Voice Match unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Enrolling {name}'**
+  String voiceMatchEnrollTitle(String name);
+
+  /// Shown full screen on the kiosk while a person reads aloud to enroll their voice in Voice Match. Keep Voice Match unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Getting ready…'**
+  String get voiceMatchEnrollStarting;
+
+  /// Shown full screen on the kiosk while a person reads aloud to enroll their voice in Voice Match. Keep Voice Match unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Read this aloud'**
+  String get voiceMatchEnrollReading;
+
+  /// Shown full screen on the kiosk while a person reads aloud to enroll their voice in Voice Match. Keep Voice Match unchanged. Seconds of speech recorded out of the seconds needed.
+  ///
+  /// In en, this message translates to:
+  /// **'{seconds} of {target} s'**
+  String voiceMatchEnrollSeconds(String seconds, String target);
+
+  /// Shown full screen on the kiosk while a person reads aloud to enroll their voice in Voice Match. Keep Voice Match unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Another voice is talking. That part is left out.'**
+  String get voiceMatchEnrollOtherVoice;
+
+  /// Shown full screen on the kiosk while a person reads aloud to enroll their voice in Voice Match. Keep Voice Match unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving…'**
+  String get voiceMatchEnrollSaving;
+
+  /// Shown full screen on the kiosk while a person reads aloud to enroll their voice in Voice Match. Keep Voice Match unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get voiceMatchEnrollStop;
+
+  /// Shown full screen on the kiosk while a person reads aloud to enroll their voice in Voice Match. Keep Voice Match unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Walk slowly around the room'**
+  String get voiceMatchEnrollTipWalk;
+
+  /// Shown full screen on the kiosk while a person reads aloud to enroll their voice in Voice Match. Keep Voice Match unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn away from the kiosk now and then'**
+  String get voiceMatchEnrollTipTurn;
+
+  /// Shown full screen on the kiosk while a person reads aloud to enroll their voice in Voice Match. Keep Voice Match unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Talk the way you give commands'**
+  String get voiceMatchEnrollTipTalk;
+
+  /// Shown full screen on the kiosk while a person reads aloud to enroll their voice in Voice Match. Keep Voice Match unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is enrolled'**
+  String voiceMatchEnrollDone(String name);
+
+  /// Shown full screen on the kiosk while a person reads aloud to enroll their voice in Voice Match. Keep Voice Match unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'{seconds} s of speech added.'**
+  String voiceMatchEnrollDoneDetail(String seconds);
+
+  /// Shown full screen on the kiosk while a person reads aloud to enroll their voice in Voice Match. Keep Voice Match unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing was saved'**
+  String get voiceMatchEnrollFailed;
+
+  /// Shown full screen on the kiosk while a person reads aloud to enroll their voice in Voice Match. Keep Voice Match unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Too little speech to save. Read for at least 10 seconds.'**
+  String get voiceMatchEnrollTooShort;
+
+  /// Shown full screen on the kiosk while a person reads aloud to enroll their voice in Voice Match. Keep Voice Match unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The connection to Voice Match was lost.'**
+  String get voiceMatchEnrollLost;
+
+  /// Shown full screen on the kiosk while a person reads aloud to enroll their voice in Voice Match. Keep Voice Match unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The microphone is not available.'**
+  String get voiceMatchEnrollNoMic;
+
+  /// Shown full screen on the kiosk while a person reads aloud to enroll their voice in Voice Match. Keep Voice Match unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped before anything was recorded.'**
+  String get voiceMatchEnrollStopped;
+
+  /// One sentence of the passage a person reads aloud to enroll their voice. Translate it as a natural sentence a person would say at home. It does not need to match the English word for word.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on the kitchen lights.'**
+  String get voiceMatchEnrollPassage1;
+
+  /// One sentence of the passage a person reads aloud to enroll their voice. Translate it as a natural sentence a person would say at home. It does not need to match the English word for word.
+  ///
+  /// In en, this message translates to:
+  /// **'Set a timer for ten minutes.'**
+  String get voiceMatchEnrollPassage2;
+
+  /// One sentence of the passage a person reads aloud to enroll their voice. Translate it as a natural sentence a person would say at home. It does not need to match the English word for word.
+  ///
+  /// In en, this message translates to:
+  /// **'What is the weather like tomorrow?'**
+  String get voiceMatchEnrollPassage3;
+
+  /// One sentence of the passage a person reads aloud to enroll their voice. Translate it as a natural sentence a person would say at home. It does not need to match the English word for word.
+  ///
+  /// In en, this message translates to:
+  /// **'Add milk and eggs to the shopping list.'**
+  String get voiceMatchEnrollPassage4;
+
+  /// One sentence of the passage a person reads aloud to enroll their voice. Translate it as a natural sentence a person would say at home. It does not need to match the English word for word.
+  ///
+  /// In en, this message translates to:
+  /// **'Play some quiet music in the living room.'**
+  String get voiceMatchEnrollPassage5;
+
+  /// One sentence of the passage a person reads aloud to enroll their voice. Translate it as a natural sentence a person would say at home. It does not need to match the English word for word.
+  ///
+  /// In en, this message translates to:
+  /// **'The morning was cold, so we stayed inside and made pancakes.'**
+  String get voiceMatchEnrollPassage6;
+
+  /// One sentence of the passage a person reads aloud to enroll their voice. Translate it as a natural sentence a person would say at home. It does not need to match the English word for word.
+  ///
+  /// In en, this message translates to:
+  /// **'Later we walked to the park and watched the dogs chase each other across the grass.'**
+  String get voiceMatchEnrollPassage7;
+
+  /// One sentence of the passage a person reads aloud to enroll their voice. Translate it as a natural sentence a person would say at home. It does not need to match the English word for word.
+  ///
+  /// In en, this message translates to:
+  /// **'In the evening the wind picked up and we lit a fire.'**
+  String get voiceMatchEnrollPassage8;
+
+  /// One sentence of the passage a person reads aloud to enroll their voice. Translate it as a natural sentence a person would say at home. It does not need to match the English word for word.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off all the lights downstairs.'**
+  String get voiceMatchEnrollPassage9;
+
+  /// One sentence of the passage a person reads aloud to enroll their voice. Translate it as a natural sentence a person would say at home. It does not need to match the English word for word.
+  ///
+  /// In en, this message translates to:
+  /// **'What time is it in Tokyo?'**
+  String get voiceMatchEnrollPassage10;
+
+  /// One sentence of the passage a person reads aloud to enroll their voice. Translate it as a natural sentence a person would say at home. It does not need to match the English word for word.
+  ///
+  /// In en, this message translates to:
+  /// **'Remind me to call the dentist on Monday.'**
+  String get voiceMatchEnrollPassage11;
+
+  /// One sentence of the passage a person reads aloud to enroll their voice. Translate it as a natural sentence a person would say at home. It does not need to match the English word for word.
+  ///
+  /// In en, this message translates to:
+  /// **'How long will it take to drive to the airport?'**
+  String get voiceMatchEnrollPassage12;
+
+  /// One sentence of the passage a person reads aloud to enroll their voice. Translate it as a natural sentence a person would say at home. It does not need to match the English word for word.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause the music.'**
+  String get voiceMatchEnrollPassage13;
+
+  /// One sentence of the passage a person reads aloud to enroll their voice. Translate it as a natural sentence a person would say at home. It does not need to match the English word for word.
+  ///
+  /// In en, this message translates to:
+  /// **'Good night.'**
+  String get voiceMatchEnrollPassage14;
+
   /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
   ///
   /// In en, this message translates to:
@@ -29210,7 +31344,9 @@ class _UiStringsDelegate extends LocalizationsDelegate<UiStrings> {
     'en',
     'es',
     'fr',
+    'it',
     'nl',
+    'pl',
     'ru',
     'uk',
     'zh',
@@ -29243,8 +31379,12 @@ UiStrings lookupUiStrings(Locale locale) {
       return UiStringsEs();
     case 'fr':
       return UiStringsFr();
+    case 'it':
+      return UiStringsIt();
     case 'nl':
       return UiStringsNl();
+    case 'pl':
+      return UiStringsPl();
     case 'ru':
       return UiStringsRu();
     case 'uk':
