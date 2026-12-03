@@ -1015,6 +1015,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         expect(tester.takeException(), isNull);
         expect(find.text('Glass Harbor'), findsWidgets);
+        // The close button ends the header, on the Echo Show 5 too.
+        double closeEnd() => tester.getTopRight(find.byTooltip('Close')).dx;
+        expect(closeEnd(), greaterThan(size.width - 40));
         // A shelf that mixes kinds says what each entry is.
         expect(find.text('Track · Juniper Lane'), findsOneWidget);
         expect(find.text('Album · Juniper Lane'), findsOneWidget);
@@ -1032,12 +1035,49 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         expect(tester.takeException(), isNull, reason: 'album on $name');
         expect(find.text('Track 1'), findsOneWidget);
+        expect(closeEnd(), greaterThan(size.width - 40), reason: 'album');
         // Back steps out of the album before it closes the library.
         expect(c.musicLibrary.backHandler?.call(), isTrue);
         await tester.pump(const Duration(milliseconds: 100));
         expect(c.musicLibrary.backHandler?.call(), isFalse);
         c.musicLibrary.visible.value = false;
         c.sendspin.nowPlaying.value = null;
+        await tester.pump();
+      });
+    }
+
+    for (final (name, size) in [
+      ('a tablet', const Size(1280, 800)),
+      ('an Echo Show 5', const Size(960, 480)),
+      ('a phone', const Size(390, 844)),
+    ]) {
+      testWidgets('the keyboard hides the player bar on $name', (tester) async {
+        final c = await container();
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        c.musicLibrary.visible.value = true;
+        // Hosted in a Scaffold like the kiosk screen, which shrinks its
+        // body above the keyboard and takes the inset out of its
+        // MediaQuery.
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Stack(children: [MusicLibraryOverlay(container: c)]),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.byTooltip('Show queue'), findsOneWidget);
+        // The Echo Show 5's keyboard takes the bottom 62% of the screen.
+        tester.view.viewInsets = FakeViewPadding(bottom: size.height * 0.62);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+        expect(find.byTooltip('Show queue'), findsNothing);
+        tester.view.resetViewInsets();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.byTooltip('Show queue'), findsOneWidget);
+        c.musicLibrary.visible.value = false;
         await tester.pump();
       });
     }
