@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../app_container.dart';
 import '../managers/home_assistant/custom_pages.dart';
@@ -40,6 +41,7 @@ class HaDashboard {
     this.custom = false,
     this.app = false,
     this.builtIn = false,
+    this.native = false,
   });
 
   /// The dashboard's url_path.
@@ -59,6 +61,10 @@ class HaDashboard {
   /// page an integration adds. Like an app, it is one page with no views.
   final bool builtIn;
 
+  /// A native dashboard on the kiosk: its path is its ks://dashboard link.
+  /// Only the pickers that take one list it.
+  final bool native;
+
   /// An app or a built-in page: the pickers show it by its own name.
   bool get page => app || builtIn;
 
@@ -74,7 +80,54 @@ class HaDashboard {
 
   /// The navigation path of [view], or of the dashboard itself.
   String pathOf(HaView? view) => view == null ? path : '$path/${view.route}';
+
+  /// The heading the dashboard lists under.
+  DashboardGroup get group => native
+      ? DashboardGroup.native
+      : custom
+      ? DashboardGroup.custom
+      : app
+      ? DashboardGroup.ingress
+      : builtIn
+      ? DashboardGroup.builtIn
+      : DashboardGroup.dashboards;
+
+  /// The icon the pickers show for the dashboard itself: its own, or for a
+  /// native dashboard without one the Kiosk Satellite glyph.
+  String get shownIcon =>
+      icon ?? (native ? ksNativeIcon : 'mdi:view-dashboard');
 }
+
+/// Names the Kiosk Satellite mark where a picker takes an icon name: the
+/// one-color mark Ground Control wears (assets/svg/kiosk-satellite.svg).
+const ksNativeIcon = 'ks:native-dashboard';
+
+/// The headings of the dashboard list, in the order they show.
+enum DashboardGroup { native, dashboards, ingress, builtIn, custom }
+
+/// [list] grouped under its headings, natives first.
+List<(DashboardGroup, List<HaDashboard>)> groupDashboards(
+  List<HaDashboard> list,
+) => [
+  for (final g in DashboardGroup.values)
+    if (list.any((d) => d.group == g))
+      (
+        g,
+        [
+          for (final d in list)
+            if (d.group == g) d,
+        ],
+      ),
+];
+
+String _groupTitle(BuildContext context, DashboardGroup g) =>
+    haText(context, switch (g) {
+      DashboardGroup.native => 'Native dashboards',
+      DashboardGroup.dashboards => 'HA dashboards',
+      DashboardGroup.ingress => 'Ingress pages',
+      DashboardGroup.builtIn => 'HA Pages',
+      DashboardGroup.custom => 'Custom Pages',
+    });
 
 /// What a stored navigation path names: the dashboard, and the view, null
 /// for a dashboard opened whole.
@@ -131,6 +184,7 @@ abstract final class DashboardCatalog {
             custom: d['custom'] == true,
             app: d['app'] == true,
             builtIn: d['builtIn'] == true,
+            native: d['native'] == true,
             views: [
               // A dashboard whose views cannot be read opens whole, the
               // same as one that builds its own.
@@ -176,6 +230,10 @@ String? dashboardPathOfUrl(
   String base, {
   List<CustomPage> pages = const [],
 }) {
+  // A native dashboard's link is its own path.
+  if (url.startsWith('ks://dashboard/')) {
+    return url.replaceFirst(RegExp(r'/+$'), '');
+  }
   if (base.isEmpty || !url.startsWith('$base/')) {
     return externalPageNavPath(url, pages);
   }
@@ -199,6 +257,7 @@ Future<String?> showDashboardPicker(
   required AppContainer container,
   required String title,
   String? selected,
+  bool native = false,
 }) => showDialog<String>(
   context: context,
   // The dialog closes on an outside tap itself, see PickerDialog.
@@ -211,6 +270,7 @@ Future<String?> showDashboardPicker(
       selected: {if (selected != null && selected.isNotEmpty) selected},
       onPick: close,
       onClose: () => close(null),
+      native: native,
     ),
   ),
 );
@@ -255,9 +315,13 @@ class DashboardPicker extends StatefulWidget {
     this.onPick,
     this.onDone,
     this.onClose,
+    this.native = false,
   });
 
   final AppContainer container;
+
+  /// Lists native dashboards too, for a setting that takes one.
+  final bool native;
 
   /// The heading. Null inline, where the page names the step.
   final String? title;
@@ -274,7 +338,16 @@ class DashboardPicker extends StatefulWidget {
 }
 
 class _DashboardPickerState extends State<DashboardPicker> {
-  List<HaDashboard>? _list = DashboardCatalog.current.value;
+  late List<HaDashboard>? _list = _shown(DashboardCatalog.current.value);
+
+  /// [list] without native dashboards, unless this picker takes them.
+  List<HaDashboard>? _shown(List<HaDashboard>? list) =>
+      widget.native || list == null
+      ? list
+      : [
+          for (final d in list)
+            if (!d.native) d,
+        ];
   bool _loading = false;
   bool _failed = false;
 
@@ -322,7 +395,7 @@ class _DashboardPickerState extends State<DashboardPicker> {
         _failed = _list == null;
         return;
       }
-      _list = list;
+      _list = _shown(list);
       _openOn(list);
     });
   }
@@ -511,7 +584,7 @@ class _DashboardPickerState extends State<DashboardPicker> {
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleLarge,
                       ),
-                      if (dash != null) _Mono('/${dash.path}'),
+                      if (dash != null) _Mono(_shownRoute(dash.path)),
                     ],
                   ),
                 ),
@@ -637,13 +710,22 @@ class _DashboardPickerState extends State<DashboardPicker> {
           child: EdgeFade(
             child: ListView(
               children: [
-                for (final d in list)
-                  _DashboardRow(
-                    dashboard: d,
-                    active: d == browsing,
-                    holds: _holdsPick(d),
-                    onTap: () => setState(() => _browsing = d.path),
+                for (final (i, (g, group)) in groupDashboards(
+                  list,
+                ).indexed) ...[
+                  _SubHeading(
+                    _groupTitle(context, g),
+                    inset: true,
+                    top: i == 0 ? 4 : 18,
                   ),
+                  for (final d in group)
+                    _DashboardRow(
+                      dashboard: d,
+                      active: d == browsing,
+                      holds: _holdsPick(d),
+                      onTap: () => setState(() => _browsing = d.path),
+                    ),
+                ],
               ],
             ),
           ),
@@ -712,7 +794,7 @@ class _DashboardPickerState extends State<DashboardPicker> {
                         ),
                       ),
                       const SizedBox(width: 10),
-                      _Mono('/${d.path}'),
+                      _Mono(_shownRoute(d.path)),
                     ],
                   ),
                 ),
@@ -757,15 +839,17 @@ class _DashboardPickerState extends State<DashboardPicker> {
               withDashboard: true,
               onTap: () => _tap(current!.dashboard, current.view),
             ),
-            _SubHeading(haText(context, 'Dashboards'), inset: true),
           ],
-          for (final d in list)
-            _DashboardRow(
-              dashboard: d,
-              holds: _holdsPick(d),
-              chevron: true,
-              onTap: () => setState(() => _drill = d.path),
-            ),
+          for (final (g, group) in groupDashboards(list)) ...[
+            _SubHeading(_groupTitle(context, g), inset: true),
+            for (final d in group)
+              _DashboardRow(
+                dashboard: d,
+                holds: _holdsPick(d),
+                chevron: true,
+                onTap: () => setState(() => _drill = d.path),
+              ),
+          ],
         ],
       ),
     );
@@ -845,7 +929,7 @@ class _DashboardPickerState extends State<DashboardPicker> {
               child: Row(
                 children: [
                   _Glyph(
-                    icon: d.icon ?? 'mdi:view-dashboard',
+                    icon: d.shownIcon,
                     title: d.label(context),
                     size: 18,
                     color: scheme.primary,
@@ -901,6 +985,21 @@ class _Glyph extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = icon;
+    if (name == ksNativeIcon) {
+      // The mark is drawn edge to edge, where Material Design Icons keep a
+      // margin: a little smaller sits it among them.
+      return SizedBox.square(
+        dimension: size,
+        child: Center(
+          child: SvgPicture.asset(
+            'assets/svg/kiosk-satellite.svg',
+            width: size * .84,
+            height: size * .84,
+            colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+          ),
+        ),
+      );
+    }
     if (name != null && MdiIcons.looksLikeIcon(name)) {
       return MdiIcon(
         name: name,
@@ -990,14 +1089,15 @@ class _Highlighted extends StatelessWidget {
 }
 
 class _SubHeading extends StatelessWidget {
-  const _SubHeading(this.text, {this.inset = false});
+  const _SubHeading(this.text, {this.inset = false, this.top = 18});
 
   final String text;
   final bool inset;
+  final double top;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(inset ? 12 : 0, 18, 0, 10),
+    padding: EdgeInsets.fromLTRB(inset ? 12 : 0, top, 0, 10),
     child: Text(
       text,
       style: TextStyle(
@@ -1038,8 +1138,10 @@ class _WholeNote extends StatelessWidget {
 String _viewTitle(BuildContext context, HaDashboard d, HaView? view) =>
     view?.title ?? (d.page ? d.title : haText(context, 'Whole dashboard'));
 
+/// A view's icon. A native view without one takes its dashboard's, while a
+/// Home Assistant view falls back to its first letter, as in its view tabs.
 String? _viewIcon(HaDashboard d, HaView? view) =>
-    view == null ? (d.icon ?? 'mdi:view-dashboard') : view.icon;
+    view == null ? d.shownIcon : view.icon ?? (d.native ? d.shownIcon : null);
 
 /// The rounded square a view's glyph sits in.
 Widget _glyphSquare(
@@ -1123,7 +1225,7 @@ class _DashboardRow extends StatelessWidget {
                   ),
                   alignment: Alignment.center,
                   child: _Glyph(
-                    icon: d.icon ?? 'mdi:view-dashboard',
+                    icon: d.shownIcon,
                     title: d.label(context),
                     size: 20,
                     color: active ? scheme.primary : scheme.onSurfaceVariant,
@@ -1291,7 +1393,7 @@ class _ViewRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(Ks.radiusRow);
-    final path = '/${dashboard.pathOf(view)}';
+    final path = _shownRoute(dashboard.pathOf(view));
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: Material(
@@ -1728,6 +1830,7 @@ class DashboardViewRow extends StatelessWidget {
     required this.value,
     required this.onPick,
     this.description,
+    this.native = false,
   });
 
   final AppContainer container;
@@ -1736,12 +1839,16 @@ class DashboardViewRow extends StatelessWidget {
   final String value;
   final ValueChanged<String> onPick;
 
+  /// Offers native dashboards too.
+  final bool native;
+
   Future<void> _open(BuildContext context) async {
     final picked = await showDashboardPicker(
       context,
       container: container,
       title: title,
       selected: value,
+      native: native,
     );
     if (picked != null && picked != value) onPick(picked);
   }
@@ -1891,6 +1998,7 @@ class DashboardViewListRow extends StatelessWidget {
 /// Assistant with its leading slash, a custom page on another server as its
 /// URL.
 String _shownRoute(String route) {
+  if (route.startsWith('ks:')) return route;
   if (isExternalCustomPagePath(route)) {
     return route.substring('$customPagesDashboardPath/'.length);
   }

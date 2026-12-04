@@ -54,6 +54,9 @@ export function loadDashboards() {
         // One of Home Assistant's own pages (Energy, History) or a page an
         // integration adds: like an app, one page with no views.
         builtIn: d.builtIn === true,
+        // A native dashboard on the kiosk: its path is its ks://dashboard
+        // link. Only the pickers that take one list it.
+        native: d.native === true,
         title: d.custom === true ? haText('Custom Pages') : (d.title || d.url_path),
         iconPath: d.icon_path || null,
         views: views[i].filter((v) => v.route !== undefined && v.route !== '')
@@ -109,6 +112,8 @@ function customPagePaths() {
 // The URL a navigation path loads: a custom page on another server is its
 // own URL ("local/https://..."), anything else lives on [base].
 export function viewPathUrl(base, path) {
+  // A native dashboard's path is its own ks://dashboard link.
+  if (path.startsWith('ks:')) return path;
   if (/^local\/https?:\/\//.test(path)) return path.slice('local/'.length);
   return `${(base || '').replace(/\/$/, '')}/${path}`;
 }
@@ -116,6 +121,7 @@ export function viewPathUrl(base, path) {
 // The navigation path inside a start URL on [base], without a query. A URL
 // elsewhere is one of the custom pages on another server, or null.
 export function dashboardPathOfUrl(url, base) {
+  if (url && url.startsWith('ks://dashboard/')) return url.replace(/\/+$/, '');
   base = (base || '').replace(/\/$/, '');
   if (url && /^https?:\/\//.test(url) && !(base && url.startsWith(base + '/'))) {
     return externalPagePath(url);
@@ -150,6 +156,7 @@ function externalPagePath(url) {
 // URL.
 function shownPath(path) {
   path = String(path || '');
+  if (path.startsWith('ks:')) return path;
   if (/^local\/https?:\/\//.test(path)) return path.slice('local/'.length);
   return /^https?:\/\//.test(path) ? path : '/' + path;
 }
@@ -161,6 +168,44 @@ function el(tag, cls, text) {
   if (cls) e.className = cls;
   if (text != null) e.textContent = text;
   return e;
+}
+
+// The one-color Kiosk Satellite mark, as Ground Control wears it in the
+// sidebar (assets/svg/kiosk-satellite.svg): a native dashboard's icon when
+// it has none of its own.
+const KS_NATIVE_ICON = 'M42.4 3.1 A12.4 12.4 0 0 1 57.6 3.1 L90.6 26.8 A12.4 12.4 0 0 1 96 37 V83.8 A12.4 12.4 0 0 1 83.6 96.2 H16.4 A12.4 12.4 0 0 1 4 83.8 V37 A12.4 12.4 0 0 1 9.4 26.8 Z M26.8 51.7 A4.3 4.3 0 0 1 35.4 51.7 V69.7 A4.3 4.3 0 0 1 26.8 69.7 Z M39.4 54 A4.3 4.3 0 0 1 48 54 V67.4 A4.3 4.3 0 0 1 39.4 67.4 Z M52 43.7 A4.3 4.3 0 0 1 60.6 43.7 V77.7 A4.3 4.3 0 0 1 52 77.7 Z M64.6 53.7 A4.3 4.3 0 0 1 73.2 53.7 V67.7 A4.3 4.3 0 0 1 64.6 67.7 Z';
+function ksMark(size) {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '-6 -6 112 112');
+  svg.setAttribute('width', size);
+  svg.setAttribute('height', size);
+  svg.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(SVG, 'path');
+  p.setAttribute('fill', 'currentColor');
+  p.setAttribute('fill-rule', 'evenodd');
+  p.setAttribute('d', KS_NATIVE_ICON);
+  svg.appendChild(p);
+  return svg;
+}
+
+// The icon of a dashboard itself.
+const dashIcon = (d) => d.iconPath || (d.native ? KS_NATIVE_ICON : DASHBOARD_ICON);
+
+// The headings of the dashboard list, in the order they show.
+const GROUPS = [
+  ['native', 'Native dashboards'],
+  ['dashboards', 'HA dashboards'],
+  ['ingress', 'Ingress pages'],
+  ['builtIn', 'HA Pages'],
+  ['custom', 'Custom Pages'],
+];
+const groupOf = (d) => (d.native ? 'native' : d.custom ? 'custom' : d.app ? 'ingress'
+  : d.builtIn ? 'builtIn' : 'dashboards');
+
+// [list] grouped under its headings, natives first: [[title, dashboards]].
+export function groupDashboards(list) {
+  return GROUPS.map(([key, title]) => [haText(title), list.filter((d) => groupOf(d) === key)])
+    .filter(([, ds]) => ds.length);
 }
 
 function svgPath(d, size) {
@@ -179,6 +224,7 @@ function svgPath(d, size) {
 // A view's glyph: its icon, or the first letter of its title when it has
 // none, the way Home Assistant's view tabs fall back to the title.
 function glyph(iconPath, title, size) {
+  if (iconPath === KS_NATIVE_ICON) return ksMark(size);
   if (iconPath) return svgPath(iconPath, size);
   const s = el('span', 'dp-letter', (title || '?').trim().charAt(0).toUpperCase() || '?');
   s.style.fontSize = `${Math.round(size * 0.82)}px`;
@@ -186,7 +232,9 @@ function glyph(iconPath, title, size) {
 }
 
 const viewTitle = (d, v) => (v ? v.title : d.app || d.builtIn ? d.title : haText('Whole dashboard'));
-const viewIcon = (d, v) => (v ? v.iconPath : (d.iconPath || DASHBOARD_ICON));
+// A native view without an icon takes its dashboard's, while a Home
+// Assistant view falls back to its first letter, as in its view tabs.
+const viewIcon = (d, v) => (v ? (v.iconPath || (d.native ? dashIcon(d) : null)) : dashIcon(d));
 
 function square(d, v) {
   const s = el('span', 'dp-square');
@@ -221,7 +269,7 @@ function dashboardRow(d, { active = false, holds = false, chevron = false, onCli
   const b = el('button', 'dp-dash' + (active ? ' active' : ''));
   b.type = 'button';
   const disc = el('span', 'dp-disc');
-  disc.appendChild(svgPath(d.iconPath || DASHBOARD_ICON, 20));
+  disc.appendChild(glyph(dashIcon(d), d.title, 20));
   const text = el('span', 'dp-text');
   text.append(el('span', 'dp-title', d.title), el('span', 'dp-sub', countLabel(d)));
   b.append(disc, text);
@@ -314,9 +362,11 @@ function skeleton(wide) {
 // moves the Showing mark), onPick(path), onDone(paths), onClose(). Returns
 // { root, head, destroy }.
 function buildPicker({ title = null, selected = [], mode = 'select', showing = null,
-  showingUpdate = null, refresh = true, onPick, onDone, onClose }) {
+  showingUpdate = null, refresh = true, native = false, onPick, onDone, onClose }) {
+  // Without native dashboards, unless this picker takes them.
+  const shown = (list) => (native || !list ? list : list.filter((d) => !d.native));
   const st = {
-    list: catalog, loading: false, failed: false, browsing: null, drill: null,
+    list: shown(catalog), loading: false, failed: false, browsing: null, drill: null,
     query: '', picked: [...selected], wide: true, opened: false, browsed: false,
   };
   let showingPath = showing || null;
@@ -370,7 +420,7 @@ function buildPicker({ title = null, selected = [], mode = 'select', showing = n
     } else {
       st.picked.push(path);
     }
-    render();
+    render({ keepScroll: true });
   }
 
   function openOn(list) {
@@ -394,7 +444,7 @@ function buildPicker({ title = null, selected = [], mode = 'select', showing = n
     head.hidden = !name && !(st.list && st.list.length);
     bar.hidden = !name;
     titleEl.textContent = name || '';
-    pathEl.textContent = drilled ? '/' + drilled.path : '';
+    pathEl.textContent = drilled ? shownPath(drilled.path) : '';
     pathEl.hidden = !drilled;
     back.hidden = st.wide || !(drilled || onClose);
     search.hidden = !(st.list && st.list.length) || (!!drilled);
@@ -406,7 +456,7 @@ function buildPicker({ title = null, selected = [], mode = 'select', showing = n
   function viewsPane(d) {
     const pane = el('div', 'dp-views edge-fade');
     const ph = el('div', 'dp-pane-head');
-    ph.append(el('span', 'dp-pane-title', d.title), mono('/' + d.path));
+    ph.append(el('span', 'dp-pane-title', d.title), mono(shownPath(d.path)));
     pane.appendChild(ph);
     const grid = (views) => {
       const g = el('div', 'dp-grid');
@@ -453,7 +503,7 @@ function buildPicker({ title = null, selected = [], mode = 'select', showing = n
       if (!views.length) continue;
       any = true;
       const gh = el('div', 'dp-group');
-      gh.appendChild(svgPath(d.iconPath || DASHBOARD_ICON, 18));
+      gh.appendChild(glyph(dashIcon(d), d.title, 18));
       gh.appendChild(highlighted(d.title, st.query));
       box.appendChild(gh);
       views.forEach((v) => box.appendChild(viewRow(d, v, rowOpts(d, v, { query: st.query }))));
@@ -462,7 +512,10 @@ function buildPicker({ title = null, selected = [], mode = 'select', showing = n
     return box;
   }
 
-  function render() {
+  // keepScroll holds the views where they are, for a pick in several
+  // mode. Anything else (another dashboard, a search) starts at the top.
+  // The dashboards column always holds its place.
+  function render({ keepScroll = false } = {}) {
     header();
     const list = st.list;
     let node;
@@ -506,27 +559,35 @@ function buildPicker({ title = null, selected = [], mode = 'select', showing = n
           node.appendChild(el('div', 'dp-subhead', haText('Current')));
           node.appendChild(viewRow(current.dashboard, current.view,
             rowOpts(current.dashboard, current.view, { withDashboard: true })));
-          node.appendChild(el('div', 'dp-subhead', haText('Dashboards')));
         }
-        list.forEach((x) => node.appendChild(dashboardRow(x, {
-          holds: mode !== 'go' && holds(x), chevron: true,
-          onClick: () => { st.drill = x.path; render(); },
-        })));
+        for (const [heading, group] of groupDashboards(list)) {
+          node.appendChild(el('div', 'dp-subhead', heading));
+          group.forEach((x) => node.appendChild(dashboardRow(x, {
+            holds: mode !== 'go' && holds(x), chevron: true,
+            onClick: () => { st.drill = x.path; render(); },
+          })));
+        }
       }
     } else {
       const d = list.find((x) => x.path === st.browsing) || list[0];
       node = el('div', 'dp-columns');
       const left = el('div', 'dp-dashes edge-fade');
-      list.forEach((x) => left.appendChild(dashboardRow(x, {
-        active: x === d, holds: mode !== 'go' && holds(x),
-        onClick: () => { st.browsing = x.path; st.browsed = true; render(); },
-      })));
+      for (const [heading, group] of groupDashboards(list)) {
+        left.appendChild(el('div', 'dp-subhead dp-group-head', heading));
+        group.forEach((x) => left.appendChild(dashboardRow(x, {
+          active: x === d, holds: mode !== 'go' && holds(x),
+          onClick: () => { st.browsing = x.path; st.browsed = true; render(); },
+        })));
+      }
       node.append(left, viewsPane(d));
     }
-    const scrollers = [...content.querySelectorAll('.dp-dashes')].map((x) => x.scrollTop);
+    const kept = keepScroll ? ['.dp-dashes', '.dp-views', '.dp-list'] : ['.dp-dashes'];
+    const scrolled = kept.map((sel) => content.querySelector(sel)?.scrollTop);
     content.replaceChildren(node);
-    const left = content.querySelector('.dp-dashes');
-    if (left && scrollers.length) left.scrollTop = scrollers[0];
+    kept.forEach((sel, i) => {
+      const x = content.querySelector(sel);
+      if (x && scrolled[i] != null) x.scrollTop = scrolled[i];
+    });
     queueEdgeFades();
   }
 
@@ -536,7 +597,7 @@ function buildPicker({ title = null, selected = [], mode = 'select', showing = n
     if (!st.list) render();
     const list = await loadDashboards();
     st.loading = false;
-    if (list) { st.list = list; openOn(list); } else if (!st.list) st.failed = true;
+    if (list) { st.list = shown(list); openOn(st.list); } else if (!st.list) st.failed = true;
     render();
   }
 
@@ -583,7 +644,7 @@ function buildPicker({ title = null, selected = [], mode = 'select', showing = n
 let pickerOpen = false;
 
 export function pickDashboard({ title, selected = null, mode = 'select', showing = null,
-  showingUpdate = null }) {
+  showingUpdate = null, native = false }) {
   if (pickerOpen) return Promise.resolve(null);
   pickerOpen = true;
   return new Promise((resolve) => {
@@ -609,6 +670,7 @@ export function pickDashboard({ title, selected = null, mode = 'select', showing
       mode,
       showing,
       showingUpdate,
+      native,
       onPick: (path) => finish(path),
       onDone: (paths) => finish(paths),
       onClose: () => finish(null),
@@ -647,7 +709,8 @@ export function dashboardPicker({ value, onPick }) {
 // a stored one: [showing] reads it fresh on every open, a page that is not
 // one of the dashboards reads Choose a view rather than missing, and the
 // picker opens in go mode with that view marked Showing.
-export function dashboardField({ value = '', title, onPick, mode = 'select', showing = null }) {
+export function dashboardField({ value = '', title, onPick, mode = 'select', showing = null,
+  native = false }) {
   const box = el('button', 'dp-field');
   box.type = 'button';
   let current = value;
@@ -695,7 +758,7 @@ export function dashboardField({ value = '', title, onPick, mode = 'select', sho
       : null;
     const picked = mode === 'go'
       ? await pickDashboard({ title, mode: 'go', showing: current || null, showingUpdate: fresh })
-      : await pickDashboard({ title, selected: current });
+      : await pickDashboard({ title, selected: current, native });
     if (picked == null || picked === current) return;
     current = picked;
     paint();
@@ -709,7 +772,7 @@ export function dashboardField({ value = '', title, onPick, mode = 'select', sho
 
 // A settings row whose value is a dashboard view: the name, the field and
 // the description, with a line in error color when the stored view is gone.
-export function dashboardViewRow({ name, desc, value, title = name, onPick }) {
+export function dashboardViewRow({ name, desc, value, title = name, onPick, native = false }) {
   const row = el('div', 'row dp-field-row');
   const info = el('div', 'info');
   const nameEl = el('div', 'name', name);
@@ -718,7 +781,7 @@ export function dashboardViewRow({ name, desc, value, title = name, onPick }) {
   missingEl.hidden = true;
   info.append(nameEl, missingEl);
   if (desc) info.appendChild(el('div', 'desc', desc));
-  const field = dashboardField({ value, title, onPick });
+  const field = dashboardField({ value, title, onPick, native });
   field.el.addEventListener('dp-painted', (e) => { missingEl.hidden = !e.detail.missing; });
   missingEl.hidden = !(value && catalog && !matchDashboard(catalog, value));
   row.append(info, field.el);

@@ -1,0 +1,967 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../../core/locale_dates.dart';
+import '../../managers/native_dashboards/dashboard_model.dart';
+import '../../managers/native_dashboards/entity_store.dart';
+import '../mdi_icon.dart';
+import 'dashboard_cards.dart';
+import 'dashboard_theme.dart';
+
+/// The cards that draw readings over time: a Mini graph of sensors' history
+/// as the mini-graph-card draws it, and a Clock and weather card with the
+/// time, the weather now and the days ahead, as the clock-weather-card.
+
+/// The colors mini-graph-card gives entities that name none, after the
+/// first, which takes the theme's primary color.
+const _graphColors = [
+  Color(0xFF3498DB),
+  Color(0xFFE74C3C),
+  Color(0xFF9B59B6),
+  Color(0xFFF1C40F),
+  Color(0xFF2ECC71),
+  Color(0xFF1ABC9C),
+];
+
+/// A color as a card writes it: a named Home Assistant color or `#rrggbb`.
+Color? _cardColor(DashboardTheme t, Object? value) => t.namedColor(value);
+
+/// A Mini graph card: a name and an icon, each entity's state, a legend
+/// for more than one, and their history drawn as smoothed lines over a
+/// fading fill along the bottom. Takes mini-graph-card's `entities` (each
+/// with `name`, `color` and `show_state`), `name`, `icon`, `hours_to_show`,
+/// `points_per_hour`, `aggregate_func`, `decimals`, `line_width`,
+/// `line_color`, `color_thresholds`, `font_size`, `align_state`,
+/// `smoothing` and `show` (`name`, `icon`, `state`, `legend`, `fill`).
+class MiniGraphCard extends StatefulWidget {
+  const MiniGraphCard({super.key, required this.card, required this.scope});
+
+  final DashboardCard card;
+  final CardScope scope;
+
+  @override
+  State<MiniGraphCard> createState() => _MiniGraphCardState();
+}
+
+class _MiniGraphCardState extends State<MiniGraphCard> {
+  Map<String, List<HistoryPoint>> _history = const {};
+  Timer? _refresh;
+  final _watched = <ValueNotifier<EntityState?>>[];
+
+  Map<String, Object?> get _config => widget.card.config;
+  List<Map<String, Object?>> get _rows => widget.card.entityRows;
+  List<String> get _ids => [for (final r in _rows) r['entity'] as String];
+
+  Duration get _span {
+    final hours = _config['hours_to_show'];
+    return Duration(
+      minutes: ((hours is num && hours > 0 ? hours : 24) * 60).round(),
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+    // Fresh history now and then, and the newest state in between.
+    _refresh = Timer.periodic(const Duration(minutes: 5), (_) => _load());
+    widget.scope.manager.socket.connected.addListener(_onConnected);
+  }
+
+  @override
+  void didUpdateWidget(MiniGraphCard old) {
+    super.didUpdateWidget(old);
+    if (old.card.config != widget.card.config) unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _refresh?.cancel();
+    widget.scope.manager.socket.connected.removeListener(_onConnected);
+    _watched.clear();
+    super.dispose();
+  }
+
+  void _onConnected() {
+    if (widget.scope.manager.socket.connected.value && _history.isEmpty) {
+      unawaited(_load());
+    }
+  }
+
+  Future<void> _load() async {
+    if (_ids.isEmpty) return;
+    final data = await widget.scope.manager.history(_ids, _span);
+    if (mounted && data.isNotEmpty) setState(() => _history = data);
+  }
+
+  /// [points] in buckets of mini-graph-card's `points_per_hour` (0.5 by
+  /// default, one each two hours), each the average, the max or the min of
+  /// its readings, carried forward through buckets without one, and the
+  /// newest state [now] at the end.
+  List<HistoryPoint> _bucketed(List<HistoryPoint> points, double? now) {
+    final end = DateTime.now();
+    final start = end.subtract(_span);
+    final perHour = _config['points_per_hour'];
+    final pph = perHour is num && perHour > 0 ? perHour.toDouble() : 0.5;
+    final step = Duration(seconds: (3600 / pph).round());
+    final count = math.max(2, _span.inSeconds ~/ step.inSeconds);
+    final func = '${_config['aggregate_func'] ?? 'avg'}';
+    final buckets = List<List<double>>.generate(count, (_) => []);
+    double? before;
+    for (final p in points) {
+      if (p.at.isBefore(start)) {
+        before = p.value;
+        continue;
+      }
+      final i = (p.at.difference(start).inSeconds / step.inSeconds)
+          .floor()
+          .clamp(0, count - 1);
+      buckets[i].add(p.value);
+    }
+    final out = <HistoryPoint>[];
+    double? last = before;
+    for (var i = 0; i < count; i++) {
+      final b = buckets[i];
+      if (b.isNotEmpty) {
+        last = switch (func) {
+          'max' => b.reduce(math.max),
+          'min' => b.reduce(math.min),
+          'last' => b.last,
+          'first' => b.first,
+          _ => b.reduce((a, c) => a + c) / b.length,
+        };
+      }
+      if (last != null) {
+        out.add((at: start.add(step * i), value: last));
+      }
+    }
+    if (now != null) out.add((at: end, value: now));
+    return out;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = widget.scope, t = scope.theme, m = scope.metrics;
+    final store = scope.manager.entities;
+    return ListenableBuilder(
+      listenable: Listenable.merge([for (final id in _ids) store.watch(id)]),
+      builder: (context, _) {
+        final show = _config['show'] is Map
+            ? (_config['show'] as Map).cast<String, Object?>()
+            : const <String, Object?>{};
+        bool shows(String key, {bool fallback = true}) =>
+            show[key] is bool ? show[key] as bool : fallback;
+        final states = [for (final id in _ids) store[id]];
+        final first = states.isEmpty ? null : states.first;
+        // Each entity's color: its own, the card's line color, mini-graph's
+        // palette, or for a single entity the color its value falls in.
+        final lineColor = _config['line_color'];
+        Color colorOf(int i) {
+          final own = _cardColor(t, _rows[i]['color']);
+          if (own != null) return own;
+          if (i == 0) {
+            final thresholds = _config['color_thresholds'];
+            final v = double.tryParse(first?.state ?? '');
+            if (thresholds is List && v != null) {
+              Color? hit;
+              num best = -double.infinity;
+              for (final th in thresholds) {
+                if (th is Map && th['value'] is num) {
+                  final at = th['value'] as num;
+                  if (v >= at && at >= best) {
+                    best = at;
+                    hit = _cardColor(t, th['color']);
+                  }
+                }
+              }
+              if (hit != null) return hit;
+            }
+            final line = lineColor is List && lineColor.isNotEmpty
+                ? _cardColor(t, lineColor.first)
+                : _cardColor(t, lineColor);
+            return line ?? t.primary;
+          }
+          if (lineColor is List && i < lineColor.length) {
+            final line = _cardColor(t, lineColor[i]);
+            if (line != null) return line;
+          }
+          return _graphColors[(i - 1) % _graphColors.length];
+        }
+
+        final decimals = _config['decimals'] is int
+            ? _config['decimals'] as int
+            : null;
+        String value(EntityState? s) {
+          final v = double.tryParse(s?.state ?? '');
+          if (v == null) return s?.state ?? '–';
+          return decimals == null
+              ? NumberFormat.decimalPattern().format(v)
+              : v.toStringAsFixed(decimals);
+        }
+
+        final name = _config['name'] as String? ?? first?.friendlyName ?? '';
+        final icon = _config['icon'] as String? ?? domainIcon(first);
+        final align = switch (_config['align_state']) {
+          'center' => MainAxisAlignment.center,
+          'right' => MainAxisAlignment.end,
+          _ => MainAxisAlignment.start,
+        };
+        final shown = [
+          for (var i = 0; i < _rows.length; i++)
+            if (_rows[i]['show_state'] != false) i,
+        ];
+        final lines = [
+          for (var i = 0; i < _ids.length; i++)
+            (
+              color: colorOf(i),
+              points: _bucketed(
+                _history[_ids[i]] ?? const [],
+                double.tryParse(states[i]?.state ?? ''),
+              ),
+            ),
+        ];
+        final z = MiniGraphSizes(widget.card, m);
+        final legend = _ids.length > 1 && shows('legend');
+        return CardShell(
+          scope: scope,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(height: z.top),
+              // The name in the secondary color, the icon at the right.
+              SizedBox(
+                height: z.titleRow,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: z.side),
+                  child: Row(
+                    children: [
+                      if (shows('name'))
+                        Expanded(
+                          child: Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: z.titleFont,
+                              fontWeight: FontWeight.w500,
+                              color: t.muted,
+                            ),
+                          ),
+                        )
+                      else
+                        const Spacer(),
+                      if (shows('icon'))
+                        MdiIcon(
+                          name: icon,
+                          size: z.iconSize,
+                          color: t.haColors ? t.domainColor(first) : t.muted,
+                          fallback: Icons.show_chart,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              if (shows('state'))
+                SizedBox(
+                  height: z.stateRow,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: z.side),
+                    // Smaller rather than cut when the values outgrow the
+                    // card.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: switch (align) {
+                        MainAxisAlignment.center => const Alignment(0, .9),
+                        MainAxisAlignment.end => const Alignment(1, .9),
+                        _ => const Alignment(-1, .9),
+                      },
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final (n, i) in shown.indexed) ...[
+                            if (n > 0) SizedBox(width: z.valueFont * 1.1),
+                            // The value, its unit smaller beside its top.
+                            Text(
+                              value(states[i]),
+                              style: TextStyle(
+                                fontSize: z.valueFont,
+
+                                // Inter, a thinner light than the app's Rubik, close to the
+
+                                // Roboto Light Home Assistant draws these in.
+                                fontFamily: t.fontFamily ?? 'Inter',
+
+                                fontWeight: FontWeight.w300,
+
+                                fontVariations: const [
+                                  FontVariation.weight(250),
+                                ],
+                                color: t.text.withValues(alpha: .78),
+                                height: 1.15,
+                              ),
+                            ),
+                            Padding(
+                              padding: EdgeInsets.only(
+                                left: 3,
+                                top: z.valueFont * .2,
+                              ),
+                              child: Text(
+                                '${states[i]?.attributes['unit_of_measurement'] ?? ''}',
+                                style: TextStyle(
+                                  fontSize: z.unitFont,
+                                  fontFamily: t.fontFamily ?? 'Inter',
+                                  fontWeight: FontWeight.w300,
+                                  color: t.muted,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              // A legend names the lines when there are several.
+              if (legend)
+                SizedBox(
+                  height: z.legendRow,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (var i = 0; i < _ids.length; i++) ...[
+                        if (i > 0) SizedBox(width: z.valueFont * 1.1),
+                        Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            color: lines[i].color,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Text(
+                          _rows[i]['name'] as String? ??
+                              states[i]?.friendlyName ??
+                              _ids[i],
+                          style: TextStyle(
+                            fontSize: z.legendFont,
+                            color: t.text.withValues(alpha: .8),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              SizedBox(height: z.beforeGraph),
+              if (show['graph'] != false)
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.vertical(
+                      bottom: Radius.circular(m.radius),
+                    ),
+                    child: CustomPaint(
+                      painter: GraphPainter(
+                        lines: lines,
+                        width:
+                            (_config['line_width'] is num
+                                    ? (_config['line_width'] as num).toDouble()
+                                    : 5.0)
+                                .clamp(1.0, 10.0) *
+                            .6,
+                        smooth: _config['smoothing'] != false,
+                        fill: shows('fill'),
+                      ),
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// A Mini graph's measures, which its card draws by and the layout sizes
+/// it with: the name row, the states, the legend for several entities and
+/// the graph under them, whose height is mini-graph-card's `height` (150
+/// by default) at the card's width, as its 500 wide drawing scales.
+class MiniGraphSizes {
+  MiniGraphSizes(DashboardCard card, this.m)
+    : scale =
+          (card.config['font_size'] is num
+                  ? (card.config['font_size'] as num) / 100
+                  : 1.0)
+              .clamp(.5, 2.0)
+              .toDouble(),
+      entities = card.entityRows.length,
+      legendShown =
+          card.entityRows.length > 1 &&
+          !(card.config['show'] is Map &&
+              (card.config['show'] as Map)['legend'] == false),
+      stateShown =
+          !(card.config['show'] is Map &&
+              (card.config['show'] as Map)['state'] == false),
+      graphHeight = card.config['height'] is num
+          ? (card.config['height'] as num).toDouble()
+          : 150;
+
+  final DashboardMetrics m;
+  final double scale;
+  final int entities;
+  final bool legendShown;
+  final bool stateShown;
+  final double graphHeight;
+
+  double get side => m.inset + 2;
+  double get top => m.inset;
+  double get titleFont => m.name + 1;
+  double get iconSize => m.disc * .66;
+  double get titleRow => iconSize + 12;
+  double get valueFont => m.title * 1.7 * scale;
+  double get unitFont => valueFont * .48;
+  double get stateRow => stateShown ? valueFont * 1.6 : 0;
+  double get legendFont => m.name + 1;
+  double get legendRow => legendShown ? legendFont * 2.6 : 0;
+  double get beforeGraph => m.gap * 1.5;
+
+  /// The height above the graph.
+  double get head => top + titleRow + stateRow + legendRow + beforeGraph;
+
+  /// The graph's height at [width].
+  double graph(double width) =>
+      (graphHeight * width / 500).clamp(24, 400).toDouble();
+}
+
+/// The height a Mini graph takes at [width] sized to its content.
+double miniGraphHeight(DashboardCard card, double width, DashboardMetrics m) {
+  final z = MiniGraphSizes(card, m);
+  return z.head + z.graph(width);
+}
+
+/// Lines of readings over time across the whole box, sharing one value
+/// scale, each over a fill in its color that fades to the bottom.
+class GraphPainter extends CustomPainter {
+  GraphPainter({
+    required this.lines,
+    required this.width,
+    required this.smooth,
+    required this.fill,
+  });
+
+  final List<({Color color, List<HistoryPoint> points})> lines;
+  final double width;
+  final bool smooth;
+  final bool fill;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final all = [for (final l in lines) ...l.points];
+    if (all.length < 2) return;
+    var lo = all.map((p) => p.value).reduce(math.min);
+    var hi = all.map((p) => p.value).reduce(math.max);
+    if (hi - lo < 1e-6) {
+      lo -= 1;
+      hi += 1;
+    }
+    final t0 = all.map((p) => p.at.millisecondsSinceEpoch).reduce(math.min);
+    final t1 = all.map((p) => p.at.millisecondsSinceEpoch).reduce(math.max);
+    final span = math.max(1, t1 - t0);
+    // Room for the stroke at the top and a little under the lowest value.
+    final top = width + 2, bottom = size.height * .12;
+    Offset at(HistoryPoint p) => Offset(
+      (p.at.millisecondsSinceEpoch - t0) / span * size.width,
+      top + (1 - (p.value - lo) / (hi - lo)) * (size.height - top - bottom),
+    );
+    // Fills first, so every line draws over them.
+    final paths = <(Color, Path)>[];
+    for (final l in lines) {
+      if (l.points.length < 2) continue;
+      final pts = [for (final p in l.points) at(p)];
+      final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+      for (var i = 1; i < pts.length; i++) {
+        if (!smooth) {
+          path.lineTo(pts[i].dx, pts[i].dy);
+          continue;
+        }
+        // A cubic through each point, its handles from the neighbors.
+        final p0 = pts[math.max(0, i - 2)], p1 = pts[i - 1], p2 = pts[i];
+        final p3 = pts[math.min(pts.length - 1, i + 1)];
+        path.cubicTo(
+          p1.dx + (p2.dx - p0.dx) / 6,
+          p1.dy + (p2.dy - p0.dy) / 6,
+          p2.dx - (p3.dx - p1.dx) / 6,
+          p2.dy - (p3.dy - p1.dy) / 6,
+          p2.dx,
+          p2.dy,
+        );
+      }
+      paths.add((l.color, path));
+      if (fill) {
+        final area = Path.from(path)
+          ..lineTo(pts.last.dx, size.height)
+          ..lineTo(pts.first.dx, size.height)
+          ..close();
+        canvas.drawPath(
+          area,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                l.color.withValues(alpha: .28),
+                l.color.withValues(alpha: .04),
+              ],
+            ).createShader(Offset.zero & size),
+        );
+      }
+    }
+    for (final (color, path) in paths) {
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = width
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(GraphPainter old) => true;
+}
+
+/// The MDI icon for a Home Assistant weather condition.
+String weatherConditionIcon(String? condition) => switch (condition) {
+  'clear-night' => 'mdi:weather-night',
+  'cloudy' => 'mdi:weather-cloudy',
+  'exceptional' => 'mdi:alert-circle-outline',
+  'fog' => 'mdi:weather-fog',
+  'hail' => 'mdi:weather-hail',
+  'lightning' => 'mdi:weather-lightning',
+  'lightning-rainy' => 'mdi:weather-lightning-rainy',
+  'partlycloudy' => 'mdi:weather-partly-cloudy',
+  'pouring' => 'mdi:weather-pouring',
+  'rainy' => 'mdi:weather-rainy',
+  'snowy' => 'mdi:weather-snowy',
+  'snowy-rainy' => 'mdi:weather-snowy-rainy',
+  'sunny' => 'mdi:weather-sunny',
+  'windy' => 'mdi:weather-windy',
+  'windy-variant' => 'mdi:weather-windy-variant',
+  _ => 'mdi:weather-cloudy',
+};
+
+/// The color a weather condition's icon wears: the sun warm, clouds grey,
+/// rain and snow blue, a storm amber.
+Color weatherConditionColor(String? condition) => switch (condition) {
+  'sunny' => const Color(0xFFF9AB00),
+  'clear-night' => const Color(0xFF7986CB),
+  'partlycloudy' => const Color(0xFFF4B400),
+  'rainy' || 'pouring' || 'hail' => const Color(0xFF4285F4),
+  'snowy' || 'snowy-rainy' => const Color(0xFF81D4FA),
+  'lightning' || 'lightning-rainy' => const Color(0xFFF4960B),
+  _ => const Color(0xFF9AA0A6),
+};
+
+/// A temperature's color on clock-weather-card's scale, cold blue through
+/// green and yellow to hot red, for the bars of the forecast rows.
+Color temperatureColor(double celsius) {
+  const stops = <(double, Color)>[
+    (-10, Color(0xFF2196F3)),
+    (5, Color(0xFF26C6DA)),
+    (15, Color(0xFF66BB6A)),
+    (22, Color(0xFFFFCA28)),
+    (28, Color(0xFFFFA726)),
+    (35, Color(0xFFEF5350)),
+  ];
+  if (celsius <= stops.first.$1) return stops.first.$2;
+  for (var i = 1; i < stops.length; i++) {
+    if (celsius <= stops[i].$1) {
+      final (a, ca) = stops[i - 1];
+      final (b, cb) = stops[i];
+      return Color.lerp(ca, cb, (celsius - a) / (b - a))!;
+    }
+  }
+  return stops.last.$2;
+}
+
+/// A Clock and weather card: the weather now as a big icon beside the
+/// time, then a row for each day ahead with its icon, its low, a bar from
+/// its low to its high on the week's scale and its high, today's marked
+/// with the temperature now. Takes the weather `entity`, a
+/// `temperature_sensor` for the temperature now, and `forecast_rows`.
+class ClockWeatherCard extends StatefulWidget {
+  const ClockWeatherCard({super.key, required this.card, required this.scope});
+
+  final DashboardCard card;
+  final CardScope scope;
+
+  @override
+  State<ClockWeatherCard> createState() => _ClockWeatherCardState();
+}
+
+class _ClockWeatherCardState extends State<ClockWeatherCard> {
+  Timer? _tick;
+  String? _forecastOf;
+  ValueListenable<List<Map>?>? _forecast;
+
+  String? get _entity => widget.card.entity;
+
+  @override
+  void initState() {
+    super.initState();
+    _watch();
+    _scheduleTick();
+  }
+
+  @override
+  void didUpdateWidget(ClockWeatherCard old) {
+    super.didUpdateWidget(old);
+    if (_entity != _forecastOf) _watch();
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    final was = _forecastOf;
+    if (was != null) widget.scope.manager.releaseForecast(was);
+    super.dispose();
+  }
+
+  void _watch() {
+    final was = _forecastOf;
+    if (was != null) widget.scope.manager.releaseForecast(was);
+    _forecastOf = _entity;
+    _forecast = _entity == null
+        ? null
+        : widget.scope.manager.watchForecast(_entity!);
+  }
+
+  /// Redraws at each minute's turn, for the clock.
+  void _scheduleTick() {
+    final now = DateTime.now();
+    _tick = Timer(
+      Duration(seconds: 60 - now.second, milliseconds: -now.millisecond + 5),
+      () {
+        if (!mounted) return;
+        setState(() {});
+        _scheduleTick();
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = widget.scope, t = scope.theme, m = scope.metrics;
+    final store = scope.manager.entities;
+    final sensor = widget.card.config['temperature_sensor'] as String?;
+    final rowsWanted = widget.card.config['forecast_rows'] is int
+        ? (widget.card.config['forecast_rows'] as int).clamp(1, 7)
+        : 3;
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        if (_entity != null) store.watch(_entity!),
+        if (sensor != null) store.watch(sensor),
+        ?_forecast,
+      ]),
+      builder: (context, _) {
+        final weather = _entity == null ? null : store[_entity!];
+        final condition = weather?.state;
+        final unit = weather?.attributes['temperature_unit'] as String? ?? '°C';
+        final nowTemp =
+            double.tryParse(sensor == null ? '' : store[sensor]?.state ?? '') ??
+            (weather?.attributes['temperature'] as num?)?.toDouble();
+        final days = [
+          for (final f in _forecast?.value ?? const <Map>[])
+            if (f['datetime'] is String && f['temperature'] is num)
+              (
+                day: DateTime.tryParse(f['datetime'] as String)?.toLocal(),
+                condition: f['condition'] as String?,
+                high: (f['temperature'] as num).toDouble(),
+                low: (f['templow'] as num?)?.toDouble(),
+              ),
+        ].where((d) => d.day != null).take(rowsWanted).toList();
+        final now = DateTime.now();
+        // clock-weather-card's time_format, else the device's own.
+        final config = widget.card.config;
+        final h24 = switch ('${config['time_format'] ?? ''}') {
+          '24' => true,
+          '12' => false,
+          _ => MediaQuery.alwaysUse24HourFormatOf(context),
+        };
+        final time = DateFormat(h24 ? 'HH:mm' : 'h:mm').format(now);
+        final amPm = h24 || config['hide_am_pm'] == true
+            ? null
+            : DateFormat('a').format(now);
+        // The weather now in Home Assistant's words, and the temperature.
+        final current = config['show_current'] == true && condition != null
+            ? [
+                scope.manager.stateWord('weather', condition),
+                if (nowTemp != null) '${nowTemp.round()}$unit',
+              ].join(' · ')
+            : null;
+        // The week's scale for the bars, with today's temperature in it.
+        final temps = [
+          for (final d in days) ...[d.high, ?d.low],
+          ?nowTemp,
+        ];
+        final lo = temps.isEmpty ? 0.0 : temps.reduce(math.min);
+        final hi = temps.isEmpty ? 1.0 : temps.reduce(math.max);
+        final celsius = unit.contains('F')
+            ? (double f) => (f - 32) * 5 / 9
+            : (double c) => c;
+        String deg(double? v) => v == null ? '' : '${v.round()}$unit';
+        final z = ClockWeatherSizes(widget.card, m);
+        final style = TextStyle(fontSize: z.rowFont, color: t.text);
+        return CardShell(
+          scope: scope,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: z.side, vertical: z.pad),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                // The weather now beside the time.
+                SizedBox(
+                  height: z.header,
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: z.iconSize * 1.15,
+                        child: Center(
+                          child: MdiIcon(
+                            name: weatherConditionIcon(condition),
+                            size: z.iconSize,
+                            color: weatherConditionColor(condition),
+                            fallback: Icons.cloud_outlined,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        // Smaller rather than cut on a narrow card.
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text.rich(
+                                TextSpan(
+                                  text: time,
+                                  children: [
+                                    if (amPm != null)
+                                      TextSpan(
+                                        text: ' $amPm',
+                                        style: TextStyle(
+                                          fontSize: z.timeFont * .36,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                maxLines: 1,
+                                style: TextStyle(
+                                  fontSize: z.timeFont,
+                                  fontWeight: FontWeight.w300,
+                                  color: t.text.withValues(alpha: .8),
+                                  height: 1,
+                                ),
+                              ),
+                              if (current != null) ...[
+                                SizedBox(height: z.rowFont * .45),
+                                Text(
+                                  current,
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    fontSize: z.rowFont,
+                                    color: t.muted,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (days.isNotEmpty) ...[
+                  SizedBox(height: z.ruleGap),
+                  Container(height: 1, color: t.cardBorder),
+                  SizedBox(height: z.ruleGap),
+                ],
+                for (final (i, d) in days.indexed)
+                  SizedBox(
+                    height: z.row,
+                    // On a narrow card the icon goes and the columns
+                    // tighten, so the bar keeps room between the temperatures.
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final roomy = box.maxWidth >= z.rowFont * 19;
+                        final temp = z.rowFont * (roomy ? 3.6 : 2.9);
+                        final gap = z.rowFont * (roomy ? .9 : .5);
+                        return Row(
+                          children: [
+                            SizedBox(
+                              width: z.rowFont * 2.6,
+                              child: Text(
+                                shortWeekdayName(d.day!),
+                                maxLines: 1,
+                                overflow: TextOverflow.clip,
+                                style: style,
+                              ),
+                            ),
+                            if (roomy)
+                              SizedBox(
+                                width: z.rowFont * 1.9,
+                                child: Center(
+                                  child: MdiIcon(
+                                    name: weatherConditionIcon(d.condition),
+                                    size: z.rowFont * 1.35,
+                                    color: weatherConditionColor(d.condition),
+                                    fallback: Icons.cloud_outlined,
+                                  ),
+                                ),
+                              ),
+                            SizedBox(
+                              width: temp,
+                              child: Text(
+                                deg(d.low),
+                                maxLines: 1,
+                                textAlign: TextAlign.end,
+                                style: style,
+                              ),
+                            ),
+                            SizedBox(width: gap),
+                            Expanded(
+                              child: CustomPaint(
+                                painter: _TemperatureBar(
+                                  lo: lo,
+                                  hi: hi,
+                                  low: d.low ?? d.high,
+                                  high: d.high,
+                                  now: i == 0 ? nowTemp : null,
+                                  track: t.box,
+                                  color: (v) => temperatureColor(celsius(v)),
+                                  knob: t.card,
+                                  knobRim: t.text,
+                                ),
+                                child: SizedBox(height: z.row),
+                              ),
+                            ),
+                            SizedBox(width: gap),
+                            SizedBox(
+                              width: temp,
+                              child: Text(
+                                deg(d.high),
+                                maxLines: 1,
+                                style: style,
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// A Clock and weather card's measures, which it draws by and the layout
+/// sizes it with: the time and the weather now, a rule, and a row for each
+/// day it lists (`forecast_rows`, 3 by default).
+class ClockWeatherSizes {
+  ClockWeatherSizes(DashboardCard card, this.m)
+    : rows = card.config['forecast_rows'] is int
+          ? (card.config['forecast_rows'] as int).clamp(1, 7)
+          : 3;
+
+  final DashboardMetrics m;
+  final int rows;
+
+  double get pad => m.inset;
+  double get side => m.inset + 4;
+  double get timeFont => m.title * 2.5;
+  double get header => m.title * 5.2;
+  double get iconSize => header * .92;
+  double get ruleGap => m.gap;
+  double get rowFont => m.name + .5;
+  double get row => rowFont * 2.05;
+
+  double get height => 2 * pad + header + 2 * ruleGap + 1 + rows * row;
+}
+
+/// The height a Clock and weather card takes sized to its content.
+double clockWeatherHeight(DashboardCard card, DashboardMetrics m) =>
+    ClockWeatherSizes(card, m).height;
+
+/// A forecast row's bar: a track across the week's range, the day's span
+/// from its low to its high in the colors of those temperatures, and for
+/// today a ring at the temperature now.
+class _TemperatureBar extends CustomPainter {
+  _TemperatureBar({
+    required this.lo,
+    required this.hi,
+    required this.low,
+    required this.high,
+    required this.now,
+    required this.track,
+    required this.color,
+    required this.knob,
+    required this.knobRim,
+  });
+
+  final double lo, hi, low, high;
+  final double? now;
+  final Color track, knob, knobRim;
+  final Color Function(double) color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // A bar about as thick as clock-weather-card's, today's ring wider.
+    final h = math.min(size.height * .5, 14.0);
+    final y = size.height / 2;
+    final r = Radius.circular(h / 2);
+    canvas.drawRRect(
+      RRect.fromLTRBR(0, y - h / 2, size.width, y + h / 2, r),
+      Paint()..color = track,
+    );
+    final range = math.max(1e-6, hi - lo);
+    double x(double v) => ((v - lo) / range).clamp(0.0, 1.0) * size.width;
+    final from = x(low), to = math.max(x(high), x(low) + h);
+    final span = Rect.fromLTRB(from, y - h / 2, to, y + h / 2);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(span, r),
+      Paint()
+        ..shader = LinearGradient(
+          colors: [color(low), color(high)],
+        ).createShader(span),
+    );
+    final n = now;
+    if (n != null) {
+      final c = Offset(x(n).clamp(h / 2, size.width - h / 2), y);
+      canvas.drawCircle(c, h * .7, Paint()..color = knob);
+      canvas.drawCircle(
+        c,
+        h * .7,
+        Paint()
+          ..color = knobRim
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TemperatureBar old) => true;
+}

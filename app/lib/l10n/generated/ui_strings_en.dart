@@ -858,6 +858,9 @@ class UiStringsEn extends UiStrings {
   String get commonColorWarm => 'Warm';
 
   @override
+  String get commonColorRecent => 'Recent';
+
+  @override
   String get commonColorAmber => 'Amber';
 
   @override
@@ -932,6 +935,18 @@ class UiStringsEn extends UiStrings {
 
   @override
   String get dashboardPickerBuiltInPage => 'Home Assistant page';
+
+  @override
+  String get dashboardPickerNativeGroup => 'Native dashboards';
+
+  @override
+  String get dashboardPickerHaGroup => 'HA dashboards';
+
+  @override
+  String get dashboardPickerIngressGroup => 'Ingress pages';
+
+  @override
+  String get dashboardPickerBuiltInGroup => 'HA Pages';
 
   @override
   String get dashboardPickerWholeHelp =>
@@ -4027,6 +4042,10 @@ class UiStringsEn extends UiStrings {
       'Plugins run code inside Kiosk Satellite and can access app data and granted Android permissions. A faulty or malicious plugin can expose private information or stop the app from working. Only install plugins from authors you trust.';
 
   @override
+  String get pluginThisPluginCanChangeAndroidSettingsThroughDeviceOwner =>
+      'This plugin can change Android settings through Kiosk Satellite\'s device owner access.';
+
+  @override
   String get pluginNewPluginsStartDisabledUpdatesPreserveTheEnabledState =>
       'New plugins start disabled. Updates preserve the enabled state and automatically restart running plugins.';
 
@@ -6053,12 +6072,15 @@ class UiStringsEn extends UiStrings {
   String get cameraStreamsEntityRequired => 'a camera.* entityId is required';
 
   @override
-  String get cameraStreamsSnapshotSourceRequired =>
-      'snapshotSource must be auto, entity or off';
+  String get cameraStreamsSnapshotSourceInvalid =>
+      'snapshotSource must be auto, entity, url or off';
 
   @override
   String get cameraStreamsSnapshotEntityRequired =>
       'a camera.* snapshotEntityId is required';
+
+  @override
+  String get cameraStreamsSnapshotUrlRequired => 'valid snapshot URL required';
 
   @override
   String get cameraStreamsWhepRequired => 'valid WHEP URL required';
@@ -6327,7 +6349,13 @@ class UiStringsEn extends UiStrings {
   String get cameraStreamsSnapshotHaCamera => 'From a Home Assistant camera';
 
   @override
+  String get cameraStreamsSnapshotUrlSource => 'From a URL';
+
+  @override
   String get cameraStreamsSnapshotCamera => 'Snapshot camera';
+
+  @override
+  String get cameraStreamsSnapshotUrl => 'Snapshot URL';
 
   @override
   String get cameraStreamsWhep => 'WHEP URL';
@@ -9996,6 +10024,13 @@ class UiStringsEn extends UiStrings {
       'Let Kiosk Satellite control the lights.';
 
   @override
+  String get settingLedBrightnessTitle => 'Brightness';
+
+  @override
+  String get settingLedBrightnessDescription =>
+      'How bright the lights shine overall. The brightness of each group below is a percentage of this.';
+
+  @override
   String get settingLedAnimationsTitle => 'Animate effects';
 
   @override
@@ -11472,6 +11507,479 @@ class UiStringsEn extends UiStrings {
   @override
   String get settingsMenuGroundControlFeatures =>
       'Voice Match and Vision Match';
+
+  @override
+  String get settingsMenuNativeDashboards => 'Native Dashboards';
+
+  @override
+  String get settingsMenuNativeDashboardsSummary =>
+      'Theme, haptics and tap sounds';
+
+  @override
+  String get settingNativeDashboardsHapticsDescription =>
+      'Vibrate when buttons, sliders and dials on native dashboards are used. Requires a vibration motor.';
+
+  @override
+  String get settingNativeDashboardsTapSoundDescription =>
+      'Play the theme\'s tap sound when buttons, sliders and dials on native dashboards are used.';
+
+  @override
+  String get settingNativeDashboardsThemeDescription =>
+      'How native dashboards look and sound.';
+
+  @override
+  String get nativeDashboardsThemeDefault => 'Default';
+
+  @override
+  String get nativeDashboardsThemeHint => 'Look, haptics and tap sounds';
+
+  @override
+  String get nativeDashboardsThemeGlass => 'Glass';
+
+  @override
+  String get settingNativeDashboardsBackgroundDescription =>
+      'What lies behind the cards: the theme\'s own, a color or an image.';
+
+  @override
+  String get settingNativeDashboardsBackgroundColorDescription =>
+      'The color behind the cards.';
+
+  @override
+  String get settingNativeDashboardsBackgroundImageTitle => 'Background image';
+
+  @override
+  String get settingNativeDashboardsBackgroundImageDescription =>
+      'A photo from the device\'s gallery.';
+
+  @override
+  String get nativeDashboardsBackgroundImage => 'Image';
+
+  @override
+  String get settingNativeDashboardsBackgroundUrlDescription =>
+      'The address of an image the device fetches.';
+
+  @override
+  String get nativeDashboardsNew => 'New dashboard';
+
+  @override
+  String get nativeDashboardsEmptyTitle => 'No native dashboards yet';
+
+  @override
+  String get nativeDashboardsEmptyText =>
+      'Native dashboards are drawn without a browser, so they open faster and use less memory than a Home Assistant dashboard.';
+
+  @override
+  String get nativeDashboardsCreate => 'Create';
+
+  @override
+  String get nativeDashboardsCopyLink => 'Copy link';
+
+  @override
+  String get nativeDashboardsLinkCopied => 'Link copied';
+
+  @override
+  String nativeDashboardsDeleteTitle(String name) {
+    return 'Delete $name?';
+  }
+
+  @override
+  String get nativeDashboardsDeleteText => 'Links that open it stop working.';
+
+  @override
+  String get nativeDashboardsThemeNotebook => 'Notebook';
+
+  @override
+  String get nativeDashboardsRedo => 'Redo';
+
+  @override
+  String get nativeDashboardsAddCard => 'Add card';
+
+  @override
+  String get nativeDashboardsCover => 'Cover';
+
+  @override
+  String get nativeDashboardsCoverHint =>
+      'A cover with its buttons and sliders';
+
+  @override
+  String get nativeDashboardsControls => 'Controls';
+
+  @override
+  String get nativeDashboardsCoverButtons => 'Buttons';
+
+  @override
+  String get nativeDashboardsCoverPosition => 'Position slider';
+
+  @override
+  String get nativeDashboardsCoverTilt => 'Tilt slider';
+
+  @override
+  String get nativeDashboardsMargins => 'Margins';
+
+  @override
+  String get nativeDashboardsMarginTop => 'Top';
+
+  @override
+  String get nativeDashboardsMarginLeft => 'Left';
+
+  @override
+  String get nativeDashboardsMarginBottom => 'Bottom';
+
+  @override
+  String get nativeDashboardsMarginRight => 'Right';
+
+  @override
+  String get nativeDashboardsVisibilityHint =>
+      'Shown when every condition is met.';
+
+  @override
+  String get nativeDashboardsAddCondition => 'Add condition';
+
+  @override
+  String get nativeDashboardsConditionState => 'Entity state';
+
+  @override
+  String get nativeDashboardsConditionNumericState => 'Numeric state';
+
+  @override
+  String get nativeDashboardsConditionScreen => 'Screen size';
+
+  @override
+  String get nativeDashboardsConditionPerson => 'Person at the kiosk';
+
+  @override
+  String get nativeDashboardsConditionKiosk => 'Kiosk';
+
+  @override
+  String get nativeDashboardsConditionKioskState => 'Kiosk state';
+
+  @override
+  String get nativeDashboardsConditionAnd => 'All of';
+
+  @override
+  String get nativeDashboardsConditionOr => 'Any of';
+
+  @override
+  String get nativeDashboardsStateIs => 'Is';
+
+  @override
+  String get nativeDashboardsStateIsNot => 'Is not';
+
+  @override
+  String get nativeDashboardsAbove => 'Above';
+
+  @override
+  String get nativeDashboardsBelow => 'Below';
+
+  @override
+  String get nativeDashboardsScreenMobile => 'Mobile';
+
+  @override
+  String get nativeDashboardsScreenTablet => 'Tablet';
+
+  @override
+  String get nativeDashboardsScreenDesktop => 'Desktop';
+
+  @override
+  String get nativeDashboardsScreenWide => 'Wide';
+
+  @override
+  String get nativeDashboardsAfter => 'After';
+
+  @override
+  String get nativeDashboardsBefore => 'Before';
+
+  @override
+  String get nativeDashboardsDays => 'Days';
+
+  @override
+  String get nativeDashboardsTimerRunning => 'Timer running';
+
+  @override
+  String get nativeDashboardsAlarmRinging => 'Alarm ringing';
+
+  @override
+  String get nativeDashboardsHaUnreachable => 'Home Assistant unreachable';
+
+  @override
+  String get nativeDashboardsHiddenNow => 'Hidden now';
+
+  @override
+  String get nativeDashboardsPreviewAs => 'Preview as';
+
+  @override
+  String get nativeDashboardsAsItIs => 'As it is';
+
+  @override
+  String get nativeDashboardsNobody => 'Nobody';
+
+  @override
+  String get nativeDashboardsDay => 'Day';
+
+  @override
+  String get nativeDashboardsRemoveSectionTitle => 'Remove this section?';
+
+  @override
+  String get nativeDashboardsRemoveSectionMessage =>
+      'Its cards are removed with it. Undo brings them back until you tap Done.';
+
+  @override
+  String get nativeDashboardsRemoveViewTitle => 'Remove this view?';
+
+  @override
+  String get nativeDashboardsRemoveViewMessage =>
+      'Its sections and cards are removed with it. Undo brings them back until you tap Done.';
+
+  @override
+  String get nativeDashboardsEditOnKiosk => 'Edit on the kiosk';
+
+  @override
+  String get nativeDashboardsHeight => 'Height';
+
+  @override
+  String get nativeDashboardsPreviewFailed =>
+      'The kiosk could not draw this view.';
+
+  @override
+  String get nativeDashboardsInformation => 'Information';
+
+  @override
+  String get nativeDashboardsSearchCards => 'Search cards';
+
+  @override
+  String get nativeDashboardsShowCurrentWeather => 'Show current weather';
+
+  @override
+  String get nativeDashboardsCardSettings => 'Card settings';
+
+  @override
+  String get nativeDashboardsAddSection => 'Add section';
+
+  @override
+  String get nativeDashboardsSectionSettings => 'Section settings';
+
+  @override
+  String get nativeDashboardsSectionWidthHint =>
+      'How many of the view\'s columns the section takes when the screen has room for them.';
+
+  @override
+  String get nativeDashboardsHeadingStyle => 'Style';
+
+  @override
+  String get nativeDashboardsHeadingStyleTitle => 'Title';
+
+  @override
+  String get nativeDashboardsHeadingStyleSubtitle => 'Subtitle';
+
+  @override
+  String get nativeDashboardsAlignment => 'Alignment';
+
+  @override
+  String get nativeDashboardsAlignLeft => 'Left';
+
+  @override
+  String get nativeDashboardsAlignCenter => 'Center';
+
+  @override
+  String get nativeDashboardsAlignRight => 'Right';
+
+  @override
+  String get nativeDashboardsViewSettings => 'View settings';
+
+  @override
+  String get nativeDashboardsMaxSections => 'Max number of sections wide';
+
+  @override
+  String get nativeDashboardsMoveLeft => 'Move left';
+
+  @override
+  String get nativeDashboardsMoveRight => 'Move right';
+
+  @override
+  String get nativeDashboardsIconColor => 'Icon color';
+
+  @override
+  String get nativeDashboardsColumnWidths => 'Column widths';
+
+  @override
+  String nativeDashboardsColumnNumber(String number) {
+    return 'Column $number';
+  }
+
+  @override
+  String get nativeDashboardsEqualWidths => 'Equal widths';
+
+  @override
+  String get nativeDashboardsHeader => 'Header';
+
+  @override
+  String get nativeDashboardsFooter => 'Footer';
+
+  @override
+  String get nativeDashboardsMiniGraph => 'Mini graph';
+
+  @override
+  String get nativeDashboardsMiniGraphHint =>
+      'Sensors and their history as lines';
+
+  @override
+  String get nativeDashboardsClockWeather => 'Clock and weather';
+
+  @override
+  String get nativeDashboardsClockWeatherHint =>
+      'The time, the weather now and the days ahead';
+
+  @override
+  String get nativeDashboardsHoursToShow => 'Hours to show';
+
+  @override
+  String get nativeDashboardsForecastDays => 'Forecast days';
+
+  @override
+  String get nativeDashboardsLayout => 'Layout';
+
+  @override
+  String get nativeDashboardsVertical => 'Vertical';
+
+  @override
+  String get nativeDashboardsHorizontal => 'Horizontal';
+
+  @override
+  String get nativeDashboardsSecondaryInfo => 'Secondary info';
+
+  @override
+  String get nativeDashboardsInfoState => 'State';
+
+  @override
+  String get nativeDashboardsInfoLastChanged => 'Last changed';
+
+  @override
+  String get nativeDashboardsShowState => 'Show state';
+
+  @override
+  String get nativeDashboardsShowName => 'Show name';
+
+  @override
+  String get nativeDashboardsGraphHeight => 'Graph height';
+
+  @override
+  String get nativeDashboardsLineWidth => 'Line width';
+
+  @override
+  String get nativeDashboardsDecimals => 'Decimals';
+
+  @override
+  String get nativeDashboardsAuto => 'Auto';
+
+  @override
+  String get nativeDashboardsShow => 'Show';
+
+  @override
+  String get nativeDashboardsLegend => 'Legend';
+
+  @override
+  String get nativeDashboardsFill => 'Fill';
+
+  @override
+  String get nativeDashboardsSmoothing => 'Smoothing';
+
+  @override
+  String get nativeDashboardsTemperatureSensor => 'Temperature sensor';
+
+  @override
+  String get nativeDashboardsCamera => 'Camera';
+
+  @override
+  String get nativeDashboardsCameraHint => 'A camera\'s picture or live video';
+
+  @override
+  String get nativeDashboardsLiveVideo => 'Live video';
+
+  @override
+  String get nativeDashboardsFit => 'Fit';
+
+  @override
+  String get nativeDashboardsFitCover => 'Cover';
+
+  @override
+  String get nativeDashboardsFitContain => 'Contain';
+
+  @override
+  String get nativeDashboardsFitFill => 'Fill';
+
+  @override
+  String get nativeDashboardsGraph => 'Graph';
+
+  @override
+  String get nativeDashboardsFromEntity => 'From the entity';
+
+  @override
+  String get nativeDashboardsHeading => 'Heading';
+
+  @override
+  String get nativeDashboardsAddEntity => 'Add entity';
+
+  @override
+  String get nativeDashboardsSize => 'Size';
+
+  @override
+  String get nativeDashboardsWidth => 'Width';
+
+  @override
+  String get nativeDashboardsRows => 'Rows';
+
+  @override
+  String get nativeDashboardsTap => 'Tap';
+
+  @override
+  String get nativeDashboardsMoreInfo => 'More info';
+
+  @override
+  String get nativeDashboardsCustomAction => 'Custom action';
+
+  @override
+  String get nativeDashboardsTile => 'Tile';
+
+  @override
+  String get nativeDashboardsLightCard => 'Light';
+
+  @override
+  String get nativeDashboardsThermostat => 'Thermostat';
+
+  @override
+  String get nativeDashboardsTileHint =>
+      'Any entity, with features such as brightness or cover buttons.';
+
+  @override
+  String get nativeDashboardsLightHint =>
+      'A round brightness control for one light.';
+
+  @override
+  String get nativeDashboardsThermostatHint => 'A dial for a climate entity.';
+
+  @override
+  String get nativeDashboardsButtonHint => 'Runs an action with one tap.';
+
+  @override
+  String get nativeDashboardsEntitiesHint => 'A list of entities, one per row.';
+
+  @override
+  String get nativeDashboardsSensorHint => 'The value of a sensor.';
+
+  @override
+  String get nativeDashboardsHeadingHint => 'A title for a section.';
+
+  @override
+  String get nativeDashboardsLightBrightness => 'Light brightness';
+
+  @override
+  String get nativeDashboardsCoverOpenClose => 'Cover open and close';
+
+  @override
+  String get nativeDashboardsHvacModes => 'HVAC modes';
+
+  @override
+  String get nativeDashboardsEmptyView => 'This view has no cards yet.';
 
   @override
   String get settingAdaptiveBrightnessTitle => 'Adaptive brightness';
@@ -13626,6 +14134,13 @@ class UiStringsEn extends UiStrings {
   @override
   String get settingScreensaverImmichEdgeTapsDescription =>
       'A tap on the left or right fifth of the screen shows the previous or next slide instead of dismissing.';
+
+  @override
+  String get settingScreensaverImmichDoubleTapTitle => 'Double tap to dismiss';
+
+  @override
+  String get settingScreensaverImmichDoubleTapDescription =>
+      'A single tap does nothing and a double tap dismisses the screensaver.';
 
   @override
   String get settingScreensaverImmichProgressBarTitle => 'Show progress bar';

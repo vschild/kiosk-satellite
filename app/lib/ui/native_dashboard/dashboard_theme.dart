@@ -1,0 +1,978 @@
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../../managers/calendar/calendar_model.dart' show parseRgb;
+import '../../managers/settings/definitions.dart' show isClockBackgroundUrl;
+
+import '../../managers/native_dashboards/dashboard_model.dart';
+import '../../managers/native_dashboards/entity_store.dart';
+
+/// The three screen classes layouts and conditions use, measured in logical
+/// pixels after Scale UI: a phone in portrait, a short panel like the Echo
+/// Show 5, and everything roomier.
+enum ScreenClass { phone, compact, regular }
+
+ScreenClass screenClassOf(Size size) {
+  if (size.shortestSide < 480 && size.height > size.width) {
+    return ScreenClass.phone;
+  }
+  if (size.shortestSide < 560) return ScreenClass.compact;
+  return ScreenClass.regular;
+}
+
+/// Sizes of a native dashboard at one screen class. Home Assistant's grid
+/// on tablets and phones: 56 rows with 8 gaps. Short panels get a denser
+/// grid so a view still shows more than a row of cards.
+@immutable
+class DashboardMetrics {
+  const DashboardMetrics._({
+    required this.rowHeight,
+    required this.gap,
+    required this.padding,
+    required this.sectionGap,
+    required this.columnGap,
+    required this.headingHeight,
+    required this.radius,
+    required this.disc,
+    required this.featureHeight,
+    required this.inset,
+    required this.title,
+    required this.name,
+    required this.state,
+    required this.ring,
+    required this.big,
+    this.spread = 0,
+  });
+
+  factory DashboardMetrics.of(ScreenClass c) => switch (c) {
+    ScreenClass.compact => const DashboardMetrics._(
+      rowHeight: 48,
+      gap: 6,
+      padding: 16,
+      sectionGap: 10,
+      columnGap: 12,
+      headingHeight: 32,
+      radius: 20,
+      disc: 30,
+      featureHeight: 34,
+      inset: 10,
+      title: 16.5,
+      name: 13.5,
+      state: 12,
+      ring: 11,
+      big: 32,
+    ),
+    _ => const DashboardMetrics._(
+      rowHeight: 56,
+      gap: 8,
+      padding: 24,
+      sectionGap: 12,
+      columnGap: 16,
+      headingHeight: 40,
+      radius: 24,
+      disc: 36,
+      featureHeight: 40,
+      inset: 14,
+      title: 20,
+      name: 14.5,
+      state: 12.5,
+      ring: 14,
+      big: 40,
+    ),
+  };
+
+  final double rowHeight;
+  final double gap;
+  final double padding;
+  final double sectionGap;
+  final double columnGap;
+  final double headingHeight;
+  final double radius;
+  final double disc;
+  final double featureHeight;
+  final double inset;
+  final double title;
+  final double name;
+  final double state;
+
+  /// The stroke of a dial card's ring, and the size of the number in it.
+  final double ring;
+  final double big;
+
+  /// How much edit mode widens the room at the view's edges, so a view's
+  /// own margins keep their place inside the outlines.
+  final double spread;
+
+  /// The room [view] keeps from the screen's edge on [side], its own margin
+  /// or the usual room, with edit mode's spread.
+  double edge(DashboardView view, String side) => switch (view.margin(side)) {
+    final double v => v + spread,
+    null => side == 'top' ? gap : padding,
+  };
+
+  /// A section is never narrower than this, so a view on a narrow screen
+  /// takes fewer columns rather than squeezed ones.
+  double get minSectionWidth => 300;
+
+  /// In edit mode, the room between a section's cards and the dashed
+  /// outline around them, and the height of the tab on the outline's top
+  /// right corner.
+  double get editInset => gap + 4;
+  double get editTab => rowHeight < 56 ? 34 : 38;
+
+  /// These metrics with cards of corner [radius], as a theme sets it.
+  DashboardMetrics withRadius(double radius) => DashboardMetrics._(
+    rowHeight: rowHeight,
+    gap: gap,
+    padding: padding,
+    sectionGap: sectionGap,
+    columnGap: columnGap,
+    headingHeight: headingHeight,
+    radius: radius,
+    disc: disc,
+    featureHeight: featureHeight,
+    inset: inset,
+    title: title,
+    name: name,
+    state: state,
+    ring: ring,
+    big: big,
+    spread: spread,
+  );
+
+  /// The grid in edit mode, as Home Assistant spreads it: the outlines
+  /// keep the usual gaps between them, and each section has room above it
+  /// for its tab.
+  DashboardMetrics get editing => DashboardMetrics._(
+    rowHeight: rowHeight,
+    gap: gap,
+    padding: padding + editInset / 2,
+    spread: spread + editInset / 2,
+    sectionGap: sectionGap + 2 * editInset + editTab,
+    columnGap: columnGap + 2 * editInset,
+    headingHeight: headingHeight,
+    radius: radius,
+    disc: disc,
+    featureHeight: featureHeight,
+    inset: inset,
+    title: title,
+    name: name,
+    state: state,
+    ring: ring,
+    big: big,
+  );
+}
+
+/// A native dashboard's look. Cards never pick their own colors, they ask
+/// the theme for each part. Default is the Kiosk Satellite look. Glass
+/// gives the cards the tinted, rimmed look of the Weather Mood
+/// screensaver's glass chips over a gradient of its own.
+@immutable
+class DashboardTheme {
+  const DashboardTheme._({
+    required this.dark,
+    required this.background,
+    required this.card,
+    required this.cardBorder,
+    required this.box,
+    required this.text,
+    required this.muted,
+    required this.primary,
+    required this.fill,
+    required this.tapSound,
+    this.id = 'default',
+    this.glass = false,
+    this.daylight = false,
+    this.dialog,
+    this.sketch = false,
+    this.fontFamily,
+    this.ownControls,
+    this.inactive,
+    this.haColors = false,
+    this.cardRadius,
+  });
+
+  /// The theme [id] names, in the app's light or dark: `default` or
+  /// `glass`. An unknown id is the Default theme.
+  factory DashboardTheme.of(BuildContext context, {String id = 'default'}) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = scheme.brightness == Brightness.dark;
+    if (id == 'notebook') {
+      // Ink on a notebook page: cream paper and deep blue ink by day, a
+      // graphite page and pale ink at night.
+      final ink = dark ? const Color(0xFFD9E2F2) : const Color(0xFF23345F);
+      final paper = dark ? const Color(0xFF1F232A) : const Color(0xFFFBF7EC);
+      return DashboardTheme._(
+        id: 'notebook',
+        dark: dark,
+        sketch: true,
+        fontFamily: 'PatrickHand',
+        background: paper,
+        card: const Color(0x00000000),
+        cardBorder: ink.withValues(alpha: .85),
+        box: ink.withValues(alpha: .08),
+        text: ink,
+        muted: dark ? const Color(0xFF9AA6BC) : const Color(0xFF5D6B8A),
+        primary: ink,
+        fill: ink,
+        dialog: paper,
+        tapSound: 'tock',
+        // Ink-outlined buttons with small corners. What is on gets a
+        // highlighter stroke in its color, and sliders fill the same way.
+        ownControls: DashboardControls(
+          roundness: .14,
+          maxRadius: 10,
+          fill: const Color(0x00000000),
+          icon: ink,
+          mutedIcon: ink.withValues(alpha: .6),
+          rim: ink.withValues(alpha: .85),
+          rimWidth: 1.4,
+          onFill: (accent) => accent.withValues(alpha: dark ? .42 : .34),
+          onIcon: (_) => ink,
+          onRim: (_) => ink,
+          track: ink.withValues(alpha: .05),
+          sliderFill: (accent) => accent.withValues(alpha: dark ? .46 : .38),
+          knob: (_) => ink,
+        ),
+      );
+    }
+    if (id == 'glass') {
+      const white = Color(0xFFFFFFFF);
+      return DashboardTheme._(
+        id: 'glass',
+        // Glass is always light text on a deep gradient, so it reads as
+        // dark whatever the app's theme.
+        dark: true,
+        glass: true,
+        // The app's light or dark picks the gradient behind the glass.
+        daylight: !dark,
+        background: const Color(0xFF14204A),
+        // The chips' tint, a little stronger when the app is dark.
+        card: Color.fromRGBO(28, 28, 30, dark ? .42 : .32),
+        cardBorder: white.withValues(alpha: .26),
+        box: white.withValues(alpha: .14),
+        text: white,
+        muted: white.withValues(alpha: .80),
+        primary: white,
+        fill: white.withValues(alpha: .92),
+        dialog: const Color.fromRGBO(24, 26, 32, .62),
+        tapSound: 'tock',
+      );
+    }
+    // The colors of the Google Home theme for Home Assistant, light and
+    // dark: a warm grey page, plain cards with a faint border and 18 px
+    // corners, Google's text greys and blue, and controls on Home
+    // Assistant's disabled color at 20%, as its tiles draw them.
+    final p = dark ? _googleHomeDark : _googleHomeLight;
+    return DashboardTheme._(
+      dark: dark,
+      background: p.page,
+      card: p.card,
+      cardBorder: p.border,
+      box: Color.lerp(p.card, p.disabled, .2)!,
+      text: p.text,
+      muted: p.secondary,
+      primary: p.primary,
+      fill: p.primary,
+      inactive: p.inactive,
+      haColors: true,
+      cardRadius: 18,
+      tapSound: 'tock',
+    );
+  }
+
+  /// The theme's id: `default`, `glass` or `notebook`.
+  final String id;
+
+  final bool dark;
+  final Color background;
+  final Color card;
+  final Color cardBorder;
+  final Color box;
+  final Color text;
+  final Color muted;
+  final Color primary;
+  final Color fill;
+
+  /// The Glass theme: translucent cards over [GlassBackground].
+  final bool glass;
+
+  /// Glass under the app's light theme: its background is the daytime
+  /// gradient rather than the night one.
+  final bool daylight;
+
+  /// The more info dialog's surface, or null for the app's own.
+  final Color? dialog;
+
+  /// Cards drawn as a hand-drawn ink outline instead of a box (Notebook).
+  final bool sketch;
+
+  /// The font every card and dialog writes in, or null for the app's.
+  final String? fontFamily;
+
+  /// Room a theme keeps clear at the page's left edge, on a page [width]
+  /// wide: Notebook writes after its margin rule, as on paper.
+  double pageInset(double width) => sketch ? notebookMargin(width) - 8 : 0;
+
+  /// The theme's own controls, or null for the ones its colors make.
+  final DashboardControls? ownControls;
+
+  /// The color of an entity that is off, on its icon and disc, or null for
+  /// [muted] on [box]. Home Assistant's is its grey.
+  final Color? inactive;
+
+  /// Whether the theme draws as Home Assistant does (Default): states in
+  /// its state colors, controls filled solid in the color of what they
+  /// drive, discs at 20%.
+  final bool haColors;
+
+  /// The corner radius of the theme's cards, or null for the metrics' own.
+  final double? cardRadius;
+
+  /// How the buttons and sliders inside cards and the more info dialog
+  /// look: their corners, fill, rim and icon at rest and when on, and a
+  /// slider's track, fill and knob. A theme sets its own, so a plugin theme
+  /// can restyle every control without touching the cards.
+  DashboardControls get controls =>
+      ownControls ??
+      (haColors
+          ? DashboardControls(
+              roundness: .32,
+              maxRadius: 32,
+              fill: box,
+              icon: text,
+              mutedIcon: muted,
+              onFill: (accent) => accent,
+              onIcon: (_) => const Color(0xFFFFFFFF),
+              track: box,
+              sliderFill: (accent) => accent,
+              knob: (_) => const Color(0xFFFFFFFF),
+            )
+          : null) ??
+      DashboardControls(
+        roundness: .32,
+        maxRadius: 32,
+        fill: box,
+        icon: text,
+        mutedIcon: muted,
+        onFill: (accent) => soft(accent, dark ? .45 : .3),
+        onIcon: (accent) => dark ? text : accent,
+        track: box,
+        sliderFill: (accent) => soft(accent, dark ? .55 : .42),
+        knob: (accent) => dark ? const Color(0xFFFFFFFF) : accent,
+      );
+
+  /// The sound a touch plays, when Play tap sounds is on. The Default
+  /// theme's is the At a Glance row's tock. A theme from a plugin can name
+  /// its own.
+  final String tapSound;
+
+  /// The shadow under text on glass, so it reads on every part of the
+  /// gradient. None on the Default theme.
+  List<Shadow>? get textShadows => glass
+      ? const [
+          Shadow(color: Color(0x59000000), offset: Offset(0, 1), blurRadius: 3),
+        ]
+      : null;
+
+  /// A card's box: the surface and its hairline, or on glass the tint with
+  /// a soft sheen from the top and a white rim.
+  BoxDecoration cardDecoration(double radius) => sketch
+      // Notebook cards are an ink outline drawn by [SketchBoxPainter].
+      ? const BoxDecoration()
+      : BoxDecoration(
+          color: glass ? null : card,
+          gradient: glass
+              ? LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color.alphaBlend(const Color(0x29FFFFFF), card),
+                    card,
+                  ],
+                  stops: const [0, .55],
+                )
+              : null,
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(color: cardBorder),
+        );
+
+  /// A Heading card's text: the title in the text color, a subtitle in the
+  /// muted one, as Home Assistant's heading styles.
+  Color headingColor({required bool subtitle}) => subtitle ? muted : text;
+
+  /// The color a card's `color` names, as Home Assistant's tile `color`
+  /// does: one of its named colors, `primary` or `accent`, `disabled`, or
+  /// a `#rrggbb` hex. Null for none, `state` or anything else, which leave
+  /// the state's own color.
+  Color? namedColor(Object? name) {
+    if (name is! String || name.isEmpty || name == 'state') return null;
+    if (name.startsWith('#') && name.length == 7) {
+      final n = int.tryParse(name.substring(1), radix: 16);
+      return n == null ? null : Color(0xFF000000 | n);
+    }
+    final p = dark ? _googleHomeDark : _googleHomeLight;
+    return switch (name) {
+      'primary' || 'accent' => primary,
+      'disabled' => inactive ?? muted,
+      'amber' when haColors => p.amber,
+      'blue' || 'indigo' when haColors => p.blue,
+      'red' || 'deep-orange' when haColors => p.red,
+      'green' when haColors => p.green,
+      'orange' when haColors => p.orange,
+      'cyan' when haColors => p.cyan,
+      'light-blue' when haColors => p.lightBlue,
+      'teal' when haColors => p.teal,
+      _ => namedCardColors[name],
+    };
+  }
+
+  /// The color a domain lights up in, by the entity's state where it matters.
+  Color domainColor(EntityState? s) {
+    final domain = s?.domain ?? '';
+    if (haColors) {
+      return _googleHomeStateColor(
+        s,
+        dark ? _googleHomeDark : _googleHomeLight,
+      );
+    }
+    return switch (domain) {
+      'light' => dark ? const Color(0xFFF2C14E) : const Color(0xFFB87D00),
+      'climate' when s?.state == 'heat' =>
+        dark ? const Color(0xFFF08A5D) : const Color(0xFFC4541F),
+      'climate' ||
+      'fan' => dark ? const Color(0xFF7FB0E6) : const Color(0xFF2F6FB0),
+      'lock' => dark ? const Color(0xFF7CC795) : const Color(0xFF2F7D4A),
+      'cover' => dark ? const Color(0xFFB9A0E6) : const Color(0xFF6B4FA3),
+      _ => primary,
+    };
+  }
+
+  /// [color] at a soft strength over the card, for icon discs and fills.
+  /// On glass it is the color itself, see-through, as the chips' discs are.
+  Color soft(Color color, [double? strength]) {
+    final k = strength ?? (haColors ? .2 : (dark ? .26 : .16));
+    if (glass) return color.withValues(alpha: (k * 1.7 + .08).clamp(0, .72));
+    return Color.lerp(card, color, k)!;
+  }
+}
+
+/// [base] with the dashboard theme's font and text shadow in every text
+/// style, for the subtree a native dashboard draws in. Each Material in it
+/// (a tile, a button, a dial card) resets its text to the theme's body
+/// style, so the theme's own look has to live there to reach every card.
+ThemeData dashboardMaterialTheme(ThemeData base, DashboardTheme t) {
+  if (t.fontFamily == null && t.textShadows == null) return base;
+  TextStyle? own(TextStyle? s) =>
+      s?.copyWith(fontFamily: t.fontFamily, shadows: t.textShadows);
+  final tt = base.textTheme;
+  return base.copyWith(
+    textTheme: tt.copyWith(
+      displayLarge: own(tt.displayLarge),
+      displayMedium: own(tt.displayMedium),
+      displaySmall: own(tt.displaySmall),
+      headlineLarge: own(tt.headlineLarge),
+      headlineMedium: own(tt.headlineMedium),
+      headlineSmall: own(tt.headlineSmall),
+      titleLarge: own(tt.titleLarge),
+      titleMedium: own(tt.titleMedium),
+      titleSmall: own(tt.titleSmall),
+      bodyLarge: own(tt.bodyLarge),
+      bodyMedium: own(tt.bodyMedium),
+      bodySmall: own(tt.bodySmall),
+      labelLarge: own(tt.labelLarge),
+      labelMedium: own(tt.labelMedium),
+      labelSmall: own(tt.labelSmall),
+    ),
+  );
+}
+
+/// How a theme draws the buttons and sliders inside cards and the more info
+/// dialog. Accent is the domain color of what the control drives.
+@immutable
+class DashboardControls {
+  const DashboardControls({
+    required this.roundness,
+    required this.maxRadius,
+    required this.fill,
+    required this.icon,
+    required this.mutedIcon,
+    required this.onFill,
+    required this.onIcon,
+    required this.track,
+    required this.sliderFill,
+    required this.knob,
+    this.rim,
+    this.onRim,
+    this.rimWidth = 1,
+  });
+
+  /// A control's corners as a share of its shorter side, up to [maxRadius]:
+  /// .5 is a pill.
+  final double roundness;
+  final double maxRadius;
+
+  /// A button at rest: its fill, its icon (and a quieter one for what is
+  /// off) and its rim, null for none.
+  final Color fill;
+  final Color icon;
+  final Color mutedIcon;
+  final Color? rim;
+  final double rimWidth;
+
+  /// A button that is on or picked, in the color of what it drives.
+  final Color Function(Color accent) onFill;
+  final Color Function(Color accent) onIcon;
+  final Color Function(Color accent)? onRim;
+
+  /// A slider: its track, the part filled to the value and the knob.
+  final Color track;
+  final Color Function(Color accent) sliderFill;
+  final Color Function(Color accent) knob;
+
+  /// The corners of a control of [size].
+  BorderRadius corners(Size size) => BorderRadius.circular(
+    (size.shortestSide * roundness).clamp(0, maxRadius).toDouble(),
+  );
+
+  /// A control's outline: its corners and its rim, on or at rest.
+  OutlinedBorder shape(Size size, {bool on = false, Color? accent}) {
+    final color = on && accent != null && onRim != null ? onRim!(accent) : rim;
+    return RoundedRectangleBorder(
+      borderRadius: corners(size),
+      side: color == null
+          ? BorderSide.none
+          : BorderSide(color: color, width: rimWidth),
+    );
+  }
+
+  Color fillFor(bool on, Color accent) => on ? onFill(accent) : fill;
+}
+
+/// What lies behind the cards: the person's own color or image when one
+/// is set (Settings > Native Dashboards > Theme > Background), else the
+/// theme's background. An image is decoded at the screen's size, and the
+/// theme's background shows until it loads or when it cannot be read.
+class DashboardBackdrop extends StatelessWidget {
+  const DashboardBackdrop({super.key, required this.theme, this.own});
+
+  final DashboardTheme theme;
+
+  /// The person's background, or null for the theme's.
+  final ({String kind, String value})? own;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = theme.glass
+        ? GlassBackground(daylight: theme.daylight)
+        : theme.sketch
+        ? NotebookBackground(paper: theme.background, dark: theme.dark)
+        : ColoredBox(color: theme.background);
+    final o = own;
+    if (o == null) return fallback;
+    if (o.kind == 'color') {
+      final rgb = parseRgb(o.value);
+      return rgb == null
+          ? fallback
+          : ColoredBox(color: Color.fromARGB(255, rgb.$1, rgb.$2, rgb.$3));
+    }
+    final size = MediaQuery.sizeOf(context);
+    final px = (size.longestSide * MediaQuery.devicePixelRatioOf(context))
+        .round();
+    final ImageProvider source = isClockBackgroundUrl(o.value)
+        ? NetworkImage(o.value)
+        : FileImage(File(o.value));
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          fallback,
+          Image(
+            image: ResizeImage(source, width: px),
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The Glass theme's own background, so the glass has color to sit on.
+/// At night, under the app's dark theme, a deep blue to teal gradient with
+/// soft violet, cyan and pink glows. By day a brighter sky blue to aqua
+/// with lilac, coral and pale sky glows, still deep enough for white text. It
+/// is drawn once and kept, so it costs nothing while the cards change.
+class GlassBackground extends StatelessWidget {
+  const GlassBackground({super.key, this.daylight = false});
+
+  final bool daylight;
+
+  @override
+  Widget build(BuildContext context) =>
+      RepaintBoundary(child: CustomPaint(painter: _GlassPainter(daylight)));
+}
+
+class _GlassPainter extends CustomPainter {
+  const _GlassPainter(this.daylight);
+
+  final bool daylight;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: daylight
+              ? const [
+                  Color(0xFF2F5FA8),
+                  Color(0xFF3A82C9),
+                  Color(0xFF2E9FB4),
+                  Color(0xFF2D8A8C),
+                ]
+              : const [
+                  Color(0xFF141E4A),
+                  Color(0xFF1E3A8A),
+                  Color(0xFF0F6A82),
+                  Color(0xFF0B4A57),
+                ],
+          stops: const [0, .4, .75, 1],
+        ).createShader(rect),
+    );
+    // The glows, each a radial fade to nothing.
+    void glow(Alignment at, double radius, Color color) {
+      final r = size.longestSide * radius;
+      final c = at.alongSize(size);
+      canvas.drawCircle(
+        c,
+        r,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [color, color.withValues(alpha: 0)],
+          ).createShader(Rect.fromCircle(center: c, radius: r)),
+      );
+    }
+
+    if (daylight) {
+      glow(const Alignment(.85, -.8), .55, const Color(0x80A78BFA));
+      glow(const Alignment(-.9, .9), .6, const Color(0x6622D3EE));
+      glow(const Alignment(.3, .4), .35, const Color(0x4DFB7185));
+      glow(const Alignment(-.55, -.85), .45, const Color(0x59BAE6FD));
+    } else {
+      glow(const Alignment(.85, -.8), .55, const Color(0x8C8B5CF6));
+      glow(const Alignment(-.9, .9), .6, const Color(0x7314B8A6));
+      glow(const Alignment(.25, .35), .35, const Color(0x38EC4899));
+      glow(const Alignment(-.6, -.9), .4, const Color(0x403B82F6));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GlassPainter old) => old.daylight != daylight;
+}
+
+/// The Google Home theme's colors in one mode.
+typedef _Palette = ({
+  Color page,
+  Color card,
+  Color border,
+  Color disabled,
+  Color text,
+  Color secondary,
+  Color primary,
+  Color icon,
+  Color inactive,
+  Color amber,
+  Color blue,
+  Color red,
+  Color green,
+  Color orange,
+  Color cyan,
+  Color lightBlue,
+  Color teal,
+});
+
+const _Palette _googleHomeLight = (
+  page: Color(0xFFF5F4F2),
+  card: Color(0xFFFFFFFF),
+  border: Color(0x0F000000),
+  disabled: Color(0xFFBDBDBD),
+  text: Color(0xFF202124),
+  secondary: Color(0xFF5F6368),
+  primary: Color(0xFF4285F4),
+  icon: Color(0xFF44739E),
+  inactive: Color(0xFF9AA0A6),
+  amber: Color(0xFFF9AB00),
+  blue: Color(0xFF4285F4),
+  red: Color(0xFFEA4335),
+  green: Color(0xFF34A853),
+  orange: Color(0xFFF4960B),
+  cyan: Color(0xFF00BCD4),
+  lightBlue: Color(0xFF4FC3F7),
+  teal: Color(0xFF009688),
+);
+
+const _Palette _googleHomeDark = (
+  page: Color(0xFF151517),
+  card: Color(0xFF202124),
+  border: Color(0x0FFFFFFF),
+  disabled: Color(0xFF464646),
+  text: Color(0xFFE8EAED),
+  secondary: Color(0xFF9AA0A6),
+  primary: Color(0xFF8AB4F8),
+  icon: Color(0xFF6FA3D4),
+  inactive: Color(0xFF9AA0A6),
+  amber: Color(0xFFFCC934),
+  blue: Color(0xFF8AB4F8),
+  red: Color(0xFFF28B82),
+  green: Color(0xFF81C995),
+  orange: Color(0xFFF7A940),
+  cyan: Color(0xFF80DEEA),
+  lightBlue: Color(0xFF81D4FA),
+  teal: Color(0xFF80CBC4),
+);
+
+/// The color [s]'s state takes in the Google Home theme, by Home
+/// Assistant's state color for its domain and state, or the state icon
+/// color for a domain without one.
+Color _googleHomeStateColor(EntityState? s, _Palette p) {
+  final state = s?.state ?? '';
+  return switch (s?.domain) {
+    'light' || 'switch' || 'input_boolean' || 'binary_sensor' => p.amber,
+    'climate' => switch (state) {
+      'cool' => p.blue,
+      'auto' => p.green,
+      'dry' => p.orange,
+      'fan_only' => p.cyan,
+      'heat_cool' => p.amber,
+      _ => p.red,
+    },
+    'cover' || 'valve' || 'humidifier' => p.blue,
+    'fan' => p.cyan,
+    'lock' => switch (state) {
+      'locked' => p.green,
+      'locking' || 'unlocking' || 'opening' => p.orange,
+      _ => p.red,
+    },
+    'media_player' => p.lightBlue,
+    'vacuum' || 'lawn_mower' => p.teal,
+    'person' || 'device_tracker' => state == 'home' ? p.green : p.blue,
+    'siren' => p.red,
+    'update' => p.orange,
+    _ => p.icon,
+  };
+}
+
+/// Home Assistant's named colors, as a tile's `color` takes them, in the
+/// order its color picker lists them.
+const namedCardColors = <String, Color>{
+  'red': Color(0xFFF44336),
+  'pink': Color(0xFFE91E63),
+  'purple': Color(0xFF926BC7),
+  'deep-purple': Color(0xFF6E41AB),
+  'indigo': Color(0xFF3F51B5),
+  'blue': Color(0xFF2196F3),
+  'light-blue': Color(0xFF03A9F4),
+  'cyan': Color(0xFF00BCD4),
+  'teal': Color(0xFF009688),
+  'green': Color(0xFF4CAF50),
+  'light-green': Color(0xFF8BC34A),
+  'lime': Color(0xFFCDDC39),
+  'yellow': Color(0xFFFFEB3B),
+  'amber': Color(0xFFFFC107),
+  'orange': Color(0xFFFF9800),
+  'deep-orange': Color(0xFFFF6F22),
+  'brown': Color(0xFF795548),
+  'light-grey': Color(0xFFBDBDBD),
+  'grey': Color(0xFF9E9E9E),
+  'dark-grey': Color(0xFF606060),
+  'blue-grey': Color(0xFF607D8B),
+  'black': Color(0xFF000000),
+  'white': Color(0xFFFFFFFF),
+};
+
+/// Whether an entity counts as on: lit, open, running, unlocked.
+bool entityIsActive(EntityState? s) {
+  if (s == null || s.unavailable) return false;
+  return switch (s.domain) {
+    'cover' =>
+      s.state == 'open' || s.state == 'opening' || s.state == 'closing',
+    'lock' => s.state == 'unlocked',
+    'climate' => s.state != 'off',
+    'media_player' => s.state == 'playing',
+    _ => s.state == 'on' || s.state == 'home',
+  };
+}
+
+/// The MDI icon Home Assistant shows for an entity that sets none.
+String domainIcon(EntityState? s, {String? fallbackDomain}) {
+  final active = entityIsActive(s);
+  return switch (s?.domain ?? fallbackDomain) {
+    'light' => active ? 'mdi:lightbulb' : 'mdi:lightbulb-outline',
+    'switch' || 'input_boolean' =>
+      active ? 'mdi:toggle-switch' : 'mdi:toggle-switch-off-outline',
+    'cover' => active ? 'mdi:window-shutter-open' : 'mdi:window-shutter',
+    'lock' => active ? 'mdi:lock-open-variant' : 'mdi:lock',
+    'climate' => 'mdi:thermostat',
+    'fan' => active ? 'mdi:fan' : 'mdi:fan-off',
+    'script' => 'mdi:script-text',
+    'scene' => 'mdi:palette',
+    'media_player' => 'mdi:speaker',
+    'camera' => 'mdi:cctv',
+    'person' => 'mdi:account',
+    'binary_sensor' =>
+      active ? 'mdi:checkbox-marked-circle' : 'mdi:radiobox-blank',
+    'button' || 'input_button' => 'mdi:gesture-tap-button',
+    'weather' => 'mdi:weather-partly-cloudy',
+    // A sensor by what it measures, as Home Assistant's device classes.
+    'sensor' => switch (s?.attributes['device_class']) {
+      'temperature' => 'mdi:thermometer',
+      'humidity' => 'mdi:water-percent',
+      'power' => 'mdi:flash',
+      'energy' => 'mdi:lightning-bolt',
+      'battery' => 'mdi:battery',
+      'illuminance' => 'mdi:brightness-5',
+      'pressure' || 'atmospheric_pressure' => 'mdi:gauge',
+      'voltage' => 'mdi:sine-wave',
+      'current' => 'mdi:current-ac',
+      'carbon_dioxide' => 'mdi:molecule-co2',
+      'pm25' || 'pm10' => 'mdi:blur',
+      'wind_speed' => 'mdi:weather-windy',
+      'precipitation' => 'mdi:weather-rainy',
+      'signal_strength' => 'mdi:wifi',
+      'duration' => 'mdi:progress-clock',
+      'timestamp' => 'mdi:clock-outline',
+      _ => 'mdi:eye',
+    },
+    _ => 'mdi:eye',
+  };
+}
+
+/// The color modes a light supports, from Home Assistant's
+/// `supported_color_modes`.
+List<String> lightColorModes(EntityState? s) {
+  final modes = s?.attributes['supported_color_modes'];
+  return modes is List ? modes.whereType<String>().toList() : const [];
+}
+
+/// Whether a light dims: any color mode but on and off, or a brightness.
+bool lightHasBrightness(EntityState? s) {
+  final modes = lightColorModes(s);
+  if (modes.isEmpty) return s?.attributes['brightness'] is num;
+  return modes.any((m) => m != 'onoff');
+}
+
+/// Where the Notebook page's margin rule runs on a page [width] wide:
+/// nearer the edge on a narrow screen.
+double notebookMargin(double width) => width < 600 ? 36 : 64;
+
+/// The Notebook theme's page: paper with faint ruled lines, the red margin
+/// rule and three punch holes along it. Drawn once and kept.
+class NotebookBackground extends StatelessWidget {
+  const NotebookBackground({
+    super.key,
+    required this.paper,
+    required this.dark,
+  });
+
+  final Color paper;
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: CustomPaint(painter: _NotebookPainter(paper, dark)),
+  );
+}
+
+class _NotebookPainter extends CustomPainter {
+  const _NotebookPainter(this.paper, this.dark);
+
+  final Color paper;
+  final bool dark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = paper);
+    final rule = Paint()
+      ..color = dark ? const Color(0xFF2E3645) : const Color(0xFFC7D7EC)
+      ..strokeWidth = 1;
+    // Ruled lines from under the top band, as a notebook page has.
+    const gap = 32.0;
+    for (var y = 88.0; y < size.height; y += gap) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), rule);
+    }
+    final margin = notebookMargin(size.width);
+    canvas.drawLine(
+      Offset(margin, 0),
+      Offset(margin, size.height),
+      Paint()
+        ..color = dark ? const Color(0xFF6B3F44) : const Color(0xFFE5A0A0)
+        ..strokeWidth = 1.5,
+    );
+    // Three punch holes in the margin.
+    final hole = Paint()
+      ..color = dark ? const Color(0xFF15181D) : const Color(0xFFE9E3D3);
+    for (final f in const [.18, .5, .82]) {
+      canvas.drawCircle(Offset(margin / 2, size.height * f), 7, hole);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_NotebookPainter old) =>
+      old.paper != paper || old.dark != dark;
+}
+
+/// A box drawn by hand in ink: each side a slightly bowed stroke, drawn
+/// twice and running a little past its corners, as a pen would. The wobble
+/// is seeded by the box's size, so a card keeps its outline frame to frame.
+class SketchBoxPainter extends CustomPainter {
+  const SketchBoxPainter({required this.color, this.width = 1.4});
+
+  final Color color;
+  final double width;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final random = math.Random((size.width * 31 + size.height * 17).round());
+    double jitter(double by) => (random.nextDouble() * 2 - 1) * by;
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round;
+    const inset = 2.0;
+    final corners = [
+      Offset(inset, inset),
+      Offset(size.width - inset, inset),
+      Offset(size.width - inset, size.height - inset),
+      Offset(inset, size.height - inset),
+    ];
+    for (var pass = 0; pass < 2; pass++) {
+      for (var i = 0; i < 4; i++) {
+        final a = corners[i], b = corners[(i + 1) % 4];
+        final along = (b - a) / (b - a).distance;
+        final normal = Offset(-along.dy, along.dx);
+        // Past the corner at both ends, by a little each time.
+        final start = a - along * (1.5 + jitter(1.5)) + normal * jitter(.8);
+        final end = b + along * (1.5 + jitter(1.5)) + normal * jitter(.8);
+        final bow = (a + b) / 2 + normal * jitter((b - a).distance * .006 + 1);
+        canvas.drawPath(
+          Path()
+            ..moveTo(start.dx, start.dy)
+            ..quadraticBezierTo(bow.dx, bow.dy, end.dx, end.dy),
+          pen..strokeWidth = pass == 0 ? width : width * .55,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(SketchBoxPainter old) =>
+      old.color != color || old.width != width;
+}

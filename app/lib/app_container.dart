@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/foundation.dart';
 
+import 'core/color_recents.dart';
 import 'core/command_registry.dart';
 import 'core/event_bus.dart';
 import 'core/events.dart';
@@ -20,6 +23,8 @@ import 'managers/audio/noise_level_manager.dart';
 import 'managers/browser/browser_manager.dart';
 import 'managers/camera/camera_manager.dart';
 import 'managers/device/device_manager.dart';
+import 'managers/device/haptics.dart';
+import 'managers/device/tap_sound.dart';
 import 'managers/device_camera/device_camera_manager.dart';
 import 'managers/btproxy/bt_proxy_manager.dart';
 import 'managers/airplay/airplay_manager.dart';
@@ -51,6 +56,7 @@ import 'managers/fleet/fleet_sync_manager.dart';
 import 'managers/intercom/intercom_manager.dart';
 import 'managers/alarms/alarm_manager.dart';
 import 'managers/calendar/calendar_manager.dart';
+import 'managers/native_dashboards/native_dashboard_manager.dart';
 import 'managers/music_library/music_library_manager.dart';
 import 'managers/analytics/analytics_manager.dart';
 import 'managers/analytics/usage_counters.dart';
@@ -295,6 +301,19 @@ class AppContainer {
     alarms = AlarmManager(bus, commands, log, settings)
       ..screensaverModeOverride = () => screensaver.modeOverride.value;
     calendar = CalendarManager(bus, commands, log, settings);
+    nativeDashboards =
+        NativeDashboardManager(
+            bus,
+            commands,
+            log,
+            baseUrl: () => homeAssistant.baseUrl,
+            token: () => settings.get(haToken),
+            language: () => settings.get(uiLanguage),
+          )
+          ..runKioskAction = gestures.runGestureAction
+          ..onFeedback = _nativeDashboardFeedback
+          ..cameraStream = homeAssistant.cameraStreamUrl
+          ..cameraSnapshot = homeAssistant.cameraSnapshotTarget;
     musicLibrary = MusicLibraryManager(
       bus,
       commands,
@@ -435,6 +454,142 @@ class AppContainer {
   late final CompanionManager companion;
   late final AlarmManager alarms;
   late final CalendarManager calendar;
+  late final NativeDashboardManager nativeDashboards;
+
+  /// The background Settings > Native Dashboards > Theme picks over the
+  /// theme's own: a color, an image, or null for the theme's.
+  /// What native dashboards' visibility conditions read from the kiosk:
+  /// who Face Recognition sees at it, what it is doing,
+  /// and its fleet id, with the people and kiosks the editor offers.
+  void _followDashboardConditions() {
+    final d = nativeDashboards;
+    d.kioskId = settings.get(fleetId);
+    bus.on<SettingChanged>().listen((e) {
+      if (e.key == fleetId.key) d.kioskId = settings.get(fleetId);
+    });
+    // At the kiosk from arrival until a minute out of view, as the
+    // calendar's focus reads it.
+    bus.on<FaceArrived>().listen(
+      (e) => d.peopleAtKiosk.value = {...d.peopleAtKiosk.value, e.id},
+    );
+    bus.on<FaceLeft>().listen(
+      (e) => d.peopleAtKiosk.value = {...d.peopleAtKiosk.value}..remove(e.id),
+    );
+    void states() {
+      final next = {
+        if (voiceTimers.timers.value.any((t) => t.active && !t.finished))
+          'timer_running',
+        if (alarms.status.value.phase == AlarmPhase.ringing) 'alarm_ringing',
+      };
+      if (!setEquals(next, d.kioskStates.value)) d.kioskStates.value = next;
+    }
+
+    voiceTimers.timers.addListener(states);
+    alarms.status.addListener(states);
+    states();
+    d.people = () => [
+      for (final p in groundControl.people)
+        if (p['id'] case final String id) (id: id, name: '${p['name'] ?? id}'),
+    ];
+    // This kiosk first, named when the fleet knows it.
+    d.kiosks = () {
+      final known = [for (final k in fleet.devices) (id: k.id, name: k.name)];
+      return [
+        if (d.kioskId.isNotEmpty && !known.any((k) => k.id == d.kioskId))
+          (id: d.kioskId, name: ''),
+        ...known,
+      ];
+    };
+  }
+
+  void _followDashboardBackground() {
+    final image = settings.get(nativeDashboardsBackgroundImage).trim();
+    final url = settings.get(nativeDashboardsBackgroundUrl).trim();
+    nativeDashboards.background.value = switch (settings.get(
+      nativeDashboardsBackground,
+    )) {
+      'color' => (
+        kind: 'color',
+        value: settings.get(nativeDashboardsBackgroundColor),
+      ),
+      'image' when image.isNotEmpty => (kind: 'image', value: image),
+      'image_url' when url.isNotEmpty => (kind: 'image', value: url),
+      _ => null,
+    };
+  }
+
+  /// The image types a background upload may be, the ones every Android
+  /// the app runs on decodes.
+  static const _backgroundImageTypes = {
+    'jpg',
+    'jpeg',
+    'png',
+    'webp',
+    'gif',
+    'bmp',
+  };
+
+  /// An image uploaded from the remote admin, kept where the device's own
+  /// gallery pick goes (app documents, dashboard_bg) in place of the one
+  /// before, and made the background. At most 25 MB.
+  Future<CommandResult> _receiveDashboardBackground(
+    Map<String, Object?> p,
+  ) async {
+    final body = p['stream'];
+    if (body is! Stream<List<int>>) return const CommandResult.fail('no body');
+    final name = '${p['name'] ?? ''}'.split('/').last.replaceAll('\\', '_');
+    final dot = name.lastIndexOf('.');
+    final ext = dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
+    if (name.isEmpty || !_backgroundImageTypes.contains(ext)) {
+      await body.drain<void>();
+      return const CommandResult.fail('not an image');
+    }
+    const limit = 25 * 1024 * 1024;
+    final length = (p['length'] as num?)?.toInt() ?? -1;
+    if (length > limit) {
+      await body.drain<void>();
+      return const CommandResult.fail('too large');
+    }
+    final docs = await getApplicationDocumentsDirectory();
+    final dir = Directory('${docs.path}/dashboard_bg');
+    if (await dir.exists()) await dir.delete(recursive: true);
+    await dir.create(recursive: true);
+    final file = File('${dir.path}/$name');
+    final sink = file.openWrite();
+    var written = 0;
+    try {
+      await for (final chunk in body) {
+        written += chunk.length;
+        if (written > limit) throw const FileSystemException('too large');
+        sink.add(chunk);
+      }
+      await sink.close();
+    } catch (e) {
+      await sink.close();
+      if (await dir.exists()) await dir.delete(recursive: true);
+      return CommandResult.fail(e is FileSystemException ? 'too large' : '$e');
+    }
+    await settings.setFromJson(nativeDashboardsBackgroundImage.key, file.path);
+    await settings.setFromJson(nativeDashboardsBackground.key, 'image');
+    return CommandResult.ok({'name': name});
+  }
+
+  /// A touch on a native dashboard, as Settings > Native Dashboards asks:
+  /// a buzz at the chosen strength and the theme's sound at the chosen
+  /// share of the media volume. A drag's steps buzz one level softer and
+  /// play quieter. The only sound a theme names today is the tock.
+  void _nativeDashboardFeedback(TouchFeedback kind, String sound) {
+    final tick = kind == TouchFeedback.tick;
+    if (settings.get(nativeDashboardsHaptics)) {
+      final strength = settings.get(nativeDashboardsHapticsStrength);
+      tick ? Haptics.tick(strength: strength) : Haptics.tap(strength: strength);
+    }
+    if (settings.get(nativeDashboardsTapSound)) {
+      final volume = settings.get(nativeDashboardsTapSoundVolume) / 100;
+      TapSound.tock(volume: tick ? volume * .4 : volume.toDouble());
+    }
+  }
+
   late final MusicLibraryManager musicLibrary;
   late final VoiceRequestsManager voiceRequests;
   late final GroundControlManager groundControl;
@@ -546,6 +701,7 @@ class AppContainer {
     alarms,
     // Nothing reaches Home Assistant until a screen watches some days.
     calendar,
+    nativeDashboards,
     // Nothing connects until the library opens. Its plays go through the
     // Sendspin manager's commands.
     musicLibrary,
@@ -569,6 +725,46 @@ class AppContainer {
     });
     // The dashboard page exists only while something uses it.
     followDashboardPage(settings, bus, browser.pageNeeded);
+    nativeDashboards.setHomeLink(settings.get(startUrl));
+    nativeDashboards.themeId.value = settings.get(nativeDashboardsTheme);
+    _followDashboardBackground();
+    _followDashboardConditions();
+    commands.register(
+      Command(
+        name: 'dashboardBackgroundUpload',
+        description:
+            'Keep an uploaded image, the raw body, as the native '
+            "dashboards' background image.",
+        params: const {'name': 'the file name', 'stream': 'the body'},
+        quiet: true,
+        handler: _receiveDashboardBackground,
+      ),
+    );
+    // The color picker's last colors, which the remote admin's picker
+    // shows and adds to as the app's does.
+    commands.register(
+      Command(
+        name: 'colorRecents',
+        description: "The color picker's last colors, newest first, as r,g,b.",
+        quiet: true,
+        handler: (_) async => CommandResult.ok(await ColorRecents.load()),
+      ),
+    );
+    commands.register(
+      Command(
+        name: 'colorRemember',
+        description: "Put a color first among the color picker's last ones.",
+        params: const {'rgb': 'the color as r,g,b'},
+        quiet: true,
+        handler: (p) async {
+          final rgb = '${p['rgb'] ?? ''}';
+          if (!RegExp(r'^\d{1,3},\d{1,3},\d{1,3}$').hasMatch(rgb)) {
+            return const CommandResult.fail('rgb must be r,g,b');
+          }
+          return CommandResult.ok(await ColorRecents.remember(rgb));
+        },
+      ),
+    );
     commands.register(
       Command(
         name: 'compassCloseOverlays',
@@ -622,6 +818,20 @@ class AppContainer {
       }
       if (e.key == haUrl.key || e.key == haToken.key) {
         plugins.haSocket?.restart();
+      }
+      if (e.key == startUrl.key) {
+        nativeDashboards.setHomeLink('${e.value ?? ''}');
+      }
+      if (e.key == nativeDashboardsTheme.key) {
+        nativeDashboards.themeId.value = settings.get(nativeDashboardsTheme);
+      }
+      if (e.key.startsWith('dashboards.background')) {
+        _followDashboardBackground();
+      }
+      // Home Assistant's words on the native dashboards follow the app's
+      // language.
+      if (e.key == uiLanguage.key) {
+        unawaited(nativeDashboards.socket.refreshWords());
       }
       if (e.key == sendspinMaUrl.key || e.key == sendspinMaToken.key) {
         plugins.maSocket?.restart();

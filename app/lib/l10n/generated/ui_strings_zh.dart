@@ -845,6 +845,9 @@ class UiStringsZh extends UiStrings {
   String get commonColorWarm => '暖色';
 
   @override
+  String get commonColorRecent => '最近使用';
+
+  @override
   String get commonColorAmber => '琥珀色';
 
   @override
@@ -918,6 +921,18 @@ class UiStringsZh extends UiStrings {
 
   @override
   String get dashboardPickerBuiltInPage => 'Home Assistant 页面';
+
+  @override
+  String get dashboardPickerNativeGroup => '原生仪表盘';
+
+  @override
+  String get dashboardPickerHaGroup => 'HA 仪表盘';
+
+  @override
+  String get dashboardPickerIngressGroup => 'Ingress 页面';
+
+  @override
+  String get dashboardPickerBuiltInGroup => 'HA 页面';
 
   @override
   String get dashboardPickerWholeHelp => '此仪表盘会自动生成页面，因此 Kiosk 会打开整个仪表盘。';
@@ -3928,6 +3943,10 @@ class UiStringsZh extends UiStrings {
       '插件在 Kiosk Satellite 内运行代码，可访问应用数据及已授予的 Android 权限。有缺陷或恶意的插件可能泄露隐私信息或导致应用无法正常工作。请只安装来自可信作者的插件。';
 
   @override
+  String get pluginThisPluginCanChangeAndroidSettingsThroughDeviceOwner =>
+      '此插件可以通过 Kiosk Satellite 的设备所有者权限更改 Android 设置。';
+
+  @override
   String get pluginNewPluginsStartDisabledUpdatesPreserveTheEnabledState =>
       '新插件默认禁用。更新会保留启用状态，并自动重启正在运行的插件。';
 
@@ -5838,12 +5857,15 @@ class UiStringsZh extends UiStrings {
   String get cameraStreamsEntityRequired => '必须提供 camera.* entityId';
 
   @override
-  String get cameraStreamsSnapshotSourceRequired =>
-      'snapshotSource 必须为 auto、entity 或 off';
+  String get cameraStreamsSnapshotSourceInvalid =>
+      'snapshotSource 必须为 auto、entity、url 或 off';
 
   @override
   String get cameraStreamsSnapshotEntityRequired =>
       '必须提供 camera.* snapshotEntityId';
+
+  @override
+  String get cameraStreamsSnapshotUrlRequired => '必须提供有效的快照地址';
 
   @override
   String get cameraStreamsWhepRequired => '必须提供有效的 WHEP 地址';
@@ -6104,7 +6126,13 @@ class UiStringsZh extends UiStrings {
   String get cameraStreamsSnapshotHaCamera => '来自 Home Assistant 摄像头';
 
   @override
+  String get cameraStreamsSnapshotUrlSource => '来自 URL';
+
+  @override
   String get cameraStreamsSnapshotCamera => '快照摄像头';
+
+  @override
+  String get cameraStreamsSnapshotUrl => '快照地址';
 
   @override
   String get cameraStreamsWhep => 'WHEP 地址';
@@ -9566,6 +9594,12 @@ class UiStringsZh extends UiStrings {
   String get settingLedEnabledDescription => '让 Kiosk Satellite 控制灯光。';
 
   @override
+  String get settingLedBrightnessTitle => '亮度';
+
+  @override
+  String get settingLedBrightnessDescription => '灯光的整体亮度。下方每组的亮度是此亮度的百分比。';
+
+  @override
   String get settingLedAnimationsTitle => '动画效果';
 
   @override
@@ -10973,6 +11007,466 @@ class UiStringsZh extends UiStrings {
 
   @override
   String get settingsMenuGroundControlFeatures => 'Voice Match 和 Vision Match';
+
+  @override
+  String get settingsMenuNativeDashboards => '原生仪表盘';
+
+  @override
+  String get settingsMenuNativeDashboardsSummary => '主题、触觉反馈和点击音效';
+
+  @override
+  String get settingNativeDashboardsHapticsDescription =>
+      '操作原生仪表盘上的按钮、滑块和旋钮时振动。需要振动马达。';
+
+  @override
+  String get settingNativeDashboardsTapSoundDescription =>
+      '操作原生仪表盘上的按钮、滑块和旋钮时播放主题的点击音效。';
+
+  @override
+  String get settingNativeDashboardsThemeDescription => '原生仪表盘的外观和声音。';
+
+  @override
+  String get nativeDashboardsThemeDefault => '默认';
+
+  @override
+  String get nativeDashboardsThemeHint => '外观、触觉反馈和点击音效';
+
+  @override
+  String get nativeDashboardsThemeGlass => '玻璃';
+
+  @override
+  String get settingNativeDashboardsBackgroundDescription =>
+      '卡片后面显示的内容：主题自带的背景、颜色或图片。';
+
+  @override
+  String get settingNativeDashboardsBackgroundColorDescription => '卡片后面的颜色。';
+
+  @override
+  String get settingNativeDashboardsBackgroundImageTitle => '背景图片';
+
+  @override
+  String get settingNativeDashboardsBackgroundImageDescription => '设备图库中的照片。';
+
+  @override
+  String get nativeDashboardsBackgroundImage => '图片';
+
+  @override
+  String get settingNativeDashboardsBackgroundUrlDescription => '设备获取的图片地址。';
+
+  @override
+  String get nativeDashboardsNew => '新建仪表盘';
+
+  @override
+  String get nativeDashboardsEmptyTitle => '还没有原生仪表盘';
+
+  @override
+  String get nativeDashboardsEmptyText =>
+      '原生仪表盘无需浏览器即可绘制，因此比 Home Assistant 仪表盘打开更快、占用内存更少。';
+
+  @override
+  String get nativeDashboardsCreate => '创建';
+
+  @override
+  String get nativeDashboardsCopyLink => '复制链接';
+
+  @override
+  String get nativeDashboardsLinkCopied => '链接已复制';
+
+  @override
+  String nativeDashboardsDeleteTitle(String name) {
+    return '删除 $name？';
+  }
+
+  @override
+  String get nativeDashboardsDeleteText => '打开它的链接将失效。';
+
+  @override
+  String get nativeDashboardsThemeNotebook => '笔记本';
+
+  @override
+  String get nativeDashboardsRedo => '重做';
+
+  @override
+  String get nativeDashboardsAddCard => '添加卡片';
+
+  @override
+  String get nativeDashboardsCover => '窗帘';
+
+  @override
+  String get nativeDashboardsCoverHint => '带按钮和滑块的窗帘';
+
+  @override
+  String get nativeDashboardsControls => '控制';
+
+  @override
+  String get nativeDashboardsCoverButtons => '按钮';
+
+  @override
+  String get nativeDashboardsCoverPosition => '位置滑块';
+
+  @override
+  String get nativeDashboardsCoverTilt => '倾斜滑块';
+
+  @override
+  String get nativeDashboardsMargins => '边距';
+
+  @override
+  String get nativeDashboardsMarginTop => '上';
+
+  @override
+  String get nativeDashboardsMarginLeft => '左';
+
+  @override
+  String get nativeDashboardsMarginBottom => '下';
+
+  @override
+  String get nativeDashboardsMarginRight => '右';
+
+  @override
+  String get nativeDashboardsVisibilityHint => '满足所有条件时显示。';
+
+  @override
+  String get nativeDashboardsAddCondition => '添加条件';
+
+  @override
+  String get nativeDashboardsConditionState => '实体状态';
+
+  @override
+  String get nativeDashboardsConditionNumericState => '数值状态';
+
+  @override
+  String get nativeDashboardsConditionScreen => '屏幕尺寸';
+
+  @override
+  String get nativeDashboardsConditionPerson => 'Kiosk 设备前的人';
+
+  @override
+  String get nativeDashboardsConditionKiosk => 'Kiosk 设备';
+
+  @override
+  String get nativeDashboardsConditionKioskState => 'Kiosk 设备状态';
+
+  @override
+  String get nativeDashboardsConditionAnd => '全部满足';
+
+  @override
+  String get nativeDashboardsConditionOr => '任一满足';
+
+  @override
+  String get nativeDashboardsStateIs => '是';
+
+  @override
+  String get nativeDashboardsStateIsNot => '不是';
+
+  @override
+  String get nativeDashboardsAbove => '高于';
+
+  @override
+  String get nativeDashboardsBelow => '低于';
+
+  @override
+  String get nativeDashboardsScreenMobile => '手机';
+
+  @override
+  String get nativeDashboardsScreenTablet => '平板';
+
+  @override
+  String get nativeDashboardsScreenDesktop => '桌面';
+
+  @override
+  String get nativeDashboardsScreenWide => '宽屏';
+
+  @override
+  String get nativeDashboardsAfter => '之后';
+
+  @override
+  String get nativeDashboardsBefore => '之前';
+
+  @override
+  String get nativeDashboardsDays => '星期';
+
+  @override
+  String get nativeDashboardsTimerRunning => '计时器运行中';
+
+  @override
+  String get nativeDashboardsAlarmRinging => '闹钟响铃中';
+
+  @override
+  String get nativeDashboardsHaUnreachable => '无法连接 Home Assistant';
+
+  @override
+  String get nativeDashboardsHiddenNow => '当前已隐藏';
+
+  @override
+  String get nativeDashboardsPreviewAs => '预览身份';
+
+  @override
+  String get nativeDashboardsAsItIs => '保持现状';
+
+  @override
+  String get nativeDashboardsNobody => '无人';
+
+  @override
+  String get nativeDashboardsDay => '日期';
+
+  @override
+  String get nativeDashboardsRemoveSectionTitle => '移除此分区？';
+
+  @override
+  String get nativeDashboardsRemoveSectionMessage =>
+      '其中的卡片会一并移除。在点按完成之前，撤销可以恢复。';
+
+  @override
+  String get nativeDashboardsRemoveViewTitle => '移除此视图？';
+
+  @override
+  String get nativeDashboardsRemoveViewMessage =>
+      '其中的分区和卡片会一并移除。在点按完成之前，撤销可以恢复。';
+
+  @override
+  String get nativeDashboardsEditOnKiosk => '在 Kiosk 设备上编辑';
+
+  @override
+  String get nativeDashboardsHeight => '高度';
+
+  @override
+  String get nativeDashboardsPreviewFailed => 'Kiosk 设备无法绘制此视图。';
+
+  @override
+  String get nativeDashboardsInformation => '信息';
+
+  @override
+  String get nativeDashboardsSearchCards => '搜索卡片';
+
+  @override
+  String get nativeDashboardsShowCurrentWeather => '显示当前天气';
+
+  @override
+  String get nativeDashboardsCardSettings => '卡片设置';
+
+  @override
+  String get nativeDashboardsAddSection => '添加分区';
+
+  @override
+  String get nativeDashboardsSectionSettings => '分区设置';
+
+  @override
+  String get nativeDashboardsSectionWidthHint => '屏幕空间足够时，该分区占用的视图列数。';
+
+  @override
+  String get nativeDashboardsHeadingStyle => '样式';
+
+  @override
+  String get nativeDashboardsHeadingStyleTitle => '标题';
+
+  @override
+  String get nativeDashboardsHeadingStyleSubtitle => '副标题';
+
+  @override
+  String get nativeDashboardsAlignment => '对齐';
+
+  @override
+  String get nativeDashboardsAlignLeft => '左对齐';
+
+  @override
+  String get nativeDashboardsAlignCenter => '居中';
+
+  @override
+  String get nativeDashboardsAlignRight => '右对齐';
+
+  @override
+  String get nativeDashboardsViewSettings => '视图设置';
+
+  @override
+  String get nativeDashboardsMaxSections => '最大横向分区数';
+
+  @override
+  String get nativeDashboardsMoveLeft => '左移';
+
+  @override
+  String get nativeDashboardsMoveRight => '右移';
+
+  @override
+  String get nativeDashboardsIconColor => '图标颜色';
+
+  @override
+  String get nativeDashboardsColumnWidths => '列宽';
+
+  @override
+  String nativeDashboardsColumnNumber(String number) {
+    return '第 $number 列';
+  }
+
+  @override
+  String get nativeDashboardsEqualWidths => '等宽';
+
+  @override
+  String get nativeDashboardsHeader => '页眉';
+
+  @override
+  String get nativeDashboardsFooter => '页脚';
+
+  @override
+  String get nativeDashboardsMiniGraph => '迷你图表';
+
+  @override
+  String get nativeDashboardsMiniGraphHint => '以折线显示传感器及其历史';
+
+  @override
+  String get nativeDashboardsClockWeather => '时钟与天气';
+
+  @override
+  String get nativeDashboardsClockWeatherHint => '时间、当前天气和未来几天';
+
+  @override
+  String get nativeDashboardsHoursToShow => '显示小时数';
+
+  @override
+  String get nativeDashboardsForecastDays => '预报天数';
+
+  @override
+  String get nativeDashboardsLayout => '布局';
+
+  @override
+  String get nativeDashboardsVertical => '垂直';
+
+  @override
+  String get nativeDashboardsHorizontal => '水平';
+
+  @override
+  String get nativeDashboardsSecondaryInfo => '次要信息';
+
+  @override
+  String get nativeDashboardsInfoState => '状态';
+
+  @override
+  String get nativeDashboardsInfoLastChanged => '上次更改';
+
+  @override
+  String get nativeDashboardsShowState => '显示状态';
+
+  @override
+  String get nativeDashboardsShowName => '显示名称';
+
+  @override
+  String get nativeDashboardsGraphHeight => '图表高度';
+
+  @override
+  String get nativeDashboardsLineWidth => '线宽';
+
+  @override
+  String get nativeDashboardsDecimals => '小数位数';
+
+  @override
+  String get nativeDashboardsAuto => '自动';
+
+  @override
+  String get nativeDashboardsShow => '显示';
+
+  @override
+  String get nativeDashboardsLegend => '图例';
+
+  @override
+  String get nativeDashboardsFill => '填充';
+
+  @override
+  String get nativeDashboardsSmoothing => '平滑';
+
+  @override
+  String get nativeDashboardsTemperatureSensor => '温度传感器';
+
+  @override
+  String get nativeDashboardsCamera => '摄像头';
+
+  @override
+  String get nativeDashboardsCameraHint => '摄像头的画面或实时视频';
+
+  @override
+  String get nativeDashboardsLiveVideo => '实时视频';
+
+  @override
+  String get nativeDashboardsFit => '适应方式';
+
+  @override
+  String get nativeDashboardsFitCover => '覆盖';
+
+  @override
+  String get nativeDashboardsFitContain => '包含';
+
+  @override
+  String get nativeDashboardsFitFill => '拉伸';
+
+  @override
+  String get nativeDashboardsGraph => '图表';
+
+  @override
+  String get nativeDashboardsFromEntity => '来自实体';
+
+  @override
+  String get nativeDashboardsHeading => '标题';
+
+  @override
+  String get nativeDashboardsAddEntity => '添加实体';
+
+  @override
+  String get nativeDashboardsSize => '大小';
+
+  @override
+  String get nativeDashboardsWidth => '宽度';
+
+  @override
+  String get nativeDashboardsRows => '行数';
+
+  @override
+  String get nativeDashboardsTap => '点按';
+
+  @override
+  String get nativeDashboardsMoreInfo => '更多信息';
+
+  @override
+  String get nativeDashboardsCustomAction => '自定义动作';
+
+  @override
+  String get nativeDashboardsTile => '磁贴';
+
+  @override
+  String get nativeDashboardsLightCard => '灯光';
+
+  @override
+  String get nativeDashboardsThermostat => '温控器';
+
+  @override
+  String get nativeDashboardsTileHint => '任意实体，可带亮度或窗帘按钮等功能。';
+
+  @override
+  String get nativeDashboardsLightHint => '控制单个灯光的圆形亮度调节。';
+
+  @override
+  String get nativeDashboardsThermostatHint => '空调实体的旋钮。';
+
+  @override
+  String get nativeDashboardsButtonHint => '点按一次即执行一个动作。';
+
+  @override
+  String get nativeDashboardsEntitiesHint => '实体列表，每行一个。';
+
+  @override
+  String get nativeDashboardsSensorHint => '传感器的数值。';
+
+  @override
+  String get nativeDashboardsHeadingHint => '分区的标题。';
+
+  @override
+  String get nativeDashboardsLightBrightness => '灯光亮度';
+
+  @override
+  String get nativeDashboardsCoverOpenClose => '窗帘开关';
+
+  @override
+  String get nativeDashboardsHvacModes => '空调模式';
+
+  @override
+  String get nativeDashboardsEmptyView => '此视图还没有卡片。';
 
   @override
   String get settingAdaptiveBrightnessTitle => '自适应亮度';
@@ -12997,6 +13491,12 @@ class UiStringsZh extends UiStrings {
   @override
   String get settingScreensaverImmichEdgeTapsDescription =>
       '点击屏幕左侧或右侧五分之一区域，显示上一张或下一张幻灯片，而非关闭屏保。';
+
+  @override
+  String get settingScreensaverImmichDoubleTapTitle => '双击关闭';
+
+  @override
+  String get settingScreensaverImmichDoubleTapDescription => '单击无反应，双击关闭屏保。';
 
   @override
   String get settingScreensaverImmichProgressBarTitle => '显示进度条';
@@ -17880,6 +18380,9 @@ class UiStringsZhCn extends UiStringsZh {
   String get commonColorWarm => '暖色';
 
   @override
+  String get commonColorRecent => '最近使用';
+
+  @override
   String get commonColorAmber => '琥珀色';
 
   @override
@@ -17953,6 +18456,18 @@ class UiStringsZhCn extends UiStringsZh {
 
   @override
   String get dashboardPickerBuiltInPage => 'Home Assistant 页面';
+
+  @override
+  String get dashboardPickerNativeGroup => '原生仪表盘';
+
+  @override
+  String get dashboardPickerHaGroup => 'HA 仪表盘';
+
+  @override
+  String get dashboardPickerIngressGroup => 'Ingress 页面';
+
+  @override
+  String get dashboardPickerBuiltInGroup => 'HA 页面';
 
   @override
   String get dashboardPickerWholeHelp => '此仪表盘会自动生成页面，因此 Kiosk 会打开整个仪表盘。';
@@ -20963,6 +21478,10 @@ class UiStringsZhCn extends UiStringsZh {
       '插件在 Kiosk Satellite 内运行代码，可访问应用数据及已授予的 Android 权限。有缺陷或恶意的插件可能泄露隐私信息或导致应用无法正常工作。请只安装来自可信作者的插件。';
 
   @override
+  String get pluginThisPluginCanChangeAndroidSettingsThroughDeviceOwner =>
+      '此插件可以通过 Kiosk Satellite 的设备所有者权限更改 Android 设置。';
+
+  @override
   String get pluginNewPluginsStartDisabledUpdatesPreserveTheEnabledState =>
       '新插件默认禁用。更新会保留启用状态，并自动重启正在运行的插件。';
 
@@ -22873,12 +23392,15 @@ class UiStringsZhCn extends UiStringsZh {
   String get cameraStreamsEntityRequired => '必须提供 camera.* entityId';
 
   @override
-  String get cameraStreamsSnapshotSourceRequired =>
-      'snapshotSource 必须为 auto、entity 或 off';
+  String get cameraStreamsSnapshotSourceInvalid =>
+      'snapshotSource 必须为 auto、entity、url 或 off';
 
   @override
   String get cameraStreamsSnapshotEntityRequired =>
       '必须提供 camera.* snapshotEntityId';
+
+  @override
+  String get cameraStreamsSnapshotUrlRequired => '必须提供有效的快照地址';
 
   @override
   String get cameraStreamsWhepRequired => '必须提供有效的 WHEP 地址';
@@ -23139,7 +23661,13 @@ class UiStringsZhCn extends UiStringsZh {
   String get cameraStreamsSnapshotHaCamera => '来自 Home Assistant 摄像头';
 
   @override
+  String get cameraStreamsSnapshotUrlSource => '来自 URL';
+
+  @override
   String get cameraStreamsSnapshotCamera => '快照摄像头';
+
+  @override
+  String get cameraStreamsSnapshotUrl => '快照地址';
 
   @override
   String get cameraStreamsWhep => 'WHEP 地址';
@@ -26601,6 +27129,12 @@ class UiStringsZhCn extends UiStringsZh {
   String get settingLedEnabledDescription => '让 Kiosk Satellite 控制灯光。';
 
   @override
+  String get settingLedBrightnessTitle => '亮度';
+
+  @override
+  String get settingLedBrightnessDescription => '灯光的整体亮度。下方每组的亮度是此亮度的百分比。';
+
+  @override
   String get settingLedAnimationsTitle => '动画效果';
 
   @override
@@ -28008,6 +28542,466 @@ class UiStringsZhCn extends UiStringsZh {
 
   @override
   String get settingsMenuGroundControlFeatures => 'Voice Match 和 Vision Match';
+
+  @override
+  String get settingsMenuNativeDashboards => '原生仪表盘';
+
+  @override
+  String get settingsMenuNativeDashboardsSummary => '主题、触觉反馈和点击音效';
+
+  @override
+  String get settingNativeDashboardsHapticsDescription =>
+      '操作原生仪表盘上的按钮、滑块和旋钮时振动。需要振动马达。';
+
+  @override
+  String get settingNativeDashboardsTapSoundDescription =>
+      '操作原生仪表盘上的按钮、滑块和旋钮时播放主题的点击音效。';
+
+  @override
+  String get settingNativeDashboardsThemeDescription => '原生仪表盘的外观和声音。';
+
+  @override
+  String get nativeDashboardsThemeDefault => '默认';
+
+  @override
+  String get nativeDashboardsThemeHint => '外观、触觉反馈和点击音效';
+
+  @override
+  String get nativeDashboardsThemeGlass => '玻璃';
+
+  @override
+  String get settingNativeDashboardsBackgroundDescription =>
+      '卡片后面显示的内容：主题自带的背景、颜色或图片。';
+
+  @override
+  String get settingNativeDashboardsBackgroundColorDescription => '卡片后面的颜色。';
+
+  @override
+  String get settingNativeDashboardsBackgroundImageTitle => '背景图片';
+
+  @override
+  String get settingNativeDashboardsBackgroundImageDescription => '设备图库中的照片。';
+
+  @override
+  String get nativeDashboardsBackgroundImage => '图片';
+
+  @override
+  String get settingNativeDashboardsBackgroundUrlDescription => '设备获取的图片地址。';
+
+  @override
+  String get nativeDashboardsNew => '新建仪表盘';
+
+  @override
+  String get nativeDashboardsEmptyTitle => '还没有原生仪表盘';
+
+  @override
+  String get nativeDashboardsEmptyText =>
+      '原生仪表盘无需浏览器即可绘制，因此比 Home Assistant 仪表盘打开更快、占用内存更少。';
+
+  @override
+  String get nativeDashboardsCreate => '创建';
+
+  @override
+  String get nativeDashboardsCopyLink => '复制链接';
+
+  @override
+  String get nativeDashboardsLinkCopied => '链接已复制';
+
+  @override
+  String nativeDashboardsDeleteTitle(String name) {
+    return '删除 $name？';
+  }
+
+  @override
+  String get nativeDashboardsDeleteText => '打开它的链接将失效。';
+
+  @override
+  String get nativeDashboardsThemeNotebook => '笔记本';
+
+  @override
+  String get nativeDashboardsRedo => '重做';
+
+  @override
+  String get nativeDashboardsAddCard => '添加卡片';
+
+  @override
+  String get nativeDashboardsCover => '窗帘';
+
+  @override
+  String get nativeDashboardsCoverHint => '带按钮和滑块的窗帘';
+
+  @override
+  String get nativeDashboardsControls => '控制';
+
+  @override
+  String get nativeDashboardsCoverButtons => '按钮';
+
+  @override
+  String get nativeDashboardsCoverPosition => '位置滑块';
+
+  @override
+  String get nativeDashboardsCoverTilt => '倾斜滑块';
+
+  @override
+  String get nativeDashboardsMargins => '边距';
+
+  @override
+  String get nativeDashboardsMarginTop => '上';
+
+  @override
+  String get nativeDashboardsMarginLeft => '左';
+
+  @override
+  String get nativeDashboardsMarginBottom => '下';
+
+  @override
+  String get nativeDashboardsMarginRight => '右';
+
+  @override
+  String get nativeDashboardsVisibilityHint => '满足所有条件时显示。';
+
+  @override
+  String get nativeDashboardsAddCondition => '添加条件';
+
+  @override
+  String get nativeDashboardsConditionState => '实体状态';
+
+  @override
+  String get nativeDashboardsConditionNumericState => '数值状态';
+
+  @override
+  String get nativeDashboardsConditionScreen => '屏幕尺寸';
+
+  @override
+  String get nativeDashboardsConditionPerson => 'Kiosk 设备前的人';
+
+  @override
+  String get nativeDashboardsConditionKiosk => 'Kiosk 设备';
+
+  @override
+  String get nativeDashboardsConditionKioskState => 'Kiosk 设备状态';
+
+  @override
+  String get nativeDashboardsConditionAnd => '全部满足';
+
+  @override
+  String get nativeDashboardsConditionOr => '任一满足';
+
+  @override
+  String get nativeDashboardsStateIs => '是';
+
+  @override
+  String get nativeDashboardsStateIsNot => '不是';
+
+  @override
+  String get nativeDashboardsAbove => '高于';
+
+  @override
+  String get nativeDashboardsBelow => '低于';
+
+  @override
+  String get nativeDashboardsScreenMobile => '手机';
+
+  @override
+  String get nativeDashboardsScreenTablet => '平板';
+
+  @override
+  String get nativeDashboardsScreenDesktop => '桌面';
+
+  @override
+  String get nativeDashboardsScreenWide => '宽屏';
+
+  @override
+  String get nativeDashboardsAfter => '之后';
+
+  @override
+  String get nativeDashboardsBefore => '之前';
+
+  @override
+  String get nativeDashboardsDays => '星期';
+
+  @override
+  String get nativeDashboardsTimerRunning => '计时器运行中';
+
+  @override
+  String get nativeDashboardsAlarmRinging => '闹钟响铃中';
+
+  @override
+  String get nativeDashboardsHaUnreachable => '无法连接 Home Assistant';
+
+  @override
+  String get nativeDashboardsHiddenNow => '当前已隐藏';
+
+  @override
+  String get nativeDashboardsPreviewAs => '预览身份';
+
+  @override
+  String get nativeDashboardsAsItIs => '保持现状';
+
+  @override
+  String get nativeDashboardsNobody => '无人';
+
+  @override
+  String get nativeDashboardsDay => '日期';
+
+  @override
+  String get nativeDashboardsRemoveSectionTitle => '移除此分区？';
+
+  @override
+  String get nativeDashboardsRemoveSectionMessage =>
+      '其中的卡片会一并移除。在点按完成之前，撤销可以恢复。';
+
+  @override
+  String get nativeDashboardsRemoveViewTitle => '移除此视图？';
+
+  @override
+  String get nativeDashboardsRemoveViewMessage =>
+      '其中的分区和卡片会一并移除。在点按完成之前，撤销可以恢复。';
+
+  @override
+  String get nativeDashboardsEditOnKiosk => '在 Kiosk 设备上编辑';
+
+  @override
+  String get nativeDashboardsHeight => '高度';
+
+  @override
+  String get nativeDashboardsPreviewFailed => 'Kiosk 设备无法绘制此视图。';
+
+  @override
+  String get nativeDashboardsInformation => '信息';
+
+  @override
+  String get nativeDashboardsSearchCards => '搜索卡片';
+
+  @override
+  String get nativeDashboardsShowCurrentWeather => '显示当前天气';
+
+  @override
+  String get nativeDashboardsCardSettings => '卡片设置';
+
+  @override
+  String get nativeDashboardsAddSection => '添加分区';
+
+  @override
+  String get nativeDashboardsSectionSettings => '分区设置';
+
+  @override
+  String get nativeDashboardsSectionWidthHint => '屏幕空间足够时，该分区占用的视图列数。';
+
+  @override
+  String get nativeDashboardsHeadingStyle => '样式';
+
+  @override
+  String get nativeDashboardsHeadingStyleTitle => '标题';
+
+  @override
+  String get nativeDashboardsHeadingStyleSubtitle => '副标题';
+
+  @override
+  String get nativeDashboardsAlignment => '对齐';
+
+  @override
+  String get nativeDashboardsAlignLeft => '左对齐';
+
+  @override
+  String get nativeDashboardsAlignCenter => '居中';
+
+  @override
+  String get nativeDashboardsAlignRight => '右对齐';
+
+  @override
+  String get nativeDashboardsViewSettings => '视图设置';
+
+  @override
+  String get nativeDashboardsMaxSections => '最大横向分区数';
+
+  @override
+  String get nativeDashboardsMoveLeft => '左移';
+
+  @override
+  String get nativeDashboardsMoveRight => '右移';
+
+  @override
+  String get nativeDashboardsIconColor => '图标颜色';
+
+  @override
+  String get nativeDashboardsColumnWidths => '列宽';
+
+  @override
+  String nativeDashboardsColumnNumber(String number) {
+    return '第 $number 列';
+  }
+
+  @override
+  String get nativeDashboardsEqualWidths => '等宽';
+
+  @override
+  String get nativeDashboardsHeader => '页眉';
+
+  @override
+  String get nativeDashboardsFooter => '页脚';
+
+  @override
+  String get nativeDashboardsMiniGraph => '迷你图表';
+
+  @override
+  String get nativeDashboardsMiniGraphHint => '以折线显示传感器及其历史';
+
+  @override
+  String get nativeDashboardsClockWeather => '时钟与天气';
+
+  @override
+  String get nativeDashboardsClockWeatherHint => '时间、当前天气和未来几天';
+
+  @override
+  String get nativeDashboardsHoursToShow => '显示小时数';
+
+  @override
+  String get nativeDashboardsForecastDays => '预报天数';
+
+  @override
+  String get nativeDashboardsLayout => '布局';
+
+  @override
+  String get nativeDashboardsVertical => '垂直';
+
+  @override
+  String get nativeDashboardsHorizontal => '水平';
+
+  @override
+  String get nativeDashboardsSecondaryInfo => '次要信息';
+
+  @override
+  String get nativeDashboardsInfoState => '状态';
+
+  @override
+  String get nativeDashboardsInfoLastChanged => '上次更改';
+
+  @override
+  String get nativeDashboardsShowState => '显示状态';
+
+  @override
+  String get nativeDashboardsShowName => '显示名称';
+
+  @override
+  String get nativeDashboardsGraphHeight => '图表高度';
+
+  @override
+  String get nativeDashboardsLineWidth => '线宽';
+
+  @override
+  String get nativeDashboardsDecimals => '小数位数';
+
+  @override
+  String get nativeDashboardsAuto => '自动';
+
+  @override
+  String get nativeDashboardsShow => '显示';
+
+  @override
+  String get nativeDashboardsLegend => '图例';
+
+  @override
+  String get nativeDashboardsFill => '填充';
+
+  @override
+  String get nativeDashboardsSmoothing => '平滑';
+
+  @override
+  String get nativeDashboardsTemperatureSensor => '温度传感器';
+
+  @override
+  String get nativeDashboardsCamera => '摄像头';
+
+  @override
+  String get nativeDashboardsCameraHint => '摄像头的画面或实时视频';
+
+  @override
+  String get nativeDashboardsLiveVideo => '实时视频';
+
+  @override
+  String get nativeDashboardsFit => '适应方式';
+
+  @override
+  String get nativeDashboardsFitCover => '覆盖';
+
+  @override
+  String get nativeDashboardsFitContain => '包含';
+
+  @override
+  String get nativeDashboardsFitFill => '拉伸';
+
+  @override
+  String get nativeDashboardsGraph => '图表';
+
+  @override
+  String get nativeDashboardsFromEntity => '来自实体';
+
+  @override
+  String get nativeDashboardsHeading => '标题';
+
+  @override
+  String get nativeDashboardsAddEntity => '添加实体';
+
+  @override
+  String get nativeDashboardsSize => '大小';
+
+  @override
+  String get nativeDashboardsWidth => '宽度';
+
+  @override
+  String get nativeDashboardsRows => '行数';
+
+  @override
+  String get nativeDashboardsTap => '点按';
+
+  @override
+  String get nativeDashboardsMoreInfo => '更多信息';
+
+  @override
+  String get nativeDashboardsCustomAction => '自定义动作';
+
+  @override
+  String get nativeDashboardsTile => '磁贴';
+
+  @override
+  String get nativeDashboardsLightCard => '灯光';
+
+  @override
+  String get nativeDashboardsThermostat => '温控器';
+
+  @override
+  String get nativeDashboardsTileHint => '任意实体，可带亮度或窗帘按钮等功能。';
+
+  @override
+  String get nativeDashboardsLightHint => '控制单个灯光的圆形亮度调节。';
+
+  @override
+  String get nativeDashboardsThermostatHint => '空调实体的旋钮。';
+
+  @override
+  String get nativeDashboardsButtonHint => '点按一次即执行一个动作。';
+
+  @override
+  String get nativeDashboardsEntitiesHint => '实体列表，每行一个。';
+
+  @override
+  String get nativeDashboardsSensorHint => '传感器的数值。';
+
+  @override
+  String get nativeDashboardsHeadingHint => '分区的标题。';
+
+  @override
+  String get nativeDashboardsLightBrightness => '灯光亮度';
+
+  @override
+  String get nativeDashboardsCoverOpenClose => '窗帘开关';
+
+  @override
+  String get nativeDashboardsHvacModes => '空调模式';
+
+  @override
+  String get nativeDashboardsEmptyView => '此视图还没有卡片。';
 
   @override
   String get settingAdaptiveBrightnessTitle => '自适应亮度';
@@ -30032,6 +31026,12 @@ class UiStringsZhCn extends UiStringsZh {
   @override
   String get settingScreensaverImmichEdgeTapsDescription =>
       '点击屏幕左侧或右侧五分之一区域，显示上一张或下一张幻灯片，而非关闭屏保。';
+
+  @override
+  String get settingScreensaverImmichDoubleTapTitle => '双击关闭';
+
+  @override
+  String get settingScreensaverImmichDoubleTapDescription => '单击无反应，双击关闭屏保。';
 
   @override
   String get settingScreensaverImmichProgressBarTitle => '显示进度条';
