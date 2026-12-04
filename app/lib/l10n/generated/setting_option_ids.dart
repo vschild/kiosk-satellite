@@ -669,6 +669,22 @@ const settingOptionMessageIds = <String, Map<String, String>>{
   "screensaver.glance_face_who": {
     "anyone": "screensaverFaceWhoOptionAnyone",
     "people": "screensaverFaceWhoOptionPeople"
+  },
+  "dashboards.haptics_strength": {
+    "light": "haVibrationLight",
+    "medium": "haVibrationMedium",
+    "strong": "haVibrationStrong"
+  },
+  "dashboards.theme": {
+    "default": "nativeDashboardsThemeDefault",
+    "glass": "nativeDashboardsThemeGlass",
+    "notebook": "nativeDashboardsThemeNotebook"
+  },
+  "dashboards.background": {
+    "theme": "settingHaThemeTitle",
+    "color": "calendarEditColor",
+    "image": "nativeDashboardsBackgroundImage",
+    "image_url": "screensaverModeUrl"
   }
 };
 const settingPlaceholderMessageIds = <String, String>{

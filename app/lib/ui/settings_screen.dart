@@ -91,6 +91,7 @@ import 'wake_word_tester.dart';
 import 'wake_activations.dart';
 import 'compass/compass_settings.dart';
 import 'update_helper_settings.dart';
+import 'native_dashboard/dashboards_settings.dart';
 import 'plugin_directory.dart';
 import 'plugin_settings.dart';
 import 'package:kiosk_satellite/core/lifecycle.dart';
@@ -248,6 +249,14 @@ const _updateDocsUrl =
 // The icon is a Material [IconData], or the path of an SVG asset for a
 // category named after a product with a mark of its own.
 const _categories = <(String, String, Object, String)>[
+  // Dashboards the kiosk draws itself: for now, how their buttons and
+  // sliders answer a touch.
+  (
+    'Native Dashboards',
+    'Native Dashboards',
+    Icons.space_dashboard_outlined,
+    'Theme, haptics and tap sounds',
+  ),
   // How the kiosk is moved around: the drawer menu or Compass.
   ('Navigation', 'Navigation', Icons.explore_outlined, 'Classic or Compass'),
   // Kiosk Satellite Ground Control and its features. It
@@ -382,7 +391,7 @@ const _categories = <(String, String, Object, String)>[
 /// then choose among a few pages, instead of reading the whole list. The
 /// icon colors keep cycling across groups, so neighbors never share one.
 const _railGroups = <String, String>{
-  'Navigation': 'Kiosk Satellite',
+  'Native Dashboards': 'Kiosk Satellite',
   'Home Assistant': 'Home Assistant',
   'Screen & Audio': 'Display',
   'Sendspin': 'Media & Cameras',
@@ -1540,7 +1549,7 @@ class _SubpageEntryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hint = subpageHints[subpage];
+    final hint = subpageHintFor(category, subpage);
     final nav = _SubpageNav.maybeOf(context);
     return SearchLandingTarget(
       id: 'sub:$subpage',
@@ -2505,7 +2514,22 @@ class _CategoryContentState extends State<_CategoryContent> {
               after: _rowExtras(container),
             ),
           )
-        else if (widget.category == 'Calendar') ...[
+        else if (widget.category == 'Native Dashboards') ...[
+          // The dashboards themselves and the ways to make one, then the
+          // Theme entry from the definitions. Mirrored on the remote's page
+          // (native_dashboards.js).
+          SearchLandingTarget(
+            id: 'x:native_dashboards',
+            child: NativeDashboardsPanel(container: container),
+          ),
+          ..._sectionedCards(
+            container,
+            _inlineDefsFor('Native Dashboards'),
+            () => setState(() {}),
+            replace: _rowReplacements(container),
+            after: _rowExtras(container),
+          ),
+        ] else if (widget.category == 'Calendar') ...[
           // Open calendar, then the calendars themselves (hand-built, the
           // Alarms list's twin), then Display and Kiosk from the
           // definitions, then Voice Calendar. Mirrored on the remote's
@@ -3102,17 +3126,13 @@ class _CategoryContentState extends State<_CategoryContent> {
     });
   }
 
-  /// Everything a proven connection unlocks: the dashboard picker, then the
-  /// regular Home Assistant settings — most of which now live one level down,
-  /// so what is left here is the row that opens each of those pages.
+  /// Everything a proven connection unlocks: the regular Home Assistant
+  /// settings, most of which live one level down, so what is left here is
+  /// the row that opens each of those pages. The default dashboard is on
+  /// Settings > Navigation, under the Classic style it belongs to.
   List<Widget> _haConfiguredCards(AppContainer container) {
     return [
-      SectionHeading(haText(context, 'Dashboard')),
-      SearchLandingTarget(
-        id: 'x:dashboard_picker',
-        child: _DashboardPickerCard(container: container),
-      ),
-      // The person's own pages, offered by the picker above beside the
+      // The person's own pages, offered by the dashboard picker beside the
       // dashboards. No setting draws the page, so its row is placed here.
       _subpageEntryCard(container, 'Home Assistant', 'Custom Pages'),
       ..._sectionedCards(container, [
@@ -3463,6 +3483,20 @@ class _CategoryContentState extends State<_CategoryContent> {
   /// Extra widgets rendered directly under a setting: notices, validate
   /// rows, live telemetry. Keyed and forwarded the same way.
   Map<String, Widget> _rowExtras(AppContainer container) => {
+    // Under the style cards while Classic is picked: the dashboard the kiosk
+    // starts on. It needs a working Home Assistant connection to list the
+    // dashboards. Compass picks a view on each tile of its layout.
+    if (widget.category == 'Navigation' &&
+        container.settings.get(navStyle) != 'compass')
+      navStyle.key: ValueListenableBuilder<bool>(
+        valueListenable: container.homeAssistant.connectionOk,
+        builder: (context, connected, _) => connected
+            ? SearchLandingTarget(
+                id: 'x:dashboard_picker',
+                child: _StartDashboardRow(container: container),
+              )
+            : const SizedBox.shrink(),
+      ),
     // Ground Control: whether the service was found, who is enrolled and
     // Open for its app, under the switch and the address it uses (the
     // address shows only with Ground Control on, and so do these).
@@ -9329,27 +9363,32 @@ class _OptimizationsCardState extends State<_OptimizationsCard> {
   );
 }
 
-/// The dashboard chooser: one Default dashboard row whose field opens the
-/// dashboard picker; the chosen view becomes the start URL. The kiosk
-/// navigates immediately, since picking a view and not seeing it would
-/// read as a failed tap.
-class _DashboardPickerCard extends StatefulWidget {
-  const _DashboardPickerCard({required this.container});
+/// The Default dashboard row on Settings > Navigation, under the Classic
+/// style: its field opens the dashboard picker and the chosen view becomes
+/// the start URL. Compass picks a view on each tile instead, so the row
+/// only shows for Classic. The kiosk navigates immediately, since picking a
+/// view and not seeing it would read as a failed tap. Mirrored on the
+/// remote (settings.js, renderStartDashboard).
+class _StartDashboardRow extends StatefulWidget {
+  const _StartDashboardRow({required this.container});
 
   final AppContainer container;
 
   @override
-  State<_DashboardPickerCard> createState() => _DashboardPickerCardState();
+  State<_StartDashboardRow> createState() => _StartDashboardRowState();
 }
 
-class _DashboardPickerCardState extends State<_DashboardPickerCard> {
+class _StartDashboardRowState extends State<_StartDashboardRow> {
   AppContainer get c => widget.container;
   String get _base => c.homeAssistant.baseUrl;
 
   Future<void> _apply(String path) async {
     final url = viewPathUrl(_base, path);
     await c.settings.set(startUrl, url);
-    await c.commands.execute('loadUrl', {'url': url});
+    // A native dashboard needs no page: the start URL alone switches it.
+    if (!url.startsWith('ks:')) {
+      await c.commands.execute('loadUrl', {'url': url});
+    }
     if (mounted) setState(() {});
   }
 
@@ -9362,19 +9401,13 @@ class _DashboardPickerCardState extends State<_DashboardPickerCard> {
           pages: c.homeAssistant.customPages,
         ) ??
         '';
-    return SettingsCard(
-      children: [
-        DashboardViewRow(
-          container: c,
-          title: haText(context, 'Default dashboard'),
-          description: haText(
-            context,
-            'The view the kiosk shows when it starts.',
-          ),
-          value: current,
-          onPick: _apply,
-        ),
-      ],
+    return DashboardViewRow(
+      container: c,
+      title: haText(context, 'Default dashboard'),
+      description: haText(context, 'The view the kiosk shows when it starts.'),
+      value: current,
+      onPick: _apply,
+      native: true,
     );
   }
 }
@@ -12081,10 +12114,29 @@ class SettingTile extends StatelessWidget {
         // system photo picker, copied into app documents the same way the
         // gallery set is, or an image URL typed in (issue #464), the same
         // text editor the remote admin's row is. Clear returns to the
-        // solid color and removes the copy when the value is one.
-        if (def.key == screensaverClockBackground.key) {
+        // solid color and removes the copy when the value is one. The
+        // native dashboards' background image is picked the same way.
+        if (def.key == screensaverClockBackground.key ||
+            def.key == nativeDashboardsBackgroundImage.key) {
           final path = value as String;
           final isUrl = isClockBackgroundUrl(path);
+          // The dashboards' image is only ever picked from the gallery: it
+          // has its own Image URL setting, and a typed path asks too much.
+          final picksOnly = def.key == nativeDashboardsBackgroundImage.key;
+          Future<void> browse() async {
+            final picked = await ImagePicker().pickImage(
+              source: ImageSource.gallery,
+            );
+            if (picked == null) return;
+            final dir = await _photoCopies();
+            if (await dir.exists()) await dir.delete(recursive: true);
+            await dir.create(recursive: true);
+            final dest = '${dir.path}/${picked.name.replaceAll('/', '_')}';
+            await File(picked.path).copy(dest);
+            await c.settings.setFromJson(def.key, dest);
+            onChanged();
+          }
+
           return SettingsRow(
             stack: true,
             title: settingTitle(context, def),
@@ -12097,7 +12149,7 @@ class SettingTile extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            onTap: () => _editText(context),
+            onTap: picksOnly ? browse : () => _editText(context),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -12105,30 +12157,18 @@ class SettingTile extends StatelessWidget {
                   TextButton(
                     onPressed: () async {
                       await c.settings.setFromJson(def.key, '');
-                      await _deleteClockBackgroundCopy(path);
+                      await _deletePhotoCopy(path);
                       onChanged();
                     },
                     child: Text(screensaverText(context, 'Clear')),
                   ),
+                if (!picksOnly)
+                  TextButton(
+                    onPressed: () => _editText(context),
+                    child: Text('URL'),
+                  ),
                 TextButton(
-                  onPressed: () => _editText(context),
-                  child: Text('URL'),
-                ),
-                TextButton(
-                  onPressed: () async {
-                    final picked = await ImagePicker().pickImage(
-                      source: ImageSource.gallery,
-                    );
-                    if (picked == null) return;
-                    final dir = await _clockBackgroundCopies();
-                    if (await dir.exists()) await dir.delete(recursive: true);
-                    await dir.create(recursive: true);
-                    final dest =
-                        '${dir.path}/${picked.name.replaceAll('/', '_')}';
-                    await File(picked.path).copy(dest);
-                    await c.settings.setFromJson(def.key, dest);
-                    onChanged();
-                  },
+                  onPressed: browse,
                   child: Text(screensaverText(context, 'Browse')),
                 ),
               ],
@@ -12757,18 +12797,23 @@ class SettingTile extends StatelessWidget {
     onChanged();
   }
 
-  /// Where Browse keeps its copy of the picked clock background.
-  Future<Directory> _clockBackgroundCopies() async {
+  /// Where Browse keeps its copy of the picked photo: the clock's
+  /// background or the native dashboards', each in a folder of its own.
+  Future<Directory> _photoCopies() async {
     final docs = await getApplicationDocumentsDirectory();
-    return Directory('${docs.path}/clock_bg');
+    return Directory(
+      def.key == nativeDashboardsBackgroundImage.key
+          ? '${docs.path}/dashboard_bg'
+          : '${docs.path}/clock_bg',
+    );
   }
 
-  /// Remove Browse's copy behind a cleared clock background, and only
-  /// that: a raw device path or a URL written from the remote admin or
-  /// Home Assistant is not the app's to delete.
-  Future<void> _deleteClockBackgroundCopy(String path) async {
+  /// Remove Browse's copy behind a cleared photo, and only that: a raw
+  /// device path or a URL written from the remote admin or Home Assistant
+  /// is not the app's to delete.
+  Future<void> _deletePhotoCopy(String path) async {
     try {
-      final copies = await _clockBackgroundCopies();
+      final copies = await _photoCopies();
       if (path.startsWith('${copies.path}/')) {
         await copies.delete(recursive: true);
       }

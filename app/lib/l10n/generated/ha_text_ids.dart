@@ -123,6 +123,10 @@ const haTextMessageIds = <String, String>{
   "Builds its own views": "dashboardPickerBuildsOwn",
   "Ingress page": "dashboardPickerIngressPage",
   "Home Assistant page": "dashboardPickerBuiltInPage",
+  "Native dashboards": "dashboardPickerNativeGroup",
+  "HA dashboards": "dashboardPickerHaGroup",
+  "Ingress pages": "dashboardPickerIngressGroup",
+  "HA Pages": "dashboardPickerBuiltInGroup",
   "This dashboard builds its own views, so the kiosk opens it whole.": "dashboardPickerWholeHelp",
   "1 view": "dashboardPickerOneView",
   "Could not reach Home Assistant": "dashboardPickerOffline",
@@ -173,5 +177,7 @@ const haTextMessageIds = <String, String>{
   "A file in the Home Assistant www folder, such as /local/dashboard.html, or the URL of a page on another server.": "haCustomPageLocationHint",
   "Enter a path under /local/ or an http or https URL.": "haCustomPageLocationInvalid",
   "The server has no page at this URL.": "haCustomPageUrlNotFound",
-  "Could not reach the server.": "haCustomPageUrlUnreachable"
+  "Could not reach the server.": "haCustomPageUrlUnreachable",
+  "Look, haptics and tap sounds": "nativeDashboardsThemeHint",
+  "Enter a full image URL": "screensaverImageUrlError"
 };

@@ -1,0 +1,668 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+
+import '../../core/command_registry.dart';
+import '../../managers/native_dashboards/dashboard_conditions.dart';
+import '../../managers/native_dashboards/dashboard_editing.dart';
+import '../../managers/native_dashboards/native_dashboard_manager.dart';
+import '../../l10n/messages.dart';
+import '../../managers/native_dashboards/dashboard_model.dart';
+import '../theme.dart';
+import 'dashboard_cards.dart';
+import 'dashboard_editor.dart';
+import 'dashboard_theme.dart';
+import 'settings_schema.dart';
+
+/// The tallest picture drawn, in logical pixels, so a long view cannot ask
+/// for an image without end.
+const _maxPreviewHeight = 6000.0;
+
+/// Sits in the kiosk screen, out of sight, and lends its context to
+/// `dashboardPreview`: the remote admin's editor gets a view in edit mode
+/// drawn offscreen, the same canvas the kiosk's own editor shows, with the
+/// app's theme, language and fonts at the size it asks, and where every
+/// card, slot, tab and grip landed. Nothing shows on the kiosk.
+class DashboardPreviewHost extends StatefulWidget {
+  const DashboardPreviewHost({
+    super.key,
+    required this.manager,
+    required this.commands,
+  });
+
+  final NativeDashboardManager manager;
+  final CommandRegistry commands;
+
+  @override
+  State<DashboardPreviewHost> createState() => _DashboardPreviewHostState();
+}
+
+/// The host on screen now, which the command draws with.
+_DashboardPreviewHostState? _host;
+bool _registered = false;
+
+/// Renders run one at a time, and only the newest of those waiting runs.
+Future<void>? _running;
+int _asked = 0;
+
+class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
+  _PreviewSession? _session;
+
+  @override
+  void initState() {
+    super.initState();
+    _host = this;
+    if (!_registered) {
+      _registered = true;
+      _registerSettings();
+      widget.commands.register(
+        Command(
+          name: 'dashboardPreview',
+          description:
+              'A native dashboard view in edit mode drawn offscreen as a PNG, '
+              'with the place of every part, for the remote editor.',
+          params: const {
+            'id': 'the dashboard id',
+            'view': 'optional: the view path',
+            'width': 'optional: logical width, the kiosk own by default',
+            'height': 'optional: logical height of the screen',
+            'dark': 'optional: true or false for the app theme',
+            'ratio': 'optional: pixels per logical pixel, 1 to 2',
+          },
+          quiet: true,
+          handler: (p) async {
+            final host = _host;
+            if (host == null || !host.mounted) {
+              return const CommandResult.fail('the kiosk screen is not up');
+            }
+            final ticket = ++_asked;
+            while (_running != null) {
+              await _running;
+              // A newer request replaced this one while it waited.
+              if (ticket != _asked) {
+                return const CommandResult.fail('superseded');
+              }
+            }
+            final done = Completer<void>();
+            _running = done.future;
+            try {
+              return await host._render(p);
+            } catch (e) {
+              host._session?.dispose();
+              host._session = null;
+              return CommandResult.fail('$e');
+            } finally {
+              _running = null;
+              done.complete();
+            }
+          },
+        ),
+      );
+    }
+  }
+
+  /// The settings description of the part [p] names (`target` card,
+  /// section or view of the dashboard `id`), as the panels group it,
+  /// with the document it was read from.
+  ({List<SettingGroup> groups, Map<String, Object?> part, String title})?
+  _describe(Map<String, Object?> p, NativeDashboard d) {
+    final doc = d.toJson();
+    int at(String key) => (p[key] as num?)?.toInt() ?? 0;
+    final l = l10n(context);
+    try {
+      switch (p['target']) {
+        case 'card':
+          final a = p['at'] as Map;
+          final card = cardAt(doc, (
+            view: (a['view'] as num).toInt(),
+            section: (a['section'] as num).toInt(),
+            card: (a['card'] as num).toInt(),
+          ));
+          return (
+            groups: cardSettings(
+              context,
+              card,
+              h24: MediaQuery.alwaysUse24HourFormatOf(context),
+            ),
+            part: card,
+            title: cardTypeName(context, '${card['type'] ?? 'tile'}'),
+          );
+        case 'section':
+          final view = d.views[at('view')];
+          final raw = view.sections[at('section')].raw;
+          return (
+            groups: sectionSettings(context, view, raw),
+            part: raw,
+            title: l.nativeDashboardsSectionSettings,
+          );
+        case 'view':
+          final view = d.views[at('view')];
+          final size = Size(
+            (p['width'] as num?)?.toDouble() ??
+                MediaQuery.sizeOf(context).width,
+            (p['height'] as num?)?.toDouble() ??
+                MediaQuery.sizeOf(context).height,
+          );
+          final m = DashboardMetrics.of(screenClassOf(size));
+          return (
+            groups: viewSettings(
+              context,
+              view,
+              edges: (side) => m.edge(view, side).round(),
+            ),
+            part: view.raw,
+            title: l.nativeDashboardsViewSettings,
+          );
+      }
+    } on RangeError {
+      return null;
+    } on TypeError {
+      return null;
+    }
+    return null;
+  }
+
+  /// What the browser's panels need besides the rows: the people and
+  /// kiosks visibility conditions offer.
+  Map<String, Object?> _extras() {
+    final manager = widget.manager;
+    return {
+      'people': [
+        for (final x in manager.people()) {'id': x.id, 'name': x.name},
+      ],
+      'kiosks': [
+        for (final x in manager.kiosks()) {'id': x.id, 'name': x.name},
+      ],
+      'kioskId': manager.kioskId,
+    };
+  }
+
+  Future<CommandResult> _dashboardSettings(Map<String, Object?> p) async {
+    final d = widget.manager.dashboards.value['${p['id']}'];
+    if (d == null || !mounted) {
+      return const CommandResult.fail('no such dashboard');
+    }
+    final found = _describe(p, d);
+    if (found == null) return const CommandResult.fail('no such part');
+    return CommandResult.ok({
+      'title': found.title,
+      'rev': NativeDashboardManager.dashboardRev(d),
+      'groups': [for (final g in found.groups) g.toJson()],
+      ..._extras(),
+    });
+  }
+
+  Future<CommandResult> _dashboardSetting(Map<String, Object?> p) async {
+    final manager = widget.manager;
+    final d = manager.dashboards.value['${p['id']}'];
+    if (d == null || !mounted) {
+      return const CommandResult.fail('no such dashboard');
+    }
+    final rev = NativeDashboardManager.dashboardRev(d);
+    if (p['rev'] != null && p['rev'] != rev) {
+      return CommandResult.fail('stale rev, now $rev');
+    }
+    final found = _describe(p, d);
+    if (found == null) return const CommandResult.fail('no such part');
+    final row = [
+      for (final g in found.groups) ...g.rows,
+    ].where((r) => r.id == p['row']).firstOrNull;
+    if (row?.apply == null) {
+      return const CommandResult.fail('no such setting');
+    }
+    final part = row!.apply!(p['value']);
+    final doc = d.toJson();
+    int at(String key) => (p[key] as num?)?.toInt() ?? 0;
+    final next = switch (p['target']) {
+      'card' => () {
+        final a = p['at'] as Map;
+        return replaceCard(doc, (
+          view: (a['view'] as num).toInt(),
+          section: (a['section'] as num).toInt(),
+          card: (a['card'] as num).toInt(),
+        ), part);
+      }(),
+      'section' => replaceSection(doc, at('view'), at('section'), part),
+      _ => replaceView(doc, at('view'), part),
+    };
+    try {
+      final saved = await manager.put(next);
+      final again = mounted ? _describe(p, saved) : null;
+      return CommandResult.ok({
+        'rev': NativeDashboardManager.dashboardRev(saved),
+        'doc': saved.toJson(),
+        if (again != null) 'groups': [for (final g in again.groups) g.toJson()],
+      });
+    } on FormatException catch (e) {
+      return CommandResult.fail(e.message);
+    }
+  }
+
+  void _registerSettings() {
+    widget.commands
+      ..register(
+        Command(
+          name: 'dashboardSettings',
+          description:
+              'The settings of a native dashboard card, section or view as '
+              'the panels group them, for the remote editor.',
+          params: const {
+            'id': 'the dashboard id',
+            'target': 'card, section or view',
+            'at': 'a card: {view, section, card}',
+            'view': 'a section or view: the view index',
+            'section': 'a section: its index',
+          },
+          quiet: true,
+          handler: (p) async {
+            final host = _host;
+            if (host == null || !host.mounted) {
+              return const CommandResult.fail('the kiosk screen is not up');
+            }
+            return host._dashboardSettings(p);
+          },
+        ),
+      )
+      ..register(
+        Command(
+          name: 'dashboardSetting',
+          description:
+              'Set one setting of a native dashboard card, section or view, '
+              'by its row id, and save it.',
+          params: const {
+            'id': 'the dashboard id',
+            'rev': 'the revision the change was made on',
+            'target': 'card, section or view',
+            'row': 'the setting row id',
+            'value': 'its new value',
+          },
+          quiet: true,
+          handler: (p) async {
+            final host = _host;
+            if (host == null || !host.mounted) {
+              return const CommandResult.fail('the kiosk screen is not up');
+            }
+            return host._dashboardSetting(p);
+          },
+        ),
+      );
+  }
+
+  @override
+  void dispose() {
+    _session?.dispose();
+    _session = null;
+    if (_host == this) _host = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+
+  Future<CommandResult> _render(Map<String, Object?> p) async {
+    final watch = Stopwatch()..start();
+    final manager = widget.manager;
+    final d =
+        manager.dashboards.value['${p['id']}'] ??
+        manager.byPath('${p['path']}');
+    if (d == null) return const CommandResult.fail('no such dashboard');
+    final view = d.view(p['view'] as String?);
+    double size(String key, double fallback, double min, double max) =>
+        switch (p[key]) {
+          final num n => n.toDouble().clamp(min, max),
+          _ => fallback,
+        };
+    // The kiosk's own screen unless another size is asked.
+    final own = MediaQuery.sizeOf(context);
+    final width = size('width', own.width, 240, 3840);
+    final screen = size('height', own.height, 240, 2160);
+    final ratio = size('ratio', 1, 1, 2);
+    final base = Theme.of(context);
+    final dark = switch (p['dark']) {
+      final bool b => b,
+      _ => base.brightness == Brightness.dark,
+    };
+    final key = '${d.id}|$width|$screen|$ratio|$dark|${manager.themeId.value}';
+    var session = _session;
+    final fresh = session == null || session.key != key;
+    if (fresh) {
+      session?.dispose();
+      session = _session = _PreviewSession(
+        key: key,
+        host: context,
+        manager: manager,
+        width: width,
+        screen: screen,
+        ratio: ratio,
+        dark: dark,
+      );
+    }
+    session.used = DateTime.now();
+    final report = await session.draw(d.toJson(), view.path, fresh: fresh);
+    final drawn = watch.elapsedMilliseconds;
+    final (bytes, format) = await session.encode();
+    final encoded = watch.elapsedMilliseconds - drawn;
+    Map<String, Object?> box(Rect r) => {
+      'x': r.left,
+      'y': r.top,
+      'w': r.width,
+      'h': r.height,
+    };
+    return CommandResult.ok({
+      'image': base64Encode(bytes),
+      'format': format,
+      'width': width,
+      'height': session.height,
+      'ratio': ratio,
+      'rev': NativeDashboardManager.dashboardRev(d),
+      'view': view.path,
+      'views': [
+        for (final v in d.views) {'path': v.path, 'title': v.title},
+      ],
+      'cards': [
+        for (final c in report.cards)
+          {
+            'type': c.type,
+            'view': c.at.view,
+            'section': c.at.section,
+            'card': c.at.card,
+            ...box(c.rect),
+            if (c.hidden) 'hidden': true,
+          },
+      ],
+      'addCard': [
+        for (final s in report.addCard) {'section': s.section, ...box(s.rect)},
+      ],
+      'sections': [
+        for (final s in report.sections)
+          {'section': s.section, ...box(s.outline), 'tab': box(s.tab)},
+      ],
+      'addSection': [
+        for (final s in report.addSection) {'column': s.column, ...box(s.rect)},
+      ],
+      'gaps': [
+        for (final g in report.gaps) {'column': g.column, ...box(g.rect)},
+      ],
+      if (report.header case final r?) 'header': box(r),
+      if (report.footer case final r?) 'footer': box(r),
+      'sectionColumns': report.sectionColumns,
+      'columnCount': report.columnCount,
+      'shares': report.shares,
+      'usable': report.usable,
+      'timing': {
+        'draw': drawn,
+        'encode': encoded,
+        'bytes': bytes.length,
+        'fresh': fresh,
+      },
+    });
+  }
+}
+
+/// One dashboard drawn offscreen at one size, kept between renders so the
+/// pictures, icons, graphs and forecast its cards loaded stay, and each
+/// edit draws in a frame or two. Let go after a minute and a half unused.
+class _PreviewSession {
+  _PreviewSession({
+    required this.key,
+    required BuildContext host,
+    required this.manager,
+    required this.width,
+    required this.screen,
+    required this.ratio,
+    required bool dark,
+  }) {
+    _pipeline = PipelineOwner(onNeedVisualUpdate: () => _dirty = true);
+    _build = BuildOwner(
+      focusManager: FocusManager(),
+      onBuildScheduled: () => _dirty = true,
+    );
+    _renderView = RenderView(
+      view: View.of(host),
+      child: RenderPositionedBox(
+        alignment: Alignment.topLeft,
+        child: _boundary,
+      ),
+      configuration: _config(_maxPreviewHeight),
+    );
+    _pipeline.rootNode = _renderView;
+    _renderView.prepareInitialFrame();
+    final brightness = dark ? Brightness.dark : Brightness.light;
+    final themed = Theme.of(host).brightness == brightness
+        ? Theme.of(host)
+        : buildTheme(brightness);
+    final media = MediaQuery.of(host).copyWith(
+      size: Size(width, screen),
+      devicePixelRatio: ratio,
+      padding: EdgeInsets.zero,
+      viewPadding: EdgeInsets.zero,
+      viewInsets: EdgeInsets.zero,
+      platformBrightness: brightness,
+      disableAnimations: true,
+    );
+    final tree = InheritedTheme.captureAll(
+      host,
+      Localizations.override(
+        context: host,
+        child: MediaQuery(
+          data: media,
+          child: Theme(
+            data: themed,
+            child: TickerMode(
+              enabled: false,
+              child: ValueListenableBuilder<_Input?>(
+                valueListenable: _input,
+                builder: (context, input, _) => input == null
+                    ? const SizedBox.shrink()
+                    : _EditPicture(
+                        manager: manager,
+                        input: input,
+                        screen: Size(width, screen),
+                        onReport: (r) => _report = r,
+                      ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    _root = RenderObjectToWidgetAdapter<RenderBox>(
+      container: _boundary,
+      child: tree,
+    ).attachToRenderTree(_build);
+    _idle = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (DateTime.now().difference(used).inSeconds > 90) dispose();
+    });
+  }
+
+  final String key;
+  final NativeDashboardManager manager;
+  final double width;
+  final double screen;
+  final double ratio;
+  DateTime used = DateTime.now();
+
+  final _boundary = RenderRepaintBoundary();
+  late final PipelineOwner _pipeline;
+  late final BuildOwner _build;
+  late final RenderView _renderView;
+  late final RenderObjectToWidgetElement<RenderBox> _root;
+  final _input = ValueNotifier<_Input?>(null);
+  EditCanvasReport? _report;
+  bool _dirty = false;
+  bool _disposed = false;
+  late final Timer _idle;
+
+  /// The height of the picture: the view's parts, at least a screen.
+  double height = 0;
+
+  ViewConfiguration _config(double h) => ViewConfiguration(
+    logicalConstraints: BoxConstraints.tight(Size(width, h)),
+    physicalConstraints: BoxConstraints.tight(Size(width, h) * ratio),
+    devicePixelRatio: ratio,
+  );
+
+  void _frame() {
+    _dirty = false;
+    _build.buildScope(_root);
+    _build.finalizeTree();
+    _pipeline
+      ..flushLayout()
+      ..flushCompositingBits()
+      ..flushPaint();
+  }
+
+  /// Draws [doc]'s view [path], sized to its parts, and gives what loads
+  /// later a moment: until nothing changed for a while, longer for a fresh
+  /// session whose pictures are not loaded yet.
+  Future<EditCanvasReport> draw(
+    Map<String, Object?> doc,
+    String path, {
+    required bool fresh,
+  }) async {
+    if (_disposed) throw StateError('session closed');
+    // Laid out tall first to learn how tall the parts are, then cut to
+    // them.
+    _renderView.configuration = _config(_maxPreviewHeight);
+    _input.value = _Input(doc, path);
+    _frame();
+    final report = _report;
+    if (report == null) throw StateError('nothing drawn');
+    height = math.min(math.max(report.height, screen), _maxPreviewHeight);
+    _renderView.configuration = _config(height);
+    _frame();
+    final quiet = fresh ? 350 : 70;
+    final cap = fresh ? 1500 : 500;
+    final start = DateTime.now();
+    var last = start;
+    while (true) {
+      await Future<void>.delayed(const Duration(milliseconds: 35));
+      final now = DateTime.now();
+      if (_dirty) {
+        _frame();
+        last = now;
+      }
+      if (now.difference(last).inMilliseconds >= quiet ||
+          now.difference(start).inMilliseconds >= cap) {
+        break;
+      }
+    }
+    return _report ?? report;
+  }
+
+  /// The picture as JPEG from Android's encoder, or PNG where that is not
+  /// at hand, and which of the two it is.
+  Future<(List<int>, String)> encode() async {
+    final image = await _boundary.toImage(pixelRatio: ratio);
+    try {
+      final raw = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (raw != null) {
+        try {
+          final jpeg = await _image.invokeMethod<Uint8List>('encodeJpeg', {
+            'rgba': raw.buffer.asUint8List(),
+            'width': image.width,
+            'height': image.height,
+            'quality': 90,
+          });
+          if (jpeg != null) return (jpeg, 'jpeg');
+        } on MissingPluginException {
+          // Not on Android: PNG below.
+        } on PlatformException {
+          // PNG below.
+        }
+      }
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      return (bytes!.buffer.asUint8List(), 'png');
+    } finally {
+      image.dispose();
+    }
+  }
+
+  static const _image = MethodChannel('kiosk_satellite/image');
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _idle.cancel();
+    // Unmounts the cards, so their subscriptions and timers end.
+    _input.value = null;
+    try {
+      _frame();
+    } catch (_) {}
+    _input.dispose();
+  }
+}
+
+/// What a session draws: a dashboard document and the path of its view.
+class _Input {
+  const _Input(this.doc, this.path);
+  final Map<String, Object?> doc;
+  final String path;
+}
+
+/// A view in edit mode as the kiosk's editor draws it, over the theme's
+/// background, without the edit bar.
+class _EditPicture extends StatelessWidget {
+  const _EditPicture({
+    required this.manager,
+    required this.input,
+    required this.screen,
+    required this.onReport,
+  });
+
+  final NativeDashboardManager manager;
+  final _Input input;
+  final Size screen;
+  final void Function(EditCanvasReport) onReport;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = DashboardTheme.of(context, id: manager.themeId.value);
+    final m0 = DashboardMetrics.of(screenClassOf(screen));
+    final cardRadius = theme.cardRadius;
+    final m = cardRadius == null ? m0 : m0.withRadius(cardRadius);
+    final scope = CardScope(manager, theme, m, preview: true);
+    final editor = DashboardEditor(input.doc);
+    final view = editor.dashboard.view(input.path);
+    final inputs = manager.visibilityInputs(screen.width);
+    final inset = theme.pageInset(screen.width);
+    return Theme(
+      data: dashboardMaterialTheme(
+        theme.glass ? buildTheme(Brightness.dark) : Theme.of(context),
+        theme,
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          DashboardBackdrop(theme: theme, own: manager.background.value),
+          Material(
+            color: Colors.transparent,
+            textStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: theme.text,
+              shadows: theme.textShadows,
+              fontFamily: theme.fontFamily,
+            ),
+            child: Padding(
+              padding: EdgeInsets.only(left: inset),
+              child: DashboardEditCanvas(
+                editor: editor,
+                manager: manager,
+                view: view,
+                viewPath: ValueNotifier(view.path),
+                scope: scope,
+                shows: (v) => visibilityMet(v, inputs),
+                onReport: (r) =>
+                    onReport(inset == 0 ? r : r.shifted(Offset(inset, 0))),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

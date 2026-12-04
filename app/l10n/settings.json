@@ -1,4 +1,24 @@
 {
+  "dashboards.theme": {
+    "title": "settingHaThemeTitle",
+    "description": "settingNativeDashboardsThemeDescription"
+  },
+  "dashboards.background": {
+    "title": "voiceBackground",
+    "description": "settingNativeDashboardsBackgroundDescription"
+  },
+  "dashboards.background_color": {
+    "title": "settingScreensaverClockBgColorTitle",
+    "description": "settingNativeDashboardsBackgroundColorDescription"
+  },
+  "dashboards.background_image": {
+    "title": "settingNativeDashboardsBackgroundImageTitle",
+    "description": "settingNativeDashboardsBackgroundImageDescription"
+  },
+  "dashboards.background_url": {
+    "title": "screensaverModeUrl",
+    "description": "settingNativeDashboardsBackgroundUrlDescription"
+  },
   "ha.url": {
     "title": "settingHaUrlTitle",
     "description": "settingHaUrlDescription"
@@ -734,6 +754,10 @@
   "screensaver.immich_edge_taps": {
     "title": "settingScreensaverImmichEdgeTapsTitle",
     "description": "settingScreensaverImmichEdgeTapsDescription"
+  },
+  "screensaver.immich_double_tap": {
+    "title": "settingScreensaverImmichDoubleTapTitle",
+    "description": "settingScreensaverImmichDoubleTapDescription"
   },
   "screensaver.immich_progress_bar": {
     "title": "settingScreensaverImmichProgressBarTitle",
@@ -2551,6 +2575,10 @@
     "title": "settingLedAnimationsTitle",
     "description": "settingLedAnimationsDescription"
   },
+  "led.brightness": {
+    "title": "settingLedBrightnessTitle",
+    "description": "settingLedBrightnessDescription"
+  },
   "led.enabled": {
     "title": "settingLedEnabledTitle",
     "description": "settingLedEnabledDescription"
@@ -3042,5 +3070,21 @@
   "voice.companion_mode": {
     "title": "settingVoiceCompanionModeTitle",
     "description": "settingVoiceCompanionModeDescription"
+  },
+  "dashboards.haptics": {
+    "title": "settingHaHapticsTitle",
+    "description": "settingNativeDashboardsHapticsDescription"
+  },
+  "dashboards.haptics_strength": {
+    "title": "settingHaHapticsStrengthTitle",
+    "description": "settingHaHapticsStrengthDescription"
+  },
+  "dashboards.tap_sound": {
+    "title": "settingHaTapSoundTitle",
+    "description": "settingNativeDashboardsTapSoundDescription"
+  },
+  "dashboards.tap_sound_volume": {
+    "title": "settingHaTapSoundVolumeTitle",
+    "description": "settingScreensaverGlanceTapSoundVolumeDescription"
   }
 }

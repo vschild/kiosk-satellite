@@ -1,0 +1,195 @@
+import { haText, t } from './localization.js';
+import { cmd } from './core.js';
+import { messageBox, modalShell, showToast } from './widgets.js';
+import { openDashboardEditor } from './native_dashboard_editor.js';
+
+/* Settings > Native Dashboards, the device's NativeDashboardsPanel
+   (dashboards_settings.dart) in the browser: the dashboards on this kiosk,
+   each with its link and a menu, and a row at the end that makes a new
+   one. The Theme entry from the definitions follows it. */
+
+// The one-color Kiosk Satellite mark, for a dashboard without an icon.
+const KS_MARK = 'M42.4 3.1 A12.4 12.4 0 0 1 57.6 3.1 L90.6 26.8 A12.4 12.4 0 0 1 96 37 V83.8 A12.4 12.4 0 0 1 83.6 96.2 H16.4 A12.4 12.4 0 0 1 4 83.8 V37 A12.4 12.4 0 0 1 9.4 26.8 Z M26.8 51.7 A4.3 4.3 0 0 1 35.4 51.7 V69.7 A4.3 4.3 0 0 1 26.8 69.7 Z M39.4 54 A4.3 4.3 0 0 1 48 54 V67.4 A4.3 4.3 0 0 1 39.4 67.4 Z M52 43.7 A4.3 4.3 0 0 1 60.6 43.7 V77.7 A4.3 4.3 0 0 1 52 77.7 Z M64.6 53.7 A4.3 4.3 0 0 1 73.2 53.7 V67.7 A4.3 4.3 0 0 1 64.6 67.7 Z';
+// mdi:plus and mdi:dots-vertical.
+const PLUS = 'M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z';
+const DOTS = 'M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z';
+const SVG = 'http://www.w3.org/2000/svg';
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+function icon(path, viewBox = '0 0 24 24', evenodd = false) {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', viewBox);
+  svg.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(SVG, 'path');
+  p.setAttribute('fill', 'currentColor');
+  if (evenodd) p.setAttribute('fill-rule', 'evenodd');
+  p.setAttribute('d', path);
+  svg.appendChild(p);
+  return svg;
+}
+
+function button(label, cls, onClick) {
+  const b = el('button', cls, label);
+  b.type = 'button';
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+const viewCount = (n) => (n === 1 ? haText('1 view') : t('dashboardPickerViewCount', { count: String(n) }));
+
+// One menu open at a time, closed by the next click anywhere.
+let openMenu = null;
+function closeMenu() { openMenu?.remove(); openMenu = null; }
+document.addEventListener('click', (e) => { if (openMenu && !openMenu.contains(e.target)) closeMenu(); }, true);
+
+function showMenu(anchor, items) {
+  closeMenu();
+  const menu = el('div', 'nd-menu');
+  menu.setAttribute('role', 'menu');
+  items.forEach(([label, action, danger]) => {
+    const b = button(label, 'nd-menu-item' + (danger ? ' danger' : ''), () => { closeMenu(); action(); });
+    b.setAttribute('role', 'menuitem');
+    menu.appendChild(b);
+  });
+  const r = anchor.getBoundingClientRect();
+  menu.style.top = `${r.bottom + window.scrollY + 4}px`;
+  menu.style.left = `${Math.max(8, r.right + window.scrollX - 220)}px`;
+  document.body.appendChild(menu);
+  openMenu = menu;
+}
+
+// A name, or null when cancelled or left empty.
+function askName(title, initial, confirm) {
+  return new Promise((resolve) => {
+    const shell = modalShell({ title, width: 440, onDismiss: () => done(null) });
+    const field = el('input', 'nd-input');
+    field.type = 'text';
+    field.value = initial;
+    field.placeholder = t('calendarEditName');
+    field.setAttribute('aria-label', t('calendarEditName'));
+    shell.body.appendChild(field);
+    const done = (v) => { shell.close(); resolve(v && v.trim() ? v.trim() : null); };
+    shell.foot.append(button(t('commonCancel'), 'btn-text', () => done(null)),
+      button(confirm, 'btn-primary', () => done(field.value)));
+    field.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(field.value); });
+    setTimeout(() => field.focus(), 0);
+  });
+}
+
+async function act(d, action, repaint) {
+  const link = `ks://dashboard/${d.path}`;
+  switch (action) {
+    case 'open':
+      await cmd('openNativeDashboard', { path: d.path });
+      break;
+    // The editor here, over the page, with the kiosk drawing the view.
+    case 'edit':
+      await openDashboardEditor(d);
+      break;
+    // Edit mode on the kiosk's own screen.
+    case 'editKiosk':
+      await cmd('editNativeDashboard', { path: d.path });
+      break;
+    case 'link':
+      try {
+        await navigator.clipboard.writeText(link);
+        showToast({ title: t('nativeDashboardsLinkCopied'), message: link, kind: 'success' });
+      } catch (_) { showToast({ title: link }); }
+      break;
+    case 'duplicate': {
+      const title = await askName(t('fleetDuplicate'), `${d.title} 2`, t('commonSave'));
+      if (title) await cmd('dashboardDuplicate', { id: d.id, title });
+      break;
+    }
+    case 'rename': {
+      const title = await askName(t('fleetRename'), d.title, t('commonSave'));
+      if (title && title !== d.title) await cmd('dashboardRename', { id: d.id, title });
+      break;
+    }
+    case 'delete': {
+      const yes = await messageBox({
+        title: t('nativeDashboardsDeleteTitle', { name: d.title }),
+        message: t('nativeDashboardsDeleteText'),
+        buttons: [t('commonCancel'), t('commonDelete')],
+        buttonText: (x) => x,
+      });
+      if (yes === t('commonDelete')) await cmd('dashboardDelete', { id: d.id });
+      break;
+    }
+  }
+  repaint();
+}
+
+// The dashboard list at the top of the Native Dashboards page.
+export function renderDashboardList(root) {
+  if (!root) return;
+  root.querySelector('.nd-panel')?.remove();
+  const panel = el('div', 'nd-panel');
+  root.prepend(panel);
+  const paint = async () => {
+    let list = [];
+    const icons = {};
+    try {
+      const [own, listed] = await Promise.all([
+        cmd('dashboardList', {}),
+        cmd('haListDashboards', { icons: true }).catch(() => null),
+      ]);
+      list = own?.ok && Array.isArray(own.data) ? own.data : [];
+      (listed?.data || []).filter((x) => x.native)
+        .forEach((x) => { icons[String(x.url_path).replace('ks://dashboard/', '')] = x.icon_path; });
+    } catch (_) {}
+    list.sort((a, b) => String(a.title).localeCompare(String(b.title)));
+    const card = el('div', 'card');
+    if (!list.length) {
+      const empty = el('div', 'nd-empty');
+      empty.append(el('div', 'nd-empty-title', t('nativeDashboardsEmptyTitle')),
+        el('div', 'nd-note', t('nativeDashboardsEmptyText')));
+      card.appendChild(empty);
+    }
+    list.forEach((d) => {
+      const row = el('div', 'row nd-row');
+      const disc = el('span', 'nd-icon');
+      disc.appendChild(icons[d.path] ? icon(icons[d.path]) : icon(KS_MARK, '-6 -6 112 112', true));
+      const info = el('div', 'info');
+      info.append(el('div', 'name', d.title),
+        el('div', 'desc', `ks://dashboard/${d.path} · ${viewCount(d.views || 0)}`));
+      const more = button('', 'icon-btn nd-more', (e) => {
+        e.stopPropagation();
+        showMenu(more, [
+          [t('kioskOpen'), () => act(d, 'open', paint)],
+          [t('commonEdit'), () => act(d, 'edit', paint)],
+          [t('nativeDashboardsEditOnKiosk'), () => act(d, 'editKiosk', paint)],
+          [t('nativeDashboardsCopyLink'), () => act(d, 'link', paint)],
+          [t('fleetDuplicate'), () => act(d, 'duplicate', paint)],
+          [t('fleetRename'), () => act(d, 'rename', paint)],
+          [t('commonDelete'), () => act(d, 'delete', paint), true],
+        ]);
+      });
+      more.setAttribute('aria-label', d.title);
+      more.appendChild(icon(DOTS));
+      row.append(disc, info, more);
+      card.appendChild(row);
+    });
+    // The last row makes a new dashboard.
+    const add = el('button', 'row nd-row nd-add');
+    add.type = 'button';
+    const plus = el('span', 'nd-icon');
+    plus.appendChild(icon(PLUS));
+    const label = el('div', 'info');
+    label.appendChild(el('div', 'name', t('nativeDashboardsNew')));
+    add.append(plus, label);
+    add.addEventListener('click', async () => {
+      const title = await askName(t('nativeDashboardsNew'), '', t('nativeDashboardsCreate'));
+      if (title) { await cmd('dashboardCreate', { title }); paint(); }
+    });
+    card.appendChild(add);
+    panel.replaceChildren(el('h2', 'card-title', haText('Dashboards')), card);
+  };
+  paint();
+}

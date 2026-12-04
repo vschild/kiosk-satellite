@@ -874,6 +874,7 @@
   .color-channel .color-val { flex: none; width: 34px; text-align: right;
     font-size: 14px; font-variant-numeric: tabular-nums; }
   .color-presets { display: flex; flex-wrap: wrap; gap: 10px; }
+  .color-recent-label { margin: 14px 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
   /* A copyable value (the ESPHome encryption key): the control box, read
      only, the value in mono, a 36 copy disc inside its end. Tapping
      anywhere on the box copies. 260 at the end of a row; stacked under
@@ -1713,6 +1714,7 @@
 .dp-tag.dp-showing { background: var(--primary-soft); color: var(--primary); }
 .dp-subhead { padding: 18px 12px 10px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .dp-views .dp-subhead { padding-left: 0; }
+.dp-dashes .dp-group-head:first-child { padding-top: 4px; }
 .dp-group { display: flex; align-items: center; gap: 8px; padding: 12px 12px 6px;
   font-size: 14px; font-weight: 600; color: var(--primary); }
 .dp-mark { background: var(--primary-soft); color: inherit; border-radius: 4px; }
@@ -2215,3 +2217,132 @@
 /* Hidden while the kiosk is a companion screen, in place so the switch
    never re-renders the Voice Satellite page. */
 .companion-hidden { display: none !important; }
+
+/* Settings > Native Dashboards > Theme: the background image row, its
+   file name and the Clear and Browse buttons. */
+.dp-bg-image { display: flex; align-items: center; gap: 4px; flex: none;
+  max-width: 60%; }
+.dp-bg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; color: var(--muted); font-size: 14px; margin-right: 4px; }
+
+/* Settings > Native Dashboards: the dashboard list, its row menu, the New
+   dashboard row and the name dialog (native_dashboards.js). */
+.nd-panel { margin-bottom: 8px; }
+.nd-row .nd-icon { flex: none; width: 24px; height: 24px; margin-right: 12px;
+  color: var(--primary); display: grid; place-items: center; }
+.nd-row .nd-icon svg { width: 24px; height: 24px; }
+.nd-more { flex: none; }
+.nd-more svg { width: 22px; height: 22px; }
+button.nd-add { width: 100%; border: 0; background: transparent; color: var(--text);
+  font: inherit; text-align: left; cursor: pointer; }
+button.nd-add .name { color: var(--text); }
+/* The last row of its card, which adds 7px of its own under it: as much
+   room under the words as the divider leaves above them. */
+button.nd-add { padding-bottom: 6px; }
+.nd-empty { padding: 18px 20px 6px; }
+.nd-empty-title { font-size: 16px; font-weight: 600; margin-bottom: 6px; }
+.nd-note { color: var(--muted); font-size: 13px; line-height: 1.45; }
+.nd-input { width: 100%; box-sizing: border-box; height: 44px; padding: 0 12px;
+  border-radius: 10px; border: 1px solid var(--border); background: var(--bg);
+  color: var(--text); font: inherit; font-size: 15px; }
+.nd-menu { position: absolute; z-index: 1000; width: 220px; padding: 6px 0;
+  border-radius: 14px; background: var(--surface); border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+.nd-menu-item { display: block; width: 100%; text-align: left; height: 40px;
+  padding: 0 16px; border: 0; background: transparent; color: var(--text);
+  font: inherit; font-size: 14.5px; cursor: pointer; }
+.nd-menu-item:hover { background: var(--primary-soft); }
+.nd-menu-item.danger { color: var(--error); }
+/* The native dashboard editor: a page of its own over the admin. */
+body.nde-open { overflow: hidden; }
+.nde { position: fixed; inset: 0; z-index: 900; display: flex; flex-direction: column; background: var(--bg); color: var(--text); }
+.nde-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.nde-bar-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.nde-title { font-weight: 600; font-size: 16px; margin-right: 8px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+select.field.nde-select { width: auto; height: 38px; margin: 0; font-size: 14px; }
+.nde-rule { width: 1px; height: 24px; background: var(--divider); margin: 0 4px; }
+.nde-icon-btn { width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; }
+.nde-icon-btn svg { width: 22px; height: 22px; }
+.nde-icon-btn:disabled { opacity: .35; cursor: default; }
+.nde-text-btn { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 10px; }
+.nde-text-btn svg { width: 20px; height: 20px; }
+.nde-spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--primary); border-right-color: transparent; visibility: hidden; animation: nde-spin .8s linear infinite; }
+.nde.loading .nde-spinner { visibility: visible; }
+@keyframes nde-spin { to { transform: rotate(360deg); } }
+.nde-body { flex: 1; overflow: auto; padding: 24px; display: flex; flex-direction: column; align-items: center; }
+.nde-stage { position: relative; flex: none; border-radius: 12px; box-shadow: 0 2px 14px var(--shadow); }
+.nde-img { display: block; width: 100%; height: 100%; border-radius: 12px; user-select: none; -webkit-user-drag: none; }
+.nde-layer { position: absolute; inset: 0; }
+.nde-card { position: absolute; box-sizing: border-box; border-radius: 14px; cursor: pointer; }
+.nde-card:hover { outline: 2px solid var(--outline); outline-offset: 1px; }
+.nde-card.selected { outline: 3px solid var(--primary); outline-offset: 1px; }
+.nde-slot { position: absolute; padding: 0; border: 0; border-radius: 14px; background: transparent; cursor: pointer; }
+.nde-slot:hover { background: color-mix(in srgb, var(--primary) 10%, transparent); }
+.nde-ring { position: absolute; box-sizing: border-box; border: 3px solid var(--primary); border-radius: 22px; pointer-events: none; }
+.nde-handle { position: absolute; cursor: grab; touch-action: none; }
+.nde-tab-edit { position: absolute; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.nde-handle:hover, .nde-tab-edit:hover { background: color-mix(in srgb, var(--primary) 14%, transparent); border-radius: 10px; }
+.nde-gap { position: absolute; cursor: col-resize; touch-action: none; }
+.nde-gap-line { position: absolute; width: 4px !important; margin-left: 8px; background: var(--primary); border-radius: 2px; pointer-events: none; }
+.nde-ghost { position: absolute; box-sizing: border-box; border: 2.5px solid var(--primary); border-radius: 22px; background: color-mix(in srgb, var(--primary) 14%, transparent); pointer-events: none; z-index: 3; }
+.nde-mark { position: absolute; background: var(--primary); border-radius: 2px; pointer-events: none; z-index: 3; }
+.nde-tools { position: absolute; z-index: 2; display: flex; padding: 4px; border-radius: 22px; background: var(--surface); box-shadow: 0 2px 10px var(--shadow); }
+.nde-status { margin-top: 16px; color: var(--muted); }
+.nde-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; color: var(--muted); font-size: 13px; }
+/* The editor's settings panel, beside the picture. */
+.nde-main { flex: 1; min-height: 0; display: flex; }
+.nde-main .nde-body { flex: 1 1 auto; min-width: 0; }
+.nde-side { flex: none; display: none; }
+.nde.with-panel .nde-side { display: flex; width: 420px; max-width: 100%; }
+@media (max-width: 760px) { .nde.with-panel .nde-body { display: none; } .nde.with-panel .nde-side { width: 100%; } }
+.nds { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--surface); border-left: 1px solid var(--border); }
+.nds-head { display: flex; align-items: center; gap: 8px; padding: 12px 8px 8px 20px; }
+.nds-title { flex: 1; font-size: 20px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nds-body { flex: 1; overflow-y: auto; padding: 4px 16px 24px; }
+.nds-group { background: var(--surface-high); border-radius: 16px; margin-bottom: 10px; overflow: visible; }
+.nds-group-head { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 14px 12px 14px 16px; border: 0; background: transparent; color: var(--primary); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-align: left; }
+.nds-group-head svg { color: var(--muted); transition: transform .18s; }
+.nds-group.open .nds-group-head svg { transform: rotate(180deg); }
+.nds-rows { padding: 0 16px 12px; display: flex; flex-direction: column; }
+.nds-row { padding: 6px 0; display: flex; flex-direction: column; gap: 6px; }
+.nds-row-head { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.nds-row-title { flex: 1; font-size: 15px; min-width: 0; }
+.nds-row .field { margin: 0; }
+.nds-row .dp-field, .nds-condition .dp-field { width: 100%; max-width: none; box-sizing: border-box; }
+.nds-icon-btn { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; }
+.nds-icon-btn:disabled { opacity: .35; cursor: default; }
+.nds-seg { align-self: flex-start; max-width: 100%; overflow-x: auto; }
+.nds-step { display: flex; align-items: center; gap: 2px; }
+.nds-step-value { min-width: 52px; text-align: center; font-weight: 600; }
+.nds-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.nds-colors { display: flex; gap: 8px; }
+.nds-color { width: 38px; height: 38px; padding: 3px; border-radius: 50%; border: 2.5px solid transparent; background: transparent; cursor: pointer; display: grid; place-items: center; }
+.nds-color.picked { border-color: var(--primary); }
+.nds-dot { width: 100%; height: 100%; border-radius: 50%; border: 1px solid var(--outline); box-sizing: border-box; }
+.nds-dot.empty { background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
+.nds-default::after { content: ""; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--outline); background: linear-gradient(135deg, transparent calc(50% - 1px), #e53935 calc(50% - 1px), #e53935 calc(50% + 1px), transparent calc(50% + 1px)); }
+.nds-icon-field { text-align: left; cursor: pointer; }
+.nds-icon-field.placeholder { color: var(--muted); }
+.nds-note { font-size: 12.5px; color: var(--muted); line-height: 1.4; padding: 2px 0 6px; }
+.nds-entities { display: flex; flex-direction: column; }
+.nds-add { position: relative; }
+.nds-add-btn { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 4px; }
+.nds-menu { position: absolute; left: 0; top: 42px; }
+.nds-conditions { display: flex; flex-direction: column; gap: 8px; }
+.nds-condition { border: 1px solid var(--border); border-radius: 12px; padding: 4px 8px 8px 12px; display: flex; flex-direction: column; gap: 4px; }
+.nds-condition-title { flex: 1; font-weight: 600; }
+.nds-inline { display: flex; align-items: center; gap: 4px; }
+.nds-columns { display: flex; flex-direction: column; align-items: stretch; }
+.nds-columns > .btn-text { align-self: flex-start; padding-left: 0; }
+.nds-actions { display: flex; flex-wrap: wrap; gap: 12px; padding-top: 8px; }
+.nds-actions .danger { color: var(--error); }
+/* The Add card picker: the dashboard picker's tiles in a grid. */
+.cp-grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; padding: 2px 2px 8px; align-content: start; }
+.dp-tile.cp-tile { height: 140px; justify-content: flex-start; gap: 12px; }
+.cp-square { flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--primary-container); color: var(--on-primary-container); display: grid; place-items: center; }
+.cp-square svg { width: 22px; height: 22px; }
+.cp-tile .dp-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cp-tile .dp-title { font-size: 15.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-hint { font-size: 12.5px; line-height: 1.3; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dp.cp { height: 520px; }
+

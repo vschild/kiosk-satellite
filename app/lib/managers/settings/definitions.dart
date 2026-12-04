@@ -264,10 +264,17 @@ final Map<String, Set<String>> deviceHiddenOptions = {};
 /// after every push and look changed here, so the leader would push again.
 final Set<String> devicePinnedKeys = {};
 
+/// The hint for [subpage] on [category]'s page: the category's own when
+/// two pages share a name, such as Theme.
+String? subpageHintFor(String category, String subpage) =>
+    subpageHints['$category/$subpage'] ?? subpageHints[subpage];
+
 const Map<String, String> subpageHints = {
   'Localization Credits': 'Contributors by language',
   'User Interface': 'Kiosk mode, dashboard carousel, haptics, tap sounds',
   'Theme': 'Match the app, or switch dark and light on a schedule',
+  // A subpage name two categories share takes its category first.
+  'Native Dashboards/Theme': 'Look, haptics and tap sounds',
   'Custom Pages': 'Your custom HTML pages served as a dashboard',
   // Web Browsing.
   'URL Filter': 'Block or allow pages by address pattern or regular expression',
@@ -5357,6 +5364,23 @@ const screensaverImmichEdgeTaps = SettingDef<bool>(
   defaultValue: true,
   title: 'Tap edges to change slides',
   description: _edgeTapsDescription,
+  category: 'Screensaver',
+  section: 'Slideshow',
+  subpage: 'Immich Media screensaver',
+  dependsOn: 'screensaver.immich_validated',
+);
+
+// A photo frame that only shows Immich should not close on a stray touch
+// (issue #1692). The same chain as the Website and Home Assistant Dashboard
+// toggles, run in the screensaver manager. The edge zones still step the
+// slides.
+const screensaverImmichDoubleTap = SettingDef<bool>(
+  key: 'screensaver.immich_double_tap',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Double tap to dismiss',
+  description:
+      'A single tap does nothing and a double tap dismisses the screensaver.',
   category: 'Screensaver',
   section: 'Slideshow',
   subpage: 'Immich Media screensaver',
@@ -15402,6 +15426,24 @@ const ledEnabled = SettingDef<bool>(
   category: 'LED Control',
 );
 
+// Every group's own brightness is a percentage of this one, so the whole
+// ring dims at once, such as at night from Home Assistant (issue #1688).
+const ledBrightness = SettingDef<num>(
+  key: 'led.brightness',
+  type: SettingType.number,
+  defaultValue: 100,
+  min: 5,
+  max: 100,
+  step: 5,
+  unit: '%',
+  title: 'Brightness',
+  description:
+      'How bright the lights shine overall. The brightness of each group '
+      'below is a percentage of this.',
+  category: 'LED Control',
+  dependsOn: 'led.enabled',
+);
+
 const ledAnimations = SettingDef<bool>(
   key: 'led.animations',
   type: SettingType.boolean,
@@ -15821,6 +15863,7 @@ const ledMediaStyle = SettingDef<String>(
 /// Every LED Control setting, hidden together where there are no lights.
 const ledSettings = <SettingDef<Object>>[
   ledEnabled,
+  ledBrightness,
   ledAnimations,
   ledIdleEnabled,
   ledIdleBrightness,
@@ -15851,7 +15894,181 @@ const ledSettings = <SettingDef<Object>>[
   ledMediaStyle,
 ];
 
+/// Settings > Native Dashboards > Theme: how native dashboards look and
+/// sound. Default is the Kiosk Satellite look. Glass gives the cards the
+/// look of the Weather Mood screensaver's glass chips over a gradient of
+/// its own. Notebook draws them by hand in ink on a ruled page, in a
+/// handwriting face. Themes plugins bring join the list later.
+const nativeDashboardsTheme = SettingDef<String>(
+  key: 'dashboards.theme',
+  type: SettingType.select,
+  defaultValue: 'default',
+  title: 'Theme',
+  description: 'How native dashboards look and sound.',
+  category: 'Native Dashboards',
+  subpage: 'Theme',
+  options: ['default', 'glass', 'notebook'],
+  optionLabels: {
+    'default': 'Default',
+    'glass': 'Glass',
+    'notebook': 'Notebook',
+  },
+);
+
+/// What lies behind the cards: the theme's own background, or one the
+/// person picks that overrides it, a solid color, a photo from the gallery
+/// or an image from the web.
+const nativeDashboardsBackground = SettingDef<String>(
+  key: 'dashboards.background',
+  type: SettingType.select,
+  defaultValue: 'theme',
+  title: 'Background',
+  description:
+      "What lies behind the cards: the theme's own, a color or an image.",
+  category: 'Native Dashboards',
+  subpage: 'Theme',
+  options: ['theme', 'color', 'image', 'image_url'],
+  optionLabels: {
+    'theme': 'Theme',
+    'color': 'Color',
+    'image': 'Image',
+    'image_url': 'Image URL',
+  },
+);
+
+/// Stored as "r,g,b" like every color setting, so both UIs draw their
+/// color picker for it.
+const nativeDashboardsBackgroundColor = SettingDef<String>(
+  key: 'dashboards.background_color',
+  type: SettingType.string,
+  defaultValue: '30,58,138',
+  title: 'Background color',
+  description: 'The color behind the cards.',
+  category: 'Native Dashboards',
+  subpage: 'Theme',
+  dependsOn: 'dashboards.background',
+  dependsOnValue: 'color',
+);
+
+/// A photo picked from the gallery, never typed: the path of the app's
+/// copy of it in app documents (dashboard_bg), since the picker's own copy
+/// may be purged. The remote admin uploads one from the computer instead
+/// (dashboardBackgroundUpload). An image that cannot be read shows the
+/// theme's own background.
+const nativeDashboardsBackgroundImage = SettingDef<String>(
+  key: 'dashboards.background_image',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Background image',
+  description: "A photo from the device's gallery.",
+  category: 'Native Dashboards',
+  subpage: 'Theme',
+  dependsOn: 'dashboards.background',
+  dependsOnValue: 'image',
+  validator: validateClockBackground,
+);
+
+/// An image the device fetches from the web.
+const nativeDashboardsBackgroundUrl = SettingDef<String>(
+  key: 'dashboards.background_url',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Image URL',
+  description: 'The address of an image the device fetches.',
+  category: 'Native Dashboards',
+  subpage: 'Theme',
+  dependsOn: 'dashboards.background',
+  dependsOnValue: 'image_url',
+  validator: validateImageUrl,
+);
+
+/// An http or https address with a host, or nothing.
+String? validateImageUrl(Object? value) {
+  final text = '${value ?? ''}'.trim();
+  if (text.isEmpty) return null;
+  final uri = Uri.tryParse(text);
+  if (!isClockBackgroundUrl(text) || uri == null || uri.host.isEmpty) {
+    return 'Enter a full image URL';
+  }
+  return null;
+}
+
+/// Settings > Native Dashboards > Theme: the feedback a press, a hold or a drag
+/// on a native dashboard gives. A buzz from the vibration motor and the
+/// theme's tap sound, both on by default, as on the Home Assistant
+/// dashboard. The sound itself comes from the dashboard's theme: the
+/// Default theme plays the At a Glance row's tock, and a theme from a
+/// plugin can bring its own.
+const nativeDashboardsHaptics = SettingDef<bool>(
+  key: 'dashboards.haptics',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Enable haptics',
+  description:
+      'Vibrate when buttons, sliders and dials on native dashboards are '
+      'used. Requires a vibration motor.',
+  category: 'Native Dashboards',
+  section: 'Haptics',
+  subpage: 'Theme',
+);
+
+/// The buzz's strength. A drag's steps sit one level softer, as on the
+/// Home Assistant dashboard.
+const nativeDashboardsHapticsStrength = SettingDef<String>(
+  key: 'dashboards.haptics_strength',
+  type: SettingType.select,
+  defaultValue: 'medium',
+  title: 'Vibration strength',
+  description: 'How strong the vibration feels.',
+  category: 'Native Dashboards',
+  section: 'Haptics',
+  subpage: 'Theme',
+  options: ['light', 'medium', 'strong'],
+  optionLabels: {'light': 'Light', 'medium': 'Medium', 'strong': 'Strong'},
+  dependsOn: 'dashboards.haptics',
+);
+
+const nativeDashboardsTapSound = SettingDef<bool>(
+  key: 'dashboards.tap_sound',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Play tap sounds',
+  description:
+      "Play the theme's tap sound when buttons, sliders and dials on "
+      'native dashboards are used.',
+  category: 'Native Dashboards',
+  section: 'Haptics',
+  subpage: 'Theme',
+);
+
+/// The tock plays on the media stream, as on the At a Glance row, so the
+/// volume is a share of the media volume. A drag's steps play quieter.
+const nativeDashboardsTapSoundVolume = SettingDef<num>(
+  key: 'dashboards.tap_sound_volume',
+  type: SettingType.number,
+  defaultValue: 50,
+  min: 5,
+  max: 100,
+  step: 5,
+  unit: '%',
+  title: 'Tap sound volume',
+  description: 'How loud the tap sound plays, as a share of the media volume.',
+  category: 'Native Dashboards',
+  section: 'Haptics',
+  subpage: 'Theme',
+  dependsOn: 'dashboards.tap_sound',
+);
+
 const List<SettingDef<Object>> allSettings = [
+  nativeDashboardsTheme,
+  nativeDashboardsBackground,
+  nativeDashboardsBackgroundColor,
+  nativeDashboardsBackgroundImage,
+  nativeDashboardsBackgroundUrl,
+  nativeDashboardsHaptics,
+  nativeDashboardsHapticsStrength,
+  nativeDashboardsTapSound,
+  nativeDashboardsTapSoundVolume,
   navStyle,
   navCompassLayout,
   navCompassAnimation,
@@ -16175,6 +16392,7 @@ const List<SettingDef<Object>> allSettings = [
   screensaverImmichPairPortrait,
   screensaverImmichPairLandscape,
   screensaverImmichEdgeTaps,
+  screensaverImmichDoubleTap,
   screensaverImmichProgressBar,
   screensaverImmichProgressBarPosition,
   screensaverImmichProgressBarColor,
