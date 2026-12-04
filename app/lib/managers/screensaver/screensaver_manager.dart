@@ -18,7 +18,6 @@ import '../device/screen_capture.dart';
 import '../settings/definitions.dart' as defs;
 import '../settings/settings_manager.dart';
 import 'screensaver_widgets.dart';
-import 'system_dream.dart';
 
 /// A slideshow's hand on its own deck: a positive [direction] shows the
 /// next slide, a negative one the slide before, either way restarting the
