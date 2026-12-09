@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kiosk_satellite/managers/navigation/compass_layout.dart';
 
@@ -209,5 +211,131 @@ void main() {
     // A dashboard view is held by its path.
     expect(layout.holds(const CompassView('dashboard', path: 'a/b')), isFalse);
     expect(layout.holds(const CompassView('calendar')), isFalse);
+  });
+
+  test('a native start dashboard is the start dashboard view', () {
+    final layout = CompassLayout.decode(
+      jsonEncode({
+        'center': {'kind': 'dashboard'},
+        'right': [
+          {'kind': 'native_dashboard', 'path': 'home'},
+          {'kind': 'calendar'},
+        ],
+      }),
+    ).withNativeHome('home');
+    expect(layout.center, const CompassView('native_dashboard', path: 'home'));
+    // The same dashboard placed again goes.
+    expect(layout.right, [const CompassView('calendar')]);
+    expect(layout.dashboards, isEmpty);
+    // Any other start leaves the layout as it is.
+    expect(const CompassLayout().withNativeHome(null).center, CompassView.home);
+  });
+
+  test('a native dashboard that is gone leaves the layout', () {
+    CompassLayout layout(Map<String, Object?> json) =>
+        CompassLayout.decode(jsonEncode(json));
+
+    // One in the center gives way to the start dashboard and one on a side
+    // goes. The ones the kiosk has stay where they are.
+    final dropped = layout({
+      'center': {'kind': 'native_dashboard', 'path': 'testing'},
+      'right': [
+        {'kind': 'native_dashboard', 'path': 'kept'},
+        {'kind': 'native_dashboard', 'path': 'old'},
+      ],
+      'left': [
+        {'kind': 'menu'},
+      ],
+    }).withNativesAmong({'kept', 'other'});
+    expect(dropped.center, CompassView.home);
+    expect(dropped.right, [
+      const CompassView('native_dashboard', path: 'kept'),
+    ]);
+    expect(dropped.left, [CompassView.menu]);
+
+    // The start dashboard placed on a side as well goes in once.
+    final once = layout({
+      'center': {'kind': 'native_dashboard', 'path': 'testing'},
+      'right': [
+        {'kind': 'dashboard', 'path': ''},
+        {'kind': 'dashboard', 'path': 'home/kitchen'},
+      ],
+    }).withNativesAmong(const {});
+    expect(once.center, CompassView.home);
+    expect(once.right, [const CompassView('dashboard', path: 'home/kitchen')]);
+
+    // A layout whose native dashboards are all there is the same object.
+    // So is one that holds none.
+    final whole = layout({
+      'center': {'kind': 'native_dashboard', 'path': 'kept'},
+    });
+    expect(identical(whole.withNativesAmong({'kept'}), whole), isTrue);
+    const none = CompassLayout();
+    expect(identical(none.withNativesAmong(const {}), none), isTrue);
+  });
+
+  test('Set as default replaces a native view, else a dashboard view, '
+      'else takes a free spot', () {
+    const native = CompassView('native_dashboard', path: 'new');
+    CompassLayout layout(Map<String, Object?> json) =>
+        CompassLayout.decode(jsonEncode(json));
+
+    // A native dashboard view gives way, wherever it is.
+    final withNative = layout({
+      'center': {'kind': 'dashboard', 'path': ''},
+      'right': [
+        {'kind': 'calendar'},
+        {'kind': 'native_dashboard', 'path': 'old'},
+      ],
+    }).withDefaultNative('new')!;
+    expect(withNative.right, [const CompassView('calendar'), native]);
+    expect(withNative.center, CompassView.home);
+
+    // Else the Home Assistant dashboard view.
+    final withHa = layout({
+      'center': {'kind': 'calendar'},
+      'down': [
+        {'kind': 'dashboard', 'path': ''},
+      ],
+    }).withDefaultNative('new')!;
+    expect(withHa.down, [native]);
+    expect(withHa.center, const CompassView('calendar'));
+
+    // Else a free spot, the right side first.
+    final free = layout({
+      'center': {'kind': 'calendar'},
+      'right': [
+        {'kind': 'alarms'},
+        {'kind': 'timers'},
+      ],
+    }).withDefaultNative('new')!;
+    expect(free.left, [native]);
+
+    // A layout holding it already stays as it is.
+    expect(withNative.withDefaultNative('new')!.encode(), withNative.encode());
+
+    // A full layout with no dashboard view to replace has no room.
+    expect(
+      layout({
+        'center': {'kind': 'calendar'},
+        'up': [
+          {'kind': 'alarms'},
+          {'kind': 'timers'},
+        ],
+        'right': [
+          {'kind': 'music_library'},
+          {'kind': 'now_playing'},
+        ],
+        'down': [
+          {'kind': 'camera', 'id': 'front'},
+          {'kind': 'intercom'},
+        ],
+        'left': [
+          {'kind': 'menu'},
+          {'kind': 'app_launcher'},
+        ],
+      }).withDefaultNative('new'),
+      isNull,
+    );
   });
 }

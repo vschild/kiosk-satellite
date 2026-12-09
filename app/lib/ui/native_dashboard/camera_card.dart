@@ -3,10 +3,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../l10n/messages.dart';
+import '../../managers/camera/kiosk_cameras.dart';
 import '../../managers/native_dashboards/dashboard_model.dart';
 import '../../managers/native_dashboards/entity_store.dart';
+import '../camera_player/camera_stream.dart';
+import '../camera_player/camera_stream_picture.dart';
 import '../video_surface.dart';
 import 'dashboard_cards.dart';
+import 'card_picture.dart';
 
 /// The width over the height a Picture entity card keeps, from Home
 /// Assistant's `aspect_ratio` ("16:9", "16x9", "4:3", or a height in
@@ -25,13 +30,19 @@ double pictureAspectRatio(DashboardCard card) {
   return 16 / 9;
 }
 
-/// A Picture entity card of a camera, as Home Assistant's: the camera's
-/// picture, refreshed every ten seconds, or with `camera_view: live` its
-/// video, played from Home Assistant's HLS stream by the platform's own
-/// player, the picture showing until the first frame. `fit_mode` (cover,
-/// contain or fill) fits it to the card, and a footer shows the name and
-/// state unless `show_name` and `show_state` are false. The video stops
-/// while the dashboard is hidden (a screensaver over it) and in edit mode.
+/// A Picture entity card of a camera, as Home Assistant's, or of one of
+/// the kiosk's own cameras from Settings > Cameras (`camera`, the camera's
+/// id there). A kiosk camera plays through a [CameraStream], as in the
+/// camera view: over WebRTC, Go2RTC's or Home Assistant's HLS, or Home
+/// Assistant's MJPEG, in the order Settings > Cameras gives, with its still
+/// picture until the first frame and while it is stopped.
+/// A Home Assistant camera entity shows its picture, refreshed every ten
+/// seconds, or with `camera_view: live` its video from Home Assistant's
+/// HLS stream. `fit_mode` (cover, contain or fill) fits it to the card, a
+/// footer shows the name and state unless `show_name` and `show_state` are
+/// false, and `show_protocol` puts what it plays over in the top right
+/// corner. The video stops while the dashboard is hidden (a screensaver
+/// over it), out of view and in edit mode.
 class CameraCard extends StatefulWidget {
   const CameraCard({super.key, required this.card, required this.scope});
 
@@ -43,26 +54,73 @@ class CameraCard extends StatefulWidget {
 }
 
 class _CameraCardState extends State<CameraCard> {
+  /// A Home Assistant camera entity's HLS video.
   VideoPlayerController? _video;
+
+  /// A kiosk camera playing.
+  CameraStream? _stream;
+  bool _streamLive = false;
+  String? _streamProtocol;
   Timer? _refresh;
   Timer? _retry;
   int _frame = 0;
   bool _shown = true;
   bool _starting = false;
 
+  /// A kiosk camera's still picture, a link good for one fetch.
+  String? _snapshot;
+
+  // Scrolled into the view's viewport. A card out of it stops its video
+  // a little after it leaves, so scrolling past does not restart it.
+  bool _inView = true;
+  ScrollPosition? _scroll;
+  Timer? _leave;
+
   String? get _entity => widget.card.entity;
+  KioskCameras? get _cameras => widget.scope.manager.cameras;
+
+  /// The kiosk camera picked, while Settings > Cameras still has it: by
+  /// its id on the kiosk that picked it, and by what it plays on the other
+  /// kiosks of a fleet.
+  String? get _cameraId => pickedCamera(
+    _cameras,
+    widget.card.config['camera'],
+    widget.card.config['camera_source'],
+  );
+
+  bool get _kiosk => widget.card.config['camera'] is String;
   bool get _live => widget.card.config['camera_view'] == 'live';
   bool get _editing =>
       widget.scope.preview || widget.scope.manager.editor.value != null;
+  bool get _playing =>
+      (_stream?.live ?? false) || (_video?.value.isInitialized ?? false);
 
   @override
   void initState() {
     super.initState();
     // A fresh picture every ten seconds, as Home Assistant's own card.
     _refresh = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (mounted && _shown && _video == null) setState(() => _frame++);
+      if (mounted && _shown && _inView && !_playing) _freshPicture();
     });
     widget.scope.manager.editor.addListener(_follow);
+    _freshPicture();
+  }
+
+  /// A new picture: a new link for a kiosk camera, which fetches anew.
+  void _freshPicture() {
+    final id = _cameraId;
+    if (id == null) {
+      if (_kiosk) return;
+      setState(() => _frame++);
+      return;
+    }
+    unawaited(
+      _cameras!.snapshotUrl(id).then((url) {
+        if (mounted && url != null && _cameraId == id) {
+          setState(() => _snapshot = url);
+        }
+      }),
+    );
   }
 
   @override
@@ -71,14 +129,56 @@ class _CameraCardState extends State<CameraCard> {
     // Offstage under a screensaver, the dashboard's tickers stop: so does
     // the video.
     _shown = TickerMode.valuesOf(context).enabled;
+    final scroll = Scrollable.maybeOf(context)?.position;
+    if (scroll != _scroll) {
+      _scroll?.removeListener(_checkView);
+      _scroll = scroll?..addListener(_checkView);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkView());
     _follow();
+  }
+
+  /// Whether the card is in its scroll view's viewport: in, it plays at
+  /// once, and out, it stops after 3 seconds.
+  void _checkView() {
+    if (!mounted) return;
+    final box = context.findRenderObject();
+    final port = Scrollable.maybeOf(context)?.context.findRenderObject();
+    if (box is! RenderBox || port is! RenderBox || !box.attached) return;
+    if (!port.attached) return;
+    final top = box.localToGlobal(Offset.zero, ancestor: port).dy;
+    final inView = top < port.size.height && top + box.size.height > 0;
+    if (inView) {
+      _leave?.cancel();
+      _leave = null;
+      if (!_inView) {
+        _inView = true;
+        // A fresh picture until the video starts.
+        _freshPicture();
+        _follow();
+      }
+    } else if (_inView && _leave == null) {
+      _leave = Timer(const Duration(seconds: 3), () {
+        _leave = null;
+        _inView = false;
+        _follow();
+      });
+    }
   }
 
   @override
   void didUpdateWidget(CameraCard old) {
     super.didUpdateWidget(old);
     if (old.card.config != widget.card.config) {
+      final picked =
+          old.card.config['camera'] != widget.card.config['camera'] ||
+          old.card.config['camera_source'] !=
+              widget.card.config['camera_source'];
       _stop();
+      if (picked) {
+        _snapshot = null;
+        _freshPicture();
+      }
       _follow();
     }
   }
@@ -86,6 +186,8 @@ class _CameraCardState extends State<CameraCard> {
   @override
   void dispose() {
     widget.scope.manager.editor.removeListener(_follow);
+    _scroll?.removeListener(_checkView);
+    _leave?.cancel();
     _refresh?.cancel();
     _retry?.cancel();
     _stop();
@@ -94,31 +196,64 @@ class _CameraCardState extends State<CameraCard> {
 
   /// Plays the video while it should, and stops it otherwise.
   void _follow() {
-    final want = _live && _shown && !_editing && _entity != null;
+    final source = _kiosk ? _cameraId : _entity;
+    final want = _live && _shown && _inView && !_editing && source != null;
     if (!want) {
       _stop();
       return;
     }
-    if (_video == null && !_starting) unawaited(_start());
+    if (_video == null && _stream == null && !_starting) unawaited(_start());
   }
 
   Future<void> _start() async {
+    final id = _cameraId;
+    if (id != null) return _startKiosk(id);
     final entity = _entity;
     final stream = widget.scope.manager.cameraStream;
-    if (entity == null || stream == null) return;
+    if (_kiosk || entity == null || stream == null) return;
     _starting = true;
     try {
       final url = await stream(entity);
       if (url == null) {
-        widget.scope.manager.log.warn(
-          'dashboards',
-          'Camera card got no stream for $entity from Home Assistant',
-        );
-        _retry?.cancel();
-        _retry = Timer(const Duration(seconds: 30), _follow);
+        _log('got no stream for $entity from Home Assistant');
+        _again(const Duration(seconds: 30));
         return;
       }
-      if (!mounted) return;
+      await _playHls(url, entity);
+    } finally {
+      _starting = false;
+    }
+  }
+
+  /// The kiosk camera, through the camera view's own stream: it walks the
+  /// camera's ways to play and tries again by itself.
+  void _startKiosk(String id) {
+    final stream = CameraStream(
+      cameras: _cameras!,
+      log: widget.scope.manager.log,
+      cameraId: id,
+      fullscreen: false,
+      // The card keeps its own picture under the video.
+      snapshots: false,
+    );
+    stream.addListener(() {
+      if (!mounted || _stream != stream) return;
+      // The picture follows the stream by itself. The card only redraws
+      // for what it shows around it: playing or not, and over what.
+      if (stream.live == _streamLive && stream.protocol == _streamProtocol) {
+        return;
+      }
+      setState(() {
+        _streamLive = stream.live;
+        _streamProtocol = stream.protocol;
+      });
+    });
+    setState(() => _stream = stream);
+    stream.start();
+  }
+
+  Future<void> _playHls(String url, String what) async {
+    try {
       // The app's way of opening video: Flutter's texture, or the native
       // surface where a decoder refuses the texture (the Echo Show 8's
       // MediaTek AVC decoder, issue #374) or a device draws it badly.
@@ -129,52 +264,60 @@ class _CameraCardState extends State<CameraCard> {
           videoPlayerOptions: mutedVideoOptions,
           viewType: viewType,
         ),
-        onFallback: (e) => widget.scope.manager.log.warn(
-          'dashboards',
-          'Camera card decoder refused the video surface, retrying on a '
-              'platform view: $e',
+        onFallback: (e) => _log(
+          'decoder refused the video surface, retrying on a platform view: '
+          '$e',
         ),
       );
-      if (!mounted || !(_live && _shown && !_editing)) {
+      if (!mounted || !(_live && _shown && _inView && !_editing)) {
         await video.dispose();
         return;
       }
       await video.setVolume(0);
       await video.play();
       video.addListener(_onVideo);
-      widget.scope.manager.log.info(
-        'dashboards',
-        'Camera card playing $entity, ${video.value.size.width.round()}x${video.value.size.height.round()}',
+      _log(
+        'playing $what over HLS, '
+        '${video.value.size.width.round()}x${video.value.size.height.round()}',
       );
       setState(() => _video = video);
     } catch (e) {
-      widget.scope.manager.log.warn(
-        'dashboards',
-        'Camera card could not play $entity: $e',
-      );
+      _log('could not play $what: $e');
       // The picture stays, and the video is tried again in a while.
-      _retry?.cancel();
-      _retry = Timer(const Duration(seconds: 30), _follow);
-    } finally {
-      _starting = false;
+      _again(const Duration(seconds: 30));
     }
   }
+
+  void _again(Duration after) {
+    _retry?.cancel();
+    _retry = Timer(after, _follow);
+  }
+
+  void _log(String message) =>
+      widget.scope.manager.log.info('dashboards', 'Camera card $message');
 
   void _onVideo() {
     final video = _video;
     if (video == null || !video.value.hasError) return;
     _stop();
-    _retry?.cancel();
-    _retry = Timer(const Duration(seconds: 10), _follow);
+    _again(const Duration(seconds: 10));
   }
 
   void _stop() {
-    final video = _video;
+    final video = _video, stream = _stream;
     _video = null;
+    _stream = null;
+    _streamLive = false;
+    _streamProtocol = null;
     if (video != null) {
       video.removeListener(_onVideo);
       unawaited(video.dispose());
-      if (mounted) setState(() {});
+    }
+    stream?.dispose();
+    if ((video != null || stream != null) && mounted) {
+      // A fresh picture under the next try.
+      _freshPicture();
+      setState(() {});
     }
   }
 
@@ -188,31 +331,73 @@ class _CameraCardState extends State<CameraCard> {
       _ => BoxFit.cover,
     };
     final entity = _entity;
-    final target = entity == null
+    final off = Center(
+      child: Icon(Icons.videocam_off_outlined, color: t.muted, size: 40),
+    );
+    final Widget picture;
+    if (_kiosk) {
+      final url = _snapshot;
+      picture = url == null || _cameraId == null
+          ? off
+          : CardPicture(url: url, fit: fit, errorBuilder: (_, _, _) => off);
+    } else {
+      final target = entity == null
+          ? null
+          : scope.manager.cameraSnapshot?.call(entity);
+      picture = target == null
+          ? off
+          : CardPicture(
+              // A new address each refresh, so the picture is fetched anew.
+              url: '${target.uri}?ks=$_frame',
+              headers: {'Authorization': 'Bearer ${target.token}'},
+              fit: fit,
+              errorBuilder: (_, _, _) => off,
+            );
+    }
+    final video = _video, stream = _stream;
+    final Widget? moving;
+    if (stream != null && _streamLive) {
+      moving = CameraStreamPicture(stream: stream, fit: fit);
+    } else if (video != null && video.value.isInitialized) {
+      moving = FittedBox(
+        fit: fit,
+        clipBehavior: Clip.hardEdge,
+        child: SizedBox(
+          width: video.value.size.width,
+          height: video.value.size.height,
+          child: VideoPlayer(video),
+        ),
+      );
+    } else {
+      moving = null;
+    }
+    final showName = config['show_name'] != false;
+    // A kiosk camera has no state of its own to show.
+    final showState = config['show_state'] != false && entity != null;
+    final cameraId = _cameraId;
+    final cameraName = cameraId == null
         ? null
-        : scope.manager.cameraSnapshot?.call(entity);
-    final video = _video;
-    final picture = target == null
-        ? Center(
-            child: Icon(Icons.videocam_off_outlined, color: t.muted, size: 40),
-          )
-        : Image.network(
-            // A new address each refresh, so the picture is fetched anew.
-            '${target.uri}?ks=$_frame',
-            headers: {'Authorization': 'Bearer ${target.token}'},
-            fit: fit,
-            gaplessPlayback: true,
-            errorBuilder: (_, _, _) => Center(
-              child: Icon(
-                Icons.videocam_off_outlined,
-                color: t.muted,
-                size: 40,
-              ),
+        : _cameras?.list.where((c) => c.id == cameraId).firstOrNull?.name;
+    // Full screen opens the camera view with this camera alone: with its
+    // sound, pinch zoom and its full screen stream.
+    final open = scope.manager.showCamera;
+    final VoidCallback? fullscreen =
+        config['show_fullscreen'] == false ||
+            open == null ||
+            _editing ||
+            (_kiosk ? cameraId == null : entity == null)
+        ? null
+        : () => unawaited(
+            open(
+              cameraId: cameraId,
+              entityId: _kiosk ? null : entity,
+              name:
+                  widget.card.name ??
+                  (entity == null
+                      ? null
+                      : scope.manager.entities[entity]?.friendlyName),
             ),
           );
-    final playing = video != null && video.value.isInitialized;
-    final showName = config['show_name'] != false;
-    final showState = config['show_state'] != false;
     return CardShell(
       scope: scope,
       child: ClipRRect(
@@ -230,16 +415,7 @@ class _CameraCardState extends State<CameraCard> {
               fit: StackFit.expand,
               children: [
                 picture,
-                if (playing)
-                  FittedBox(
-                    fit: fit,
-                    clipBehavior: Clip.hardEdge,
-                    child: SizedBox(
-                      width: video.value.size.width,
-                      height: video.value.size.height,
-                      child: VideoPlayer(video),
-                    ),
-                  ),
+                ?moving,
                 if (showName || showState)
                   Positioned(
                     left: 0,
@@ -248,8 +424,34 @@ class _CameraCardState extends State<CameraCard> {
                     child: _Footer(
                       card: widget.card,
                       scope: scope,
+                      name: cameraName,
                       showName: showName,
                       showState: showState,
+                      fullscreen: fullscreen,
+                    ),
+                  )
+                else if (fullscreen != null)
+                  Positioned(
+                    right: 6,
+                    bottom: 6,
+                    child: DecoratedBox(
+                      decoration: const BoxDecoration(
+                        color: Color(0x66000000),
+                        shape: BoxShape.circle,
+                      ),
+                      child: _FullscreenButton(onTap: fullscreen),
+                    ),
+                  ),
+                if (config['show_protocol'] == true)
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: _ProtocolLabel(
+                      text: moving == null
+                          ? l10n(context).nativeDashboardsSnapshot
+                          : stream != null
+                          ? _streamProtocol ?? ''
+                          : 'HLS',
                     ),
                   ),
               ],
@@ -261,18 +463,74 @@ class _CameraCardState extends State<CameraCard> {
   }
 }
 
+/// The button that opens a camera card's camera full screen.
+class _FullscreenButton extends StatelessWidget {
+  const _FullscreenButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: l10n(context).nativeDashboardsFullScreen,
+    child: InkResponse(
+      onTap: onTap,
+      radius: 22,
+      child: const Padding(
+        padding: EdgeInsets.all(5),
+        child: Icon(Icons.fullscreen, color: Colors.white, size: 24),
+      ),
+    ),
+  );
+}
+
+/// What a camera card plays over, in a small dark label.
+class _ProtocolLabel extends StatelessWidget {
+  const _ProtocolLabel({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: const Color(0x99000000),
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          height: 1.2,
+        ),
+      ),
+    ),
+  );
+}
+
 /// The band across a picture's foot with the camera's name and state, as
 /// Home Assistant's Picture entity card shows them.
 class _Footer extends StatelessWidget {
   const _Footer({
     required this.card,
     required this.scope,
+    required this.name,
     required this.showName,
     required this.showState,
+    required this.fullscreen,
   });
 
   final DashboardCard card;
   final CardScope scope;
+
+  /// Opens the camera full screen, or null for no button.
+  final VoidCallback? fullscreen;
+
+  /// The kiosk camera's name, for a card of one.
+  final String? name;
   final bool showName;
   final bool showState;
 
@@ -286,7 +544,12 @@ class _Footer extends StatelessWidget {
           : scope.manager.entities.watch(id),
       builder: (context, s, _) => Container(
         color: const Color(0x4D000000),
-        padding: EdgeInsets.symmetric(horizontal: m.inset, vertical: 10),
+        padding: EdgeInsets.fromLTRB(
+          m.inset,
+          fullscreen == null ? 10 : 4,
+          fullscreen == null ? m.inset : m.inset - 6,
+          fullscreen == null ? 10 : 4,
+        ),
         child: DefaultTextStyle.merge(
           style: TextStyle(fontSize: m.name, color: Colors.white),
           child: Row(
@@ -294,12 +557,17 @@ class _Footer extends StatelessWidget {
               if (showName)
                 Expanded(
                   child: Text(
-                    card.name ?? s?.friendlyName ?? id ?? '',
+                    card.name ?? name ?? s?.friendlyName ?? id ?? '',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+              if (!showName) const Spacer(),
               if (showState) Text(s == null ? '' : stateText(scope, s)),
+              if (fullscreen != null) ...[
+                const SizedBox(width: 4),
+                _FullscreenButton(onTap: fullscreen!),
+              ],
             ],
           ),
         ),

@@ -39,6 +39,10 @@ import '../managers/settings/definitions.dart';
 import '../managers/person/person_sensor_manager.dart' show LogAccess;
 import '../managers/sendspin/session_player.dart' show SessionPlayer;
 import '../managers/sendspin/sendspin_manager.dart' show SendspinManager;
+import '../managers/music_library/library_hidden.dart';
+import '../managers/music_library/library_model.dart' show LibrarySource;
+import '../managers/music_library/music_library_manager.dart'
+    show HideableSource;
 import '../managers/plugins/plugin_players.dart' show PluginPlayers;
 import '../managers/screen/adaptive_light_manager.dart' show followsLightEntity;
 import '../managers/service/service_manager.dart'
@@ -75,6 +79,7 @@ import 'custom_pages_settings.dart';
 import 'url_filter_settings.dart';
 import 'custom_wake_models.dart';
 import 'kit.dart';
+import 'music_library_names.dart';
 import 'time_picker.dart';
 import 'media_picker.dart';
 import 'theme.dart';
@@ -255,7 +260,7 @@ const _categories = <(String, String, Object, String)>[
     'Native Dashboards',
     'Native Dashboards',
     Icons.space_dashboard_outlined,
-    'Theme, haptics and tap sounds',
+    'Skin, haptics and tap sounds',
   ),
   // How the kiosk is moved around: the drawer menu or Compass.
   ('Navigation', 'Navigation', Icons.explore_outlined, 'Classic or Compass'),
@@ -1930,12 +1935,14 @@ class _CategoryContentState extends State<_CategoryContent> {
       backupDeviceName: config is Map && config['settings'] is Map
           ? '${config['settings']['device.name'] ?? ''}'
           : null,
+      dashboards: backupDashboardCount(config),
     );
     if (options == null) return;
     final result = await widget.container.commands.execute('importConfig', {
       'config': config,
       'adoptIdentity': options.adoptIdentity,
       'importLocalStorage': options.importLocalStorage,
+      'importDashboards': options.importDashboards,
     });
     if (result.ok) {
       _toast(
@@ -2885,8 +2892,8 @@ class _CategoryContentState extends State<_CategoryContent> {
                   subtitle: Text(
                     deviceText(
                       context,
-                      "Save every setting and the page's local storage to a "
-                      'file.',
+                      "Save every setting, the page's local storage and the "
+                      'native dashboards to a file.',
                     ),
                   ),
                   trailing: Icon(Icons.download_outlined),
@@ -12284,6 +12291,21 @@ class SettingTile extends StatelessWidget {
         // The Home Assistant Dashboard screensaver's view and Now Playing's
         // chosen view are picked from the instance's dashboards in the
         // dashboard picker, never typed.
+        // The Native Dashboard screensaver's view, from the native
+        // dashboards alone.
+        if (def.key == screensaverNativeDashboard.key) {
+          return DashboardViewRow(
+            container: c,
+            title: def.localizedTitle(context),
+            description: def.localizedDescription(context),
+            value: c.settings.get(def as SettingDef<String>),
+            nativeOnly: true,
+            onPick: (path) async {
+              await c.settings.setFromJson(def.key, path);
+              onChanged();
+            },
+          );
+        }
         if (def.key == screensaverDashboardView.key ||
             def.key == sendspinFullscreenReturnView.key) {
           return DashboardViewRow(
@@ -12410,6 +12432,16 @@ class SettingTile extends StatelessWidget {
             ),
             trailing: const Icon(Icons.edit_outlined),
             onTap: () => _pickImmichNamed(context, immichNamed),
+          );
+        }
+        // Show lists and folders: what the Music Library shows, ticked off
+        // in a dialog of what each source lists rather than typed as JSON.
+        if (def.key == libraryHidden.key) {
+          return _LibraryHiddenRow(
+            container: c,
+            def: def,
+            value: value as String,
+            onChanged: onChanged,
           );
         }
         // Show system toast notifications: the toasts shown, ticked off in a
@@ -13995,6 +14027,170 @@ class _ToastsHiddenRow extends StatelessWidget {
       stack: true,
       subtitle: Text(def.localizedDescription(context)),
       trailing: tightPane(context) ? field : SizedBox(width: 300, child: field),
+    );
+  }
+}
+
+/// Show lists and folders as a settings row: how many are hidden at rest
+/// in a dropdown-style box, opening a dialog of what each music source
+/// lists, a box ticked per one shown. Mirrored on the remote
+/// (pickers.js openLibraryHiddenPicker).
+class _LibraryHiddenRow extends StatelessWidget {
+  const _LibraryHiddenRow({
+    required this.container,
+    required this.def,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final AppContainer container;
+  final SettingDef<Object> def;
+  final String value;
+  final VoidCallback onChanged;
+
+  Future<void> _open(BuildContext context) async {
+    final hidden = decodeLibraryHidden(value);
+    final listed = container.musicLibrary.hideable();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => _LibraryHiddenDialog(
+        title: settingTitle(context, def),
+        listed: listed,
+        hidden: hidden,
+      ),
+    );
+    if (saved != true) return;
+    await container.settings.setFromJson(def.key, encodeLibraryHidden(hidden));
+    onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = decodeLibraryHidden(
+      value,
+    ).values.fold(0, (sum, ids) => sum + ids.length);
+    final field = ChoiceBox(
+      text: count == 0
+          ? deviceText(context, 'All')
+          : l10n(context).libraryHiddenCount('$count'),
+      onTap: () => _open(context),
+    );
+    return SettingsRow(
+      title: settingTitle(context, def),
+      stack: true,
+      subtitle: Text(def.localizedDescription(context)),
+      trailing: tightPane(context) ? field : SizedBox(width: 300, child: field),
+    );
+  }
+}
+
+/// The dialog of [_LibraryHiddenRow]: each source's lists, then the
+/// entries at the root of its Browse. Unticking one adds it to [hidden],
+/// which keeps what it holds for entries not listed now, such as another
+/// Home Assistant speaker's. Pops true on Save.
+class _LibraryHiddenDialog extends StatelessWidget {
+  const _LibraryHiddenDialog({
+    required this.title,
+    required this.listed,
+    required this.hidden,
+  });
+
+  final Widget title;
+  final Future<List<HideableSource>> listed;
+  final Map<String, Set<String>> hidden;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = l10n(context);
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return StatefulBuilder(
+      builder: (context, setState) {
+        Widget box(String source, String id, String name, String where) {
+          final off = hidden[source]?.contains(id) ?? false;
+          return CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: !off,
+            title: Text(name),
+            subtitle: Text(where),
+            onChanged: (on) => setState(() {
+              final ids = hidden.putIfAbsent(source, () => {});
+              if (on == true) {
+                ids.remove(id);
+              } else {
+                ids.add(id);
+              }
+            }),
+          );
+        }
+
+        return AlertDialog(
+          title: title,
+          content: SizedBox(
+            width: 460,
+            child: FutureBuilder<List<HideableSource>>(
+              future: listed,
+              builder: (context, snap) {
+                final sources = snap.data;
+                if (sources == null) {
+                  return const SizedBox(
+                    height: 120,
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                if (sources.isEmpty) return Text(s.libraryNoSource);
+                return EdgeFade(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final source in sources) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12, bottom: 4),
+                          child: Text(
+                            [
+                              librarySourceName(s, source.key),
+                              if (source.speaker.isNotEmpty) source.speaker,
+                            ].join(' · '),
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                        ),
+                        if (source.error != null)
+                          Text(
+                            s.libraryLoadFailed,
+                            style: TextStyle(color: muted),
+                          ),
+                        for (final key in source.categories)
+                          box(
+                            source.key,
+                            LibrarySource.hiddenCategoryId(key),
+                            libraryCategoryName(s, key),
+                            s.libraryLibrary,
+                          ),
+                        for (final entry in source.entries)
+                          box(
+                            source.key,
+                            entry.id,
+                            entry.title,
+                            s.libraryBrowse,
+                          ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(deviceText(context, 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(deviceText(context, 'Save')),
+            ),
+          ],
+        );
+      },
     );
   }
 }

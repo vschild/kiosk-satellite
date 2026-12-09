@@ -42,6 +42,10 @@
   "libraryDensityComfortable": "Großzügig",
   "libraryDensityStandard": "Standard",
   "libraryDensityCompact": "Kompakt",
+  "settingLibraryNavigationTitle": "Navigation",
+  "settingLibraryNavigationDescription": "Seitenleiste oder Symbolleiste auf einem Tablet. Automatisch nutzt im Hochformat die Symbolleiste.",
+  "libraryNavigationSidebar": "Seitenleiste",
+  "libraryNavigationRail": "Symbolleiste",
   "libraryMoreResults": "Weitere Ergebnisse",
   "libraryTopTracks": "Beliebte Titel",
   "libraryKindArtist": "Künstler",
@@ -140,5 +144,8 @@
   "musicPickerSonosNote": "Sonos-Musik spielt nur auf Sonos-Lautsprechern.",
   "musicPickerNoSpeakers": "Keine Lautsprecher zum Abspielen",
   "musicPickerOpen": "{title} öffnen",
-  "musicPickerKindFolder": "Ordner"
+  "musicPickerKindFolder": "Ordner",
+  "settingLibraryHiddenTitle": "Listen und Ordner anzeigen",
+  "settingLibraryHiddenDescription": "Wähle, was die Bibliothek unter Bibliothek und Durchsuchen zeigt.",
+  "libraryHiddenCount": "Ausgeblendet: {count}"
 }

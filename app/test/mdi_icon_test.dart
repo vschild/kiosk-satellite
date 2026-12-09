@@ -69,23 +69,32 @@ void main() {
   testWidgets('the widget draws the icon, and the fallback until it can', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: MdiIcon(
-            name: 'mdi:washing-machine',
-            size: 40,
-            color: Colors.white,
-            fallback: Icons.info_outline,
-          ),
+    Widget icon(String name) => MaterialApp(
+      home: Scaffold(
+        body: MdiIcon(
+          name: name,
+          size: 40,
+          color: Colors.white,
+          fallback: Icons.info_outline,
         ),
       ),
     );
-    // The path is read from the bundle, so the first frame is the
-    // fallback rather than an empty hole.
+    await tester.pumpWidget(icon('mdi:robot-vacuum'));
+    // The path is read from the bundle, so the first frame of an icon not
+    // looked up yet is the fallback rather than an empty hole.
     expect(find.byIcon(Icons.info_outline), findsOneWidget);
-    await tester.pumpAndSettle();
+
+    // An icon looked up before (by the tests above) draws in its first
+    // frame, with no fallback in between.
+    await tester.pumpWidget(icon('mdi:washing-machine'));
     expect(find.byIcon(Icons.info_outline), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(MdiIcon),
+        matching: find.byType(CustomPaint),
+      ),
+      findsOneWidget,
+    );
 
     // A name with no icon behind it keeps the fallback for good.
     await tester.pumpWidget(
@@ -142,5 +151,67 @@ void main() {
     expect(await MdiIcons.path('home-outline'), isNotNull);
     expect(reads, 0);
     MdiIcons.release();
+  });
+
+  test('icons asked for together share one read per letter', () async {
+    var reads = 0;
+    final read = MdiIcons.readShard;
+    MdiIcons.forget();
+    MdiIcons.readShard = (key) {
+      reads++;
+      return read(key);
+    };
+    addTearDown(() {
+      MdiIcons.readShard = read;
+      MdiIcons.forget();
+    });
+    // As the cards of a dashboard ask in the frame it is first drawn.
+    final found = await Future.wait([
+      MdiIcons.path('mdi:garage'),
+      MdiIcons.path('garage-open'),
+      MdiIcons.path('gate'),
+      MdiIcons.path('mdi:lightbulb'),
+      MdiIcons.path('mdi:garage'),
+    ]);
+    expect(found, everyElement(isNotNull));
+    expect(found.first, found.last);
+    // One for the three under g and one for the one under l.
+    expect(reads, 2);
+  });
+
+  test('icons looked up before a restart are known at once after it', () async {
+    final dir = await Directory.systemTemp.createTemp('mdi-store');
+    final file = File('${dir.path}/mdi_icons.json');
+    final read = MdiIcons.readShard;
+    addTearDown(() async {
+      MdiIcons.readShard = read;
+      MdiIcons.forget();
+      await dir.delete(recursive: true);
+    });
+    MdiIcons.forget();
+    await MdiIcons.restore(file, stamp: '1');
+    final garage = await MdiIcons.path('garage');
+    expect(await MdiIcons.path('no-such-icon-anywhere'), isNull);
+    await MdiIcons.save();
+
+    // The next run: nothing is read and both answers are there.
+    MdiIcons.forget();
+    MdiIcons.readShard = (key) => throw StateError('read $key');
+    expect(await MdiIcons.restore(file, stamp: '1'), 2);
+    expect(MdiIcons.known('mdi:garage')?.path, garage);
+    expect(MdiIcons.known('no-such-icon-anywhere'), isNotNull);
+    expect(MdiIcons.known('no-such-icon-anywhere')?.path, isNull);
+    expect(MdiIcons.known('gate'), isNull);
+
+    // Icons kept from another icon set are looked up again.
+    MdiIcons.forget();
+    expect(await MdiIcons.restore(file, stamp: '2'), 0);
+    expect(MdiIcons.known('garage'), isNull);
+
+    // A file that cannot be read is no reason to stop.
+    MdiIcons.forget();
+    await file.writeAsString('{not json');
+    await MdiIcons.restore(file, stamp: '1');
+    expect(MdiIcons.known('garage'), isNull);
   });
 }

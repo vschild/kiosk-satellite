@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'dashboard_skins.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../app_container.dart';
@@ -5,11 +9,15 @@ import '../../managers/native_dashboards/dashboard_conditions.dart';
 import '../../managers/native_dashboards/dashboard_editing.dart';
 import '../../managers/native_dashboards/dashboard_model.dart';
 import '../../managers/native_dashboards/native_dashboard_manager.dart';
+import '../../l10n/messages.dart';
 import '../theme.dart';
+import '../toast.dart';
 import 'dashboard_cards.dart';
 import 'dashboard_editor.dart';
 import 'dashboard_layout.dart';
+import 'dock_widgets.dart';
 import 'dashboard_theme.dart';
+import 'glass_material.dart';
 
 /// Whether the screensaver's view [view] covers a native dashboard, which
 /// then stops drawing and animating until it ends. Dim only lowers the
@@ -31,17 +39,27 @@ class NativeDashboardOverlay extends StatelessWidget {
     listenable: Listenable.merge([
       container.nativeDashboards.current,
       container.nativeDashboards.editor,
+      container.nativeDashboards.compassPath,
     ]),
     builder: (context, _) {
       final dashboard = container.nativeDashboards.current.value;
       if (dashboard == null) return const SizedBox.shrink();
       return Positioned.fill(
-        child: NativeDashboardScreen(
+        child: DashboardUiScale(
           manager: container.nativeDashboards,
-          dashboard: dashboard,
-          viewPath: container.nativeDashboards.viewPath,
-          onClose: container.nativeDashboards.close,
-          editor: container.nativeDashboards.editor.value,
+          child: NativeDashboardScreen(
+            manager: container.nativeDashboards,
+            dashboard: dashboard,
+            viewPath: container.nativeDashboards.viewPath,
+            // As a Compass view it is left with a swipe. Another one
+            // opened over that view blocks the swipe, so it keeps its
+            // close button.
+            onClose:
+                dashboard.path == container.nativeDashboards.compassPath.value
+                ? null
+                : container.nativeDashboards.close,
+            editor: container.nativeDashboards.editor.value,
+          ),
         ),
       );
     },
@@ -66,7 +84,7 @@ class NativeDashboardHome extends StatelessWidget {
     builder: (context, _) {
       final dashboard = manager.home.value;
       if (dashboard == null) {
-        if (!manager.homeLinked) return const SizedBox.shrink();
+        if (!manager.homeMissing) return const SizedBox.shrink();
         // The link names no stored dashboard: say so rather than show
         // a blank screen.
         final scheme = Theme.of(context).colorScheme;
@@ -83,13 +101,59 @@ class NativeDashboardHome extends StatelessWidget {
       }
       // Edit mode on the start dashboard draws here, where it is.
       final editor = manager.editingHome ? manager.editor.value : null;
-      return NativeDashboardScreen(
+      return DashboardUiScale(
         manager: manager,
-        dashboard: dashboard,
-        viewPath: manager.homeViewPath,
-        editor: editor?.dashboard.id == dashboard.id ? editor : null,
+        child: NativeDashboardScreen(
+          manager: manager,
+          dashboard: dashboard,
+          viewPath: manager.homeViewPath,
+          editor: editor?.dashboard.id == dashboard.id ? editor : null,
+        ),
       );
     },
+  );
+}
+
+/// [child] at Settings > Native Dashboards' UI scale: laid out as on a
+/// screen that many times smaller, so the columns and the docks follow,
+/// and drawn that many times larger, touches included.
+class DashboardUiScale extends StatelessWidget {
+  const DashboardUiScale({
+    super.key,
+    required this.manager,
+    required this.child,
+  });
+
+  final NativeDashboardManager manager;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<double>(
+    valueListenable: manager.uiScale,
+    builder: (context, scale, child) {
+      if (scale == 1) return child!;
+      final mq = MediaQuery.of(context);
+      return LayoutBuilder(
+        builder: (context, box) => FittedBox(
+          fit: BoxFit.fill,
+          alignment: Alignment.topLeft,
+          clipBehavior: Clip.hardEdge,
+          child: SizedBox.fromSize(
+            size: box.biggest / scale,
+            child: MediaQuery(
+              data: mq.copyWith(
+                size: mq.size / scale,
+                padding: mq.padding / scale,
+                viewPadding: mq.viewPadding / scale,
+                viewInsets: mq.viewInsets / scale,
+              ),
+              child: child!,
+            ),
+          ),
+        ),
+      );
+    },
+    child: child,
   );
 }
 
@@ -123,9 +187,77 @@ class NativeDashboardScreen extends StatefulWidget {
 class _NativeDashboardScreenState extends State<NativeDashboardScreen> {
   final _canvas = GlobalKey<DashboardEditCanvasState>();
 
+  /// The views kept built, the one on screen last: a switch to one of them
+  /// shows it at once, its cards as they were, with nothing to load again.
+  final _kept = <String>[];
+  bool _warmed = false;
+
+  /// Each kept view's cards as last built, and what they were built from.
+  /// A view switch reuses them as they are, so Flutter rebuilds none of
+  /// their cards: only which view is offstage changes.
+  final _bodies = <String, (Object, Widget)>{};
+
+  /// The views to keep built with [current] on screen: the ones visited,
+  /// and after the first frame the others in the dashboard's order, as
+  /// many as the device's memory allows
+  /// ([NativeDashboardManager.viewsToKeep]).
+  List<String> _keep(NativeDashboard d, String current) {
+    final limit = widget.manager.viewsToKeep.clamp(1, 8);
+    final paths = {for (final v in d.views) v.path};
+    _kept
+      ..removeWhere((p) => !paths.contains(p) || p == current)
+      ..add(current);
+    while (_kept.length > limit) {
+      _kept.removeAt(0);
+    }
+    if (!_warmed) {
+      _warmed = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() {
+          for (final v in d.views) {
+            if (_kept.length >= limit) break;
+            if (!_kept.contains(v.path)) _kept.insert(0, v.path);
+          }
+        });
+      });
+    }
+    final kept = {..._kept};
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.manager.keepViews(d.id, kept);
+    });
+    return List.of(_kept);
+  }
+
+  @override
+  void didUpdateWidget(NativeDashboardScreen old) {
+    super.didUpdateWidget(old);
+    // Another dashboard: its own views, warmed again.
+    if (old.dashboard.id != widget.dashboard.id) {
+      widget.manager.forgetViews(old.dashboard.id);
+      _kept.clear();
+      _bodies.clear();
+      _warmed = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    measuredCardHeights.removeListener(_measured);
+    widget.manager.forgetViews(widget.dashboard.id);
+    super.dispose();
+  }
+
+  /// A card sized by what it shows measured a new height: the views lay
+  /// out again around it.
+  void _measured() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    measuredCardHeights.addListener(_measured);
     // How long the open took to reach the screen, for the baseline.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final opened = widget.manager.openedAt;
@@ -142,13 +274,19 @@ class _NativeDashboardScreenState extends State<NativeDashboardScreen> {
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     final screen = screenClassOf(size);
-    final m = DashboardMetrics.of(screen);
     return ListenableBuilder(
       listenable: Listenable.merge([
         widget.manager.themeId,
+        // A plugin skin that loads, changes or goes.
+        dashboardSkins,
         widget.manager.background,
+        widget.manager.backgroundFetch,
+        widget.manager.textScale,
       ]),
       builder: (context, _) {
+        final m = DashboardMetrics.of(
+          screen,
+        ).withTextScale(widget.manager.textScale.value);
         final theme = DashboardTheme.of(
           context,
           id: widget.manager.themeId.value,
@@ -156,7 +294,7 @@ class _NativeDashboardScreenState extends State<NativeDashboardScreen> {
         // A theme can round its cards its own way (Home Assistant's
         // ha-card radius).
         final cardRadius = theme.cardRadius;
-        final scope = CardScope(
+        final baseScope = CardScope(
           widget.manager,
           theme,
           cardRadius == null ? m : m.withRadius(cardRadius),
@@ -172,12 +310,14 @@ class _NativeDashboardScreenState extends State<NativeDashboardScreen> {
             fontFamily: theme.fontFamily,
           ),
           child: SafeArea(
-            // Home Assistant's words come after the states and change with the
-            // app's language: every card reads them.
+            // Home Assistant's words and display precisions come after the
+            // states, and the words change with the app's language: every
+            // card reads them.
             child: ListenableBuilder(
               listenable: Listenable.merge([
                 widget.viewPath,
                 widget.manager.words,
+                widget.manager.precisions,
                 ?widget.editor,
               ]),
               builder: (context, _) {
@@ -185,6 +325,7 @@ class _NativeDashboardScreenState extends State<NativeDashboardScreen> {
                 final dashboard = editor?.dashboard ?? widget.dashboard;
                 final path = widget.viewPath.value;
                 final view = dashboard.view(path);
+                final scope = baseScope.on(dashboard, widget.viewPath);
                 // Visibility conditions re-check as what they read changes.
                 return ListenableBuilder(
                   listenable: widget.manager.visibilityChanges(dashboard, view),
@@ -192,30 +333,13 @@ class _NativeDashboardScreenState extends State<NativeDashboardScreen> {
                     final inputs = widget.manager.visibilityInputs(size.width);
                     bool shows(Object? visibility) =>
                         visibilityMet(visibility, inputs);
-                    // A view hidden by its conditions leaves the tabs, though the
-                    // one on screen stays.
-                    final views = [
-                      for (final v in dashboard.views)
-                        if (v.path == view.path || shows(v.raw['visibility']))
-                          v,
-                    ];
                     // A theme can keep the page's left edge clear (Notebook's
                     // margin), and the cards lay out in what is left.
-                    // The dashboard's top is its own: a title is a Heading card.
-                    // Only several views bring a row of tabs, and edit mode keeps
-                    // its bar at the bottom.
-                    final tabs = editor == null && views.length > 1;
+                    // The dashboard's top is its own, with no bar: a title
+                    // is a Heading card, and views open from links.
                     final column = Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (tabs)
-                          _TopBar(
-                            views: views,
-                            view: view,
-                            viewPath: widget.viewPath,
-                            onClose: widget.onClose,
-                            scope: scope,
-                          ),
                         Expanded(
                           child: editor != null
                               ? DashboardEditCanvas(
@@ -228,33 +352,159 @@ class _NativeDashboardScreenState extends State<NativeDashboardScreen> {
                                   shows: shows,
                                 )
                               : LayoutBuilder(
-                                  builder: (context, box) {
-                                    final layout = layoutView(
-                                      view,
-                                      box.maxWidth,
-                                      m,
+                                  builder: (context, outer) {
+                                    // The docks take their edges first, and
+                                    // the view gets the room left.
+                                    final docks = layoutDocks(
+                                      dashboard.docks,
+                                      outer.biggest,
+                                      screen,
+                                      scope.metrics,
                                       shows: shows,
+                                    );
+                                    final box = BoxConstraints.tight(
+                                      docks.free.size,
+                                    );
+                                    Widget docked(Widget child) => Stack(
+                                      children: [
+                                        Positioned.fromRect(
+                                          rect: docks.free,
+                                          child: child,
+                                        ),
+                                        // Docks that do not fit, behind More
+                                        // on the last one.
+                                        for (final d in docks.docks)
+                                          if (d.more case final r?)
+                                            Positioned.fromRect(
+                                              rect: r,
+                                              child: DockMoreButton(
+                                                scope: d.dock.flat
+                                                    ? scope.square
+                                                    : scope,
+                                                onTap: () => unawaited(
+                                                  showFoldedDocks(
+                                                    context,
+                                                    folded: [
+                                                      for (final i
+                                                          in docks.folded)
+                                                        dashboard.docks[i],
+                                                    ],
+                                                    scope: scope,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                        for (final d in docks.docks)
+                                          for (final c in d.cards)
+                                            Positioned.fromRect(
+                                              key: ValueKey(
+                                                'dock-${d.dock.id}-${c.card}',
+                                              ),
+                                              rect: c.rect,
+                                              // Nothing scrolls in a dock,
+                                              // so its taps forgive more.
+                                              child: withTapSlop(
+                                                context,
+                                                24,
+                                                DashboardCardView(
+                                                  card: d.dock.cards[c.card],
+                                                  scope: d.dock.flat
+                                                      ? scope.square
+                                                      : scope,
+                                                ),
+                                              ),
+                                            ),
+                                      ],
                                     );
                                     // No fade at the edges: the cards end
                                     // where the screen does.
-                                    return SingleChildScrollView(
-                                      key: PageStorageKey(
-                                        'native-dashboard-${dashboard.id}-${view.path}',
-                                      ),
-                                      padding: EdgeInsets.only(
-                                        top: m.edge(view, 'top'),
-                                      ),
-                                      child: SizedBox(
-                                        height: layout.height,
-                                        child: Stack(
+                                    Widget body(DashboardView v) {
+                                      final layout = layoutView(
+                                        v,
+                                        box.maxWidth,
+                                        m,
+                                        shows: shows,
+                                      );
+                                      // The same dashboard, theme, words,
+                                      // width and cards in the same places:
+                                      // the cards as they were built.
+                                      final made = (
+                                        dashboard,
+                                        widget.manager.themeId.value,
+                                        dashboardSkins.version,
+                                        Theme.of(context).brightness,
+                                        cardRadius,
+                                        m.name,
+                                        widget.manager.words.value,
+                                        widget.manager.precisions.value,
+                                        box.maxWidth,
+                                        layout.height,
+                                        _Placements(layout.cards),
+                                      );
+                                      final kept = _bodies[v.path];
+                                      if (kept != null && kept.$1 == made) {
+                                        return kept.$2;
+                                      }
+                                      final built = SingleChildScrollView(
+                                        key: PageStorageKey(
+                                          'native-dashboard-${dashboard.id}-${v.path}',
+                                        ),
+                                        padding: EdgeInsets.only(
+                                          top: m.edge(v, 'top'),
+                                        ),
+                                        // Moved as one painted layer while
+                                        // it scrolls.
+                                        child: RepaintBoundary(
+                                          child: SizedBox(
+                                            height: layout.height,
+                                            child: Stack(
+                                              children: [
+                                                for (final p in layout.cards)
+                                                  Positioned.fromRect(
+                                                    rect: p.rect,
+                                                    child: DashboardCardView(
+                                                      key: ValueKey(p.card.id),
+                                                      card: p.card,
+                                                      scope: scope,
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                      _bodies[v.path] = (made, built);
+                                      return built;
+                                    }
+
+                                    // Flutter's own tap tolerance, not
+                                    // Android's 8 dp, past which a tap
+                                    // that slid a little lit its button
+                                    // and did nothing. The views kept
+                                    // built wait offstage, still and with
+                                    // their video stopped.
+                                    final keep = _keep(dashboard, view.path);
+                                    _bodies.removeWhere(
+                                      (p, _) => !keep.contains(p),
+                                    );
+                                    return withTapSlop(
+                                      context,
+                                      kTouchSlop,
+                                      docked(
+                                        Stack(
+                                          fit: StackFit.expand,
                                           children: [
-                                            for (final p in layout.cards)
-                                              Positioned.fromRect(
-                                                rect: p.rect,
-                                                child: DashboardCardView(
-                                                  key: ValueKey(p.card.id),
-                                                  card: p.card,
-                                                  scope: scope,
+                                            for (final p in keep)
+                                              KeyedSubtree(
+                                                key: ValueKey('view-$p'),
+                                                child: Offstage(
+                                                  offstage: p != view.path,
+                                                  child: TickerMode(
+                                                    enabled: p == view.path,
+                                                    child: body(
+                                                      dashboard.view(p),
+                                                    ),
+                                                  ),
                                                 ),
                                               ),
                                           ],
@@ -266,10 +516,9 @@ class _NativeDashboardScreenState extends State<NativeDashboardScreen> {
                         ),
                       ],
                     );
-                    // One view opened over the kiosk: a small close button in
-                    // the corner rather than a bar.
-                    final page =
-                        editor == null && !tabs && widget.onClose != null
+                    // A dashboard opened over the kiosk: a small close button
+                    // in the corner rather than a bar.
+                    final page = editor == null && widget.onClose != null
                         ? Stack(
                             children: [
                               Positioned.fill(child: column),
@@ -297,17 +546,35 @@ class _NativeDashboardScreenState extends State<NativeDashboardScreen> {
             ),
           ),
         );
-        final layers = Stack(
-          fit: StackFit.expand,
-          children: [
-            DashboardBackdrop(
-              theme: theme,
-              own: widget.manager.background.value,
+        // Glass cards look through pictures of the backdrop, and the more
+        // info dialog's glass through a picture of all of it.
+        final layers = GlassStillSource(
+          child: GlassScene(
+            enabled: theme.glass,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                GlassSource(
+                  child: DashboardBackdrop(
+                    theme: theme,
+                    own: widget.manager.background.value,
+                    fetch: widget.manager.backgroundFetch.value,
+                  ),
+                ),
+                page,
+                if (widget.editor == null)
+                  HaUnreachablePill(
+                    manager: widget.manager,
+                    // Opened over the kiosk, it covers the kiosk's own network
+                    // pill, so it says when the network is gone too.
+                    network:
+                        widget.manager.current.value?.id == widget.dashboard.id,
+                  ),
+              ],
             ),
-            page,
-          ],
+          ),
         );
-        // Glass's view tabs and switches take their dark look so they read
+        // Glass's switches take their dark look so they read
         // on its background.
         return Theme(
           data: dashboardMaterialTheme(
@@ -319,6 +586,85 @@ class _NativeDashboardScreenState extends State<NativeDashboardScreen> {
       },
     );
   }
+}
+
+/// A pill over the bottom of a native dashboard while Home Assistant
+/// cannot be reached, as Home Assistant's own dashboards show one: the
+/// states on screen are the last ones it sent and taps reach nothing. With
+/// [network], it also says when the network itself is gone, for a
+/// dashboard that covers the kiosk's own network pill. Both follow
+/// Settings' Network status toasts.
+class HaUnreachablePill extends StatelessWidget {
+  const HaUnreachablePill({
+    super.key,
+    required this.manager,
+    this.network = false,
+  });
+
+  final NativeDashboardManager manager;
+  final bool network;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([manager.haUnreachable, manager.networkUp]),
+    builder: (context, _) {
+      final offline = !manager.networkUp.value;
+      final shown =
+          toastShown('network') &&
+          (offline ? network : manager.haUnreachable.value);
+      final colors = Theme.of(context).colorScheme;
+      return IgnorePointer(
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: AnimatedSlide(
+            offset: shown ? Offset.zero : const Offset(0, 1.6),
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOutCubic,
+            child: AnimatedOpacity(
+              opacity: shown ? 1 : 0,
+              duration: const Duration(milliseconds: 250),
+              child: Padding(
+                padding: const EdgeInsets.all(Ks.inset),
+                child: Material(
+                  color: colors.inverseSurface,
+                  elevation: 6,
+                  borderRadius: BorderRadius.circular(Ks.radiusControl),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 14,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          offline ? Icons.wifi_off : Icons.cloud_off_outlined,
+                          size: 18,
+                          color: colors.onInverseSurface,
+                        ),
+                        const SizedBox(width: 12),
+                        Flexible(
+                          child: Text(
+                            offline
+                                ? l10n(context).offlineLost
+                                : l10n(context).nativeDashboardsHaUnreachable,
+                            style: TextStyle(
+                              fontSize: 15,
+                              color: colors.onInverseSurface,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }
 
 /// The close button of a one view dashboard opened over the kiosk, on a
@@ -346,60 +692,44 @@ class _CloseButton extends StatelessWidget {
   }
 }
 
-/// The view tabs of a dashboard with several, and the close button.
-class _TopBar extends StatelessWidget {
-  const _TopBar({
-    required this.views,
-    required this.view,
-    required this.viewPath,
-    required this.onClose,
-    required this.scope,
-  });
+/// [child] with taps that keep counting until the finger slides [slop]
+/// logical pixels, or the platform's own tolerance where that is more.
+/// Android's is about 8 dp, so a quick tap that slides a little lit its
+/// button and went nowhere.
+Widget withTapSlop(BuildContext context, double slop, Widget child) {
+  final media = MediaQuery.of(context);
+  final own = media.gestureSettings.touchSlop ?? 0;
+  if (own >= slop) return child;
+  return MediaQuery(
+    data: media.copyWith(
+      gestureSettings: DeviceGestureSettings(touchSlop: slop),
+    ),
+    child: child,
+  );
+}
 
-  /// The views in the tabs: those their conditions show.
-  final List<DashboardView> views;
-  final DashboardView view;
-  final ValueNotifier<String?> viewPath;
-  final VoidCallback? onClose;
-  final CardScope scope;
+/// A view's cards and where they go, equal when every card is the same
+/// card in the same place: a view whose layout did not change keeps its
+/// built cards.
+class _Placements {
+  const _Placements(this.cards);
+
+  final List<CardPlacement> cards;
 
   @override
-  Widget build(BuildContext context) {
-    final m = scope.metrics, t = scope.theme;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(m.padding, m.gap, 8, 0),
-      child: SizedBox(
-        height: 48,
-        child: Row(
-          children: [
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: SegmentedButton<String>(
-                    showSelectedIcon: false,
-                    segments: [
-                      for (final v in views)
-                        ButtonSegment(value: v.path, label: Text(v.title)),
-                    ],
-                    selected: {view.path},
-                    onSelectionChanged: (s) => viewPath.value = s.first,
-                  ),
-                ),
-              ),
-            ),
-            if (onClose != null)
-              IconButton(
-                tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                iconSize: 28,
-                color: t.muted,
-                onPressed: onClose,
-                icon: const Icon(Icons.close),
-              ),
-          ],
-        ),
-      ),
-    );
+  bool operator ==(Object other) {
+    if (other is! _Placements || other.cards.length != cards.length) {
+      return false;
+    }
+    for (var i = 0; i < cards.length; i++) {
+      final a = cards[i], b = other.cards[i];
+      if (!identical(a.card, b.card) || a.rect != b.rect) return false;
+    }
+    return true;
   }
+
+  @override
+  int get hashCode => Object.hashAll([
+    for (final c in cards) Object.hash(identityHashCode(c.card), c.rect),
+  ]);
 }

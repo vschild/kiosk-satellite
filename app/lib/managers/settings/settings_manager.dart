@@ -33,6 +33,9 @@ class SettingsManager extends Manager {
   /// Installed plugins that offer a voice skin: `plugin:ID` to the plugin's
   /// name. Supplied by the plugin runtime.
   Map<String, String> Function() pluginVoiceSkins = () => const {};
+
+  /// The native dashboard skins plugins bring, by the Skin setting's value.
+  Map<String, String> Function() pluginDashboardSkins = () => const {};
   List<String>? _cameraStreamResolutions;
   List<String>? get cameraStreamResolutions => _cameraStreamResolutions;
   CameraStreamingCapabilities? _cameraStreamingCapabilities;
@@ -157,6 +160,10 @@ class SettingsManager extends Manager {
                 ...pluginVoiceSkins().keys,
                 if (isPluginVoiceSkin(get(def))) get(def) as String,
               },
+              if (def.key == nativeDashboardsTheme.key) ...{
+                ...pluginDashboardSkins().keys,
+                if (isPluginDashboardSkin(get(def))) get(def) as String,
+              },
               if (def.key == librarySource.key) ...{
                 ...pluginLibraries().keys,
                 if (PluginPlayers.isPick(get(def) as String))
@@ -189,6 +196,11 @@ class SettingsManager extends Manager {
                 : isVoiceSkinSetting(def.key)
                 ? pluginVoiceSkins()[value] ??
                       (isPluginVoiceSkin(value)
+                          ? 'Unavailable plugin skin'
+                          : null)
+                : def.key == nativeDashboardsTheme.key
+                ? pluginDashboardSkins()[value] ??
+                      (isPluginDashboardSkin(value)
                           ? 'Unavailable plugin skin'
                           : null)
                 : def.key == librarySource.key
@@ -255,10 +267,23 @@ class SettingsManager extends Manager {
           name: 'exportConfig',
           description:
               'Full configuration for backup or cloning: every setting '
-              '(secrets included) plus the page\'s localStorage.',
-          handler: (_) async {
+              '(secrets included), the page\'s localStorage and the native '
+              'dashboards.',
+          params: const {
+            'dashboards':
+                'include the native dashboards and their background image '
+                '(default true)',
+          },
+          handler: (p) async {
             // Browser-owned; fails harmlessly when no page is up.
             final local = await commands.execute('getLocalStorage', const {});
+            final withDashboards = p['dashboards'] != false;
+            final boards = withDashboards
+                ? await commands.execute('nativeDashboardsBackup', const {})
+                : null;
+            final background = withDashboards
+                ? await commands.execute('dashboardBackgroundBackup', const {})
+                : null;
             return CommandResult.ok({
               'kind': 'kiosk-satellite-config',
               'version': 1,
@@ -269,6 +294,10 @@ class SettingsManager extends Manager {
               'exportedAt': DateTime.now().toIso8601String(),
               'settings': export(withSecrets: true),
               if (local.ok && local.data is String) 'localStorage': local.data,
+              if (boards != null && boards.ok)
+                'nativeDashboards': (boards.data as Map)['dashboards'],
+              if (background != null && background.ok)
+                'dashboardBackground': background.data,
             });
           },
         ),
@@ -288,6 +317,10 @@ class SettingsManager extends Manager {
                 'Voice Satellite selection; false leaves it (and the '
                 'satellite entity setting) alone so this device answers as '
                 'its own satellite (default true)',
+            'importDashboards':
+                "put the backup's native dashboards, each in place of the "
+                'one with its id. In a fleet that shares dashboards they are '
+                'saved on the leader and reach every kiosk (default false)',
           },
           secretParams: const {'config'},
           handler: (p) async {
@@ -306,6 +339,7 @@ class SettingsManager extends Manager {
             }
             final adoptIdentity = p['adoptIdentity'] != false;
             final importLocal = p['importLocalStorage'] != false;
+            final importDashboards = p['importDashboards'] == true;
             // Whether this device was still unconfigured, read before the
             // import flips it: it decides the permission pass below.
             final firstSetup = get(startUrl).isEmpty;
@@ -347,6 +381,31 @@ class SettingsManager extends Manager {
             final prompts = firstSetup && !Headless.active;
             final heldStartUrl = prompts ? map.remove(startUrl.key) : null;
             var applied = await import(map);
+            // The gallery background the settings name, kept on this
+            // device, and the dashboards when asked for, before the start
+            // page loads one of them.
+            final background = config['dashboardBackground'];
+            if (background is Map &&
+                get(nativeDashboardsBackgroundImage).isNotEmpty) {
+              // Keeping it makes the image the background: the kind the
+              // backup chose stays.
+              final kind = get(nativeDashboardsBackground);
+              await commands.execute('dashboardBackgroundRestore', {
+                'name': background['name'],
+                'data': background['data'],
+              });
+              await set(nativeDashboardsBackground, kind);
+            }
+            Map<String, Object?>? dashboards;
+            final boards = config['nativeDashboards'];
+            if (importDashboards && boards is List && boards.isNotEmpty) {
+              final r = await commands.execute('nativeDashboardsRestore', {
+                'dashboards': boards,
+              });
+              dashboards = r.ok
+                  ? (r.data as Map).cast<String, Object?>()
+                  : {'error': r.error};
+            }
             // A stale backup can carry Immich credentials with the
             // validated flag off (exported after something reset it).
             // The user's remedy was a manual re-validate that a machine
@@ -423,6 +482,7 @@ class SettingsManager extends Manager {
               return CommandResult.ok({
                 'applied': applied,
                 'pendingSetup': heldStartUrl != null,
+                'dashboards': ?dashboards,
               });
             }
             // The imported start URL should be what ends up on screen.
@@ -430,7 +490,10 @@ class SettingsManager extends Manager {
               await commands.execute('loadUrl', {'url': get(startUrl)});
             }
             log.info(name, 'imported configuration ($applied settings)');
-            return CommandResult.ok({'applied': applied});
+            return CommandResult.ok({
+              'applied': applied,
+              'dashboards': ?dashboards,
+            });
           },
         ),
       );
@@ -771,6 +834,17 @@ class SettingsManager extends Manager {
       await _prefs.remove(fullScreenKey);
       log.info(name, 'migrated screen.full_screen ($fullScreen)');
     }
+    // Prefer MSE over WebRTC merged into Prefer HLS over WebRTC: the camera
+    // view plays a Go2RTC camera over Go2RTC's HLS where the WebView player
+    // used MSE. A kiosk that preferred MSE keeps its Go2RTC cameras on HLS
+    // first.
+    final preferMseKey = '${_prefix}camera.prefer_mse';
+    final preferMse = _prefs.get(preferMseKey);
+    if (preferMse is bool) {
+      if (preferMse) await _prefs.setBool(_prefix + cameraPreferHls.key, true);
+      await _prefs.remove(preferMseKey);
+      log.info(name, 'migrated camera.prefer_mse ($preferMse)');
+    }
     // Assistant 2 got its own skin (issue #1121). Its turns keep the skin
     // they wore before.
     const skin2Migration = 'voice.skin_2.migrated';
@@ -941,6 +1015,20 @@ class SettingsManager extends Manager {
       key = sendspinFullscreenLayout.key;
       value = sendspinLayoutFromSwitch(value);
     }
+    // A backup, a fleet leader or an API caller from before Prefer MSE over
+    // WebRTC merged into Prefer HLS over WebRTC still sends it. On, it puts
+    // HLS first, as the stored setting's migration does. Off says nothing
+    // about Home Assistant cameras, and it wins over an off Prefer HLS in
+    // the same batch whatever the order.
+    if (key == 'camera.prefer_mse' && value is bool) {
+      if (!value) return true;
+      key = cameraPreferHls.key;
+    }
+    if (key == cameraPreferHls.key &&
+        value == false &&
+        batch['camera.prefer_mse'] == true) {
+      return true;
+    }
     // A backup, a fleet leader or an API caller from before Full screen
     // became a switch per bar still sends it; it sets both.
     if (key == 'screen.full_screen' && value is bool) {
@@ -994,6 +1082,8 @@ class SettingsManager extends Manager {
                   (def.key == screensaverMode.key &&
                       isPluginScreensaver(value)) ||
                   (isVoiceSkinSetting(def.key) && isPluginVoiceSkin(value)) ||
+                  (def.key == nativeDashboardsTheme.key &&
+                      isPluginDashboardSkin(value)) ||
                   (def.key == librarySource.key &&
                       PluginPlayers.isPick(value))):
         await set(def, value, source: source);
@@ -1081,6 +1171,7 @@ class SettingsManager extends Manager {
                 !pluginScreensavers().containsKey(get(def)))
               get(def) as String: 'Unavailable plugin screensaver',
             if (isVoiceSkinSetting(def.key)) ...pluginVoiceSkins(),
+            if (def.key == nativeDashboardsTheme.key) ...pluginDashboardSkins(),
             if (def.key == librarySource.key) ...pluginLibraries(),
             if (def.key == voiceAmazonLocale.key)
               for (final locale in PryonCatalog.locales)
@@ -1088,6 +1179,10 @@ class SettingsManager extends Manager {
             if (isVoiceSkinSetting(def.key) &&
                 isPluginVoiceSkin(get(def)) &&
                 !pluginVoiceSkins().containsKey(get(def)))
+              get(def) as String: 'Unavailable plugin skin',
+            if (def.key == nativeDashboardsTheme.key &&
+                isPluginDashboardSkin(get(def)) &&
+                !pluginDashboardSkins().containsKey(get(def)))
               get(def) as String: 'Unavailable plugin skin',
           },
         // Number ranges: with min+max present the remote renders a

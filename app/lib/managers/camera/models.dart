@@ -153,13 +153,14 @@ class CameraSource {
 
   /// Available playback protocols in preference order. Auto follows the
   /// global preference. An explicit choice leads only when supported.
-  List<String> playbackTransports({
-    bool preferMse = false,
-    bool preferHls = false,
-  }) {
+  /// [preferHls] puts HLS first for Go2RTC cameras as well, where it is
+  /// Go2RTC's own HLS stream (`go2rtc-hls`).
+  List<String> playbackTransports({bool preferHls = false}) {
     if (kind == 'go2rtc') {
       if (missing) return const ['webrtc'];
-      return preferMse ? const ['mse', 'webrtc'] : const ['webrtc', 'mse'];
+      return preferHls
+          ? const ['go2rtc-hls', 'webrtc']
+          : const ['webrtc', 'go2rtc-hls'];
     }
     if (kind != 'ha') return const ['webrtc'];
     final types = streamTypes;
@@ -344,6 +345,34 @@ class CameraConfiguration {
   CameraViewConfig? get defaultView {
     for (final view in views) {
       if (view.isDefault) return view;
+    }
+    return null;
+  }
+
+  /// What [cameraId] plays, the same on every kiosk that has the camera,
+  /// whatever its id there: `ha:` and the Home Assistant entity, `go2rtc:`
+  /// and the server's address with the stream name, or `whep:` and the
+  /// WHEP URL. A native dashboard Camera card shared in a fleet finds its
+  /// camera on each kiosk by it. Null for a camera this kiosk lacks.
+  String? sourceKey(String cameraId) {
+    final camera = cameras.where((c) => c.id == cameraId).firstOrNull;
+    if (camera == null) return null;
+    String plain(String url) =>
+        url.trim().toLowerCase().replaceFirst(RegExp(r'/+$'), '');
+    switch (camera.kind) {
+      case 'ha':
+        final entity = camera.entityId ?? '';
+        return entity.isEmpty ? null : 'ha:$entity';
+      case 'whep':
+        final url = camera.whepUrl ?? '';
+        return url.isEmpty ? null : 'whep:${plain(url)}';
+      case 'go2rtc':
+        final server = servers
+            .where((s) => s.id == camera.serverId)
+            .firstOrNull;
+        final stream = camera.streamName ?? '';
+        if (server == null || stream.isEmpty) return null;
+        return 'go2rtc:${plain(server.baseUrl)}/$stream';
     }
     return null;
   }

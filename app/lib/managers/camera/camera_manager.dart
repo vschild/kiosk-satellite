@@ -34,17 +34,6 @@ class CameraManager extends Manager {
   /// the glance manager.
   final HomeAssistantManager _homeAssistant;
 
-  /// Open HA signaling sessions by camera id: each carries the backend's
-  /// trickled ICE candidates for one live stream, so it must outlive the
-  /// negotiation and die with the stream.
-  final _haSessions = <String, HaWebRtcSession>{};
-
-  /// Set by the active camera surface (the view overlay / screensaver
-  /// player): routes a backend ICE candidate into that page's peer
-  /// connection. Composition wiring, not a manager reference.
-  void Function(String cameraId, Map<String, Object?> candidate)?
-  onRemoteCandidate;
-
   @override
   String get name => 'camera';
 
@@ -58,6 +47,13 @@ class CameraManager extends Manager {
   /// down. Live cameras still hold the screensaver off.
   final compassView = ValueNotifier<bool>(false);
   final focusedCameraId = ValueNotifier<String?>(null);
+
+  /// True while the opened view fills the screen: slid all the way in and
+  /// not on its way out. The kiosk screen stops drawing what lies under
+  /// it, so the dashboard is not drawn again with every frame a camera
+  /// delivers, and a dashboard's own camera cards stop playing for nobody.
+  /// The view's overlay sets it.
+  final viewCovers = ValueNotifier<bool>(false);
 
   bool _saving = false;
   bool _voiceActive = false;
@@ -100,7 +96,36 @@ class CameraManager extends Manager {
   CameraViewConfig? get activeView {
     final id = activeViewId.value;
     if (id == null) return null;
+    return _viewById(id);
+  }
+
+  /// The view [id] names: one of the saved views, or the one camera view
+  /// [showCamera] opened.
+  CameraViewConfig? _viewById(String id) {
+    final single = _single;
+    if (single != null && single.id == id) return single;
     return _config.views.where((view) => view.id == id).firstOrNull;
+  }
+
+  /// The view of one camera alone that [showCamera] opened last. It is
+  /// not saved and no list shows it.
+  CameraViewConfig? _single;
+
+  /// A Home Assistant camera that is not in Settings > Cameras, while the
+  /// view of it alone is open: a native dashboard Camera card of a camera
+  /// entity opens it full screen.
+  CameraSource? _passing;
+
+  /// The start of the id of the view [showCamera] opens, before the
+  /// camera's own id.
+  static const singleViewPrefix = '_camera:';
+
+  /// The camera [id] names: one in Settings > Cameras, or the Home
+  /// Assistant camera a full screen Camera card opened.
+  CameraSource? cameraById(String id) {
+    final passing = _passing;
+    if (passing != null && passing.id == id) return passing;
+    return _config.cameras.where((camera) => camera.id == id).firstOrNull;
   }
 
   void _armAutoDismiss() {
@@ -134,7 +159,7 @@ class CameraManager extends Manager {
       _load();
       bus.publish(const CameraConfigurationChanged());
       final active = activeViewId.value;
-      if (active != null && !_config.views.any((view) => view.id == active)) {
+      if (active != null && _viewById(active) == null) {
         hideView();
       } else {
         _publishState();
@@ -334,12 +359,16 @@ class CameraManager extends Manager {
     _previousAppReturn?.cancel();
     await _settingsSub?.cancel();
     await _voiceSub?.cancel();
-    closeHaSessions();
-    closeRelaySessions();
+    _nativeHls.clear();
+    for (final client in _nativeClients.values) {
+      client.close(force: true);
+    }
+    _nativeClients.clear();
     await _relayServer?.close(force: true);
     _relayServer = null;
     compassView.removeListener(_armAutoDismiss);
     compassView.dispose();
+    viewCovers.dispose();
     activeViewId.dispose();
     focusedCameraId.dispose();
   }
@@ -819,6 +848,49 @@ class CameraManager extends Manager {
   }) async {
     final view = _config.findView(viewId);
     if (view == null) return const CommandResult.fail('view not found');
+    return _show(view, toggle: toggle, instant: instant);
+  }
+
+  /// Opens the camera view with one camera alone: [cameraId] from Settings
+  /// > Cameras, or the Home Assistant camera [entityId], as a native
+  /// dashboard Camera card opens it full screen. An entity that Settings >
+  /// Cameras holds plays as that camera, with its settings. Any other
+  /// plays as Home Assistant serves it, named [name].
+  Future<CommandResult> showCamera({
+    String? cameraId,
+    String? entityId,
+    String? name,
+  }) async {
+    var camera = cameraId == null ? null : cameraById(cameraId);
+    if (camera == null && entityId != null && entityId.startsWith('camera.')) {
+      camera =
+          _config.cameras
+              .where((c) => c.kind == 'ha' && c.entityId == entityId)
+              .firstOrNull ??
+          CameraSource(
+            id: 'entity:$entityId',
+            name: name ?? entityId,
+            kind: 'ha',
+            entityId: entityId,
+          );
+    }
+    if (camera == null) return const CommandResult.fail('camera not found');
+    final known = _config.cameras.any((c) => c.id == camera!.id);
+    _passing = known ? null : camera;
+    final view = CameraViewConfig(
+      id: '$singleViewPrefix${camera.id}',
+      name: camera.name,
+      cameraIds: [camera.id],
+    );
+    _single = view;
+    return _show(view);
+  }
+
+  Future<CommandResult> _show(
+    CameraViewConfig view, {
+    bool toggle = false,
+    bool instant = false,
+  }) async {
     if (view.cameraIds.isEmpty) {
       return const CommandResult.fail('view has no cameras');
     }
@@ -883,7 +955,6 @@ class CameraManager extends Manager {
     if (activeViewId.value == null) return;
     focusedCameraId.value = null;
     activeViewId.value = null;
-    closeHaSessions();
     _publishState();
   }
 
@@ -921,13 +992,13 @@ class CameraManager extends Manager {
   Future<void> _resumeInterruptedView(int change) async {
     final viewId = _interruptedViewId;
     if (viewId == null) return;
-    if (!_config.views.any((view) => view.id == viewId)) {
+    if (_viewById(viewId) == null) {
       _clearInterruptedView();
       return;
     }
 
     await _prepareToShowView();
-    final view = _config.views.where((item) => item.id == viewId).firstOrNull;
+    final view = _viewById(viewId);
     if (_voiceActive ||
         _voiceChange != change ||
         _interruptedViewId != viewId ||
@@ -962,14 +1033,12 @@ class CameraManager extends Manager {
     return CommandResult.ok(_stateJson());
   }
 
-  /// The RTCConfiguration the page should build its peer connection with,
-  /// or null for browser defaults. Only `ha` cameras carry one: Home
+  /// The RTCConfiguration a camera's peer connection is built with, or
+  /// null for the defaults. Only `ha` cameras carry one: Home
   /// Assistant hands out the ICE servers its backend expects (TURN for
   /// cloud setups); Go2RTC and WHEP on the LAN need nothing.
   Future<Map<String, Object?>?> rtcConfigFor(String cameraId) async {
-    final camera = _config.cameras
-        .where((item) => item.id == cameraId)
-        .firstOrNull;
+    final camera = cameraById(cameraId);
     final entityId = camera?.entityId;
     if (camera?.kind != 'ha' || entityId == null || entityId.isEmpty) {
       return null;
@@ -977,45 +1046,13 @@ class CameraManager extends Manager {
     return _homeAssistant.webRtcClientConfig(entityId);
   }
 
-  /// Close every open Home Assistant signaling session. Runs when the
-  /// camera surface goes away (view hidden, player torn down): the
-  /// sessions exist to relay ICE candidates into peer connections that no
-  /// longer exist, and each holds a websocket into Home Assistant.
-  void closeHaSessions() {
-    if (_haSessions.isEmpty) return;
-    final sessions = _haSessions.values.toList();
-    _haSessions.clear();
-    for (final session in sessions) {
-      unawaited(session.close());
-    }
-  }
-
-  Future<String> negotiate({
-    required String cameraId,
-    required String offer,
+  /// The WHEP exchange with a Go2RTC server or a WHEP endpoint: [offer]
+  /// posted as SDP, the answer back.
+  Future<String> _negotiateHttp(
+    CameraSource camera,
+    String offer, {
     required bool fullscreen,
   }) async {
-    final camera = _config.cameras
-        .where((item) => item.id == cameraId)
-        .firstOrNull;
-    if (camera == null) throw StateError('camera not found');
-    if (camera.kind == 'ha') {
-      final entityId = camera.entityId;
-      if (entityId == null || entityId.isEmpty) {
-        throw StateError('camera has no entity id');
-      }
-      // A renegotiation (focus mode, the page's retry ladder) replaces the
-      // stream; the old session's candidates belong to a dead peer.
-      unawaited(_haSessions.remove(cameraId)?.close());
-      final result = await _homeAssistant.cameraWebRtcOffer(
-        entityId: entityId,
-        offer: offer,
-        onCandidate: (candidate) =>
-            onRemoteCandidate?.call(cameraId, candidate),
-      );
-      _haSessions[cameraId] = result.session;
-      return result.answer;
-    }
     CameraServer? server;
     Uri uri;
     if (camera.kind == 'go2rtc') {
@@ -1047,156 +1084,115 @@ class CameraManager extends Manager {
     return answer;
   }
 
-  /// A loopback WebSocket endpoint relaying Go2RTC's MSE stream for
-  /// [cameraId] (issue #160: devices whose WebView cannot play WebRTC at
-  /// all — Fire tablets — stream over MSE instead).
-  ///
-  /// The camera page cannot open the Go2RTC socket itself: a page
-  /// WebSocket carries no Authorization header, and the servers list
-  /// holds credentials and the allow-invalid-certificate escape hatch
-  /// only dart:io can honor. So every MSE session goes through a
-  /// loopback-only relay: single-use token, upstream opened with the
-  /// server's auth, frames piped both ways, both sides die together.
-  Future<Map<String, Object?>> mseEndpoint({
+  /// Signaling for a native player, such as a native dashboard's camera
+  /// card: sends [offer] for [cameraId] and answers with the camera's SDP
+  /// answer. A Home Assistant camera trickles its ICE candidates to
+  /// [onCandidate] over a session the caller closes with `close` when its
+  /// peer connection goes. [fullscreen] asks a Go2RTC camera for its full
+  /// screen stream, when it has one.
+  Future<({String answer, Future<void> Function() close})> nativeOffer({
     required String cameraId,
-    required bool fullscreen,
+    required String offer,
+    required void Function(Map<String, Object?> candidate) onCandidate,
+    bool fullscreen = false,
   }) async {
-    final camera = _config.cameras
-        .where((item) => item.id == cameraId)
-        .firstOrNull;
-    if (camera == null) return {'ok': false, 'error': 'camera not found'};
-    if (camera.kind != 'go2rtc') {
-      return {
-        'ok': false,
-        'error':
-            'MSE streaming needs a Go2RTC camera (this one is '
-            '${camera.kind})',
-      };
+    final camera = cameraById(cameraId);
+    if (camera == null) throw StateError('camera not found');
+    if (camera.kind == 'ha') {
+      final entityId = camera.entityId;
+      if (entityId == null || entityId.isEmpty) {
+        throw StateError('camera has no entity id');
+      }
+      final result = await _homeAssistant.cameraWebRtcOffer(
+        entityId: entityId,
+        offer: offer,
+        onCandidate: onCandidate,
+      );
+      return (answer: result.answer, close: result.session.close);
     }
+    final answer = await _negotiateHttp(camera, offer, fullscreen: fullscreen);
+    return (answer: answer, close: () async {});
+  }
+
+  /// The ways the camera view plays [cameraId], best first, as Settings >
+  /// Cameras orders them: `webrtc`, `go2rtc-hls` (Go2RTC's own HLS stream),
+  /// `hls` (Home Assistant's) and `mjpeg`.
+  /// Empty for a camera that is not set up anymore.
+  List<String> viewTransports(String cameraId) {
+    final camera = cameraById(cameraId);
+    if (camera == null) return const [];
+    return camera.playbackTransports(
+      preferHls: _settings.get(defs.cameraPreferHls),
+    );
+  }
+
+  /// Home Assistant's MJPEG stream of [cameraId] and the token that opens
+  /// it, for a native player, or null for a camera that has none.
+  ({Uri uri, String token})? nativeMjpegTarget(String cameraId) {
+    final camera = cameraById(cameraId);
+    final entityId = camera?.entityId ?? '';
+    if (camera?.kind != 'ha' || entityId.isEmpty) return null;
+    return _homeAssistant.cameraMjpegTarget(entityId);
+  }
+
+  /// A loopback URL serving a Go2RTC camera's stream as HLS (fragmented
+  /// MP4) for the platform's own player, or null for a camera that is not
+  /// a Go2RTC one. The
+  /// relay adds the server's login and honors its certificate setting,
+  /// which the player cannot. [releaseNativeHls] ends it.
+  Future<String?> nativeGo2RtcHls(
+    String cameraId, {
+    bool fullscreen = false,
+  }) async {
+    final camera = cameraById(cameraId);
+    if (camera == null || camera.kind != 'go2rtc') return null;
     final server = _config.servers
         .where((item) => item.id == camera.serverId)
         .firstOrNull;
-    if (server == null) {
-      return {'ok': false, 'error': 'camera server not found'};
-    }
-    final stream =
-        fullscreen &&
-            camera.fullscreenStreamName != null &&
-            camera.fullscreenStreamName!.isNotEmpty
-        ? camera.fullscreenStreamName!
-        : camera.streamName!;
-    var uri = _serverUri(server, 'api/ws', {'src': stream});
-    uri = uri.replace(scheme: uri.scheme == 'https' ? 'wss' : 'ws');
-    try {
-      final port = await _ensureRelay();
-      final token = _relayToken();
-      _msePending[token] = (uri: uri, server: server);
-      // A token the page never connects must not accumulate.
-      Timer(const Duration(seconds: 30), () => _msePending.remove(token));
-      return {'ok': true, 'url': 'ws://127.0.0.1:$port/$token'};
-    } catch (e) {
-      return {'ok': false, 'error': 'MSE relay failed: $e'};
-    }
+    if (server == null) return null;
+    final full = camera.fullscreenStreamName;
+    final stream = fullscreen && full != null && full.isNotEmpty
+        ? full
+        : camera.streamName;
+    if (stream == null || stream.isEmpty) return null;
+    // `mp4` asks for fragmented MP4 segments, which carry H.265 as well.
+    final playlist = _serverUri(server, 'api/stream.m3u8', {
+      'src': stream,
+      'mp4': '',
+    });
+    final port = await _ensureRelay();
+    final token = _relayToken();
+    _nativeHls[token] = (playlist: playlist, server: server);
+    return 'http://127.0.0.1:$port/hls/$token/r?u='
+        '${Uri.encodeQueryComponent(playlist.toString())}';
   }
 
-  /// A loopback URL serving the HLS playlist for [cameraId] through the
-  /// relay: how `ha` cameras with no WebRTC path stream at all. Every
-  /// playlist and segment fetch goes through the relay because the page
-  /// is a file:// origin whose fetches Home Assistant would refuse (CORS)
-  /// and whose certificate trust only dart:io honors; the relay fetches
-  /// upstream with the app's HTTP stack and answers with permissive CORS.
-  Future<Map<String, Object?>> hlsEndpoint({required String cameraId}) async {
-    final camera = _config.cameras
-        .where((item) => item.id == cameraId)
-        .firstOrNull;
-    if (camera == null) return {'ok': false, 'error': 'camera not found'};
-    final entityId = camera.entityId ?? '';
-    if (camera.kind != 'ha' || entityId.isEmpty) {
-      return {
-        'ok': false,
-        'error':
-            'HLS streaming needs a Home Assistant camera (this one is '
-            '${camera.kind})',
-      };
-    }
-    final url = await _homeAssistant.cameraStreamUrl(entityId);
-    final playlist = url == null ? null : Uri.tryParse(url);
-    if (playlist == null ||
-        (playlist.scheme != 'http' && playlist.scheme != 'https')) {
-      return {
-        'ok': false,
-        'error': 'Home Assistant could not start an HLS stream for $entityId',
-      };
-    }
-    try {
-      final port = await _ensureRelay();
-      // One live session per camera: a retry replaces the old token, so a
-      // long-lived view cannot accumulate them.
-      final previous = _hlsByCamera.remove(cameraId);
-      if (previous != null) _hlsSessions.remove(previous);
-      final token = _relayToken();
-      _hlsSessions[token] = playlist;
-      _hlsByCamera[cameraId] = token;
-      return {
-        'ok': true,
-        'url':
-            'http://127.0.0.1:$port/hls/$token/r?u='
-            '${Uri.encodeQueryComponent(playlist.toString())}',
-      };
-    } catch (e) {
-      return {'ok': false, 'error': 'HLS relay failed: $e'};
-    }
+  /// Ends a stream [nativeGo2RtcHls] handed out.
+  void releaseNativeHls(String url) {
+    final segments = Uri.tryParse(url)?.pathSegments ?? const [];
+    if (segments.length == 3) _nativeHls.remove(segments[1]);
   }
 
-  /// A loopback URL serving [cameraId]'s MJPEG stream through the relay:
-  /// Home Assistant's camera proxy stream, which every camera entity
-  /// serves, streams included — it is the only path for stills-only
-  /// cameras (UniFi package cameras and their kin) and the last rung of
-  /// the ladder for everything else. The page's `<img>` cannot send the
-  /// Authorization header, so the relay fetches upstream with it.
-  Future<Map<String, Object?>> mjpegEndpoint({required String cameraId}) async {
-    final camera = _config.cameras
-        .where((item) => item.id == cameraId)
-        .firstOrNull;
-    if (camera == null) return {'ok': false, 'error': 'camera not found'};
-    final entityId = camera.entityId ?? '';
-    if (camera.kind != 'ha' || entityId.isEmpty) {
-      return {
-        'ok': false,
-        'error':
-            'MJPEG streaming needs a Home Assistant camera (this one is '
-            '${camera.kind})',
-      };
-    }
-    final target = _homeAssistant.cameraMjpegTarget(entityId);
-    if (target == null) {
-      return {'ok': false, 'error': 'Home Assistant is not configured'};
-    }
-    try {
-      final port = await _ensureRelay();
-      final token = _relayToken();
-      _mjpegPending[token] = target;
-      // A token the page never fetches must not accumulate.
-      Timer(const Duration(seconds: 30), () => _mjpegPending.remove(token));
-      return {'ok': true, 'url': 'http://127.0.0.1:$port/mjpeg/$token'};
-    } catch (e) {
-      return {'ok': false, 'error': 'MJPEG relay failed: $e'};
-    }
+  /// Home Assistant's HLS playlist for a Home Assistant camera, for the
+  /// platform's own player, or null.
+  Future<String?> nativeHlsUrl(String cameraId) async {
+    final camera = cameraById(cameraId);
+    final entityId = camera?.entityId ?? '';
+    if (camera?.kind != 'ha' || entityId.isEmpty) return null;
+    return _homeAssistant.cameraStreamUrl(entityId);
   }
 
   /// A loopback URL serving one still picture of [cameraId], shown on its
   /// tile until the live stream's first frame (issue #1663). It comes from
   /// a Home Assistant camera's proxy (the camera itself, or the entity
   /// picked as its snapshot source), from Go2RTC's `frame.jpeg` or from
-  /// the camera's own snapshot URL. The page's `<img>` cannot send
+  /// the camera's own snapshot URL. The image loader cannot send the
   /// credentials, so the relay fetches it.
   Future<Map<String, Object?>> snapshotEndpoint({
     required String cameraId,
     bool fullscreen = false,
   }) async {
-    final camera = _config.cameras
-        .where((item) => item.id == cameraId)
-        .firstOrNull;
+    final camera = cameraById(cameraId);
     if (camera == null) return {'ok': false, 'error': 'camera not found'};
     final target = _snapshotTarget(camera, fullscreen: fullscreen);
     if (target == null) {
@@ -1264,17 +1260,37 @@ class CameraManager extends Manager {
     );
   }
 
+  /// The loopback relay: still pictures ([snapshotEndpoint]) and Go2RTC's
+  /// HLS ([nativeGo2RtcHls]), fetched with what the players cannot send
+  /// themselves (a login, a certificate exception).
   HttpServer? _relayServer;
-  final _msePending = <String, ({Uri uri, CameraServer server})>{};
-  final _mjpegPending = <String, ({Uri uri, String token})>{};
   final _snapshotPending = <String, _SnapshotTarget>{};
-  final _mseSockets = <WebSocket>{};
 
-  /// Live HLS proxy sessions by token; the value is the playlist URL HA
-  /// handed out, kept to pin every proxied fetch to its origin.
-  final _hlsSessions = <String, Uri>{};
-  final _hlsByCamera = <String, String>{};
-  HttpClient? _relayClient;
+  /// Go2RTC HLS streams handed to native players by token, with the
+  /// playlist each one pins its fetches to.
+  final _nativeHls = <String, ({Uri playlist, CameraServer server})>{};
+  final _nativeClients = <String, HttpClient>{};
+
+  HttpClient _nativeClient(CameraServer server) => _nativeClients.putIfAbsent(
+    '${server.id} ${server.allowInvalidCertificate}',
+    () {
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 15);
+      if (server.allowInvalidCertificate) {
+        final host = Uri.tryParse(server.baseUrl)?.host;
+        client.badCertificateCallback = (certificate, h, port) =>
+            CertificateLog.dart(
+              'camera',
+              h,
+              certificate,
+              h == host
+                  ? 'the camera server allows invalid certificates'
+                  : null,
+            );
+      }
+      return client;
+    },
+  );
 
   String _relayToken() {
     final random = Random.secure();
@@ -1299,59 +1315,16 @@ class CameraManager extends Manager {
       await _serveHls(request, segments[1]);
       return;
     }
-    if (segments.length == 2 && segments.first == 'mjpeg') {
-      await _serveMjpeg(request, segments[1]);
-      return;
-    }
     if (segments.length == 2 && segments.first == 'snapshot') {
       await _serveSnapshot(request, segments[1]);
       return;
     }
-    await _handleMseUpgrade(request);
-  }
-
-  /// Serve one proxied MJPEG stream: a single-use token bought from
-  /// [mjpegEndpoint], fetched upstream with the Authorization header the
-  /// page cannot send, and piped for as long as both sides stay open.
-  Future<void> _serveMjpeg(HttpRequest request, String token) async {
-    final response = request.response;
-    final target = _mjpegPending.remove(token);
-    if (target == null) {
-      response.statusCode = HttpStatus.notFound;
-      await response.close();
-      return;
-    }
-    try {
-      final client = _relayClient ??= HttpClient()
-        ..connectionTimeout = const Duration(seconds: 15);
-      final upstreamRequest = await client.getUrl(target.uri);
-      upstreamRequest.headers.set(
-        HttpHeaders.authorizationHeader,
-        'Bearer ${target.token}',
-      );
-      final upstreamResponse = await upstreamRequest.close();
-      response.statusCode = upstreamResponse.statusCode;
-      // The multipart content type carries the frame boundary; without it
-      // the img renders nothing.
-      final contentType = upstreamResponse.headers.contentType;
-      if (contentType != null) response.headers.contentType = contentType;
-      // Frames must leave as they arrive: a buffered live stream is a
-      // frozen one.
-      response.bufferOutput = false;
-      await response.addStream(upstreamResponse);
-      await response.close();
-    } catch (e) {
-      // The page dropping its img mid-stream lands here; only note it.
-      log.debug(name, 'MJPEG proxy stream ended: $e');
-      try {
-        response.statusCode = HttpStatus.badGateway;
-        await response.close();
-      } catch (_) {}
-    }
+    request.response.statusCode = HttpStatus.notFound;
+    await request.response.close();
   }
 
   /// Serve one snapshot: a single-use token bought from [snapshotEndpoint],
-  /// fetched upstream with the credentials the page cannot send. Bounded,
+  /// fetched upstream with the credentials the player cannot send. Bounded,
   /// since a camera that is down can leave Go2RTC waiting for a frame that
   /// never comes, and the tile only wants the picture while it connects.
   Future<void> _serveSnapshot(HttpRequest request, String token) async {
@@ -1418,18 +1391,17 @@ class CameraManager extends Manager {
 
   /// Serve one proxied HLS fetch: `/hls/{token}/r?u={absolute upstream
   /// url}`. Playlists come back with every URI they reference rewritten
-  /// into the same shape, so the page only ever talks to the relay.
+  /// into the same shape, so the player only ever talks to the relay.
   Future<void> _serveHls(HttpRequest request, String token) async {
     final response = request.response;
-    // The page's fetches come from a file:// origin; without this header
-    // every one of them fails CORS.
-    response.headers.set('Access-Control-Allow-Origin', '*');
-    final session = _hlsSessions[token];
+    final native = _nativeHls[token];
+    final session = native?.playlist;
     final upstream = Uri.tryParse(request.uri.queryParameters['u'] ?? '');
-    // Pinned to the origin HA handed out: the relay proxies one stream,
+    // Pinned to the Go2RTC server's origin: the relay proxies one stream,
     // it is not a general fetcher. (The scheme check also keeps .origin
     // from throwing on garbage.)
-    if (session == null ||
+    if (native == null ||
+        session == null ||
         request.uri.pathSegments.last != 'r' ||
         upstream == null ||
         (upstream.scheme != 'http' && upstream.scheme != 'https') ||
@@ -1440,9 +1412,15 @@ class CameraManager extends Manager {
       return;
     }
     try {
-      final client = _relayClient ??= HttpClient()
-        ..connectionTimeout = const Duration(seconds: 15);
-      final upstreamRequest = await client.getUrl(upstream);
+      // A client per server, with that server's certificate setting.
+      final server = native.server;
+      final upstreamRequest = await _nativeClient(server).getUrl(upstream);
+      if (server.username.isNotEmpty || server.password.isNotEmpty) {
+        upstreamRequest.headers.set(
+          HttpHeaders.authorizationHeader,
+          'Basic ${base64Encode(utf8.encode('${server.username}:${server.password}'))}',
+        );
+      }
       final range = request.headers.value(HttpHeaders.rangeHeader);
       if (range != null) {
         upstreamRequest.headers.set(HttpHeaders.rangeHeader, range);
@@ -1492,88 +1470,6 @@ class CameraManager extends Manager {
           proxied(line),
     ];
     return out.join('\n') + (body.endsWith('\n') ? '\n' : '');
-  }
-
-  Future<void> _handleMseUpgrade(HttpRequest request) async {
-    final target = _msePending.remove(request.uri.path.replaceFirst('/', ''));
-    if (target == null || !WebSocketTransformer.isUpgradeRequest(request)) {
-      request.response.statusCode = HttpStatus.notFound;
-      await request.response.close();
-      return;
-    }
-    WebSocket? local;
-    WebSocket? upstream;
-    void closeBoth() {
-      local?.close();
-      upstream?.close();
-      _mseSockets.remove(local);
-      _mseSockets.remove(upstream);
-    }
-
-    try {
-      local = await WebSocketTransformer.upgrade(request);
-      final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 15);
-      if (target.server.allowInvalidCertificate) {
-        client.badCertificateCallback = (certificate, host, port) =>
-            CertificateLog.dart(
-              'camera',
-              host,
-              certificate,
-              host == target.uri.host
-                  ? 'the camera server allows invalid certificates'
-                  : null,
-            );
-      }
-      final server = target.server;
-      upstream = await WebSocket.connect(
-        target.uri.toString(),
-        headers: {
-          if (server.username.isNotEmpty || server.password.isNotEmpty)
-            HttpHeaders.authorizationHeader:
-                'Basic ${base64Encode(utf8.encode('${server.username}:${server.password}'))}',
-        },
-        customClient: client,
-      );
-    } catch (e) {
-      log.warn(name, 'MSE upstream connect failed: $e');
-      closeBoth();
-      return;
-    }
-    _mseSockets
-      ..add(local)
-      ..add(upstream);
-    local.listen(
-      upstream.add,
-      onDone: closeBoth,
-      onError: (Object _) => closeBoth(),
-      cancelOnError: true,
-    );
-    upstream.listen(
-      local.add,
-      onDone: closeBoth,
-      onError: (Object _) => closeBoth(),
-      cancelOnError: true,
-    );
-  }
-
-  /// Close every relayed stream, MSE and HLS. Runs alongside
-  /// [closeHaSessions] when the camera surface goes away: each open MSE
-  /// socket is a live decoder on the page, and a lingering HLS token
-  /// would keep proxying for a page that no longer exists.
-  void closeRelaySessions() {
-    for (final socket in _mseSockets.toList()) {
-      socket.close();
-    }
-    _mseSockets.clear();
-    _msePending.clear();
-    _mjpegPending.clear();
-    _snapshotPending.clear();
-    _hlsSessions.clear();
-    _hlsByCamera.clear();
-    // Aborts in-flight upstream fetches; recreated lazily on the next use.
-    _relayClient?.close(force: true);
-    _relayClient = null;
   }
 
   Future<_HttpResult> _request(

@@ -564,6 +564,15 @@ class AnalyticsManager extends Manager {
         ? (calendarStatus.data as Map)['source']
         : null;
     final counts = UsageCounters.read(s);
+    // Native dashboards: counts and the kinds of card, as the manager
+    // gives them.
+    final nd = await commands.execute('nativeDashboardUsage', const {});
+    final nativeUsage = nd.ok && nd.data is Map
+        ? (nd.data as Map).cast<String, Object?>()
+        : const <String, Object?>{};
+    final nativeCount = nativeUsage['dashboards'] is int
+        ? nativeUsage['dashboards'] as int
+        : 0;
     final pages = parseCustomPages(s.get(defs.haCustomPages));
     final rules = parseUrlFilter(s.get(defs.browserUrlFilter));
     _reportedCounts = {
@@ -576,6 +585,8 @@ class AnalyticsManager extends Manager {
         'url_filter_blocked': counts['url_filter_blocked'] ?? 0,
       if (calendars.isNotEmpty) 'calendar_opens': counts['calendar_opens'] ?? 0,
       for (final k in libraryActivity) k: counts[k] ?? 0,
+      if (nativeCount > 0)
+        for (final k in nativeDashboardActivity) k: counts[k] ?? 0,
       if (nativeOn)
         for (final k in [
           'vs_turns_assist',
@@ -955,6 +966,7 @@ class AnalyticsManager extends Manager {
       'library_kiosk_allowed': s.get(defs.kioskAllowMusicLibrary),
       'library_idle_close_minutes': s.get(defs.libraryIdleCloseMinutes),
       'library_grid_density': s.get(defs.libraryGridDensity),
+      'library_navigation': s.get(defs.libraryNavigation),
       'library_text_scale': s.get(defs.libraryTextScale).round(),
       'library_square_artwork': s.get(defs.librarySquareArtwork),
       'library_source_picker': s.get(defs.librarySourcePicker),
@@ -1006,6 +1018,35 @@ class AnalyticsManager extends Manager {
                 compassLayout.viewAt(slot)!.kind,
             }.toList()..sort()).join(',')
           : '',
+      // Native dashboards: how many and of what, the User Interface picks
+      // and roughly how often they open, are edited, are made from a
+      // template and lose Home Assistant. Never a dashboard's name, path
+      // or entities.
+      'native_dashboards': nativeCount,
+      // In use: one is the kiosk's own screen, or one was opened since
+      // the last report. Having some is not the same as using them, as
+      // on a fleet member that only receives the shared ones.
+      'native_dashboard_in_use':
+          nativeCount > 0 &&
+          (_nativeDefault(compassLayout) != 'none' ||
+              (_reportedCounts['native_dashboard_opens'] ?? 0) > 0),
+      if (nativeCount > 0) ...{
+        'native_dashboard_views': nativeUsage['views'],
+        'native_dashboard_cards': nativeUsage['cards'],
+        'native_dashboard_docks': nativeUsage['docks'],
+        'native_dashboard_visibility': nativeUsage['visibility'],
+        'native_dashboard_card_types': nativeUsage['card_types'],
+        'native_dashboard_shared': nativeUsage['shared'],
+        'native_dashboard_default': _nativeDefault(compassLayout),
+        'native_dashboard_skin': s.get(defs.nativeDashboardsTheme),
+        'native_dashboard_background': s.get(defs.nativeDashboardsBackground),
+        'native_dashboard_ui_scale': s.get(defs.nativeDashboardsUiScale),
+        'native_dashboard_text_scale': s.get(defs.nativeDashboardsTextScale),
+        'native_dashboard_haptics': s.get(defs.nativeDashboardsHaptics),
+        'native_dashboard_tap_sound': s.get(defs.nativeDashboardsTapSound),
+        for (final k in nativeDashboardActivity)
+          k: UsageCounters.bucket(_reportedCounts[k] ?? 0),
+      },
       // Custom pages: how many, where they live and where the kiosk shows
       // them. Their names and addresses stay on the kiosk.
       'custom_pages': pages.length,
@@ -1153,6 +1194,34 @@ class AnalyticsManager extends Manager {
       }
     }
     return (state: 'off', skin: skin);
+  }
+
+  /// Native dashboard use counted since the last snapshot: dashboards
+  /// opened, edit sessions on the kiosk and in the remote admin, dashboards
+  /// made from a template, exported or imported as files and outages of
+  /// Home Assistant seen on one.
+  static const nativeDashboardActivity = [
+    'native_dashboard_opens',
+    'native_dashboard_edits_kiosk',
+    'native_dashboard_edits_remote',
+    'native_dashboard_from_template',
+    'native_dashboard_exports',
+    'native_dashboard_imports',
+    'native_dashboard_unreachable',
+  ];
+
+  /// Where a native dashboard is the kiosk's own: `classic` as Classic
+  /// navigation's start page, `compass` in the Compass layout, else `none`.
+  String _nativeDefault(CompassLayout layout) {
+    final s = _settings;
+    if (s.get(defs.navStyle) == 'compass') {
+      return layout.slots.any((slot) => layout.viewAt(slot)?.isNative ?? false)
+          ? 'compass'
+          : 'none';
+    }
+    return s.get(defs.startUrl).trim().startsWith('ks://dashboard/')
+        ? 'classic'
+        : 'none';
   }
 
   /// Music Library use counted since the last snapshot: opens, plays by

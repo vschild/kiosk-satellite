@@ -1,0 +1,145 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kiosk_satellite/ui/native_dashboard/template_expr.dart';
+
+class _Scope implements TemplateScope {
+  _Scope(this.names);
+  final Map<String, Object?> names;
+  @override
+  Object? name(String name) => names[name];
+  @override
+  Object? call(String fn, List<Object?> args) =>
+      basicTemplateFunction(fn, args);
+}
+
+void main() {
+  final scope = _Scope({
+    'entity': {
+      'state': 'on',
+      'attributes': {'brightness': 204, 'friendly_name': 'Cove'},
+    },
+    'config': {'step': 0.5, 'label': 'Lights'},
+    'items': [
+      {'name': 'Home'},
+      {'name': 'Away'},
+    ],
+  });
+  Object? v(String source) => TemplateValue(source).of(scope);
+
+  test('a value without = is itself', () {
+    expect(v('on'), 'on');
+    expect(TemplateValue(12).of(scope), 12);
+    expect(TemplateValue('x').isExpression, isFalse);
+  });
+
+  test('paths, arithmetic and text', () {
+    expect(v('=entity.state'), 'on');
+    expect(v('=round(entity.attributes.brightness / 2.55)'), 80);
+    expect(v("=round(entity.attributes.brightness / 2.55) + '%'"), '80%');
+    expect(v('=config.step * 2 + 1'), 2);
+    expect(v("=config.label + ' on'"), 'Lights on');
+    expect(v('=items[1].name'), 'Away');
+    expect(v('=items.length'), 2);
+    expect(v('=entity.attributes.missing.deeper'), isNull);
+    expect(v('=(1 + 2) * 3'), 9);
+    expect(v('=-entity.attributes.brightness'), -204);
+    expect(v('=10 % 4'), 2);
+    expect(v('=1 / 0'), isNull);
+  });
+
+  test('comparisons, logic and choices', () {
+    expect(v("=entity.state == 'on' ? 'lit' : 'dark'"), 'lit');
+    expect(v("=entity.state != 'on'"), isFalse);
+    expect(v('=entity.attributes.brightness > 100 && config.step < 1'), isTrue);
+    expect(v('=!entity.attributes.missing'), isTrue);
+    expect(v("=entity.attributes.missing ?? 'none'"), 'none');
+    // Numbers compare as numbers whatever their type.
+    expect(v("='204' == entity.attributes.brightness"), isTrue);
+    expect(v('=2 < 10'), isTrue);
+    expect(v("='a' < 'b'"), isTrue);
+  });
+
+  test('functions', () {
+    expect(v('=clamp(150, 0, 100)'), 100);
+    expect(v('=round(2.345, 2)'), 2.35);
+    expect(v('=max(3, 9, 4)'), 9);
+    expect(v("=fixed(21.456, 1)"), '21.5');
+    expect(v("=upper('ab')"), 'AB');
+    expect(v("=contains(['a', 'b'], 'b')"), isTrue);
+    expect(v("=join(['a', 'b'], '-')"), 'a-b');
+    expect(v("=pad(7, 2)"), '07');
+    expect(v("=slice([1, 2, 3, 4, 5], 1, 3)"), [2, 3]);
+    expect(v("=slice([1, 2, 3, 4, 5], 2)"), [3, 4, 5]);
+    expect(v("=slice([1, 2, 3, 4, 5], -2)"), [4, 5]);
+    expect(v("=slice([1, 2, 3], 0, 9)"), [1, 2, 3]);
+    expect(v("=slice([1, 2, 3], 2, 1)"), isEmpty);
+    expect(v("=slice('kitchen', 0, 3)"), 'kit');
+    expect(v('=unknown(1)'), isNull);
+  });
+
+  test('list functions take a function of one item', () {
+    final doors = _Scope({
+      'doors': [
+        {'label': 'Front', 'contact': 'on', 'lock': 'unlocked', 'watts': 2},
+        {'label': 'Garage', 'contact': 'off', 'lock': 'unlocked', 'watts': 3.5},
+        {'label': 'Porch', 'contact': 'off', 'lock': 'locked'},
+      ],
+      'limit': 'on',
+      'd': 'outer',
+    });
+    Object? d(String source) => TemplateValue(source).of(doors);
+    expect(d("=count(doors, d => d.contact == 'on')"), 1);
+    expect(d("=len(filter(doors, d => d.lock == 'unlocked'))"), 2);
+    expect(d("=map(filter(doors, d => d.lock == 'unlocked'), d => d.label)"), [
+      'Front',
+      'Garage',
+    ]);
+    expect(
+      d("=join(map(doors, d => d.label + ' ' + d.lock), ', ')"),
+      'Front unlocked, Garage unlocked, Porch locked',
+    );
+    expect(d("=any(doors, d => d.contact == 'on')"), isTrue);
+    expect(d("=all(doors, d => d.contact == 'on')"), isFalse);
+    expect(d("=find(doors, d => d.lock == 'locked').label"), 'Porch');
+    expect(d("=find(doors, d => d.lock == 'jammed')"), isNull);
+    expect(d('=sum(doors, d => d.watts)'), 5.5);
+    // The function reads what the template reads, and its item only
+    // inside it: `d` outside is the template's own.
+    expect(d('=count(doors, d => d.contact == limit)'), 1);
+    expect(d('=d'), 'outer');
+    expect(d('=count(doors, x => x.contact == d)'), 0);
+    // One inside another, each with its own item.
+    expect(
+      d(
+        '=count(doors, a => any(doors, b => b.label != a.label && b.lock == a.lock))',
+      ),
+      2,
+    );
+    // In a choice and after a comma, as any argument.
+    expect(
+      d("=any(doors, d => d.contact == 'on') ? 'open' : 'closed'"),
+      'open',
+    );
+    expect(d("=slice(map(doors, d => d.label), 0, 2)"), ['Front', 'Garage']);
+    // Without a function they go by the items themselves.
+    expect(d('=count([1, 0, 2, null])'), 2);
+    expect(d('=sum([1, 2, "3"])'), 6);
+    expect(d('=filter([0, 1, "", "a"])'), [1, 'a']);
+    // What is no list is an empty one.
+    expect(d('=count(missing, d => d.x)'), 0);
+    expect(d('=filter(missing, d => d.x)'), isEmpty);
+    expect(d('=all(missing, d => d.x)'), isTrue);
+    expect(d('=find(missing, d => d.x)'), isNull);
+    // A function is an argument only, and => needs a name before it.
+    expect(TemplateValue('=d => d.x').error, isNotNull);
+    expect(TemplateValue('=count(doors, 1 => 2)').error, isNotNull);
+    expect(TemplateValue('=count(doors, (d) => d.x)').error, isNotNull);
+  });
+
+  test('a bad expression says why and is null', () {
+    final bad = TemplateValue('=1 +');
+    expect(bad.error, isNotNull);
+    expect(bad.of(scope), isNull);
+    expect(TemplateValue("='open").error, isNotNull);
+    expect(TemplateValue('=a b').error, isNotNull);
+  });
+}

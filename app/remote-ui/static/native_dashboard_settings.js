@@ -1,8 +1,10 @@
 import { t } from './localization.js';
-import { entitySpec, pickEntity, pickField } from './entity_picker.js';
+import { cmd } from './core.js';
+import { entitySpec, pickEntity, pickField, pickItem, pickItems, serviceSpec } from './entity_picker.js';
 import { groundControlTag } from './ground_control.js';
-import { pickIcon } from './plugin_lists.js';
-import { pickColor, timeBox } from './widgets.js';
+import { actionField, iconField, iconPaths, listSetting } from './plugin_lists.js';
+import { orderable } from './orderable.js';
+import { modalShell, pickColor, timeBox } from './widgets.js';
 
 /* The settings panels of the remote dashboard editor. The kiosk describes
    a card's, section's or view's settings (dashboardSettings): groups of
@@ -14,6 +16,7 @@ const SVG = 'http://www.w3.org/2000/svg';
 const CLOSE = 'M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z';
 const CHEVRON = 'M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z';
 const PLUS = 'M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z';
+const PALETTE = 'M17.5,12A1.5,1.5 0 0,1 16,10.5A1.5,1.5 0 0,1 17.5,9A1.5,1.5 0 0,1 19,10.5A1.5,1.5 0 0,1 17.5,12M14.5,8A1.5,1.5 0 0,1 13,6.5A1.5,1.5 0 0,1 14.5,5A1.5,1.5 0 0,1 16,6.5A1.5,1.5 0 0,1 14.5,8M9.5,8A1.5,1.5 0 0,1 8,6.5A1.5,1.5 0 0,1 9.5,5A1.5,1.5 0 0,1 11,6.5A1.5,1.5 0 0,1 9.5,8M6.5,12A1.5,1.5 0 0,1 5,10.5A1.5,1.5 0 0,1 6.5,9A1.5,1.5 0 0,1 8,10.5A1.5,1.5 0 0,1 6.5,12M12,3A9,9 0 0,0 3,12A9,9 0 0,0 12,21A1.5,1.5 0 0,0 13.5,19.5C13.5,19.11 13.35,18.76 13.11,18.5C12.88,18.23 12.73,17.88 12.73,17.5A1.5,1.5 0 0,1 14.23,16H16A5,5 0 0,0 21,11C21,6.58 16.97,3 12,3Z';
 const MINUS = 'M19,13H5V11H19V13Z';
 const DELETE = 'M9,3V4H4V6H5V19A2,2 0 0,0 7,21H17A2,2 0 0,0 19,19V6H20V4H15V3H9M7,6H17V19H7V6M9,8V17H11V8H9M13,8V17H15V8H13Z';
 
@@ -82,14 +85,62 @@ function toggle(on, onChange) {
   return lbl;
 }
 
-function stepper(value, { min, max, step = 1, shown = null }, onChange) {
+// A number with a step down and a step up. The number is a field: typed
+// in place, it is set on Enter or when the field is left, held to min and
+// max, and anything but a number puts the value back. A press or a typed
+// number shows at once and gives onChange the number it leaves, so fast
+// presses add up. `now` is a number already ahead of the saved `value`,
+// and set() shows another without a change.
+function stepper(value, { min, max, step = 1, shown = null, now = null }, onChange) {
   const box = el('div', 'nds-step');
-  const down = iconButton(MINUS, '−', () => onChange(Math.max(min, value - step)));
-  down.disabled = value <= min;
-  const up = iconButton(PLUS, '+', () => onChange(Math.min(max, value + step)));
-  up.disabled = value >= max;
-  box.append(down, el('span', 'nds-step-value', shown ?? String(value)), up);
-  return box;
+  let cur = now ?? value;
+  const input = el('input', 'nds-step-value');
+  input.type = 'text';
+  input.inputMode = min < 0 ? 'text' : 'numeric';
+  input.autocomplete = 'off';
+  // The kiosk's label for the saved value, such as "30 s", "3 / 12" or
+  // Off. A number ahead of it takes its place in a label that starts with
+  // it and shows bare in one that does not.
+  const label = () => {
+    if (cur === value || shown == null) return shown ?? String(cur);
+    return shown.startsWith(String(value)) ? String(cur) + shown.slice(String(value).length) : String(cur);
+  };
+  const paint = () => {
+    input.value = document.activeElement === input ? String(cur) : label();
+    // As wide as its label, a long word such as Never too.
+    input.style.width = `${Math.max(5, label().length * 1.2 + 1.5)}ch`;
+    down.disabled = cur <= min;
+    up.disabled = cur >= max;
+  };
+  const to = (next) => {
+    const n = Math.min(max, Math.max(min, next));
+    const changed = n !== cur;
+    cur = n;
+    if (changed) onChange(n);
+    paint();
+  };
+  // What the field says, when it is a whole number.
+  const typed = () => {
+    const text = input.value.trim();
+    if (/^-?\d+$/.test(text)) to(Number(text));
+  };
+  const down = iconButton(MINUS, '−', () => { typed(); to(cur - step); });
+  const up = iconButton(PLUS, '+', () => { typed(); to(cur + step); });
+  input.addEventListener('focus', () => { input.value = String(cur); input.select(); });
+  input.addEventListener('blur', () => { typed(); input.value = label(); });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); typed(); paint(); input.select(); }
+    else if (e.key === 'Escape') { input.value = String(cur); input.blur(); }
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      typed();
+      to(cur + (e.key === 'ArrowUp' ? step : -step));
+      input.select();
+    }
+  });
+  box.append(down, input, up);
+  paint();
+  return { el: box, set: (n) => { cur = n; paint(); } };
 }
 
 function chips(options, on, onChange) {
@@ -118,9 +169,17 @@ function entityField({ value, placeholder, domains, title, allowClear, onPick })
   }).el;
 }
 
-const hex = (rgb) => '#' + rgb.split(',').map((n) => Number(n).toString(16).padStart(2, '0')).join('');
-const rgbOf = (value) => (/^#[0-9a-f]{6}$/i.test(value || '')
+// "r,g,b" or "r,g,b,a" from the picker as a card writes it: #rrggbb, or
+// #rrggbbaa when it is not fully opaque.
+const hex = (rgb) => {
+  const parts = rgb.split(',').map(Number);
+  if (parts.length > 3 && parts[3] >= 255) parts.length = 3;
+  return '#' + parts.map((n) => n.toString(16).padStart(2, '0')).join('');
+};
+// The "r,g,b" of a #rrggbb or #rrggbbaa color, and its alpha from 0 to 255.
+const rgbOf = (value) => (/^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(value || '')
   ? [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16)).join(',') : null);
+const alphaOf = (value) => (/^#[0-9a-f]{8}$/i.test(value || '') ? parseInt(value.slice(7, 9), 16) : 255);
 
 // Default (a slashed circle) or a color: a circle that opens the color picker.
 function colorField(row, onChange) {
@@ -132,14 +191,16 @@ function colorField(row, onChange) {
   none.addEventListener('click', () => onChange(null));
   const mine = el('button', 'nds-color' + (set ? ' picked' : ''));
   mine.type = 'button';
-  mine.title = t('nativeDashboardsIconColor');
+  const title = row.title || t('nativeDashboardsIconColor');
+  mine.title = title;
   const rgb = row.rgb || rgbOf(row.value);
+  const alpha = alphaOf(row.value);
   const dot = el('span', 'nds-dot');
-  if (rgb) dot.style.background = `rgb(${rgb})`;
+  if (rgb) dot.style.background = `rgba(${rgb}, ${alpha / 255})`;
   else dot.classList.add('empty');
   mine.appendChild(dot);
   mine.addEventListener('click', async () => {
-    const picked = await pickColor({ title: t('nativeDashboardsIconColor'), rgb: rgb || '158,158,158' });
+    const picked = await pickColor({ title, rgb: rgb || '158,158,158', alpha });
     if (picked) onChange(hex(picked));
   });
   wrap.append(none, mine);
@@ -254,11 +315,53 @@ function conditionRows(c, set, extras, depth) {
           set(next);
         }),
       }));
-      const input = el('input', 'field');
-      input.type = 'text';
-      input.value = c[not ? 'state_not' : 'state'] ?? '';
-      input.addEventListener('change', () => set({ ...c, [not ? 'state_not' : 'state']: input.value.trim() }));
-      rows.push(input);
+      // Picked from the states the entity can have where Home Assistant
+      // names them (the kiosk knows), with Other state for one it does not
+      // name, such as a template sensor's own. Typed where they are free.
+      const key = not ? 'state_not' : 'state';
+      const picked = c[key] ?? '';
+      const slot = el('div', 'nds-state-pick');
+      const field = (value) => {
+        const input = el('input', 'field');
+        input.type = 'text';
+        input.value = value;
+        input.addEventListener('change', () => set({ ...c, [key]: input.value.trim() }));
+        return input;
+      };
+      slot.replaceChildren(field(picked));
+      if (c.entity) {
+        cmd('dashboardEntityStates', { entity: c.entity }).then((r) => {
+          const states = r?.ok && Array.isArray(r.data) ? r.data : [];
+          if (!states.length) return;
+          const OTHER = '\u0000other';
+          const select = el('select', 'field');
+          if (!picked) {
+            const none = el('option', null, '');
+            none.value = '';
+            select.appendChild(none);
+          }
+          [...states, [OTHER, t('nativeDashboardsOtherState')]].forEach(([v, label]) => {
+            const o = el('option', null, label);
+            o.value = v;
+            select.appendChild(o);
+          });
+          const listed = !picked || states.some(([v]) => v === picked);
+          select.value = listed ? picked : OTHER;
+          const show = (other, value) => {
+            if (!other) { slot.replaceChildren(select); return; }
+            const input = field(value);
+            slot.replaceChildren(select, input);
+            return input;
+          };
+          select.addEventListener('change', () => {
+            if (select.value === OTHER) { show(true, '')?.focus(); return; }
+            if (select.value) set({ ...c, [key]: select.value });
+          });
+          // A state typed before, which the list does not name.
+          show(!listed, picked);
+        }).catch(() => {});
+      }
+      rows.push(slot);
       break;
     }
     case 'numeric_state':
@@ -319,14 +422,27 @@ function conditionRows(c, set, extras, depth) {
 /// kiosk for the description, [change](row, value) applies one change and
 /// resolves to the new description (or null). [actions] are buttons under
 /// the groups, such as a section's Duplicate and Remove.
-export function settingsPanel({ load, change, onClose, actions = [] }) {
+// [onOpenCard] opens one of a stack's cards by its place, [onOpenRow] the
+// settings of one entity of a list whose entities have their own, as a
+// Badges card's badges, [onBack] goes back from one to its card,
+// [pickCard] picks a card to add to a stack, and [open] is the group to
+// open first.
+export function settingsPanel({
+  load, change, onClose, actions = [], onOpenCard = null, onOpenRow = null, onBack = null, pickCard = null,
+  open = null,
+}) {
   const root = el('aside', 'nds');
   const head = el('div', 'nds-head');
   const title = el('div', 'nds-title');
+  if (onBack) head.append(iconButton(BACK, t('commonBack'), () => onBack()));
   head.append(title, iconButton(CLOSE, t('commonClose'), () => onClose()));
   const body = el('div', 'nds-body');
   root.append(head, body);
-  const st = { data: null, open: null };
+  const st = { data: null, open };
+  // Names typed but not sent yet, by row, so closing sends them first.
+  const typing = new Map();
+  // A JSON field's own text, by row, kept while it still says the same.
+  const jsonText = new Map();
 
   function paint() {
     const data = st.data;
@@ -334,10 +450,17 @@ export function settingsPanel({ load, change, onClose, actions = [] }) {
     title.textContent = data.title;
     const groups = data.groups || [];
     if (st.open == null) st.open = groups[0]?.key ?? '';
-    // Keeps the field being typed in across a repaint.
-    const focused = body.querySelector('input:focus');
-    const focusRow = focused?.closest('[data-row]')?.dataset.row;
-    const caret = focused?.selectionStart;
+    // Keeps the field being typed in across a repaint: the same field of
+    // its row, as a row such as a list of buttons holds several, with its
+    // selection. A field that lost its place would leave the next key
+    // typed to the page.
+    const fields = (row) => [...row.querySelectorAll('input, textarea, select')];
+    const focused = body.querySelector('input:focus, textarea:focus, select:focus');
+    const focusRowEl = focused?.closest('[data-row]');
+    const focusRow = focusRowEl?.dataset.row;
+    const focusIndex = focusRowEl ? fields(focusRowEl).indexOf(focused) : -1;
+    let caret = null;
+    try { caret = focused ? [focused.selectionStart, focused.selectionEnd] : null; } catch (_) {}
     const top = body.scrollTop;
     const parts = groups.map((g) => {
       const card = el('div', 'nds-group' + (st.open === g.key ? ' open' : ''));
@@ -348,10 +471,19 @@ export function settingsPanel({ load, change, onClose, actions = [] }) {
       card.appendChild(header);
       if (st.open === g.key) {
         const rows = el('div', 'nds-rows');
+        // A row's own rows (its parent) sit indented under it behind a
+        // rule, so a feature's Style and Modes read as part of its switch.
+        const ids = new Set(g.rows.map((r) => r.id));
+        const node = (row) => { const n = rowFor(row, data); n.dataset.row = row.id; return n; };
         g.rows.forEach((row) => {
-          const node = rowFor(row, data);
-          node.dataset.row = row.id;
-          rows.appendChild(node);
+          if (row.parent && ids.has(row.parent)) return;
+          rows.appendChild(node(row));
+          const own = g.rows.filter((r) => r.parent === row.id);
+          if (own.length) {
+            const sub = el('div', 'nds-sub');
+            own.forEach((r) => sub.appendChild(node(r)));
+            rows.appendChild(sub);
+          }
         });
         card.appendChild(rows);
       }
@@ -365,12 +497,50 @@ export function settingsPanel({ load, change, onClose, actions = [] }) {
     }
     body.scrollTop = top;
     if (focusRow) {
-      const again = body.querySelector(`[data-row="${CSS.escape(focusRow)}"] input`);
-      if (again) { again.focus(); if (caret != null) again.setSelectionRange(caret, caret); }
+      const row = body.querySelector(`[data-row="${CSS.escape(focusRow)}"]`);
+      const again = row ? fields(row)[Math.max(focusIndex, 0)] : null;
+      if (again) {
+        again.focus({ preventScroll: true });
+        // Number fields and dropdowns have no selection to put back.
+        try { if (caret?.[0] != null) again.setSelectionRange(caret[0], caret[1] ?? caret[0]); } catch (_) {}
+      }
     }
   }
 
+  // A number pressed or typed, by row, ahead of the kiosk's. It goes as
+  // one change after a short pause and after the change before it has come
+  // back, so a fast press is never made on a value the kiosk has replaced.
+  const held = new Map();
+  let sent = Promise.resolve();
+  function hold(row, value) {
+    clearTimeout(held.get(row.id)?.timer);
+    const entry = { value };
+    entry.now = () => {
+      clearTimeout(entry.timer);
+      if (typing.get(row.id) === entry.now) typing.delete(row.id);
+      sent = sent.then(async () => {
+        // Pressed again since: the later number goes in its place.
+        if (held.get(row.id) !== entry) return;
+        // A change that fails, as with the kiosk gone, is not saved and
+        // does not keep the next one from going.
+        let next = null;
+        try { next = await change(row, entry.value); } catch (_) { next = null; }
+        if (held.get(row.id) === entry) held.delete(row.id);
+        if (next) st.data = { ...st.data, ...next };
+        // Drawn again when it did not save too, back on the saved number,
+        // but not under a press: the next number held draws it.
+        if (!held.size) paint();
+      });
+      return sent;
+    };
+    entry.timer = setTimeout(entry.now, 250);
+    held.set(row.id, entry);
+    typing.set(row.id, entry.now);
+  }
+
   async function set(row, value) {
+    // A number still held goes first.
+    if (held.size) await Promise.all([...held.values()].map((h) => h.now()));
     const next = await change(row, value);
     if (next) { st.data = { ...st.data, ...next }; paint(); }
   }
@@ -384,16 +554,87 @@ export function settingsPanel({ load, change, onClose, actions = [] }) {
         input.value = row.value ?? '';
         if (row.placeholder) input.placeholder = row.placeholder;
         let timer = null;
+        const now = () => { clearTimeout(timer); typing.delete(row.id); return send(input.value); };
         input.addEventListener('input', () => {
           clearTimeout(timer);
-          timer = setTimeout(() => send(input.value), 400);
+          typing.set(row.id, now);
+          timer = setTimeout(now, 400);
         });
         return rowShell(row.title, { child: input });
+      }
+      // A Home Assistant template: several lines in a typewriter face.
+      case 'template': {
+        const area = el('textarea', 'field nds-json nds-template');
+        area.rows = Math.min(8, Math.max(2, String(row.value ?? '').split('\n').length));
+        area.spellcheck = false;
+        area.value = row.value ?? '';
+        if (row.placeholder) area.placeholder = row.placeholder;
+        let timer = null;
+        const now = () => { clearTimeout(timer); typing.delete(row.id); return send(area.value); };
+        area.addEventListener('input', () => {
+          clearTimeout(timer);
+          typing.set(row.id, now);
+          timer = setTimeout(now, 600);
+        });
+        return rowShell(row.title, { child: area });
       }
       case 'entity':
         return rowShell(row.title, {
           child: entityField({ value: row.value, placeholder: row.placeholder, domains: row.domains, title: row.title, allowClear: row.allowClear, onPick: send }),
         });
+      case 'service': {
+        // Home Assistant's own actions, under their integrations.
+        const field = pickField({
+          spec: serviceSpec({ all: true }), value: row.value || '', placeholder: row.placeholder,
+          onClick: async () => {
+            const out = await pickItem({ title: row.title, spec: serviceSpec({ all: true }), selected: row.value || null });
+            if (out?.id) send(out.id);
+          },
+        });
+        return rowShell(row.title, { child: field.el });
+      }
+      // A card's Kiosk Satellite action, from the Gestures chooser.
+      case 'kioskAction':
+        return rowShell(row.title, {
+          child: actionField({ value: row.value || {}, required: true, onPick: send }).el,
+        });
+      case 'json': {
+        // Only a whole object is sent, or null once the field is empty.
+        const area = el('textarea', 'field nds-json');
+        area.rows = 3;
+        area.spellcheck = false;
+        if (row.placeholder) area.placeholder = row.placeholder;
+        const shown = row.value ? JSON.stringify(row.value) : '';
+        const own = jsonText.get(row.id);
+        let same = false;
+        try { same = own != null && JSON.stringify(own.trim() ? JSON.parse(own) : null) === JSON.stringify(row.value ?? null); } catch (_) { same = false; }
+        area.value = same ? own : shown;
+        const error = el('div', 'nds-error', t('nativeDashboardsActionDataInvalid'));
+        error.hidden = true;
+        let timer = null;
+        const now = () => {
+          clearTimeout(timer);
+          typing.delete(row.id);
+          const text = area.value;
+          let parsed = null;
+          if (text.trim()) {
+            try { parsed = JSON.parse(text); } catch (_) { parsed = undefined; }
+            if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) parsed = undefined;
+          }
+          error.hidden = parsed !== undefined;
+          if (parsed === undefined) return Promise.resolve();
+          jsonText.set(row.id, text);
+          return send(parsed);
+        };
+        area.addEventListener('input', () => {
+          clearTimeout(timer);
+          typing.set(row.id, now);
+          timer = setTimeout(now, 400);
+        });
+        const box = el('div', 'nds-json-box');
+        box.append(area, error);
+        return rowShell(row.title, { child: box });
+      }
       case 'choice':
         return rowShell(row.title, { child: segments(row.options, row.value, send) });
       case 'select': {
@@ -406,46 +647,103 @@ export function settingsPanel({ load, change, onClose, actions = [] }) {
       case 'switch':
         return rowShell(row.title, { trailing: toggle(row.value, send) });
       case 'step':
-        return rowShell(row.title, { trailing: stepper(row.value, row, send) });
-      case 'icon': {
-        const b = el('button', 'field nds-icon-field', row.value || row.placeholder || t('nativeDashboardsFromEntity'));
-        b.type = 'button';
-        if (!row.value) b.classList.add('placeholder');
-        b.addEventListener('click', async () => {
-          const picked = await pickIcon({ title: row.title, value: row.value || '' });
-          if (picked != null) send(picked || null);
+        return rowShell(row.title, {
+          trailing: stepper(row.value, { ...row, now: held.get(row.id)?.value }, (v) => hold(row, v)).el,
         });
-        return rowShell(row.title, { child: b });
-      }
+      case 'icon':
+        return rowShell(row.title, {
+          child: iconField({
+            value: row.value || '',
+            title: row.title,
+            placeholder: row.placeholder || t('nativeDashboardsFromEntity'),
+            onPick: (picked) => send(picked || null),
+          }).el,
+        });
       case 'color':
         return rowShell(row.title, { trailing: colorField(row, send) });
       case 'chips':
         return rowShell(row.title, { child: chips(row.options, new Set(row.value || []), send) });
+      // A plugin card's rows of its own fields, drawn and edited as a
+      // plugin's own list setting is.
+      case 'list': {
+        if (!row.list) return el('div');
+        const wrap = el('div', 'nds-list');
+        wrap.appendChild(listSetting({ setting: row.list, rows: row.value || [], showTitle: true, onChange: send }));
+        return wrap;
+      }
       case 'entities': {
         const list = row.value || [];
         const wrap = el('div', 'nds-entities');
         list.forEach((e, i) => {
-          const leading = row.colors ? colorDot(e.color, (color) =>
-            send(list.map((x, j) => (j === i ? withKey(x, 'color', color) : x)))) : null;
-          wrap.appendChild(rowShell(e.entity, {
+          // Dragged by the handle into another place, as the Navigation
+          // card's buttons are.
+          const handle = el('span', 'nds-nav-handle order-handle');
+          handle.appendChild(icon(DRAG));
+          const leading = el('span', 'nds-nav-lead');
+          leading.appendChild(handle);
+          if (row.colors) {
+            leading.appendChild(colorDot(e.color, (color) =>
+              send(list.map((x, j) => (j === i ? withKey(x, 'color', color) : x)))));
+          }
+          // Its name, its own or the entity's, over its id, as on the kiosk.
+          const own = (row.options || []).find(([v]) => v === e.entity)?.[1] ?? e.entity;
+          const name = e.name || own;
+          const shell = rowShell('', {
             leading,
             trailing: iconButton(CLOSE, t('commonRemove'), () => send(list.filter((_, j) => j !== i))),
-          }));
+          });
+          const text = el('span', 'nds-nav-text nds-entity-text');
+          text.append(el('span', null, name));
+          if (name !== e.entity) text.append(el('span', 'nds-nav-where', e.entity));
+          shell.querySelector('.nds-row-title').replaceWith(text);
+          // A click renames it, and gives it an icon and color. Not the
+          // release of a drag, the handle or the color.
+          shell.classList.add('nds-nav-row');
+          let down = null;
+          shell.addEventListener('pointerdown', (ev) => { down = [ev.clientX, ev.clientY]; });
+          shell.addEventListener('click', async (ev) => {
+            const moved = down && Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 4;
+            if (moved || ev.target.closest('button, .order-handle, .nds-color, .nds-colors')) return;
+            // A badge opens its own settings, as on the kiosk.
+            if (row.opens && onOpenRow) { onOpenRow(i); return; }
+            const next = await editEntityRow(e, {
+              own, icons: row.rowIcons !== false, colors: !!row.colors && row.rowIcons !== false,
+            });
+            if (next) send(list.map((x, j) => (j === i ? next : x)));
+          });
+          orderable(shell, handle, i, (from, to) => {
+            const next = [...list];
+            next.splice(to, 0, next.splice(from, 1)[0]);
+            send(next);
+          });
+          wrap.appendChild(shell);
         });
         const add = el('button', 'btn-text nds-add-btn');
         add.type = 'button';
         add.append(icon(PLUS), el('span', null, t('nativeDashboardsAddEntity')));
+        // Several at once, added in the order they were checked. Those
+        // already in the list keep their place and their own look.
         add.addEventListener('click', async () => {
-          const picked = await pickEntity({ title: row.title });
-          if (picked?.id) send([...list, { entity: picked.id }]);
+          const ids = await pickItems({ title: row.title, spec: entitySpec({ domains: row.domains || [] }) });
+          const have = new Set(list.map((e) => e.entity));
+          const fresh = (ids || []).filter((id) => id && !have.has(id));
+          if (fresh.length) send([...list, ...fresh.map((entity) => ({ entity }))]);
         });
         wrap.appendChild(add);
         return wrap;
       }
+      case 'buttons':
+        return navButtons(row, send);
+      case 'views':
+        return viewOrder(row, send);
+      case 'thresholds':
+        return rowShell(row.title, { child: thresholds(row, send) });
+      case 'cards':
+        return stackCards(row, send, onOpenCard, pickCard);
       case 'visibility':
         return conditionsEditor(row.value || [], data, send);
       case 'columns':
-        return columnsEditor(row.value, send);
+        return columnsEditor(row.value, held.get(row.id)?.value, (v) => hold(row, v), () => send([]));
       case 'note':
         return el('div', 'nds-note', row.title);
     }
@@ -456,47 +754,349 @@ export function settingsPanel({ load, change, onClose, actions = [] }) {
   return {
     root,
     refresh: async () => { const data = await load(); if (data) { st.data = data; paint(); } },
+    // Sends what is still being typed.
+    flush: () => Promise.all([...typing.values()].map((f) => f())),
   };
 }
 
+/* ------------------------------------------------------------ navigation */
+
+const BACK = 'M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z';
+const DRAG = 'M7,19V17H9V19H7M11,19V17H13V19H11M15,19V17H17V19H15M7,15V13H9V15H7M11,15V13H13V15H11M15,15V13H17V15H15M7,11V9H9V11H7M11,11V9H13V11H11M15,11V9H17V11H15M7,7V5H9V7H7M11,7V5H13V7H11M15,7V5H17V7H15Z';
+const RESET = 'M12,4C14.1,4 16.1,4.8 17.6,6.3C20.7,9.4 20.7,14.5 17.6,17.6C15.8,19.5 13.3,20.2 10.9,19.9L11.4,17.9C13.1,18.1 14.9,17.5 16.2,16.2C18.5,13.9 18.5,10.1 16.2,7.7C15.1,6.6 13.5,6 12,6V10.6L7,5.6L12,0.6V4M6.3,17.6C3.7,15 3.3,11 5.1,7.9L6.6,9.4C5.5,11.6 5.9,14.4 7.8,16.2C8.3,16.7 8.9,17.1 9.6,17.4L9,19.4C8,19 7.1,18.4 6.3,17.6Z';
+
+// A Navigation card's buttons, as the kiosk's panel lists them: each with
+// its icon in its color, its name and where it goes, dragged to reorder, a
+// click to edit it and a remove button, then Add button and, for buttons of
+// its own, Use the dashboard's views.
+function navButtons(row, send) {
+  const list = row.value || [];
+  const views = row.options || [];
+  const where = (b) => views.find(([v]) => v === b.navigation_path)?.[1] ?? b.navigation_path ?? '';
+  const wrap = el('div', 'nds-entities');
+  const edit = async (i) => {
+    const next = await editNavButton(i == null ? {} : list[i], views);
+    if (next) send(i == null ? [...list, next] : list.map((b, j) => (j === i ? next : b)));
+  };
+  list.forEach((b, i) => {
+    const handle = el('span', 'nds-nav-handle order-handle');
+    handle.appendChild(icon(DRAG));
+    const glyph = el('span', 'nds-nav-icon');
+    if (b.icon_color) glyph.style.color = colorCss(b.icon_color);
+    iconPaths([b.icon]).then(([path]) => { if (path) glyph.replaceChildren(icon(path, 22)); });
+    const text = el('span', 'nds-nav-text');
+    text.append(el('span', null, b.name || ''), el('span', 'nds-nav-where', where(b)));
+    const lead = el('span', 'nds-nav-lead');
+    lead.append(handle, glyph);
+    const shell = el('div', 'nds-row nds-nav-row');
+    const head = el('div', 'nds-row-head');
+    head.append(lead, text, iconButton(CLOSE, t('commonRemove'), () => send(list.filter((_, j) => j !== i))));
+    shell.appendChild(head);
+    // A click edits the button, not the release of a drag.
+    let down = null;
+    shell.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+    shell.addEventListener('click', (e) => {
+      const moved = down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4;
+      if (!moved && !e.target.closest('button, .order-handle')) edit(i);
+    });
+    orderable(shell, handle, i, (from, to) => {
+      const next = [...list];
+      next.splice(to, 0, next.splice(from, 1)[0]);
+      send(next);
+    });
+    wrap.appendChild(shell);
+  });
+  const add = el('button', 'btn-text nds-add-btn');
+  add.type = 'button';
+  add.append(icon(PLUS), el('span', null, t('nativeDashboardsAddButton')));
+  add.addEventListener('click', () => edit(null));
+  wrap.appendChild(add);
+  if (row.allowClear) {
+    const reset = el('button', 'btn-text nds-add-btn');
+    reset.type = 'button';
+    reset.append(icon(RESET), el('span', null, t('nativeDashboardsUseViews')));
+    reset.addEventListener('click', () => send(null));
+    wrap.appendChild(reset);
+  }
+  return wrap;
+}
+
+// A stack's cards, as the kiosk's panel lists them: each named by its kind
+// and what it shows, dragged to reorder, a click to open its settings, a
+// remove button, then Add card, which sends the new card by its kind.
+function stackCards(row, send, onOpen, pickCard) {
+  const list = row.value || [];
+  const labels = new Map((row.options || []).map(([k, v]) => [k, v]));
+  const wrap = el('div', 'nds-entities');
+  list.forEach((c, i) => {
+    const handle = el('span', 'nds-nav-handle order-handle');
+    handle.appendChild(icon(DRAG));
+    const lead = el('span', 'nds-nav-lead');
+    lead.append(handle);
+    const shell = el('div', 'nds-row nds-nav-row');
+    const head = el('div', 'nds-row-head');
+    const text = el('span', 'nds-nav-text');
+    text.append(el('span', null, labels.get(String(i)) || c.type || ''));
+    head.append(lead, text, iconButton(CLOSE, t('commonRemove'), () => send(list.filter((_, j) => j !== i))));
+    shell.appendChild(head);
+    // A click opens it, not the release of a drag.
+    let down = null;
+    shell.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+    shell.addEventListener('click', (e) => {
+      const moved = down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4;
+      if (!moved && !e.target.closest('button, .order-handle') && onOpen) onOpen(i);
+    });
+    orderable(shell, handle, i, (from, to) => {
+      const next = [...list];
+      next.splice(to, 0, next.splice(from, 1)[0]);
+      send(next);
+    });
+    wrap.appendChild(shell);
+  });
+  if (pickCard) {
+    const add = el('button', 'btn-text nds-add-btn');
+    add.type = 'button';
+    add.append(icon(PLUS), el('span', null, t('nativeDashboardsAddCard')));
+    add.addEventListener('click', async () => {
+      const type = await pickCard(row.holder);
+      if (type) send([...list, { type }]);
+    });
+    wrap.appendChild(add);
+  }
+  return wrap;
+}
+
+// A Mini graph's colors by value, as the kiosk's panel lists them: each a
+// color and the value it starts at, with a remove button, then Add color.
+function thresholds(row, send) {
+  const list = row.value || [];
+  const wrap = el('div', 'nds-entities');
+  list.forEach((th, i) => {
+    const line = el('div', 'nds-row-head nds-threshold');
+    const value = el('input', 'field');
+    value.type = 'number';
+    value.step = 'any';
+    value.value = th.value ?? '';
+    value.addEventListener('change', () => {
+      const n = Number(value.value);
+      if (value.value.trim() === '' || !Number.isFinite(n)) { value.value = th.value ?? ''; return; }
+      send(list.map((x, j) => (j === i ? { ...x, value: n } : x)));
+    });
+    line.append(
+      colorDot(th.color, (color) => send(list.map((x, j) => (j === i ? withKey(x, 'color', color) : x))), row.rgbs?.[th.color]),
+      value,
+      iconButton(CLOSE, t('commonRemove'), () => send(list.filter((_, j) => j !== i))),
+    );
+    wrap.appendChild(line);
+  });
+  const add = el('button', 'btn-text nds-add-btn');
+  add.type = 'button';
+  add.append(icon(PLUS), el('span', null, t('nativeDashboardsAddColor')));
+  // The next color starts above the highest so far.
+  add.addEventListener('click', () => {
+    const top = list.reduce((a, th) => (typeof th.value === 'number' && th.value > a ? th.value : a), 0);
+    send([...list, { value: list.length ? top + 1 : 0, color: '#3498db' }]);
+  });
+  wrap.appendChild(add);
+  return wrap;
+}
+
+// A dashboard's views in the order of their tabs, as the kiosk's panel
+// lists them: each with its icon and name, dragged into another place. The
+// view whose settings are open is marked.
+function viewOrder(row, send) {
+  const list = row.value || [];
+  const wrap = el('div', 'nds-entities');
+  list.forEach((v, i) => {
+    const handle = el('span', 'nds-nav-handle order-handle');
+    handle.appendChild(icon(DRAG));
+    const glyph = el('span', 'nds-nav-icon');
+    iconPaths([v.icon]).then(([path]) => { if (path) glyph.replaceChildren(icon(path, 22)); });
+    const lead = el('span', 'nds-nav-lead');
+    lead.append(handle, glyph);
+    const shell = el('div', 'nds-row nds-view-row' + (v.path === row.shown ? ' here' : ''));
+    const head = el('div', 'nds-row-head');
+    const text = el('span', 'nds-nav-text');
+    text.append(el('span', null, v.title || ''));
+    head.append(lead, text);
+    shell.appendChild(head);
+    orderable(shell, handle, i, (from, to) => {
+      const next = [...list];
+      next.splice(to, 0, next.splice(from, 1)[0]);
+      send(next);
+    });
+    wrap.appendChild(shell);
+  });
+  return wrap;
+}
+
+// A #rrggbb color for CSS, nothing for another kind.
+function colorCss(value) {
+  const rgb = rgbOf(value);
+  return rgb ? `rgb(${rgb})` : '';
+}
+
+// Edits one Navigation button: its name, icon, icon color and where it
+// goes, a view of the dashboard or a link such as ks://calendar. The
+// button, or null when cancelled.
+function editNavButton(button, views) {
+  return new Promise((resolve) => {
+    const LINK = '\u0000link';
+    const isView = views.some(([v]) => v === button.navigation_path);
+    const st = {
+      icon: button.icon || '',
+      color: button.icon_color || null,
+      target: isView ? button.navigation_path : (!button.navigation_path && views.length ? views[0][0] : LINK),
+    };
+    const shell = modalShell({ title: t('nativeDashboardsEditButton'), width: 460, onDismiss: () => done(null) });
+    const done = (v) => { shell.close(); resolve(v); };
+    const name = el('input', 'field');
+    name.type = 'text';
+    name.value = button.name || '';
+    const iconBox = iconField({ value: st.icon, title: t('intercomCallButtonIcon'), onPick: (v) => { st.icon = v; } }).el;
+    const colorBox = el('div');
+    const paintColor = () => colorBox.replaceChildren(colorField({ value: st.color }, (v) => { st.color = v; paintColor(); }));
+    paintColor();
+    const target = el('select', 'field');
+    [...views, [LINK, t('nativeDashboardsLink')]].forEach(([v, label]) => {
+      const o = el('option', null, label);
+      o.value = v;
+      target.appendChild(o);
+    });
+    target.value = st.target;
+    const url = el('input', 'field');
+    url.type = 'url';
+    url.placeholder = 'ks://calendar';
+    url.value = isView ? '' : button.navigation_path || '';
+    const urlRow = rowShell(t('nativeDashboardsLink'), { child: url });
+    const paintTarget = () => { urlRow.style.display = target.value === LINK ? '' : 'none'; };
+    target.addEventListener('change', () => { st.target = target.value; paintTarget(); });
+    paintTarget();
+    shell.body.append(
+      rowShell(t('calendarEditName'), { child: name }),
+      rowShell(t('intercomCallButtonIcon'), { child: iconBox }),
+      rowShell(t('nativeDashboardsIconColor'), { trailing: colorBox }),
+      rowShell(t('nativeDashboardsGoTo'), { child: target }),
+      urlRow,
+    );
+    const cancel = el('button', 'btn-text', t('commonCancel'));
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => done(null));
+    const save = el('button', 'btn-primary', t('commonSave'));
+    save.type = 'button';
+    save.addEventListener('click', () => {
+      const path = st.target === LINK ? url.value.trim() : st.target;
+      if (!path) { url.focus(); return; }
+      // A view's or a popup's button takes its name until named, a popup's
+      // without the "Popup · " before it.
+      const label = views.find(([v]) => v === path)?.[1] ?? '';
+      const named = name.value.trim() || (path.startsWith('#') && label.includes(' · ') ? label.slice(label.indexOf(' · ') + 3) : label);
+      done({
+        icon: st.icon || 'mdi:circle-outline',
+        name: named,
+        navigation_path: path,
+        ...(st.color ? { icon_color: st.color } : {}),
+      });
+    });
+    shell.foot.append(cancel, save);
+    setTimeout(() => name.focus(), 0);
+  });
+}
+
+// One entity of a card's list, as the kiosk's dialog edits it: the name it
+// shows in place of the entity's own (the field's hint), and where the card
+// has them its icon and icon color. Other keys of the entry stay.
+function editEntityRow(entry, { own, icons, colors }) {
+  return new Promise((resolve) => {
+    const st = { icon: entry.icon || '', color: entry.color || null };
+    const shell = modalShell({ title: t('nativeDashboardsEditEntity'), width: 460, onDismiss: () => done(null) });
+    const done = (v) => { shell.close(); resolve(v); };
+    const name = el('input', 'field');
+    name.type = 'text';
+    name.value = entry.name || '';
+    name.placeholder = own;
+    shell.body.append(rowShell(t('calendarEditName'), { child: name }));
+    if (icons) {
+      const iconBox = iconField({ value: st.icon, title: t('intercomCallButtonIcon'), onPick: (v) => { st.icon = v; } }).el;
+      shell.body.append(rowShell(t('intercomCallButtonIcon'), { child: iconBox }));
+    }
+    if (colors) {
+      const colorBox = el('div');
+      const paintColor = () => colorBox.replaceChildren(colorField({ value: st.color }, (v) => { st.color = v; paintColor(); }));
+      paintColor();
+      shell.body.append(rowShell(t('nativeDashboardsIconColor'), { trailing: colorBox }));
+    }
+    const cancel = el('button', 'btn-text', t('commonCancel'));
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => done(null));
+    const save = el('button', 'btn-primary', t('commonSave'));
+    save.type = 'button';
+    save.addEventListener('click', () => {
+      const next = { ...entry };
+      const named = name.value.trim();
+      if (named) next.name = named; else delete next.name;
+      if (icons) { if (st.icon) next.icon = st.icon; else delete next.icon; }
+      if (colors) { if (st.color) next.color = st.color; else delete next.color; }
+      done(next);
+    });
+    shell.foot.append(cancel, save);
+    setTimeout(() => name.focus(), 0);
+  });
+}
+
 // A Mini graph line's color: a swatch that opens the color picker.
-function colorDot(value, onChange) {
+// A color the kiosk names, such as amber, comes with its RGB in [named].
+function colorDot(value, onChange, named) {
   const b = el('button', 'nds-color');
   b.type = 'button';
   b.title = t('nativeDashboardsIconColor');
   const dot = el('span', 'nds-dot');
-  const rgb = rgbOf(value);
-  if (rgb) dot.style.background = `rgb(${rgb})`; else dot.classList.add('empty');
+  const rgb = rgbOf(value) || named || null;
+  // No color of its own: a plain dot with a palette, as on the kiosk.
+  if (rgb) dot.style.background = `rgb(${rgb})`;
+  else { dot.classList.add('unset'); dot.appendChild(icon(PALETTE, 15)); }
   b.appendChild(dot);
   b.addEventListener('click', async (e) => {
     e.stopPropagation();
-    const picked = await pickColor({ title: t('nativeDashboardsIconColor'), rgb: rgb || '158,158,158' });
-    if (picked) onChange(hex(picked));
+    const picked = await pickColor({
+      title: t('nativeDashboardsIconColor'), rgb: rgb || '52,152,219', offerDefault: !!rgb,
+    });
+    // Default: the state's color again.
+    if (picked === '') onChange(null);
+    else if (picked) onChange(hex(picked));
   });
   return b;
 }
 
 // Each column's share in whole percents adding up to 100, no column under
-// 10, and Equal widths, as on the kiosk.
-function columnsEditor(pct, onChange) {
+// 10, and Equal widths, as on the kiosk. `ahead` is the shares pressed or
+// typed that the kiosk does not have yet.
+function columnsEditor(saved, ahead, onChange, onEqual) {
   const least = 10;
   const wrap = el('div', 'nds-columns');
-  const step = (i, to) => {
+  let pct = [...(ahead || saved)];
+  const steppers = [];
+  const step = (i, asked) => {
     const j = i < pct.length - 1 ? i + 1 : i - 1;
+    // A typed width takes no more than its neighbor can give.
+    const to = Math.min(asked, pct[i] + pct[j] - least);
     const next = [...pct];
     next[j] -= to - pct[i];
     next[i] = to;
-    if (next[j] < least || next[i] < least) return;
-    onChange(next);
+    if (to !== pct[i] && next[j] >= least && next[i] >= least) { pct = next; onChange(next); }
+    // Its neighbor's share moved with it.
+    steppers.forEach((s, k) => s.set(pct[k]));
   };
-  pct.forEach((v, i) => wrap.appendChild(rowShell(t('nativeDashboardsColumnNumber', { number: String(i + 1) }), {
-    trailing: stepper(v, { min: least, max: 100 - least * (pct.length - 1), shown: `${v}%` }, (to) => step(i, to)),
-  })));
+  saved.forEach((v, i) => {
+    const s = stepper(v, { min: least, max: 100 - least * (saved.length - 1), shown: `${v}%`, now: pct[i] }, (to) => step(i, to));
+    steppers.push(s);
+    wrap.appendChild(rowShell(t('nativeDashboardsColumnNumber', { number: String(i + 1) }), { trailing: s.el }));
+  });
   const equal = pct.every((v) => Math.abs(v - 100 / pct.length) < 1);
   const b = el('button', 'btn-text', t('nativeDashboardsEqualWidths'));
   b.type = 'button';
   b.disabled = equal;
-  b.addEventListener('click', () => onChange([]));
+  b.addEventListener('click', () => onEqual());
   wrap.appendChild(b);
   return wrap;
 }

@@ -459,6 +459,79 @@ void main() {
     }
   });
 
+  test(
+    'native dashboards report counts, picks and card kinds, never names',
+    () async {
+      await build({
+        'ks.voice.runtime': 'dashboard',
+        'ks.browser.start_url': 'ks://dashboard/kitchen',
+        'ks.dashboards.theme': 'glass',
+      }, firstDelay: const Duration(days: 1));
+      Future<Map> usage() async {
+        sent.clear();
+        expect(await analytics.sendSnapshot(force: true), isTrue);
+        return bodyOf(sent.single)['usage'] as Map;
+      }
+
+      var stored = <String, Object?>{'dashboards': 0};
+      commands.register(
+        Command(
+          name: 'nativeDashboardUsage',
+          description: 'stub',
+          handler: (_) async => CommandResult.ok(stored),
+        ),
+      );
+      // None yet: only the count goes, and the counters wait.
+      await UsageCounters.bump(settings, 'native_dashboard_opens', by: 3);
+      var u = await usage();
+      expect(u['native_dashboards'], 0);
+      expect(u['native_dashboard_in_use'], isFalse);
+      expect(u.containsKey('native_dashboard_opens'), isFalse);
+      expect(u.containsKey('native_dashboard_skin'), isFalse);
+
+      stored = {
+        'dashboards': 2,
+        'views': 5,
+        'cards': 31,
+        'docks': 1,
+        'visibility': 2,
+        'card_types': ['navigation', 'plugin:wall-panels/poster', 'tile'],
+        'shared': true,
+      };
+      await UsageCounters.bump(settings, 'native_dashboard_edits_remote');
+      await UsageCounters.bump(settings, 'native_dashboard_unreachable', by: 9);
+      u = await usage();
+      expect(u['native_dashboards'], 2);
+      expect(u['native_dashboard_views'], 5);
+      expect(u['native_dashboard_cards'], 31);
+      expect(u['native_dashboard_docks'], 1);
+      expect(u['native_dashboard_visibility'], 2);
+      expect(u['native_dashboard_card_types'], [
+        'navigation',
+        'plugin:wall-panels/poster',
+        'tile',
+      ]);
+      expect(u['native_dashboard_shared'], isTrue);
+      expect(u['native_dashboard_default'], 'classic');
+      expect(u['native_dashboard_in_use'], isTrue);
+      expect(u['native_dashboard_skin'], 'glass');
+      expect(u['native_dashboard_background'], 'theme');
+      expect(u['native_dashboard_opens'], '1-5');
+      expect(u['native_dashboard_edits_remote'], '1-5');
+      expect(u['native_dashboard_unreachable'], '6-20');
+      expect(u['native_dashboard_edits_kiosk'], '0');
+      expect(jsonEncode(u), isNot(contains('kitchen')));
+      // Not the start page and not opened since: stored, but not in use.
+      await settings.set(defs.startUrl, 'https://ha.local/lovelace/0');
+      u = await usage();
+      expect(u['native_dashboard_default'], 'none');
+      expect(u['native_dashboard_in_use'], isFalse);
+      // Opened once since the last report: in use again.
+      await UsageCounters.bump(settings, 'native_dashboard_opens');
+      expect((await usage())['native_dashboard_in_use'], isTrue);
+    },
+  );
+
   test('the native satellite reports its settings as picks and counts, only '
       'while it is on', () async {
     await build({
@@ -922,6 +995,7 @@ void main() {
     expect(u['library_kiosk_allowed'], isTrue);
     expect(u['library_idle_close_minutes'], '2');
     expect(u['library_grid_density'], 'compact');
+    expect(u['library_navigation'], 'auto');
     expect(u['library_source_picker'], isFalse);
     expect(u['library_speaker_pill'], isFalse);
     expect(u['library_text_scale'], 100);

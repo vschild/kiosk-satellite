@@ -704,9 +704,6 @@ class UiStringsIt extends UiStrings {
   }
 
   @override
-  String get cameraViewerTitle => 'Vista telecamere';
-
-  @override
   String get cameraViewerConnecting => 'Connessione...';
 
   @override
@@ -720,11 +717,6 @@ class UiStringsIt extends UiStrings {
   @override
   String cameraViewerCannotDecode(String codec) {
     return 'Questo dispositivo non può decodificare $codec';
-  }
-
-  @override
-  String cameraViewerCannotPlay(String transport) {
-    return 'Questo dispositivo non può riprodurre flussi $transport';
   }
 
   @override
@@ -747,10 +739,6 @@ class UiStringsIt extends UiStrings {
   }
 
   @override
-  String get cameraViewerStartRetry =>
-      'Il server delle telecamere non è riuscito ad avviare questo flusso. Nuovo tentativo...';
-
-  @override
   String cameraViewerStartDelayedRetry(String seconds) {
     return 'Il server delle telecamere non è riuscito ad avviare questo flusso. Nuovo tentativo tra $seconds s';
   }
@@ -764,9 +752,6 @@ class UiStringsIt extends UiStrings {
   String cameraViewerLoginRetry(String seconds) {
     return 'Il server delle telecamere ha rifiutato l\'accesso. Nuovo tentativo tra $seconds s';
   }
-
-  @override
-  String get cameraViewerMissing => 'Flusso mancante in Go2RTC';
 
   @override
   String get cameraViewerDoubleTapHint => 'Tocca due volte per chiudere';
@@ -863,6 +848,9 @@ class UiStringsIt extends UiStrings {
 
   @override
   String get commonColorRecent => 'Recenti';
+
+  @override
+  String get commonColorOpacity => 'Opacità';
 
   @override
   String get commonColorAmber => 'Ambra';
@@ -1738,6 +1726,13 @@ class UiStringsIt extends UiStrings {
   @override
   String get fleetSearchProfiles =>
       'Gli elenchi con nome che si possono assegnare a un follower: categorie, credenziali, la plancia e le impostazioni escluse.';
+
+  @override
+  String get fleetIncludeNativeDashboards => 'Includi le plance native';
+
+  @override
+  String get fleetIncludeNativeDashboardsHint =>
+      'I kiosk di questo profilo condividono tutte le plance native. Il leader conserva la copia principale.';
 
   @override
   String get fleetSyncNow => 'Sincronizza ora';
@@ -2800,6 +2795,9 @@ class UiStringsIt extends UiStrings {
   String get intercomDidNotAnswer => 'Non ha risposto';
 
   @override
+  String get intercomConnectionLost => 'Connessione persa';
+
+  @override
   String get intercomVoiceFailed => 'Collegamento vocale non riuscito';
 
   @override
@@ -3326,6 +3324,18 @@ class UiStringsIt extends UiStrings {
       'Mostra il selettore degli altoparlanti in cima alla libreria.';
 
   @override
+  String get settingLibraryHiddenTitle => 'Mostra elenchi e cartelle';
+
+  @override
+  String get settingLibraryHiddenDescription =>
+      'Scegli cosa mostra la libreria in Libreria e Sfoglia.';
+
+  @override
+  String libraryHiddenCount(String count) {
+    return 'Nascosti: $count';
+  }
+
+  @override
   String get libraryDensityComfortable => 'Ampia';
 
   @override
@@ -3333,6 +3343,19 @@ class UiStringsIt extends UiStrings {
 
   @override
   String get libraryDensityCompact => 'Compatta';
+
+  @override
+  String get settingLibraryNavigationTitle => 'Navigazione';
+
+  @override
+  String get settingLibraryNavigationDescription =>
+      'Barra laterale o barra delle icone sul tablet. Automatico usa la barra delle icone in verticale.';
+
+  @override
+  String get libraryNavigationSidebar => 'Barra laterale';
+
+  @override
+  String get libraryNavigationRail => 'Barra delle icone';
 
   @override
   String get libraryMoreResults => 'Altri risultati';
@@ -4208,6 +4231,10 @@ class UiStringsIt extends UiStrings {
 
   @override
   String get pluginReleaseNotes => 'Note di rilascio';
+
+  @override
+  String get pluginNoCodeNotice =>
+      'Questo plugin non contiene codice e non esegue nulla da solo. Aggiunge a Kiosk Satellite solo file, come stili e schede per le plance.';
 
   @override
   String get pluginCharts => 'Grafici';
@@ -5155,6 +5182,9 @@ class UiStringsIt extends UiStrings {
 
   @override
   String get overviewHeadlessMode => 'Modalità senza schermo';
+
+  @override
+  String get overviewConnecting => 'Connessione';
 
   @override
   String get overviewNoScreenshot => 'Nessuno screenshot';
@@ -6242,18 +6272,11 @@ class UiStringsIt extends UiStrings {
       'Riproduce i flussi H.265 delle telecamere così come sono. Un dispositivo che non può decodificare H.265 mostra invece un\'immagine vuota.';
 
   @override
-  String get settingCameraPreferMseTitle => 'Preferisci MSE a WebRTC';
-
-  @override
-  String get settingCameraPreferMseDescription =>
-      'Usa prima MSE per le telecamere Go2RTC. Per i dispositivi che non riproducono WebRTC; aggiunge uno o due secondi di ritardo.';
-
-  @override
   String get settingCameraPreferHlsTitle => 'Preferisci HLS a WebRTC';
 
   @override
-  String get settingCameraPreferHlsDescription =>
-      'Usa prima HLS per le telecamere di Home Assistant. Per i dispositivi che non riproducono WebRTC; aggiunge qualche secondo di ritardo.';
+  String get settingCameraPreferHlsGo2RtcDescription =>
+      'Usa prima HLS per le telecamere Go2RTC e di Home Assistant. Per i dispositivi che non riproducono WebRTC; aggiunge qualche secondo di ritardo.';
 
   @override
   String get settingCameraSnapshotWhileConnectingTitle =>
@@ -6600,12 +6623,12 @@ class UiStringsIt extends UiStrings {
   String get deviceExportConfig => 'Esporta configurazione';
 
   @override
-  String get deviceExportConfigHelp =>
-      'Salva in un file tutte le impostazioni e l\'archiviazione locale della pagina.';
+  String get deviceExportConfigDashboardsHelp =>
+      'Salva in un file tutte le impostazioni, l\'archiviazione locale della pagina e le plance native.';
 
   @override
-  String get deviceExportConfigRemoteHelp =>
-      'Scarica tutte le impostazioni e l\'archiviazione locale della pagina.';
+  String get deviceExportConfigDashboardsRemoteHelp =>
+      'Scarica tutte le impostazioni, l\'archiviazione locale della pagina e le plance native.';
 
   @override
   String get deviceImportConfig => 'Importa configurazione';
@@ -6664,6 +6687,13 @@ class UiStringsIt extends UiStrings {
   @override
   String get deviceRestoreStorageHelp =>
       'Include la sessione di Home Assistant con l\'accesso effettuato e la selezione assist_satellite di Voice Satellite: due dispositivi non devono condividere lo stesso satellite.';
+
+  @override
+  String get deviceImportDashboards => 'Importa plance native';
+
+  @override
+  String get deviceImportDashboardsWarning =>
+      'Sostituisce le plance con lo stesso ID su questo kiosk. Se questo kiosk fa parte di una flotta che condivide le plance native, vengono salvate sul leader della flotta e sostituiscono le sue plance su ogni kiosk della flotta.';
 
   @override
   String get deviceDownload => 'Scarica';
@@ -11694,16 +11724,8 @@ class UiStringsIt extends UiStrings {
   String get settingsMenuNativeDashboards => 'Plance native';
 
   @override
-  String get settingsMenuNativeDashboardsSummary =>
-      'Tema, vibrazione e suoni al tocco';
-
-  @override
   String get settingNativeDashboardsHapticsDescription =>
       'Vibra quando si usano pulsanti, cursori e manopole nelle plance native. Richiede un motore di vibrazione.';
-
-  @override
-  String get settingNativeDashboardsTapSoundDescription =>
-      'Riproduce il suono di tocco del tema quando si usano pulsanti, cursori e manopole nelle plance native.';
 
   @override
   String get settingNativeDashboardsThemeDescription =>
@@ -11718,10 +11740,6 @@ class UiStringsIt extends UiStrings {
 
   @override
   String get nativeDashboardsThemeGlass => 'Vetro';
-
-  @override
-  String get settingNativeDashboardsBackgroundDescription =>
-      'Cosa c\'è dietro le schede: lo sfondo del tema, un colore o un\'immagine.';
 
   @override
   String get settingNativeDashboardsBackgroundColorDescription =>
@@ -11743,6 +11761,14 @@ class UiStringsIt extends UiStrings {
       'L\'indirizzo di un\'immagine che il dispositivo scarica.';
 
   @override
+  String get settingNativeDashboardsBackgroundRefreshTitle =>
+      'Aggiorna immagine';
+
+  @override
+  String get settingNativeDashboardsBackgroundRefreshDescription =>
+      'Minuti tra un download e l\'altro dell\'immagine. Con 0 viene scaricata solo quando l\'indirizzo viene salvato.';
+
+  @override
   String get nativeDashboardsNew => 'Nuova plancia';
 
   @override
@@ -11760,6 +11786,24 @@ class UiStringsIt extends UiStrings {
 
   @override
   String get nativeDashboardsLinkCopied => 'Link copiato';
+
+  @override
+  String get nativeDashboardsReplaceFromFile => 'Sostituisci da file';
+
+  @override
+  String nativeDashboardsReplaceTitle(String name) {
+    return 'Sostituire $name?';
+  }
+
+  @override
+  String get nativeDashboardsReplaceText =>
+      'Le viste, le schede e i dock del file prendono il posto di quelli di questa plancia. Il nome e il link restano, quindi mantiene il suo posto come plancia iniziale, nella rotazione delle viste e in Compass.';
+
+  @override
+  String get nativeDashboardsReplace => 'Sostituisci';
+
+  @override
+  String get nativeDashboardsReplaced => 'Plancia sostituita';
 
   @override
   String nativeDashboardsDeleteTitle(String name) {
@@ -11799,6 +11843,9 @@ class UiStringsIt extends UiStrings {
   String get nativeDashboardsCoverTilt => 'Cursore dell\'inclinazione';
 
   @override
+  String get nativeDashboardsViewOrder => 'Ordine delle viste';
+
+  @override
   String get nativeDashboardsMargins => 'Margini';
 
   @override
@@ -11806,6 +11853,239 @@ class UiStringsIt extends UiStrings {
 
   @override
   String get nativeDashboardsMarginLeft => 'Sinistro';
+
+  @override
+  String get nativeDashboardsGraphExtrema => 'Min. e max.';
+
+  @override
+  String get nativeDashboardsGraphAverageShown => 'Media';
+
+  @override
+  String get nativeDashboardsGraphValueLabels => 'Etichette dei valori';
+
+  @override
+  String get nativeDashboardsGraphTimeLabels => 'Etichette dell\'ora';
+
+  @override
+  String get nativeDashboardsLineColor => 'Colore della linea';
+
+  @override
+  String get nativeDashboardsColorThresholds => 'Colori per valore';
+
+  @override
+  String get nativeDashboardsAddColor => 'Aggiungi colore';
+
+  @override
+  String get nativeDashboardsPointsPerHour => 'Punti all\'ora';
+
+  @override
+  String get nativeDashboardsPointValue => 'Ogni punto mostra';
+
+  @override
+  String get nativeDashboardsPointHighest => 'Massimo';
+
+  @override
+  String get nativeDashboardsPointLowest => 'Minimo';
+
+  @override
+  String get nativeDashboardsPointFirst => 'Primo';
+
+  @override
+  String get nativeDashboardsPointLast => 'Ultimo';
+
+  @override
+  String get nativeDashboardsStateSize => 'Dimensione del valore';
+
+  @override
+  String get nativeDashboardsAspectRatio => 'Proporzioni';
+
+  @override
+  String get nativeDashboardsIconSize => 'Dimensione icone';
+
+  @override
+  String get nativeDashboardsStack => 'Pila';
+
+  @override
+  String get nativeDashboardsStackHint =>
+      'Schede una sotto l\'altra o affiancate, riunite in un\'unica scheda.';
+
+  @override
+  String get nativeDashboardsStackFrame => 'Mostra come un\'unica scheda';
+
+  @override
+  String get nativeDashboardsStackCards => 'Schede';
+
+  @override
+  String get nativeDashboardsGauge => 'Indicatore';
+
+  @override
+  String get nativeDashboardsMap => 'Mappa';
+
+  @override
+  String get nativeDashboardsMapHint =>
+      'Persone, tracker e zone su una mappa stradale.';
+
+  @override
+  String get nativeDashboardsMapStyle => 'Stile mappa';
+
+  @override
+  String get nativeDashboardsMapTileUrl => 'URL delle tessere';
+
+  @override
+  String get nativeDashboardsMapGray => 'Grigio';
+
+  @override
+  String get nativeDashboardsMapMuted => 'Tenue';
+
+  @override
+  String get nativeDashboardsMapMarkers => 'Indicatori';
+
+  @override
+  String get nativeDashboardsMapPin => 'Puntina';
+
+  @override
+  String get nativeDashboardsMapDot => 'Punto';
+
+  @override
+  String get nativeDashboardsMapAccuracy => 'Precisione GPS';
+
+  @override
+  String get nativeDashboardsMapDefaultZoom => 'Zoom predefinito';
+
+  @override
+  String get nativeDashboardsMapFollow => 'Segui le entità';
+
+  @override
+  String get nativeDashboardsMapFitZones => 'Adatta alle zone';
+
+  @override
+  String get nativeDashboardsMapPanZoom => 'Sposta e ingrandisci';
+
+  @override
+  String get nativeDashboardsMapRecenter => 'Ricentra';
+
+  @override
+  String get nativeDashboardsGaugeHint =>
+      'Il valore di un sensore su un quadrante o una barra.';
+
+  @override
+  String get nativeDashboardsGaugeClassic => 'Classico';
+
+  @override
+  String get nativeDashboardsGaugeRing => 'Anello';
+
+  @override
+  String get nativeDashboardsGaugeBar => 'Barra';
+
+  @override
+  String get nativeDashboardsGaugeNeedle => 'Lancetta';
+
+  @override
+  String get nativeDashboardsUnit => 'Unità';
+
+  @override
+  String get nativeDashboardsSeparator => 'Separatore';
+
+  @override
+  String get nativeDashboardsSeparatorHint =>
+      'Una linea, una linea con titolo o uno spazio vuoto tra le schede.';
+
+  @override
+  String get nativeDashboardsPill => 'Pillola';
+
+  @override
+  String get nativeDashboardsPillHint =>
+      'Un pulsante arrotondato che accende e spegne o scorre per impostare un livello, con sottopulsanti.';
+
+  @override
+  String get nativeDashboardsPopup => 'Popup';
+
+  @override
+  String get nativeDashboardsPopupHint =>
+      'Schede in un pannello che scorre dal basso quando un pulsante o un link lo apre.';
+
+  @override
+  String get nativeDashboardsSeparatorLine => 'Linea';
+
+  @override
+  String get nativeDashboardsSeparatorSpace => 'Spazio';
+
+  @override
+  String get nativeDashboardsLineStyle => 'Stile linea';
+
+  @override
+  String get nativeDashboardsLineSolid => 'Continua';
+
+  @override
+  String get nativeDashboardsLineDashed => 'Tratteggiata';
+
+  @override
+  String get nativeDashboardsLineDotted => 'Punteggiata';
+
+  @override
+  String get nativeDashboardsThickness => 'Spessore';
+
+  @override
+  String get nativeDashboardsSpacing => 'Spaziatura';
+
+  @override
+  String get nativeDashboardsPillSwitch => 'Interruttore';
+
+  @override
+  String get nativeDashboardsPillSlider => 'Cursore';
+
+  @override
+  String get nativeDashboardsSlideToOff => 'Scorri per spegnere';
+
+  @override
+  String get nativeDashboardsSubButtons => 'Sottopulsanti';
+
+  @override
+  String get nativeDashboardsCloseAfter => 'Chiudi dopo';
+
+  @override
+  String get nativeDashboardsSwipe => 'Scorrimento';
+
+  @override
+  String get nativeDashboardsSwipeHint =>
+      'Più schede nello stesso punto, da scorrere una alla volta.';
+
+  @override
+  String get nativeDashboardsTabs => 'Tab';
+
+  @override
+  String get nativeDashboardsTabsHint =>
+      'Schede sotto una fila di tab, un tab alla volta.';
+
+  @override
+  String get nativeDashboardsAutoAdvance => 'Avanzamento automatico';
+
+  @override
+  String get nativeDashboardsPageDots => 'Punti pagina';
+
+  @override
+  String get nativeDashboardsLoopPages => 'Pagine a ciclo continuo';
+
+  @override
+  String get nativeDashboardsDefaultTab => 'Tab predefinito';
+
+  @override
+  String get nativeDashboardsTab => 'Tab';
+
+  @override
+  String get nativeDashboardsGraphMin => 'Min';
+
+  @override
+  String get nativeDashboardsGraphAverage => 'Media';
+
+  @override
+  String get nativeDashboardsGraphMax => 'Max';
+
+  @override
+  String get nativeDashboardsFeaturesPosition => 'Posizione delle funzioni';
+
+  @override
+  String get nativeDashboardsFeaturesInline => 'In linea';
 
   @override
   String get nativeDashboardsMarginBottom => 'Inferiore';
@@ -11849,6 +12129,9 @@ class UiStringsIt extends UiStrings {
 
   @override
   String get nativeDashboardsStateIsNot => 'Non è';
+
+  @override
+  String get nativeDashboardsOtherState => 'Altro stato';
 
   @override
   String get nativeDashboardsAbove => 'Sopra';
@@ -11977,13 +12260,11 @@ class UiStringsIt extends UiStrings {
       'Numero massimo di sezioni in larghezza';
 
   @override
-  String get nativeDashboardsMoveLeft => 'Sposta a sinistra';
-
-  @override
-  String get nativeDashboardsMoveRight => 'Sposta a destra';
-
-  @override
   String get nativeDashboardsIconColor => 'Colore dell\'icona';
+
+  @override
+  String get nativeDashboardsIconColorsWhenOff =>
+      'Colori delle icone quando spente';
 
   @override
   String get nativeDashboardsColumnWidths => 'Larghezze delle colonne';
@@ -12039,6 +12320,10 @@ class UiStringsIt extends UiStrings {
 
   @override
   String get nativeDashboardsInfoLastChanged => 'Ultima modifica';
+
+  @override
+  String get nativeDashboardsShowEntityPicture =>
+      'Mostra immagine dell\'entità';
 
   @override
   String get nativeDashboardsShowState => 'Mostra stato';
@@ -12166,10 +12451,540 @@ class UiStringsIt extends UiStrings {
   String get nativeDashboardsCoverOpenClose => 'Apri e chiudi tapparella';
 
   @override
+  String get nativeDashboardsSelectOptions => 'Opzioni di selezione';
+
+  @override
   String get nativeDashboardsHvacModes => 'Modalità HVAC';
 
   @override
   String get nativeDashboardsEmptyView => 'Questa vista non ha ancora schede.';
+
+  @override
+  String get nativeDashboardsAddDock => 'Aggiungi dock';
+
+  @override
+  String get nativeDashboardsDock => 'Dock';
+
+  @override
+  String get nativeDashboardsDockSettings => 'Impostazioni del dock';
+
+  @override
+  String get nativeDashboardsDockEdge => 'Bordo';
+
+  @override
+  String get nativeDashboardsDockOrderHint =>
+      'I dock vengono disposti in ordine. Il primo occupa tutta la lunghezza del suo bordo e i successivi entrano nello spazio rimasto. Sui telefoni, i dock a sinistra e a destra passano in basso.';
+
+  @override
+  String get nativeDashboardsMoveEarlier => 'Sposta prima';
+
+  @override
+  String get nativeDashboardsMoveLater => 'Sposta dopo';
+
+  @override
+  String get nativeDashboardsRemoveDockTitle => 'Rimuovere questo dock?';
+
+  @override
+  String get nativeDashboardsRemoveDockMessage =>
+      'Le sue schede vengono rimosse con esso. Annulla le ripristina finché non tocchi Fine.';
+
+  @override
+  String get nativeDashboardsNavigationHint =>
+      'Pulsanti per le viste della plancia, pensati per i dock.';
+
+  @override
+  String get nativeDashboardsDockFloating => 'Fluttuante';
+
+  @override
+  String get nativeDashboardsDockFlat => 'Piatto';
+
+  @override
+  String get nativeDashboardsAddButton => 'Aggiungi pulsante';
+
+  @override
+  String get nativeDashboardsEditButton => 'Modifica pulsante';
+
+  @override
+  String get nativeDashboardsGoTo => 'Vai a';
+
+  @override
+  String get nativeDashboardsLink => 'Link';
+
+  @override
+  String get nativeDashboardsUseViews => 'Usa le viste della plancia';
+
+  @override
+  String get nativeDashboardsFoldedDocks => 'Dock che non entrano';
+
+  @override
+  String get nativeDashboardsGlance => 'Colpo d\'occhio';
+
+  @override
+  String get nativeDashboardsGlanceHint =>
+      'Più entità affiancate, con le loro icone e i loro stati.';
+
+  @override
+  String get nativeDashboardsPicture => 'Immagine';
+
+  @override
+  String get nativeDashboardsPictureHint =>
+      'Un\'immagine da un link o da Home Assistant, con un\'azione al tocco.';
+
+  @override
+  String get nativeDashboardsBadges => 'Badge';
+
+  @override
+  String get nativeDashboardsBadgesHint =>
+      'Piccole etichette con icona e stato delle entità, pensate per un\'intestazione.';
+
+  @override
+  String get nativeDashboardsBadge => 'Badge';
+
+  @override
+  String get nativeDashboardsColumns => 'Colonne';
+
+  @override
+  String get nativeDashboardsFromTemplate => 'Inizia da un modello';
+
+  @override
+  String get nativeDashboardsTemplateScenes => 'Scene';
+
+  @override
+  String get nativeDashboardsNewHint => 'Crea una nuova plancia nativa vuota.';
+
+  @override
+  String get nativeDashboardsLightExtraButton => 'Pulsante aggiuntivo';
+
+  @override
+  String get nativeDashboardsLightExtraIcon => 'Icona del pulsante aggiuntivo';
+
+  @override
+  String get nativeDashboardsPowerButton => 'Pulsante di accensione';
+
+  @override
+  String get nativeDashboardsColorTempButton =>
+      'Pulsante della temperatura colore';
+
+  @override
+  String get nativeDashboardsColorButton => 'Pulsante del colore';
+
+  @override
+  String get nativeDashboardsFanModes => 'Modalità ventola';
+
+  @override
+  String get nativeDashboardsSwingModes => 'Modalità oscillazione';
+
+  @override
+  String get nativeDashboardsSwingHorizontalModes =>
+      'Modalità oscillazione orizzontale';
+
+  @override
+  String get nativeDashboardsPresetModes => 'Modalità predefinite';
+
+  @override
+  String get nativeDashboardsCompactStyle => 'Stile compatto';
+
+  @override
+  String get nativeDashboardsDropdown => 'Menu a tendina';
+
+  @override
+  String get nativeDashboardsModes => 'Modalità';
+
+  @override
+  String get nativeDashboardsEditEntity => 'Modifica entità';
+
+  @override
+  String get nativeDashboardsViewport => 'Area di visualizzazione';
+
+  @override
+  String get nativeDashboardsShowClock => 'Mostra l\'orologio';
+
+  @override
+  String get nativeDashboardsShowWeather => 'Mostra il meteo';
+
+  @override
+  String get nativeDashboardsShowForecast => 'Mostra le previsioni';
+
+  @override
+  String get nativeDashboardsDigitalClock => 'Orologio digitale';
+
+  @override
+  String get nativeDashboardsDigitalClockHint => 'L\'ora in cifre grandi';
+
+  @override
+  String get nativeDashboardsClockSize => 'Dimensione dell\'orologio';
+
+  @override
+  String get nativeDashboardsSmall => 'Piccolo';
+
+  @override
+  String get nativeDashboardsMedium => 'Medio';
+
+  @override
+  String get nativeDashboardsLarge => 'Grande';
+
+  @override
+  String get nativeDashboardsMiniMediaPlayer => 'Mini lettore multimediale';
+
+  @override
+  String get nativeDashboardsMiniMediaPlayerHint =>
+      'Ciò che riproduce questo kiosk, con i suoi controlli';
+
+  @override
+  String get nativeDashboardsLibraryButton =>
+      'Pulsante della libreria musicale';
+
+  @override
+  String get nativeDashboardsFitContent => 'Adatta al contenuto';
+
+  @override
+  String get nativeDashboardsPerformAction => 'Esegui azione';
+
+  @override
+  String get nativeDashboardsNavigate => 'Naviga';
+
+  @override
+  String get nativeDashboardsActionData => 'Dati (facoltativo)';
+
+  @override
+  String get nativeDashboardsConfirmAction => 'Chiedi conferma';
+
+  @override
+  String get nativeDashboardsConfirmQuestion => 'Domanda';
+
+  @override
+  String get nativeDashboardsConfirmDefault => 'Vuoi continuare?';
+
+  @override
+  String get nativeDashboardsActionDataInvalid =>
+      'I dati devono essere un oggetto JSON.';
+
+  @override
+  String get nativeDashboardsFleetShared =>
+      'Condivise con la flotta. Le modifiche vengono salvate prima sul leader della flotta.';
+
+  @override
+  String nativeDashboardsFleetUnreachable(String leader) {
+    return 'Le plance della flotta non si possono modificare finché $leader non è raggiungibile.';
+  }
+
+  @override
+  String get nativeDashboardsFleetChanged =>
+      'Questa plancia è stata modificata altrove mentre la stavi modificando. Le tue modifiche non sono state salvate.';
+
+  @override
+  String nativeDashboardsFleetRefused(String leader) {
+    return 'Questo kiosk non può più modificare le plance della flotta su $leader.';
+  }
+
+  @override
+  String get nativeDashboardsMoveToPrevious => 'Sposta al precedente';
+
+  @override
+  String get nativeDashboardsMoveToNext => 'Sposta al successivo';
+
+  @override
+  String get nativeDashboardsKioskAction => 'Azione di Kiosk Satellite';
+
+  @override
+  String nativeDashboardsDefaultAction(String action) {
+    return 'Predefinito ($action)';
+  }
+
+  @override
+  String get nativeDashboardsActionRun => 'Esegui';
+
+  @override
+  String get nativeDashboardsActionPress => 'Premi';
+
+  @override
+  String get nativeDashboardsCardBackground => 'Colore di sfondo';
+
+  @override
+  String get settingNativeDashboardsUiScaleTitle => 'Scala dell\'interfaccia';
+
+  @override
+  String get settingNativeDashboardsUiScaleDescription =>
+      'Dimensione di tutto sulle plance native.';
+
+  @override
+  String get settingNativeDashboardsTextScaleDescription =>
+      'Dimensione del testo sulle plance native.';
+
+  @override
+  String get nativeDashboardsSizing => 'Dimensioni';
+
+  @override
+  String get compassKindNativeDashboard => 'Plancia nativa';
+
+  @override
+  String get compassKindNativeDashboardHint =>
+      'Quante ne entrano nella disposizione';
+
+  @override
+  String get nativeDashboardsCoverOpens => 'Si apre';
+
+  @override
+  String get nativeDashboardsOpensLeft => 'Verso sinistra';
+
+  @override
+  String get nativeDashboardsOpensRight => 'Verso destra';
+
+  @override
+  String get nativeDashboardsOpensBoth => 'Verso entrambi i lati';
+
+  @override
+  String get nativeDashboardsOpensUp => 'Verso l\'alto';
+
+  @override
+  String get nativeDashboardsOpensDown => 'Verso il basso';
+
+  @override
+  String get nativeDashboardsCreatedOn => 'Creata su';
+
+  @override
+  String get nativeDashboardsSizeHint =>
+      'Le dimensioni sono in pixel logici, cioè i pixel dello schermo divisi per la sua scala.';
+
+  @override
+  String nativeDashboardsSizeThisKiosk(String size, String pixels) {
+    return 'Questo kiosk misura $size ($pixels).';
+  }
+
+  @override
+  String get nativeDashboardsDiscardTitle => 'Scartare le modifiche?';
+
+  @override
+  String get nativeDashboardsDiscardRevertMessage =>
+      'Annulla tutte le modifiche apportate alla plancia in questa sessione di modifica.';
+
+  @override
+  String get nativeDashboardsDiscard => 'Scarta';
+
+  @override
+  String get nativeDashboardsShowProtocol => 'Mostra protocollo';
+
+  @override
+  String get nativeDashboardsSnapshot => 'Istantanea';
+
+  @override
+  String get nativeDashboardsShowFullScreenButton =>
+      'Mostra pulsante schermo intero';
+
+  @override
+  String get nativeDashboardsFullScreen => 'Schermo intero';
+
+  @override
+  String get nativeDashboardsDiscardChangedElsewhere =>
+      'Scarta non è disponibile perché questa plancia è stata modificata anche altrove durante questa sessione di modifica.';
+
+  @override
+  String get nativeDashboardsShowArtworkBackground =>
+      'Mostra la copertina come sfondo';
+
+  @override
+  String get nativeDashboardsSkin => 'Stile';
+
+  @override
+  String get settingsMenuNativeDashboardsSkinSummary =>
+      'Stile, vibrazione e suoni al tocco';
+
+  @override
+  String get nativeDashboardsUserInterfaceSkinHint =>
+      'Stile, dimensioni, vibrazione e suoni al tocco';
+
+  @override
+  String get settingNativeDashboardsTapSoundSkinDescription =>
+      'Riproduce il suono di tocco dello stile quando si usano pulsanti, cursori e manopole nelle plance native.';
+
+  @override
+  String get settingNativeDashboardsBackgroundSkinDescription =>
+      'Cosa c\'è dietro le schede: lo sfondo dello stile, un colore o un\'immagine.';
+
+  @override
+  String get nativeDashboardsMarkdown => 'Markdown';
+
+  @override
+  String get nativeDashboardsMarkdownHint =>
+      'Testo con Markdown e modelli di Home Assistant.';
+
+  @override
+  String get nativeDashboardsTemplateCard => 'Modello';
+
+  @override
+  String get nativeDashboardsTemplateCardHint =>
+      'Un\'icona e due righe da modelli di Home Assistant.';
+
+  @override
+  String get nativeDashboardsContent => 'Contenuto';
+
+  @override
+  String get nativeDashboardsPrimaryInfo => 'Informazione principale';
+
+  @override
+  String get nativeDashboardsBadgeIcon => 'Icona del badge';
+
+  @override
+  String get nativeDashboardsBadgeColor => 'Colore del badge';
+
+  @override
+  String get nativeDashboardsShowCardBackground =>
+      'Mostra lo sfondo della scheda';
+
+  @override
+  String get nativeDashboardsWrapSecondaryInfo =>
+      'Manda a capo l\'informazione secondaria';
+
+  @override
+  String get nativeDashboardsChooseTemplate => 'Scegli un modello';
+
+  @override
+  String nativeDashboardsUseTemplateSkin(String skin) {
+    return 'Usare lo stile $skin?';
+  }
+
+  @override
+  String get nativeDashboardsUseTemplateSkinText =>
+      'Questa plancia è fatta per questo stile. Lo stile vale per tutte le plance native.';
+
+  @override
+  String get nativeDashboardMoreInfoFailed =>
+      'Impossibile mostrarlo. Tocca per chiudere.';
+
+  @override
+  String get nativeDashboardsUseSkin => 'Usa lo stile';
+
+  @override
+  String get nativeDashboardsTemplatesBuiltIn => 'Integrati';
+
+  @override
+  String get nativeDashboardsTemplatesPlugins => 'Plugin';
+
+  @override
+  String nativeDashboardsTemplateFromPlugin(String plugin) {
+    return 'Da $plugin';
+  }
+
+  @override
+  String get nativeDashboardsTemplateTablet => 'Tablet (1920x1080)';
+
+  @override
+  String get nativeDashboardsTemplateTabletHint =>
+      'Una panoramica con una telecamera, luci per stanza e clima.';
+
+  @override
+  String get nativeDashboardsTemplateSmall => 'Schermo piccolo (1280x800)';
+
+  @override
+  String get nativeDashboardsTemplateSmallHint =>
+      'Meno schede, più grandi, per uno schermo da 8 pollici.';
+
+  @override
+  String get nativeDashboardsTemplateExtraSmall =>
+      'Schermo molto piccolo (960x480)';
+
+  @override
+  String get nativeDashboardsTemplateExtraSmallHint =>
+      'L\'essenziale in poche schede grandi per uno schermo da 5 pollici.';
+
+  @override
+  String get nativeDashboardsIntro =>
+      'Le plance native sono disegnate direttamente da Kiosk Satellite, senza una WebView in mezzo, quindi si aprono in fretta e scorrono in modo fluido, anche sui dispositivi più lenti.';
+
+  @override
+  String get nativeDashboardsNameStep => 'Dai un nome alla plancia';
+
+  @override
+  String get nativeDashboardsAfterCreating => 'Dopo aver creato la plancia:';
+
+  @override
+  String get nativeDashboardsSetDefaultCheck =>
+      'Imposta come plancia predefinita';
+
+  @override
+  String get nativeDashboardsEditCheck => 'Modifica plancia';
+
+  @override
+  String get nativeDashboardsSetAsDefault => 'Imposta come predefinita';
+
+  @override
+  String nativeDashboardsDefaultSet(String name) {
+    return '$name ora è la plancia predefinita.';
+  }
+
+  @override
+  String get nativeDashboardsCompassFull =>
+      'Compass non ha posti liberi per la plancia. Prima rimuovi una vista dal suo layout.';
+
+  @override
+  String get nativeDashboardsOpenedTitle => 'Aperta sul kiosk';
+
+  @override
+  String nativeDashboardsKioskEditing(String name) {
+    return '$name è aperta nell\'editor del kiosk. Tocca prima Fine o Scarta sul kiosk.';
+  }
+
+  @override
+  String nativeDashboardsOpenedText(String name) {
+    return '$name ora è visualizzata sul kiosk.';
+  }
+
+  @override
+  String get nativeDashboardsImport => 'Importa da file';
+
+  @override
+  String get nativeDashboardsExport => 'Esporta come file';
+
+  @override
+  String get nativeDashboardsExportTitle => 'Includere gli ID delle entità?';
+
+  @override
+  String get nativeDashboardsExportText =>
+      'Includili per riavere questa plancia così com\'è, sui tuoi kiosk o da un backup. Lasciali fuori per condividerla. Ogni scheda indica allora solo il tipo di entità che le serve e chi la importa la completa con la propria casa. I nomi e i titoli che hai scritto restano comunque nel file.';
+
+  @override
+  String get nativeDashboardsExportInclude => 'Includi';
+
+  @override
+  String get nativeDashboardsExportLeaveOut => 'Lascia fuori';
+
+  @override
+  String get nativeDashboardsExported => 'Plancia esportata';
+
+  @override
+  String get nativeDashboardsImportTitle =>
+      'Usare gli ID delle entità del file?';
+
+  @override
+  String get nativeDashboardsImportText =>
+      'Usali per una plancia di questa casa. Scegli da questa casa per completare le sue schede con le tue entità.';
+
+  @override
+  String get nativeDashboardsImportUse => 'Usali';
+
+  @override
+  String get nativeDashboardsImportPick => 'Scegli da questa casa';
+
+  @override
+  String get nativeDashboardsImportBadFile =>
+      'Questo file non è una plancia di Kiosk Satellite.';
+
+  @override
+  String get nativeDashboardsImportNewerFile =>
+      'Questa plancia viene da una versione più recente di Kiosk Satellite. Aggiorna l\'app per importarla.';
+
+  @override
+  String nativeDashboardsImportMissingPlugins(String plugins) {
+    return 'Alcune schede richiedono plugin non installati: $plugins';
+  }
+
+  @override
+  String get nativeDashboardsFromTemplateEntitiesHint =>
+      'Con le tue entità di Home Assistant e adattato allo schermo.';
+
+  @override
+  String get nativeDashboardsImportFileHint =>
+      'Carica una plancia esportata in precedenza.';
 
   @override
   String get settingAdaptiveBrightnessTitle => 'Luminosità adattiva';
@@ -13799,6 +14614,27 @@ class UiStringsIt extends UiStrings {
 
   @override
   String get screensaverModeDashboard => 'Plancia di Home Assistant';
+
+  @override
+  String get screensaverModeNativeDashboard => 'Plancia nativa';
+
+  @override
+  String get settingScreensaverNativeDashboardTitle => 'Plancia nativa';
+
+  @override
+  String get settingScreensaverNativeDashboardDescription =>
+      'La vista della plancia nativa mostrata dal salvaschermo.';
+
+  @override
+  String get settingScreensaverNativeDashboardDoubleTapTitle =>
+      'Doppio tocco per chiudere';
+
+  @override
+  String get settingScreensaverNativeDashboardDoubleTapDescription =>
+      'Il tocco singolo interagisce con la plancia invece di chiudere il salvaschermo.';
+
+  @override
+  String get screensaverNativeDashboardSection => 'Salvaschermo Plancia nativa';
 
   @override
   String get settingScreensaverDashboardViewTitle => 'Vista della plancia';

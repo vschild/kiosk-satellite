@@ -2,7 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'dashboard_builder.dart' show dashboardSlug;
 import 'dashboard_model.dart';
+import 'plugin_cards.dart';
 
 /// Editing a native dashboard: pure operations over its document, and the
 /// editor that keeps the working copy, its history and the selection while
@@ -15,6 +17,15 @@ typedef CardAt = ({int view, int section, int card});
 
 const headerSection = -1;
 const footerSection = -2;
+
+/// The dashboard's docks hold cards as sections do: the cards of dock [i]
+/// are addressed as section [dockSection] of it, whatever the view.
+const _firstDock = -10;
+int dockSection(int dock) => _firstDock - dock;
+
+/// The dock a section number addresses, or null for a view's own.
+int? dockOfSection(int section) =>
+    section <= _firstDock ? _firstDock - section : null;
 
 /// A deep copy of [doc], so an edit never touches the stored document.
 Map<String, Object?> copyDashboardDoc(Map<String, Object?> doc) =>
@@ -31,6 +42,10 @@ List<Object?> _sections(Map<String, Object?> doc, int view) {
 }
 
 List<Object?> _cards(Map<String, Object?> doc, int view, int section) {
+  if (dockOfSection(section) case final dock?) {
+    final d = (_docks(doc)[dock] as Map).cast<String, Object?>();
+    return (d['cards'] ??= <Object?>[]) as List;
+  }
   if (section < 0) {
     final v = _view(doc, view);
     final key = section == headerSection ? 'header' : 'footer';
@@ -39,6 +54,77 @@ List<Object?> _cards(Map<String, Object?> doc, int view, int section) {
   }
   final s = (_sections(doc, view)[section] as Map).cast<String, Object?>();
   return (s['cards'] ??= <Object?>[]) as List;
+}
+
+List<Object?> _docks(Map<String, Object?> doc) =>
+    (doc['docks'] ??= <Object?>[]) as List;
+
+/// The dock at [dock], as a plain map.
+Map<String, Object?> dockAt(Map<String, Object?> doc, int dock) =>
+    (_docks(doc)[dock] as Map).cast<String, Object?>();
+
+/// [doc] with a new dock on [edge], last in the order, holding a
+/// Navigation card. And its place.
+({Map<String, Object?> doc, int dock}) addDock(
+  Map<String, Object?> doc,
+  String edge,
+) {
+  final next = copyDashboardDoc(doc);
+  final docks = _docks(next)
+    ..add({
+      'id': 'dock${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}',
+      'edge': edge,
+      'cards': [newCard('navigation')],
+    });
+  return (doc: next, dock: docks.length - 1);
+}
+
+/// The edge a new dock takes: the first of left, bottom, top and right
+/// that no dock stands on yet, else left.
+String freeDockEdge(Map<String, Object?> doc) {
+  final taken = {
+    for (final d in (doc['docks'] as List?) ?? const [])
+      if (d is Map) d['edge'] ?? 'left',
+  };
+  return const [
+    'left',
+    'bottom',
+    'top',
+    'right',
+  ].firstWhere((e) => !taken.contains(e), orElse: () => 'left');
+}
+
+/// [doc] without the dock at [dock] and its cards.
+Map<String, Object?> removeDock(Map<String, Object?> doc, int dock) {
+  final next = copyDashboardDoc(doc);
+  _docks(next).removeAt(dock);
+  return next;
+}
+
+/// [doc] with the dock at [dock] one place earlier ([by] -1) or later (1)
+/// in the order docks are laid out in, or null when it cannot move.
+({Map<String, Object?> doc, int dock})? moveDock(
+  Map<String, Object?> doc,
+  int dock,
+  int by,
+) {
+  final next = copyDashboardDoc(doc);
+  final docks = _docks(next);
+  final target = dock + by;
+  if (target < 0 || target >= docks.length) return null;
+  docks.insert(target, docks.removeAt(dock));
+  return (doc: next, dock: target);
+}
+
+/// [doc] with the dock at [dock] replaced by [value].
+Map<String, Object?> replaceDock(
+  Map<String, Object?> doc,
+  int dock,
+  Map<String, Object?> value,
+) {
+  final next = copyDashboardDoc(doc);
+  _docks(next)[dock] = copyDashboardDoc(value);
+  return next;
 }
 
 /// The card at [at], as a plain map.
@@ -107,6 +193,36 @@ Map<String, Object?> removeCard(Map<String, Object?> doc, CardAt at) {
   final place = by < 0 ? into.length : 0;
   into.insert(place, card);
   return (doc: next, at: (view: at.view, section: section, card: place));
+}
+
+/// [doc] with the card at [at] dragged into [section] of its view (a
+/// section, the header or the footer), before the card that is [before]
+/// there now, or at its end when [before] is null. And where it went.
+({Map<String, Object?> doc, CardAt at}) placeCard(
+  Map<String, Object?> doc,
+  CardAt at,
+  int section,
+  int? before,
+) {
+  final next = copyDashboardDoc(doc);
+  final card = _cards(next, at.view, at.section).removeAt(at.card);
+  final into = _cards(next, at.view, section);
+  var place = before ?? into.length;
+  // The card left a place before [before] in its own section.
+  if (section == at.section && before != null && before > at.card) place--;
+  place = place.clamp(0, into.length);
+  into.insert(place, card);
+  return (doc: next, at: (view: at.view, section: section, card: place));
+}
+
+/// Where a card shown at [shown] while the card at [from] is dragged to
+/// [to] stands in the document before the drag, so it keeps its widget.
+CardAt cardBeforePlace(CardAt shown, CardAt from, CardAt to) {
+  if (shown.section == to.section && shown.card == to.card) return from;
+  var i = shown.card;
+  if (shown.section == to.section && i > to.card) i--;
+  if (shown.section == from.section && i >= from.card) i++;
+  return (view: shown.view, section: shown.section, card: i);
 }
 
 /// [doc] with [card] at the end of [section] of [view], or in a new
@@ -383,10 +499,7 @@ Map<String, Object?> replaceView(
   final taken = {
     for (final (i, v) in views.indexed) '${(v as Map)['path'] ?? i}',
   };
-  final base = title
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-      .replaceAll(RegExp(r'^-+|-+$'), '');
+  final base = dashboardSlug(title);
   var path = base.isEmpty ? 'view' : base;
   for (var i = 2; taken.contains(path); i++) {
     path = '${base.isEmpty ? 'view' : base}-$i';
@@ -424,6 +537,58 @@ Map<String, Object?>? moveView(Map<String, Object?> doc, int view, int by) {
   return next;
 }
 
+/// [doc] with its views in the order of [paths]. A view [paths] leaves out
+/// keeps its place after the others. A Navigation card with buttons of its
+/// own takes the new order too: its buttons for views trade places among
+/// themselves, and a button for anything else, as a link, keeps its place.
+Map<String, Object?> orderViews(Map<String, Object?> doc, List<String> paths) {
+  final next = copyDashboardDoc(doc);
+  final views = _views(next);
+  final order = [
+    ...paths,
+    for (final v in views)
+      if (v is Map && !paths.contains('${v['path'] ?? ''}'))
+        '${v['path'] ?? ''}',
+  ];
+  List<T> sorted<T>(List<T> items, String Function(T) path) {
+    int rank(T x) => order.indexOf(path(x));
+    final indexed = [...items.indexed]
+      ..sort((a, b) {
+        final by = rank(a.$2).compareTo(rank(b.$2));
+        return by != 0 ? by : a.$1.compareTo(b.$1);
+      });
+    return [for (final (_, x) in indexed) x];
+  }
+
+  final ordered = sorted(views, (v) => v is Map ? '${v['path'] ?? ''}' : '');
+  views
+    ..clear()
+    ..addAll(ordered);
+  void walk(Object? node) {
+    if (node is List) {
+      node.forEach(walk);
+    } else if (node is Map) {
+      final buttons = node['buttons'];
+      if (node['type'] == 'navigation' && buttons is List) {
+        String path(Object? b) => b is Map ? '${b['navigation_path']}' : '';
+        final slots = [
+          for (final (i, b) in buttons.indexed)
+            if (order.contains(path(b))) i,
+        ];
+        final moved = sorted([for (final i in slots) buttons[i]], path);
+        for (final (k, i) in slots.indexed) {
+          buttons[i] = moved[k];
+        }
+      }
+      node.values.forEach(walk);
+    }
+  }
+
+  walk(next['views']);
+  walk(next['docks']);
+  return next;
+}
+
 /// [doc] with the view at [view] holding [key] set to [value], or without
 /// it when [value] is null or empty.
 Map<String, Object?> withViewField(
@@ -449,8 +614,25 @@ const editableCardTypes = [
   'sensor',
   'mini-graph',
   'clock-weather',
+  'clock',
+  'mini-media-player',
   'picture-entity',
   'heading',
+  'navigation',
+  'glance',
+  'picture',
+  'badges',
+  'markdown',
+  'template',
+  'vertical-stack',
+  'horizontal-stack',
+  'gauge',
+  'separator',
+  'pill',
+  'popup',
+  'swipe',
+  'tabs',
+  'map',
 ];
 
 /// The entity domains a card type takes, empty for any.
@@ -459,6 +641,7 @@ List<String> cardEntityDomains(String type) => switch (type) {
   'thermostat' => const ['climate'],
   'sensor' => const ['sensor', 'binary_sensor'],
   'mini-graph' => const ['sensor'],
+  'gauge' => const ['sensor', 'number', 'input_number', 'counter'],
   'clock-weather' => const ['weather'],
   'picture-entity' => const ['camera'],
   'cover' => const ['cover'],
@@ -471,6 +654,8 @@ bool cardNeedsEntity(String type) => const {
   'light',
   'thermostat',
   'sensor',
+  'gauge',
+  'pill',
   'clock-weather',
   'picture-entity',
   'cover',
@@ -484,18 +669,41 @@ Map<String, Object?> newCard(String type) => switch (type) {
       {'type': 'climate-hvac-modes'},
     ],
   },
-  'entities' || 'mini-graph' => {'type': type, 'entities': <Object?>[]},
+  'entities' ||
+  'mini-graph' ||
+  'glance' ||
+  'map' ||
+  'badges' => {'type': type, 'entities': <Object?>[]},
   // A cover card shows its buttons to begin with.
   'cover' => {'type': 'cover', 'show_buttons_control': true},
   'heading' => {'type': 'heading', 'heading': ''},
-  _ => {'type': type},
+  'vertical-stack' ||
+  'horizontal-stack' ||
+  'popup' ||
+  'swipe' ||
+  'tabs' => {'type': type, 'cards': <Object?>[]},
+  _ => _pluginCard(type) ?? {'type': type},
 };
+
+/// A plugin's card of [type] at the size it asks for, or null when no
+/// plugin brings that type or it asks for none. One that asks for `auto`
+/// rows starts sized to its content.
+Map<String, Object?>? _pluginCard(String type) {
+  final card = dashboardPluginCards[type];
+  if (card == null) return null;
+  if (card.autoRows) {
+    return withContentHeight({'type': type}, card.columns ?? 12);
+  }
+  if (card.columns == null && card.rows == null) return null;
+  return withGrid({'type': type}, card.columns ?? 12, card.rows ?? 2);
+}
 
 /// The feature types a tile of [entity] offers in its settings.
 List<String> tileFeaturesFor(String? entity) =>
     switch (entity?.split('.').first) {
       'light' => const ['light-brightness'],
       'cover' => const ['cover-open-close'],
+      'input_select' || 'select' => const ['select-options'],
       _ => const [],
     };
 
@@ -507,6 +715,16 @@ Map<String, Object?> withGrid(
 ) => {
   ...card,
   'grid_options': {'columns': columns.clamp(1, 12), 'rows': rows.clamp(1, 12)},
+};
+
+/// [card] [columns] wide, sized to its content: its `grid_options` without
+/// rows.
+Map<String, Object?> withContentHeight(
+  Map<String, Object?> card,
+  int columns,
+) => {
+  ...card,
+  'grid_options': {'columns': columns.clamp(1, 12)},
 };
 
 /// [card] with [key] set to [value], or without it when [value] is null or
@@ -554,6 +772,10 @@ class DashboardEditor extends ChangeNotifier {
   /// card and a section are never picked together.
   int? get selectedSection => _section;
   int? _section;
+
+  /// The dock picked, by its place in the dashboard's docks, or null.
+  int? get selectedDock => _dock;
+  int? _dock;
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
 
@@ -569,6 +791,7 @@ class DashboardEditor extends ChangeNotifier {
     Map<String, Object?> next, {
     CardAt? select,
     int? section,
+    int? dock,
     String? merge,
   }) {
     final before = _doc;
@@ -584,22 +807,35 @@ class DashboardEditor extends ChangeNotifier {
     _redo.clear();
     _selected = select;
     _section = select == null ? section : null;
+    _dock = select == null && section == null ? dock : null;
     notifyListeners();
   }
 
   void select(CardAt? at) {
-    if (_selected == at && _section == null) return;
+    if (_selected == at && _section == null && _dock == null) return;
     _selected = at;
     _section = null;
+    _dock = null;
     _merge = null;
     notifyListeners();
   }
 
   /// Picks the section at [section] of the view on screen, or none.
   void selectSection(int? section) {
-    if (_section == section && _selected == null) return;
+    if (_section == section && _selected == null && _dock == null) return;
     _section = section;
     _selected = null;
+    _dock = null;
+    _merge = null;
+    notifyListeners();
+  }
+
+  /// Picks the dock at [dock] of the dashboard, or none.
+  void selectDock(int? dock) {
+    if (_dock == dock && _selected == null && _section == null) return;
+    _dock = dock;
+    _selected = null;
+    _section = null;
     _merge = null;
     notifyListeners();
   }
@@ -612,6 +848,7 @@ class DashboardEditor extends ChangeNotifier {
     _parse();
     _selected = null;
     _section = null;
+    _dock = null;
     notifyListeners();
   }
 
@@ -623,6 +860,7 @@ class DashboardEditor extends ChangeNotifier {
     _parse();
     _selected = null;
     _section = null;
+    _dock = null;
     notifyListeners();
   }
 }
@@ -685,9 +923,29 @@ class DashboardEditor extends ChangeNotifier {
         final r = moveCard(doc, at(), number('by'));
         if (r == null) throw const FormatException('cannot move further');
         return (doc: r.doc, landed: {'at': where(r.at)});
+      case 'card.place':
+        final r = placeCard(
+          doc,
+          at(),
+          number('section'),
+          (args['before'] as num?)?.toInt(),
+        );
+        return (doc: r.doc, landed: {'at': where(r.at)});
+      case 'dock.add':
+        final r = addDock(doc, '${args['edge'] ?? freeDockEdge(doc)}');
+        return (doc: r.doc, landed: {'dock': r.dock});
+      case 'dock.remove':
+        final d = number('dock');
+        dockAt(doc, d);
+        return (doc: removeDock(doc, d), landed: const {});
+      case 'dock.move':
+        final r = moveDock(doc, number('dock'), number('by'));
+        if (r == null) throw const FormatException('cannot move further');
+        return (doc: r.doc, landed: {'dock': r.dock});
       case 'card.add':
         final type = '${args['type'] ?? ''}';
-        if (!editableCardTypes.contains(type)) {
+        if (!editableCardTypes.contains(type) &&
+            dashboardPluginCards[type] == null) {
           throw FormatException('unknown card type $type');
         }
         final r = addCard(
@@ -788,4 +1046,36 @@ class DashboardEditor extends ChangeNotifier {
     throw const FormatException('bad arguments');
   }
   throw FormatException('unknown edit $op');
+}
+
+/// The card at [path] inside [card], each step a place in a holder's
+/// `cards`: a stack's card, or a card in a stack on a Tabs card's tab.
+/// Null when the path leads nowhere, as after an Undo took a card away.
+Map<String, Object?>? cardInside(Map<String, Object?> card, List<int> path) {
+  var at = card;
+  for (final i in path) {
+    final list = at['cards'];
+    if (list is! List || i < 0 || i >= list.length || list[i] is! Map) {
+      return null;
+    }
+    at = (list[i] as Map).cast<String, Object?>();
+  }
+  return at;
+}
+
+/// [card] with the card at [path] inside it replaced by [next].
+Map<String, Object?> withCardInside(
+  Map<String, Object?> card,
+  List<int> path,
+  Map<String, Object?> next,
+) {
+  if (path.isEmpty) return next;
+  final list = card['cards'];
+  if (list is! List || path.first >= list.length) return card;
+  final i = path.first;
+  final inner = (list[i] as Map).cast<String, Object?>();
+  return withField(card, 'cards', [
+    for (final (j, c) in list.indexed)
+      j == i ? withCardInside(inner, path.sublist(1), next) : c,
+  ]);
 }

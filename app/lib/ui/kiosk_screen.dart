@@ -15,9 +15,13 @@ import 'alarm_ring_overlay.dart';
 import 'alarms_overlay.dart';
 import 'timers_overlay.dart';
 import 'calendar_overlay.dart';
+import 'native_dashboard/dashboard_editor.dart' show kioskActionField;
 import 'native_dashboard/dashboard_preview.dart';
 import 'native_dashboard/native_dashboard_overlay.dart';
+import 'plugin_list_setting.dart' show PluginActionField;
+import 'native_dashboard/confirm_dialog.dart';
 import 'native_dashboard/more_info.dart';
+import 'native_dashboard/popup_card.dart';
 import 'music_library_overlay.dart';
 import '../core/permissions.dart';
 
@@ -26,6 +30,8 @@ import '../l10n/messages.dart';
 import '../l10n/gesture_messages.dart';
 import 'screensaver_view.dart';
 import '../core/events.dart';
+import '../managers/native_dashboards/dashboard_model.dart'
+    show NativeDashboard;
 import '../managers/browser/carousel_script.dart';
 import '../managers/screensaver/screensaver_manager.dart';
 import '../managers/browser/color_scheme_script.dart';
@@ -158,15 +164,16 @@ class _KioskScreenState extends State<KioskScreen>
     _compass.menuVisible,
     _compass.planeCovered,
     c.screensaver.dashboardShowing,
+    c.camera.viewCovers,
   ]);
 
   /// The kiosk plane leaves the frame under something that hides the whole
   /// screen, once the browser has frozen the page: the screensavers that
   /// draw every frame and the Calendar one, a voice turn whose backdrop
-  /// hides the screen, the music library, the calendar and Now Playing on
-  /// its own. A platform view anywhere in the frame keeps Flutter drawing
-  /// through an image view, which on an Echo Show costs a bitmap and a
-  /// garbage collection every few frames.
+  /// hides the screen, the music library, the calendar, Now Playing on
+  /// its own and an opened camera view. A platform view anywhere in the
+  /// frame keeps Flutter drawing through an image view, which on an Echo
+  /// Show costs a bitmap and a garbage collection every few frames.
   bool get _planeHidden {
     // The Home Assistant Dashboard screensaver shows the page itself.
     if (c.screensaver.dashboardShowing.value) return false;
@@ -182,7 +189,8 @@ class _KioskScreenState extends State<KioskScreen>
         c.calendar.visible.value ||
         c.nativeDashboards.current.value != null ||
         _compass.menuVisible.value ||
-        _nowPlayingCovers;
+        _nowPlayingCovers ||
+        c.camera.viewCovers.value;
   }
 
   /// What [_pagesHidden] reads.
@@ -191,6 +199,7 @@ class _KioskScreenState extends State<KioskScreen>
     c.screensaver.nowPlayingCovers,
     c.sendspin.fullscreenActive,
     c.screensaver.dashboardShowing,
+    c.camera.viewCovers,
   ]);
 
   /// What the native dashboard's [_HiddenUnder] reads: the pages' covers
@@ -203,9 +212,24 @@ class _KioskScreenState extends State<KioskScreen>
   /// The calendar and the music library are drawn under a voice turn whose
   /// backdrop hides the screen, and the library under Now Playing, which
   /// it stays open beneath. Impeller keeps no raster cache, so each frame
-  /// would draw them again for nothing.
+  /// would draw them again for nothing. An opened camera view covers them
+  /// the same way, and every frame of its cameras is a frame.
   bool _pagesHidden() =>
-      c.voice.covers.value || _nowPlayingCovers || _underDashboardSaver();
+      c.voice.covers.value ||
+      _nowPlayingCovers ||
+      _underDashboardSaver() ||
+      c.camera.viewCovers.value;
+
+  /// What [_underCover] reads.
+  late final Listenable _coverAbove = Listenable.merge([
+    c.screensaver.dashboardShowing,
+    c.camera.viewCovers,
+  ]);
+
+  /// The pages that step aside under the Home Assistant Dashboard
+  /// screensaver also leave the frame under an opened camera view, which
+  /// hides them whole.
+  bool _underCover() => _underDashboardSaver() || c.camera.viewCovers.value;
 
   /// The Home Assistant Dashboard screensaver is a clear layer over the
   /// page: the full-screen pages over the page step aside while it shows,
@@ -218,6 +242,10 @@ class _KioskScreenState extends State<KioskScreen>
   /// the swipe between them and the Menu view that takes the drawer's
   /// place. Idle while Classic is picked.
   late final CompassController _compass = CompassController(c)..start();
+
+  /// The plugin overlays of the dashboard layer, kept alive as they move
+  /// between the kiosk plane and the native dashboard opened over it.
+  final _dashboardLayerKey = GlobalKey(debugLabel: 'plugin dashboard layer');
 
   /// The page or view on screen, which plugins hear as navigation.view,
   /// and whether the plugin overlays of the views layer show.
@@ -309,9 +337,24 @@ class _KioskScreenState extends State<KioskScreen>
     // so back first takes it out, as Back does in a browser. Anything else
     // would act on what cannot be seen (issue #1461).
     if (c.browser.exitPageFullscreen('back')) return;
+    // A question a native dashboard's action asks is on top of it all:
+    // back leaves it unanswered.
+    if (!c.screensaver.isActive &&
+        c.nativeDashboards.confirmation.value != null) {
+      c.nativeDashboards.answerConfirmation(false);
+      return;
+    }
     // A native dashboard's more info dialog closes before the dashboard.
+    // One opened from a group's goes back to the group first.
     if (!c.screensaver.isActive && c.nativeDashboards.moreInfo.value != null) {
-      c.nativeDashboards.closeMoreInfo();
+      if (!c.nativeDashboards.moreInfoBack()) {
+        c.nativeDashboards.closeMoreInfo();
+      }
+      return;
+    }
+    // Then its popup.
+    if (!c.screensaver.isActive && c.nativeDashboards.popup.value != null) {
+      c.nativeDashboards.closePopup();
       return;
     }
     // The views layer draws over every page and view, so one of its
@@ -939,6 +982,16 @@ class _KioskScreenState extends State<KioskScreen>
   void initState() {
     super.initState();
 
+    // A native dashboard card's Kiosk Satellite action is picked with the
+    // Gestures chooser, which needs the app.
+    kioskActionField = (context, value, onPick) => PluginActionField(
+      container: c,
+      title: '',
+      value: value,
+      required: true,
+      onPick: onPick,
+    );
+
     // Nothing else says a device fell back to the texture path, and a
     // report from one starts with its log (issue #302).
     if (c.settings.get(defs.legacyWebView)) {
@@ -1218,7 +1271,7 @@ class _KioskScreenState extends State<KioskScreen>
     ''';
   }
 
-  String get _initialUrl => c.settings.get(defs.startUrl);
+  String get _initialUrl => c.browser.pageStartUrl;
 
   /// The kiosk went light or dark: a custom page on screen, and the next
   /// one, follow.
@@ -1917,6 +1970,27 @@ class _KioskScreenState extends State<KioskScreen>
     // positions do. Rebuilding the WebView widget (and re-reading every
     // initialSettings value) per frame would be pure waste, spent at the
     // exact moment the platform view is being moved.
+    // The plugin overlays of the dashboard layer: over the dashboard on
+    // screen, whether it is the page or the native start dashboard in the
+    // plane under the floating player, or a native dashboard opened over
+    // the plane, as every native dashboard under Compass is (issue #1772).
+    final dashboardLayer = KeyedSubtree(
+      key: _dashboardLayerKey,
+      child: _HiddenWhileEditing(
+        container: c,
+        child: PluginOverlay(
+          plugins: c.plugins,
+          hybrid: c.settings.get(defs.hybridPluginOverlays),
+        ),
+      ),
+    );
+    Widget dashboardLayerIn({required bool opened}) =>
+        ValueListenableBuilder<NativeDashboard?>(
+          valueListenable: c.nativeDashboards.current,
+          builder: (context, current, _) => (current != null) == opened
+              ? dashboardLayer
+              : const SizedBox.shrink(),
+        );
     final kioskPlane = Stack(
       // Expand: the Stack takes its size from its parent, never from its
       // children — the overlays are positioned or zero-sized and would
@@ -1945,20 +2019,22 @@ class _KioskScreenState extends State<KioskScreen>
           ),
         // A native start dashboard (a ks://dashboard start URL) takes the
         // page's place, so no WebView is made for it. It stops drawing
-        // under a screensaver that covers it, and under another native
-        // dashboard opened over it.
+        // under a screensaver that covers it, under another native
+        // dashboard opened over it and under an opened camera view.
         if (!c.browser.pageNeeded.value)
           Positioned.fill(
             child: ListenableBuilder(
               listenable: Listenable.merge([
                 c.screensaver.activeView,
                 c.nativeDashboards.current,
+                c.camera.viewCovers,
               ]),
               child: NativeDashboardHome(manager: c.nativeDashboards),
               builder: (context, home) {
                 final off =
                     screensaverHidesDashboard(c.screensaver.activeView.value) ||
-                    c.nativeDashboards.current.value != null;
+                    c.nativeDashboards.current.value != null ||
+                    c.camera.viewCovers.value;
                 return Offstage(
                   offstage: off,
                   child: TickerMode(enabled: !off, child: home!),
@@ -1988,10 +2064,7 @@ class _KioskScreenState extends State<KioskScreen>
         // In Classic it sits on the dashboard and slides with the drawer.
         // Under Compass it floats over the views instead (below).
         if (!_compass.enabled) _OverlayHost(container: c),
-        PluginOverlay(
-          plugins: c.plugins,
-          hybrid: c.settings.get(defs.hybridPluginOverlays),
-        ),
+        dashboardLayerIn(opened: false),
         SendspinPlayerOverlay(container: c),
         if (_consoleOpen)
           WebConsolePanel(
@@ -2029,6 +2102,24 @@ class _KioskScreenState extends State<KioskScreen>
             builder: (context, _) {
               final dx = _drawerWidth * _drawer.value;
               final open = _drawer.value > 0;
+              // A native dashboard opened by a ks://dashboard link: a page
+              // under the kiosk's own pages, so the launcher, alarms,
+              // timers, calendar and music library its links open come up
+              // over it. It also stops drawing under a screensaver that
+              // covers it, so animated cards cost nothing there.
+              final openedDashboard = _HiddenUnder(
+                listenable: _dashboardCover,
+                hidden: () =>
+                    _pagesHidden() ||
+                    screensaverHidesDashboard(c.screensaver.activeView.value),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    NativeDashboardOverlay(container: c),
+                    dashboardLayerIn(opened: true),
+                  ],
+                ),
+              );
               return PopScope(
                 // Back is never left to the default pop. Over the bare kiosk
                 // the first press opens the menu instead (discussion #312:
@@ -2083,6 +2174,21 @@ class _KioskScreenState extends State<KioskScreen>
                         },
                       ),
                     ),
+                    // Without Compass, a native dashboard opened by a link
+                    // slides with the kiosk plane, under the drawer, so the
+                    // menu opened by a swipe or the exit gesture comes up
+                    // beside it as it does beside the start page.
+                    if (!_compass.enabled)
+                      Positioned(
+                        left: dx,
+                        top: 0,
+                        width: size.width,
+                        height: size.height,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [openedDashboard],
+                        ),
+                      ),
                     // The drawer plane, sliding in from the same seam. While
                     // fully closed its entries sit just offscreen, still
                     // built: without the exclusion a directional focus search
@@ -2154,34 +2260,37 @@ class _KioskScreenState extends State<KioskScreen>
                     // Compass's Menu view, in the drawer's place: under every
                     // page it opens, so they come up over it.
                     _HiddenUnder(
-                      listenable: c.screensaver.dashboardShowing,
-                      hidden: _underDashboardSaver,
+                      listenable: _coverAbove,
+                      hidden: _underCover,
                       child: _CompassMenu(
                         compass: _compass,
                         onSettings: _openSettings,
                         onUnlock: _unlockMenu,
                       ),
                     ),
+                    // Under Compass, a native dashboard opened by a link
+                    // comes up over the Menu view (see openedDashboard).
+                    if (_compass.enabled) openedDashboard,
                     // Below the screensaver: an abandoned launcher gives way
                     // to it (the manager also closes on screensaver start).
                     _HiddenUnder(
-                      listenable: c.screensaver.dashboardShowing,
-                      hidden: _underDashboardSaver,
+                      listenable: _coverAbove,
+                      hidden: _underCover,
                       child: AppLauncherOverlay(container: c),
                     ),
                     // The intercom's Call a kiosk screen, the launcher's
                     // twin: full screen, below the screensaver, closed by
                     // the manager when a call starts.
                     _HiddenUnder(
-                      listenable: c.screensaver.dashboardShowing,
-                      hidden: _underDashboardSaver,
+                      listenable: _coverAbove,
+                      hidden: _underCover,
                       child: IntercomRosterOverlay(container: c),
                     ),
                     // The alarm list, the launcher's twin again: full
                     // screen, below the screensaver.
                     _HiddenUnder(
-                      listenable: c.screensaver.dashboardShowing,
-                      hidden: _underDashboardSaver,
+                      listenable: _coverAbove,
+                      hidden: _underCover,
                       child: AlarmsOverlay(container: c),
                     ),
                     // The timers view, the alarm list's twin: full screen,
@@ -2189,8 +2298,8 @@ class _KioskScreenState extends State<KioskScreen>
                     // finished dismisses the screensaver and holds it
                     // instead of showing over it (VoiceTimerManager).
                     _HiddenUnder(
-                      listenable: c.screensaver.dashboardShowing,
-                      hidden: _underDashboardSaver,
+                      listenable: _coverAbove,
+                      hidden: _underCover,
                       child: TimersOverlay(container: c),
                     ),
                     // The family calendar, the launcher's twin as well:
@@ -2208,10 +2317,15 @@ class _KioskScreenState extends State<KioskScreen>
                       hidden: _pagesHidden,
                       child: MusicLibraryOverlay(container: c),
                     ),
-                    // A native dashboard opened by a ks://dashboard link,
-                    // the same kind of page.
-                    // It also stops drawing under a screensaver that covers
-                    // it, so animated cards cost nothing there.
+                    // Draws native dashboard views offscreen for the remote
+                    // admin's editor. It shows nothing.
+                    DashboardPreviewHost(
+                      manager: c.nativeDashboards,
+                      commands: c.commands,
+                    ),
+                    // A native dashboard's popup, over the opened dashboard
+                    // or the start one, and under its more info dialog so a
+                    // hold on one of its cards opens over it.
                     _HiddenUnder(
                       listenable: _dashboardCover,
                       hidden: () =>
@@ -2219,13 +2333,10 @@ class _KioskScreenState extends State<KioskScreen>
                           screensaverHidesDashboard(
                             c.screensaver.activeView.value,
                           ),
-                      child: NativeDashboardOverlay(container: c),
-                    ),
-                    // Draws native dashboard views offscreen for the remote
-                    // admin's editor. It shows nothing.
-                    DashboardPreviewHost(
-                      manager: c.nativeDashboards,
-                      commands: c.commands,
+                      child: DashboardUiScale(
+                        manager: c.nativeDashboards,
+                        child: NativePopupLayer(manager: c.nativeDashboards),
+                      ),
                     ),
                     // A native dashboard's more info dialog, over the opened
                     // dashboard or the start one.
@@ -2236,7 +2347,24 @@ class _KioskScreenState extends State<KioskScreen>
                           screensaverHidesDashboard(
                             c.screensaver.activeView.value,
                           ),
-                      child: NativeMoreInfoLayer(manager: c.nativeDashboards),
+                      child: DashboardUiScale(
+                        manager: c.nativeDashboards,
+                        child: NativeMoreInfoLayer(manager: c.nativeDashboards),
+                      ),
+                    ),
+                    // The question an action with `confirmation` asks, over
+                    // the popup or the more info dialog it was run from.
+                    _HiddenUnder(
+                      listenable: _dashboardCover,
+                      hidden: () =>
+                          _pagesHidden() ||
+                          screensaverHidesDashboard(
+                            c.screensaver.activeView.value,
+                          ),
+                      child: DashboardUiScale(
+                        manager: c.nativeDashboards,
+                        child: NativeConfirmLayer(manager: c.nativeDashboards),
+                      ),
                     ),
                     // Under Compass, a page opened by a link, open_url or
                     // Show Music Assistant belongs to no place of the
@@ -2275,11 +2403,14 @@ class _KioskScreenState extends State<KioskScreen>
                         offstage: hidden,
                         child: TickerMode(enabled: !hidden, child: child!),
                       ),
-                      child: PluginNativeOverlays(
-                        plugins: c.plugins,
-                        layer: PluginOverlayLayer.views,
-                        hybrid: c.settings.get(defs.hybridPluginOverlays),
-                        onControlTouch: c.screensaver.markControlTouch,
+                      child: _HiddenWhileEditing(
+                        container: c,
+                        child: PluginNativeOverlays(
+                          plugins: c.plugins,
+                          layer: PluginOverlayLayer.views,
+                          hybrid: c.settings.get(defs.hybridPluginOverlays),
+                          onControlTouch: c.screensaver.markControlTouch,
+                        ),
                       ),
                     ),
                     // A Compass swipe in motion, over every view it moves
@@ -2320,11 +2451,14 @@ class _KioskScreenState extends State<KioskScreen>
                         offstage: hidden,
                         child: TickerMode(enabled: !hidden, child: child!),
                       ),
-                      child: PluginNativeOverlays(
-                        plugins: c.plugins,
-                        layer: PluginOverlayLayer.top,
-                        hybrid: c.settings.get(defs.hybridPluginOverlays),
-                        onControlTouch: c.screensaver.markControlTouch,
+                      child: _HiddenWhileEditing(
+                        container: c,
+                        child: PluginNativeOverlays(
+                          plugins: c.plugins,
+                          layer: PluginOverlayLayer.top,
+                          hybrid: c.settings.get(defs.hybridPluginOverlays),
+                          onControlTouch: c.screensaver.markControlTouch,
+                        ),
                       ),
                     ),
                     // Above every overlay a notification could arrive
@@ -2446,11 +2580,17 @@ class _KioskScreenState extends State<KioskScreen>
       _rebuildFromStart = true;
       _pageReturning = true;
       _webViewEpoch++;
-    } else {
-      c.jsApi.detach();
-      c.browser.detach();
+      setState(() {});
+      return;
     }
-    setState(() {});
+    c.jsApi.detach();
+    // The WebView leaves the screen once its renderer is let go, so the
+    // view is still there to be found.
+    unawaited(
+      c.browser.detach().whenComplete(() {
+        if (mounted) setState(() {});
+      }),
+    );
   }
 
   Widget _webView() {
@@ -4085,5 +4225,24 @@ class _CompassMenu extends StatelessWidget {
         ),
       );
     },
+  );
+}
+
+/// Plugin overlays leave the screen while a native dashboard is in edit
+/// mode on the kiosk: they would cover the cards being edited.
+class _HiddenWhileEditing extends StatelessWidget {
+  const _HiddenWhileEditing({required this.container, required this.child});
+
+  final AppContainer container;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<Object?>(
+    valueListenable: container.nativeDashboards.editor,
+    builder: (context, editor, child) => Offstage(
+      offstage: editor != null,
+      child: TickerMode(enabled: editor == null, child: child!),
+    ),
+    child: child,
   );
 }

@@ -839,8 +839,48 @@ class _CompassViewDialogState extends State<_CompassViewDialog> {
             compassCameraViews(c).firstOrNull?.id ??
             '');
 
+  /// The native dashboards, by name, for the native dashboard row.
+  List<({String path, String title})> get _natives => [
+    for (final d in c.nativeDashboards.dashboards.value.values)
+      (path: d.path, title: d.title),
+  ]..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+
+  /// The native dashboard picked: the one being replaced while the kiosk
+  /// still has it. Otherwise the first the layout does not hold yet. One
+  /// that is gone is not in the list to pick, so it would be saved again
+  /// unseen (issue #1785).
+  late String _native = _startNative();
+
+  String _startNative() {
+    final natives = _natives;
+    final replacing = widget.replacing;
+    if (replacing != null &&
+        replacing.isNative &&
+        natives.any((d) => d.path == replacing.path)) {
+      return replacing.path;
+    }
+    return natives
+            .where(
+              (d) => !widget.layout.holds(
+                CompassView('native_dashboard', path: d.path),
+              ),
+            )
+            .firstOrNull
+            ?.path ??
+        natives.firstOrNull?.path ??
+        '';
+  }
+
+  /// Whether the native dashboard picked is in the layout already, in
+  /// another place than the one being replaced.
+  bool get _nativeTaken {
+    final picked = CompassView('native_dashboard', path: _native);
+    return picked != widget.replacing && widget.layout.holds(picked);
+  }
+
   bool _taken(String kind) =>
       kind != 'dashboard' &&
+      kind != 'native_dashboard' &&
       kind != widget.replacing?.kind &&
       widget.layout.holds(CompassView(kind));
 
@@ -848,7 +888,7 @@ class _CompassViewDialogState extends State<_CompassViewDialog> {
   /// stands for.
   String get _home =>
       dashboardPathOfUrl(
-        c.browser.startUrl,
+        c.browser.pageStartUrl,
         c.homeAssistant.baseUrl,
         pages: c.homeAssistant.customPages,
       ) ??
@@ -876,6 +916,7 @@ class _CompassViewDialogState extends State<_CompassViewDialog> {
     final strings = l10n(context);
     return switch (kind) {
       'dashboard' => strings.compassKindDashboard,
+      'native_dashboard' => strings.compassKindNativeDashboard,
       'camera' => strings.drawerCameraView,
       _ => compassViewLabel(context, c, CompassView(kind, id: 'x')),
     };
@@ -885,12 +926,16 @@ class _CompassViewDialogState extends State<_CompassViewDialog> {
     null => null,
     'dashboard' => _pathTaken ? null : CompassView('dashboard', path: _path),
     'camera' => _camera.isEmpty ? null : CompassView('camera', id: _camera),
+    'native_dashboard' =>
+      _native.isEmpty || _nativeTaken
+          ? null
+          : CompassView('native_dashboard', path: _native),
     final kind => CompassView(kind),
   };
 
   Future<void> _pickDashboard() async {
     final controllerHome = dashboardPathOfUrl(
-      c.browser.startUrl,
+      c.browser.pageStartUrl,
       c.homeAssistant.baseUrl,
       pages: c.homeAssistant.customPages,
     );
@@ -909,7 +954,7 @@ class _CompassViewDialogState extends State<_CompassViewDialog> {
     final strings = l10n(context);
     final theme = Theme.of(context);
     final home = dashboardPathOfUrl(
-      c.browser.startUrl,
+      c.browser.pageStartUrl,
       c.homeAssistant.baseUrl,
       pages: c.homeAssistant.customPages,
     );
@@ -934,6 +979,12 @@ class _CompassViewDialogState extends State<_CompassViewDialog> {
                       ? strings.compassKindTaken
                       : strings.compassKindDashboardHint,
                 )
+              : kind == 'native_dashboard'
+              ? Text(
+                  _kind == 'native_dashboard' && _nativeTaken
+                      ? strings.compassKindTaken
+                      : strings.compassKindNativeDashboardHint,
+                )
               : null,
           // The dialog's own margin on the left. The icons sit further in,
           // clear of the edge and in line with the dashboard field's chevron.
@@ -948,6 +999,24 @@ class _CompassViewDialogState extends State<_CompassViewDialog> {
               container: c,
               value: _path.isEmpty ? (home ?? '') : _path,
               onTap: _pickDashboard,
+            ),
+          ),
+        );
+      }
+      // Which native dashboard, of the kiosk's.
+      if (kind == 'native_dashboard' && _kind == 'native_dashboard') {
+        final natives = _natives;
+        rows.add(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+            child: KsDropdown<String>(
+              expand: true,
+              value: natives.any((d) => d.path == _native) ? _native : null,
+              items: [
+                for (final d in natives)
+                  DropdownMenuItem(value: d.path, child: Text(d.title)),
+              ],
+              onChanged: (v) => setState(() => _native = v ?? _native),
             ),
           ),
         );

@@ -1,11 +1,11 @@
 {
   "dashboards.theme": {
-    "title": "settingHaThemeTitle",
+    "title": "nativeDashboardsSkin",
     "description": "settingNativeDashboardsThemeDescription"
   },
   "dashboards.background": {
     "title": "voiceBackground",
-    "description": "settingNativeDashboardsBackgroundDescription"
+    "description": "settingNativeDashboardsBackgroundSkinDescription"
   },
   "dashboards.background_color": {
     "title": "settingScreensaverClockBgColorTitle",
@@ -18,6 +18,18 @@
   "dashboards.background_url": {
     "title": "screensaverModeUrl",
     "description": "settingNativeDashboardsBackgroundUrlDescription"
+  },
+  "dashboards.background_refresh": {
+    "title": "settingNativeDashboardsBackgroundRefreshTitle",
+    "description": "settingNativeDashboardsBackgroundRefreshDescription"
+  },
+  "dashboards.ui_scale": {
+    "title": "settingNativeDashboardsUiScaleTitle",
+    "description": "settingNativeDashboardsUiScaleDescription"
+  },
+  "dashboards.text_scale": {
+    "title": "settingSendspinFullscreenTextScaleTitle",
+    "description": "settingNativeDashboardsTextScaleDescription"
   },
   "ha.url": {
     "title": "settingHaUrlTitle",
@@ -406,6 +418,14 @@
   "screensaver.mode": {
     "title": "settingScreensaverModeTitle",
     "description": "settingScreensaverModeDescription"
+  },
+  "screensaver.native_dashboard": {
+    "title": "settingScreensaverNativeDashboardTitle",
+    "description": "settingScreensaverNativeDashboardDescription"
+  },
+  "screensaver.native_dashboard_double_tap": {
+    "title": "settingScreensaverNativeDashboardDoubleTapTitle",
+    "description": "settingScreensaverNativeDashboardDoubleTapDescription"
   },
   "screensaver.dashboard_view": {
     "title": "settingScreensaverDashboardViewTitle",
@@ -1143,13 +1163,9 @@
     "title": "settingCameraAllowH265Title",
     "description": "settingCameraAllowH265Description"
   },
-  "camera.prefer_mse": {
-    "title": "settingCameraPreferMseTitle",
-    "description": "settingCameraPreferMseDescription"
-  },
   "camera.prefer_hls": {
     "title": "settingCameraPreferHlsTitle",
-    "description": "settingCameraPreferHlsDescription"
+    "description": "settingCameraPreferHlsGo2RtcDescription"
   },
   "camera.snapshot_while_connecting": {
     "title": "settingCameraSnapshotWhileConnectingTitle",
@@ -2819,6 +2835,10 @@
     "title": "settingLibraryGridDensityTitle",
     "description": "settingLibraryGridDensityDescription"
   },
+  "library.navigation": {
+    "title": "settingLibraryNavigationTitle",
+    "description": "settingLibraryNavigationDescription"
+  },
   "library.source_picker": {
     "title": "settingLibrarySourcePickerTitle",
     "description": "settingLibrarySourcePickerDescription"
@@ -2826,6 +2846,10 @@
   "library.speaker_pill": {
     "title": "settingSendspinSpeakerPillTitle",
     "description": "settingLibrarySpeakerPillDescription"
+  },
+  "library.hidden": {
+    "title": "settingLibraryHiddenTitle",
+    "description": "settingLibraryHiddenDescription"
   },
   "library.text_scale": {
     "title": "settingSendspinFullscreenTextScaleTitle",
@@ -3081,7 +3105,7 @@
   },
   "dashboards.tap_sound": {
     "title": "settingHaTapSoundTitle",
-    "description": "settingNativeDashboardsTapSoundDescription"
+    "description": "settingNativeDashboardsTapSoundSkinDescription"
   },
   "dashboards.tap_sound_volume": {
     "title": "settingHaTapSoundVolumeTitle",

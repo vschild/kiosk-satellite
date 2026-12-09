@@ -17,9 +17,11 @@ import '../../core/manager.dart';
 import '../browser/rotation_fade_script.dart';
 import '../settings/definitions.dart' as defs;
 import '../settings/settings_manager.dart';
+import 'camera_signaling.dart';
 import 'custom_pages.dart';
 import 'dashboard_list.dart';
 import 'entity_list.dart';
+import 'entity_list_script.dart';
 import 'plugin_entities.dart';
 import 'package:kiosk_satellite/core/lifecycle.dart';
 
@@ -294,9 +296,12 @@ class HomeAssistantManager extends Manager {
             'icons':
                 'true to add icon_path, the SVG path of each icon, for '
                 "the remote admin's service picker",
+            'all':
+                'true to keep scripts and automations, which gestures '
+                'leave out, for a dashboard card action',
           },
           handler: (p) async {
-            final services = await listServices();
+            final services = await listServices(all: p['all'] == true);
             if (services == null) {
               return const CommandResult.fail('could not list services');
             }
@@ -518,9 +523,16 @@ class HomeAssistantManager extends Manager {
             // A commanded view should not instantly rotate away: give it the
             // same grace window a touch gets.
             if (_rotationTimer != null) _pauseRotationForTouch();
+            final moved = await navigateToViewPath(path);
+            // A native dashboard opened over the page hides the view, so
+            // it closes once the page is on it. It stays up when the page
+            // did not move.
+            if (moved == 'navigated' || moved == 'already') {
+              await commands.execute('closeNativeDashboard', const {});
+            }
             // The outcome travels in the result so the ESPHome select knows
             // whether the page actually moved before echoing state.
-            return CommandResult.ok(await navigateToViewPath(path));
+            return CommandResult.ok(moved);
           },
         ),
       )
@@ -2349,7 +2361,7 @@ class HomeAssistantManager extends Manager {
 
   /// Every service Home Assistant offers, named in its language, for the
   /// service picker. Null when Home Assistant cannot be reached.
-  Future<List<Map<String, Object?>>?> listServices() async {
+  Future<List<Map<String, Object?>>?> listServices({bool all = false}) async {
     final Object? services;
     try {
       services = await _wsCommand({'type': 'get_services'});
@@ -2363,6 +2375,7 @@ class HomeAssistantManager extends Manager {
       services,
       names: await _serviceNames(language),
       titles: await _domainTitles(language),
+      all: all,
     );
   }
 
@@ -2416,39 +2429,8 @@ class HomeAssistantManager extends Manager {
 
   /// The entities from the page's hass, with Home Assistant's language.
   Future<(List<Map<String, Object?>>, String)?> _entitiesFromPage() async {
-    const js = r'''
-(function () {
-  try {
-    var el = document.querySelector('home-assistant');
-    var hass = el && el.hass;
-    if (!hass || !hass.states) return 'null';
-    var ents = hass.entities || {}, devs = hass.devices || {}, areas = hass.areas || {};
-    var out = [];
-    Object.keys(hass.states).forEach(function (id) {
-      var s = hass.states[id], e = ents[id] || {};
-      var a = s.attributes || {};
-      var areaId = e.area_id || (e.device_id && devs[e.device_id] && devs[e.device_id].area_id);
-      var state = s.state;
-      try { if (hass.formatEntityState) state = hass.formatEntityState(s); } catch (_) {}
-      out.push({
-        entity_id: id,
-        name: a.friendly_name || id,
-        state: String(state),
-        icon: a.icon || e.icon || null,
-        device_class: a.device_class || null,
-        unit: a.unit_of_measurement || null,
-        area: areaId && areas[areaId] ? areas[areaId].name : null,
-        hidden: !!e.hidden
-      });
-    });
-    return JSON.stringify({ language: hass.language || 'en', entities: out });
-  } catch (e) {
-    return 'null';
-  }
-})()
-''';
     try {
-      final res = await _evalJs({'code': js});
+      final res = await _evalJs({'code': entityListScript});
       if (!res.ok) return null;
       final decoded = jsonDecode(res.data as String);
       if (decoded is! Map || decoded['entities'] is! List) return null;
@@ -2605,6 +2587,11 @@ class HomeAssistantManager extends Manager {
   /// Every entity's current state, or null when Home Assistant cannot be
   /// reached. Also the At a Glance fallback for kiosks whose page is not a
   /// Home Assistant dashboard and so cannot report states itself.
+  ///
+  /// `/api/states` answers HTTP 500 for the whole list when one entity has
+  /// an attribute Home Assistant cannot write as JSON (issue #1793). The
+  /// websocket's `get_states` leaves that entity out and sends the rest,
+  /// so it is asked when the server answers with an error.
   Future<List<Map<String, Object?>>?> fetchStates() async {
     if (!configured) return null;
     try {
@@ -2614,11 +2601,20 @@ class HomeAssistantManager extends Manager {
             headers: {'Authorization': 'Bearer ${_settings.get(defs.haToken)}'},
           )
           .timeout(const Duration(seconds: 15));
-      if (response.statusCode != 200) {
+      final Object? decoded;
+      if (response.statusCode >= 500) {
+        log.warn(
+          name,
+          'states fetch failed: HTTP ${response.statusCode}, '
+          'asking the websocket',
+        );
+        decoded = await _wsCommand({'type': 'get_states'});
+      } else if (response.statusCode != 200) {
         log.warn(name, 'states fetch failed: HTTP ${response.statusCode}');
         return null;
+      } else {
+        decoded = jsonDecode(response.body);
       }
-      final decoded = jsonDecode(response.body);
       if (decoded is! List) return null;
       return [
         for (final item in decoded)
@@ -3340,6 +3336,13 @@ class HomeAssistantManager extends Manager {
     }
   }
 
+  /// Camera signaling, over one websocket every camera connection shares.
+  late final _cameraSignaling = HaCameraSignaling(
+    baseUrl: () => baseUrl,
+    token: () => _settings.get(defs.haToken),
+    log: log,
+  );
+
   /// The RTCConfiguration Home Assistant asks WebRTC clients to use for
   /// [entityId] (`camera/webrtc/get_client_config`): ICE servers, which
   /// matter beyond the LAN (cloud TURN). Null when unavailable — the
@@ -3347,14 +3350,7 @@ class HomeAssistantManager extends Manager {
   Future<Map<String, Object?>?> webRtcClientConfig(String entityId) async {
     if (!configured) return null;
     try {
-      final result = await _wsCommand({
-        'type': 'camera/webrtc/get_client_config',
-        'entity_id': entityId,
-      });
-      final configuration = result is Map ? result['configuration'] : null;
-      return configuration is Map
-          ? configuration.cast<String, Object?>()
-          : null;
+      return await _cameraSignaling.clientConfig(entityId);
     } catch (e) {
       log.debug(name, 'webrtc client config($entityId) failed: $e');
       return null;
@@ -3364,103 +3360,23 @@ class HomeAssistantManager extends Manager {
   /// Negotiate a WebRTC stream for a camera entity over Home Assistant's
   /// own signaling (`camera/webrtc/offer`, HA 2024.11+, issue #124).
   ///
-  /// The offer should carry its ICE candidates (the camera page waits for
-  /// gathering before sending), so no client-side trickle is needed. HA's
-  /// side IS trickled: the answer arrives as an event and the backend's
-  /// candidates keep arriving after it, so the returned session stays open
-  /// for the stream's lifetime relaying them through [onCandidate], and
-  /// the caller MUST [HaWebRtcSession.close] it when the stream ends.
+  /// The offer should carry its ICE candidates, so no client-side trickle
+  /// is needed. HA's side IS trickled: the answer arrives as an event and
+  /// the backend's candidates keep arriving after it, so the returned
+  /// session stays open for the stream's lifetime relaying them through
+  /// [onCandidate], and the caller MUST [HaWebRtcSession.close] it when the
+  /// stream ends.
   Future<({HaWebRtcSession session, String answer})> cameraWebRtcOffer({
     required String entityId,
     required String offer,
     required void Function(Map<String, Object?> candidate) onCandidate,
-  }) async {
+  }) {
     if (!configured) throw StateError('Home Assistant not configured');
-    final wsBase = baseUrl
-        .replaceFirst('https://', 'wss://')
-        .replaceFirst('http://', 'ws://');
-    final channel = WebSocketChannel.connect(
-      Uri.parse('$wsBase/api/websocket'),
+    return _cameraSignaling.offer(
+      entityId: entityId,
+      offer: offer,
+      onCandidate: onCandidate,
     );
-    final session = HaWebRtcSession._(channel);
-    final answer = Completer<String>();
-    channel.stream.listen(
-      (raw) {
-        try {
-          final msg = jsonDecode(raw as String) as Map<String, dynamic>;
-          switch (msg['type']) {
-            case 'auth_required':
-              channel.sink.add(
-                jsonEncode({
-                  'type': 'auth',
-                  'access_token': _settings.get(defs.haToken),
-                }),
-              );
-            case 'auth_ok':
-              channel.sink.add(
-                jsonEncode({
-                  'id': 1,
-                  'type': 'camera/webrtc/offer',
-                  'entity_id': entityId,
-                  'offer': offer,
-                }),
-              );
-            case 'auth_invalid':
-              if (!answer.isCompleted) {
-                answer.completeError(StateError('auth invalid'));
-              }
-            case 'result':
-              if (msg['success'] != true && !answer.isCompleted) {
-                answer.completeError(StateError('${msg['error']}'));
-              }
-            case 'event':
-              final event = msg['event'];
-              if (event is! Map) return;
-              switch ('${event['type']}') {
-                case 'answer':
-                  if (!answer.isCompleted) {
-                    answer.complete('${event['answer']}');
-                  }
-                case 'candidate':
-                  final candidate = event['candidate'];
-                  if (candidate is Map && !session.isClosed) {
-                    onCandidate(candidate.cast<String, Object?>());
-                  }
-                case 'error':
-                  if (!answer.isCompleted) {
-                    answer.completeError(
-                      StateError('${event['code']}: ${event['message']}'),
-                    );
-                  } else {
-                    log.warn(
-                      name,
-                      'webrtc $entityId: ${event['code']} ${event['message']}',
-                    );
-                  }
-              }
-          }
-        } catch (e) {
-          log.warn(name, 'webrtc frame ignored: $e');
-        }
-      },
-      onError: (Object e) {
-        if (!answer.isCompleted) answer.completeError(e);
-      },
-      onDone: () {
-        if (!answer.isCompleted) {
-          answer.completeError(StateError('signaling socket closed'));
-        }
-        session._markClosed();
-      },
-      cancelOnError: true,
-    );
-    try {
-      final sdp = await answer.future.timeout(const Duration(seconds: 15));
-      return (session: session, answer: sdp);
-    } catch (_) {
-      await session.close();
-      rethrow;
-    }
   }
 
   /// The language Home Assistant speaks to this token's user ("it",
@@ -3575,6 +3491,7 @@ class HomeAssistantManager extends Manager {
     _voiceSafetyTimer?.cancel();
     _returnHomeTimer?.cancel();
     _holdReleaseTimer?.cancel();
+    _cameraSignaling.close();
     WidgetsBinding.instance.removeObserver(_brightnessWatch);
   }
 }
@@ -3673,29 +3590,6 @@ class EntityStateLabels {
 /// rendering for logs and substring checks.
 class HaWsError extends StateError {
   HaWsError(super.message);
-}
-
-/// A live Home Assistant WebRTC signaling session (issue #124): the socket
-/// stays open for the stream's lifetime so the backend's trickled ICE
-/// candidates keep arriving. Closed by whoever opened it when the stream
-/// ends; closing tells HA to tear the backend session down.
-class HaWebRtcSession {
-  HaWebRtcSession._(this._channel);
-
-  final WebSocketChannel _channel;
-  bool _closed = false;
-
-  bool get isClosed => _closed;
-
-  void _markClosed() => _closed = true;
-
-  Future<void> close() async {
-    if (_closed) return;
-    _closed = true;
-    try {
-      await _channel.sink.close();
-    } catch (_) {}
-  }
 }
 
 /// A live entity subscription, closed by whoever opened it.

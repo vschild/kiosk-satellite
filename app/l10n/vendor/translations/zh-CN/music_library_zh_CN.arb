@@ -42,6 +42,10 @@
   "libraryDensityComfortable": "宽松",
   "libraryDensityStandard": "标准",
   "libraryDensityCompact": "紧凑",
+  "settingLibraryNavigationTitle": "导航",
+  "settingLibraryNavigationDescription": "平板上使用侧边栏或图标栏。自动在竖屏时使用图标栏。",
+  "libraryNavigationSidebar": "侧边栏",
+  "libraryNavigationRail": "图标栏",
   "libraryMoreResults": "更多结果",
   "libraryTopTracks": "热门曲目",
   "libraryKindArtist": "艺人",
@@ -140,5 +144,8 @@
   "musicPickerSonosNote": "Sonos 音乐只能在 Sonos 扬声器上播放。",
   "musicPickerNoSpeakers": "没有可用的扬声器",
   "musicPickerOpen": "打开 {title}",
-  "musicPickerKindFolder": "文件夹"
+  "musicPickerKindFolder": "文件夹",
+  "settingLibraryHiddenTitle": "显示列表和文件夹",
+  "settingLibraryHiddenDescription": "选择音乐库在“音乐库”和“浏览”中显示的内容。",
+  "libraryHiddenCount": "已隐藏：{count}"
 }

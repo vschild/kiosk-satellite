@@ -294,6 +294,36 @@ void main() {
       expect(sung['title'], 'Spice Up Your Life');
       expect(sung['artist'], 'Spice Girls');
       expect(sung['album'], 'BBC Radio 1');
+      // Issue #1728: SiriusXM tags each field, with no album here.
+      Map<String, Object?> tagged(String content) => SonosPlayer.snapshotFrom(
+        transport: {'CurrentTransportState': 'PLAYING'},
+        position: {
+          'Track': '1',
+          'TrackDuration': 'NOT_IMPLEMENTED',
+          'TrackMetaData': meta.replaceFirst(
+            '<r:streamContent></r:streamContent>',
+            '<r:streamContent>$content</r:streamContent>',
+          ),
+          'RelTime': '0:00:10',
+        },
+        host: 'h',
+        station: station,
+      )!;
+      final sxm = tagged(
+        'BR P|TYPE=SNG|TITLE Hotel California|ARTIST Eagles|ALBUM ',
+      );
+      expect(sxm['title'], 'Hotel California');
+      expect(sxm['artist'], 'Eagles');
+      expect(sxm['album'], 'BBC Radio 1');
+      // Apple Music radio names the album too.
+      final apple = tagged(
+        'TYPE=SNG|TITLE Couleurs|ARTIST M83|ALBUM Saturdays = Youth',
+      );
+      expect(apple['title'], 'Couleurs');
+      expect(apple['artist'], 'M83');
+      expect(apple['album'], 'Saturdays = Youth');
+      // A tagged break with no song keeps the station.
+      expect(tagged('TYPE=SPOT|TITLE |ARTIST ')['title'], 'BBC Radio 1');
       // A track with art of its own keeps it.
       final own = SonosPlayer.snapshotFrom(
         transport: {'CurrentTransportState': 'PLAYING'},
@@ -499,6 +529,37 @@ void main() {
       )!;
       expect(station['supportedCommands'], isNot(contains('next')));
       expect(station['supportedCommands'], contains('seek'));
+    });
+
+    test('a station shows the skips the speaker allows (#1745)', () {
+      // A Spotify station plays outside the queue and takes next but
+      // not previous. Sonos Radio's Hit List takes neither.
+      expect(
+        SonosClient.parseTransportActions('Set, Stop, Pause, Play, Next'),
+        {'Set', 'Stop', 'Pause', 'Play', 'Next'},
+      );
+      expect(SonosClient.parseTransportActions(''), isEmpty);
+      Map<String, Object?> station(Set<String>? actions) =>
+          SonosPlayer.snapshotFrom(
+            transport: {'CurrentTransportState': 'PLAYING'},
+            position: {
+              'Track': '1',
+              'TrackDuration': '0:03:45',
+              'TrackMetaData': _trackMeta,
+              'RelTime': '0:00:04',
+            },
+            host: 'h',
+            inQueue: false,
+            transportActions: actions,
+          )!;
+      final spotify = station({'Set', 'Stop', 'Pause', 'Play', 'Next'});
+      expect(spotify['supportedCommands'], contains('next'));
+      expect(spotify['supportedCommands'], isNot(contains('previous')));
+      final hitList = station({'Set', 'Stop', 'Pause', 'Play'});
+      expect(hitList['supportedCommands'], isNot(contains('next')));
+      expect(hitList['supportedCommands'], isNot(contains('previous')));
+      // No answer from the speaker keeps them hidden.
+      expect(station(null)['supportedCommands'], isNot(contains('next')));
     });
 
     test('an app session keeps the skips and no queue', () {

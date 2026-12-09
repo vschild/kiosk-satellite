@@ -218,6 +218,17 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
             if (chartPending.compareAndSet(false, true)) main.postDelayed(chartUpdate, 1000)
         }
         fun closeCharts() { charts.close(); main.removeCallbacks(chartUpdate) }
+        val cardData = PluginCardData()
+        private val cardDataPending = AtomicBoolean(false)
+        private val cardDataUpdate = Runnable {
+            cardDataPending.set(false)
+            if (alive.get()) emit("cardData", mapOf("id" to id, "session" to token, "data" to cardData.snapshot()), alive)
+        }
+        // Soon after a change, and once for the changes close together.
+        fun notifyCardData() {
+            if (cardDataPending.compareAndSet(false, true)) main.postDelayed(cardDataUpdate, 50)
+        }
+        fun closeCardData() { cardData.close(); main.removeCallbacks(cardDataUpdate) }
         val statusTiles = PluginStatusTiles()
         private val statusTilePending = AtomicBoolean(false)
         private val statusTileUpdate = Runnable {
@@ -553,9 +564,13 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
             }
             override fun publishScreensaverView(key: String, title: String, factory: OverlayFactory) =
                 publishScreensaverView(key, title, factory, false)
-            override fun publishScreensaverView(key: String, title: String, factory: OverlayFactory, touch: Boolean) {
+            override fun publishScreensaverView(key: String, title: String, factory: OverlayFactory, touch: Boolean) =
+                publishScreensaverView(key, title, factory, touch, false)
+            override fun publishScreensaverView(key: String, title: String, factory: OverlayFactory, touch: Boolean, alarms: Boolean) {
                 check(alive.get() && "screensaver" in manifest.capabilities) { "Screensaver capability is required" }
-                screensavers.publishView(key, title, factory, touch)
+                // Snooze and Stop are host.control commands: without them the view could not end the ring.
+                check(!alarms || "host.control" in manifest.capabilities) { "SDK 1 host.control access is required to take alarms over" }
+                screensavers.publishView(key, title, factory, touch, alarms)
                 notifyScreensavers()
             }
             override fun publishPlayer(key: String, title: String, listener: PlayerListener) {
@@ -568,6 +583,26 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                 check(alive.get() && "player" in manifest.capabilities) { "SDK 1 player access is required" }
                 players.remove(key)?.let { deactivatePlayer(it) }
                 notifyPlayers()
+            }
+            override fun publishCardData(key: String, data: Map<String, Any>) {
+                check(alive.get() && manifest.capabilities.any { it == "dashboard.card" || it == "dashboard.skin" }) { "Dashboard card or skin access is required" }
+                cardData.publish(key, data)
+                notifyCardData()
+            }
+            override fun removeCardData(key: String) {
+                check(alive.get() && manifest.capabilities.any { it == "dashboard.card" || it == "dashboard.skin" }) { "Dashboard card or skin access is required" }
+                cardData.remove(key)
+                notifyCardData()
+            }
+            override fun publishCardRenderer(key: String, factory: me.jxl.kiosk.plugins.CardRenderer.Factory) {
+                check(alive.get() && "dashboard.card" in manifest.capabilities) { "Dashboard card access is required" }
+                cardTextures.publish(token, key, factory)
+                emit("cardRenderers", mapOf("id" to id, "session" to token, "keys" to cardTextures.keys(token)), alive)
+            }
+            override fun removeCardRenderer(key: String) {
+                check(alive.get() && "dashboard.card" in manifest.capabilities) { "Dashboard card access is required" }
+                cardTextures.remove(token, key)
+                emit("cardRenderers", mapOf("id" to id, "session" to token, "keys" to cardTextures.keys(token)), alive)
             }
             override fun publishSeries(key: String, chart: Map<String, Any>) {
                 charts.publish(key, chart)
@@ -906,10 +941,73 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
         measured = { size -> emit("overlaySize", size) },
     )
 
+    /** Flutter's textures, set by the application once its engine is up. */
+    @Volatile var textures: io.flutter.view.TextureRegistry? = null
+
+    /** A device with about 1 GB of memory, whose texture cards get a smaller CPU share. */
+    private val smallDevice: Boolean by lazy {
+        val info = android.app.ActivityManager.MemoryInfo()
+        (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(info)
+        info.totalMem < 1_610_612_736L
+    }
+
+    internal val cardTextures = PluginCardTextures(
+        textures = { textures },
+        failed = { id, token, error ->
+            worker.execute {
+                val session = sessions[id]
+                if (session != null && session.alive.get() && session.token == token) {
+                    fail(id, error)
+                    emit("changed", snapshot())
+                }
+            }
+        },
+        small = { smallDevice },
+    )
+
+    /** Texture card calls from Dart, on the main thread, where surfaces are made. */
+    private fun cardTextureCall(method: String, args: Map<String, Any?>): Any? {
+        val texture = (args["texture"] as? Number)?.toLong() ?: -1L
+        fun number(key: String) = (args[key] as? Number)?.toDouble() ?: throw IllegalArgumentException("Missing $key")
+        return when (method) {
+            "cardTextureCreate" -> {
+                val id = id(args)
+                val session = sessions[id]?.takeIf { it.alive.get() } ?: throw IllegalStateException("The plugin is not running")
+                check("dashboard.card" in session.manifest.capabilities) { "The plugin brings no dashboard cards" }
+                @Suppress("UNCHECKED_CAST")
+                cardTextures.create(
+                    id, session.token, args["key"] as? String ?: throw IllegalArgumentException("Missing renderer key"),
+                    number("width").toInt(), number("height").toInt(), number("density").toFloat(),
+                    args["args"] as? Map<String, Any?> ?: emptyMap(),
+                )
+            }
+            "cardTextureResize" -> { cardTextures.resize(texture, number("width").toInt(), number("height").toInt()); null }
+            "cardTextureArgs" -> {
+                @Suppress("UNCHECKED_CAST")
+                cardTextures.args(texture, args["args"] as? Map<String, Any?> ?: emptyMap())
+                null
+            }
+            "cardTextureVisible" -> { cardTextures.visible(texture, args["visible"] == true); null }
+            "cardTextureTouch" -> { cardTextures.touch(texture, number("action").toInt(), number("x").toFloat(), number("y").toFloat()); null }
+            "cardTextureDispose" -> { cardTextures.dispose(texture); null }
+            "cardTextureStats" -> cardTextures.stats()
+            else -> throw IllegalArgumentException("Unknown plugin method")
+        }
+    }
+
     init {
         current = this
         installCrashGuard()
         channel.setMethodCallHandler { call, result ->
+            if (call.method.startsWith("cardTexture")) {
+                try {
+                    @Suppress("UNCHECKED_CAST")
+                    result.success(cardTextureCall(call.method, call.arguments as? Map<String, Any?> ?: emptyMap()))
+                } catch (error: Throwable) {
+                    result.error("plugin_error", error.message ?: error.javaClass.simpleName, null)
+                }
+                return@setMethodCallHandler
+            }
             worker.execute {
                 try {
                     @Suppress("UNCHECKED_CAST")
@@ -923,6 +1021,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                         "list" -> snapshot()
                         "voiceSkinThumbnail" -> voiceSkinThumbnail(id(args))
                         "icon" -> icon(id(args))
+                        "dashboardAsset" -> dashboardAsset(id(args), args["name"] as? String ?: throw IllegalArgumentException("Missing asset name"))
                         "shizukuState" -> shizuku.state()
                         "requestShizukuPermission" -> {
                             check(pluginsEnabled && "shizuku" in manifest(id(args)).capabilities) { "Enable Plugins and select a plugin that declares Shizuku access" }
@@ -940,7 +1039,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                                 require(manifest.minAndroidSdk <= Build.VERSION.SDK_INT) { "Plugin needs Android API ${manifest.minAndroidSdk}" }
                                 requireScreen(manifest)
                                 requireAppVersion(manifest)
-                                mapOf("compatible" to true, "compatibilityError" to "")
+                                mapOf("compatible" to true, "compatibilityError" to "", "dataOnly" to manifest.dataOnly)
                             } catch (error: Exception) {
                                 mapOf("compatible" to false, "compatibilityError" to (error.message ?: "Invalid plugin manifest"))
                             }
@@ -1186,6 +1285,20 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
     /** An installed plugin's icon, or null when it names none. Running or not. */
     private fun icon(id: String): ByteArray? = manifest(id).icon?.let { picture(id, it, "icon") }
 
+    /**
+     * A file a dashboard skin reads, such as its skin JSON, a font or an image, from a plugin that is on and
+     * declares dashboard.skin, checked against the digest it was installed with.
+     */
+    private fun dashboardAsset(id: String, name: String): ByteArray {
+        check(pluginsEnabled && records.getJSONObject(id).optBoolean("enabled")) { "The plugin is off" }
+        check(manifest(id).capabilities.any { it == "dashboard.skin" || it == "dashboard.card" || it == "dashboard.template" }) { "The plugin brings no dashboard skins, cards or templates" }
+        val file = PluginPackage.assetFile(directory(id), name)
+        val bytes = file.readBytes()
+        val expected = records.getJSONObject(id).optJSONObject("assetSha256")?.optString("assets/$name")
+        require(!expected.isNullOrEmpty() && expected == PluginPackage.sha256(bytes)) { "$name changed after install" }
+        return bytes
+    }
+
     /** A picture from an installed plugin's assets, checked against the digest it was installed with. */
     private fun picture(id: String, name: String, field: String): ByteArray {
         val file = PluginPackage.assetFile(directory(id), name)
@@ -1206,7 +1319,9 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
             val manifest = manifest(id)
             val value = JSONObject(manifest.json.toString())
                 .put("enabled", record.optBoolean("enabled"))
-                .put("running", sessions.containsKey(id))
+                // A data-only plugin has no session: enabled, its files are in use.
+                .put("running", sessions.containsKey(id) || (manifest.dataOnly && pluginsEnabled && record.optBoolean("enabled")))
+                .put("dataOnly", manifest.dataOnly)
                 .put("loaded", id in loadedIds)
                 .put("sha256", record.getString("hash"))
                 .put("source", record.optJSONObject("source"))
@@ -1215,6 +1330,8 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                 .put("entities", org.json.JSONArray(sessions[id]?.entities?.snapshot() ?: emptyList<Any>()))
                 .put("screensavers", org.json.JSONArray(sessions[id]?.screensaverSnapshot() ?: emptyList<Any>()))
                 .put("charts", org.json.JSONArray(sessions[id]?.charts?.snapshot() ?: emptyList<Any>()))
+                .put("cardData", org.json.JSONObject(sessions[id]?.cardData?.snapshot() ?: emptyMap<String, Any?>()))
+                .put("cardRenderers", org.json.JSONArray(sessions[id]?.let { cardTextures.keys(it.token) } ?: emptyList<String>()))
                 .put("statusTiles", org.json.JSONArray(sessions[id]?.statusTiles?.snapshot() ?: emptyList<Any>()))
                 .put("lights", org.json.JSONArray(sessions[id]?.lights?.values?.toList() ?: emptyList<Any>()))
                 .put("values", manifest.masked(record.optJSONObject("config") ?: JSONObject()))
@@ -1298,7 +1415,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
             // Shizuku stays for stopSession, which opens it to each plugin's stop() and then drains it.
             sessions.forEach { (id, session) ->
                 session.alive.set(false)
-                session.closeCharts(); session.closeStatusTiles(); session.triggers.close(); session.actionBudget.close(); session.closeEntities(); session.closeScreensavers(); session.closePlayers(); session.overlays.close(); session.closeSetup()
+                session.closeCharts(); session.closeCardData(); cardTextures.close(session.token); session.closeStatusTiles(); session.triggers.close(); session.actionBudget.close(); session.closeEntities(); session.closeScreensavers(); session.closePlayers(); session.overlays.close(); session.closeSetup()
                 emit("hideWindow", mapOf("id" to id))
             }
             for (id in sessions.keys.toList()) {
@@ -1364,7 +1481,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
             val record = JSONObject().put("hash", hash).put("enabled", wasEnabled)
                 .put("config", JSONObject(config)).put("error", "").put("source", source)
                 .put("actionOptions", PluginActionOptions.retain(manifest, previous?.optJSONObject("actionOptions")))
-                .put("jarSha256", PluginPackage.sha256(File(target, "plugin.jar").readBytes()))
+                .put("jarSha256", File(target, "plugin.jar").let { if (it.isFile) PluginPackage.sha256(it.readBytes()) else "" })
                 .put("manifestSha256", PluginPackage.sha256(File(target, PluginPackage.MANIFEST_NAME).readBytes()))
             val nativeDigests = JSONObject()
             for (file in PluginPackage.nativeFiles(target)) nativeDigests.put(file.relativeTo(target).invariantSeparatorsPath, PluginPackage.sha256(file.readBytes()))
@@ -1432,12 +1549,19 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
         try {
             val dir = directory(id)
             val jar = File(dir, "plugin.jar")
-            require(PluginPackage.sha256(jar.readBytes()) == record.getString("jarSha256") &&
-                PluginPackage.sha256(PluginPackage.installedManifest(dir).readBytes()) == record.getString("manifestSha256")) { "Installed plugin failed its integrity check. Reinstall it." }
             val manifest = manifest(id)
+            require((manifest.dataOnly || PluginPackage.sha256(jar.readBytes()) == record.getString("jarSha256")) &&
+                PluginPackage.sha256(PluginPackage.installedManifest(dir).readBytes()) == record.getString("manifestSha256")) { "Installed plugin failed its integrity check. Reinstall it." }
             require(manifest.minAndroidSdk <= Build.VERSION.SDK_INT) { "Android version is too old" }
             requireScreen(manifest)
             requireAppVersion(manifest)
+            // A data-only plugin runs nothing: its checked files are all it brings.
+            if (manifest.dataOnly) {
+                PluginPackage.verifyAssets(dir, record.optJSONObject("assetSha256") ?: JSONObject())
+                record.put("enabled", true).put("error", "")
+                save()
+                return
+            }
             val config = manifest.config(record.optJSONObject("config") ?: JSONObject())
             check(jar.setReadOnly())
             val digests = record.optJSONObject("nativeSha256") ?: JSONObject()
@@ -1500,7 +1624,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
         val session = sessions.remove(id) ?: return
         session.alive.set(false)
         session.stopping = true
-        session.closeCharts(); session.closeStatusTiles(); session.triggers.close(); session.actionBudget.close(); session.closeEntities(); session.closeScreensavers(); session.closePlayers(); session.overlays.close(); session.closeSetup()
+        session.closeCharts(); session.closeCardData(); cardTextures.close(session.token); session.closeStatusTiles(); session.triggers.close(); session.actionBudget.close(); session.closeEntities(); session.closeScreensavers(); session.closePlayers(); session.overlays.close(); session.closeSetup()
         session.subscriptions.clear()
         endCamera(session, null, "closed", notifyApp = true)
         session.scan?.let { scan ->

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kiosk_satellite/managers/native_dashboards/dashboard_editing.dart';
 import 'package:kiosk_satellite/managers/native_dashboards/dashboard_model.dart';
+import 'package:kiosk_satellite/ui/native_dashboard/dashboard_theme.dart';
 import 'package:kiosk_satellite/ui/native_dashboard/settings_schema.dart';
 
 void main() {
@@ -52,10 +54,54 @@ void main() {
       'entity',
     ).apply!('cover.blind');
     expect(cover['features'], isNull);
+    // With a feature on, it can sit beside the name. Not on a vertical
+    // tile, nor before a feature is on.
+    final position = row(
+      cardSettings(context, withFeature, h24: false),
+      'features_position',
+    );
+    expect(position.value, 'bottom');
+    expect(position.apply!('inline')['features_position'], 'inline');
+    expect(position.apply!('bottom').containsKey('features_position'), isFalse);
+    bool offers(Map<String, Object?> c) => cardSettings(
+      context,
+      c,
+      h24: false,
+    ).expand((g) => g.rows).any((r) => r.id == 'features_position');
+    expect(offers(card), isFalse);
+    expect(offers({...withFeature, 'vertical': true}), isFalse);
     // The size as grid_options.
     final wide = row(groups, 'columns').apply!(12);
     expect((wide['grid_options'] as Map)['columns'], 12);
     expect(groups.first.toJson()['rows'], isA<List<Object?>>());
+  });
+
+  testWidgets('a card that fits its content keeps doing so until told', (
+    tester,
+  ) async {
+    final context = await contextOf(tester);
+    final card = {'type': 'mini-media-player'};
+    var groups = cardSettings(context, card, h24: false);
+    expect(row(groups, 'fit').value, isTrue);
+    expect(groups.expand((g) => g.rows).any((r) => r.id == 'rows'), isFalse);
+    // Width keeps the height its content's.
+    final wide = row(groups, 'columns').apply!(6);
+    expect(wide['grid_options'], {'columns': 6});
+    // Off, Rows sets the height, under the switch.
+    final fixed = row(groups, 'fit').apply!(false);
+    expect((fixed['grid_options'] as Map)['rows'], 3);
+    groups = cardSettings(context, fixed, h24: false);
+    expect(row(groups, 'rows').parent, 'fit');
+    final taller = row(groups, 'rows').apply!(4);
+    // On again, the rows go.
+    final back = row(cardSettings(context, taller, h24: false), 'fit').apply!(
+      true,
+    );
+    expect(back['grid_options'], {'columns': 12});
+    // A tile has no switch: its height is its rows.
+    final tile = cardSettings(context, {'type': 'tile'}, h24: false);
+    expect(tile.expand((g) => g.rows).any((r) => r.id == 'fit'), isFalse);
+    expect(row(tile, 'rows').parent, isNull);
   });
 
   testWidgets('a clock follows its format and a view its margins', (
@@ -71,6 +117,17 @@ void main() {
       groups.expand((g) => g.rows).any((r) => r.id == 'hide_am_pm'),
       isFalse,
     );
+    // Seconds off until asked (#1797), and gone with the clock.
+    final seconds = row(groups, 'show_seconds');
+    expect(seconds.value, isFalse);
+    expect(seconds.apply!(true)['show_seconds'], isTrue);
+    expect(
+      cardSettings(context, {
+        'type': 'clock-weather',
+        'hide_clock': true,
+      }, h24: false).expand((g) => g.rows).any((r) => r.id == 'show_seconds'),
+      isFalse,
+    );
     final view = DashboardView.fromJson({
       'path': 'home',
       'max_columns': 2,
@@ -84,6 +141,855 @@ void main() {
     expect(
       row(viewGroups, 'column_widths').apply!(<int>[])['column_widths'],
       isNull,
+    );
+    // One view has no order to set. Beside others, View order lists them
+    // with this one marked, and sets their order in the dashboard.
+    expect(viewGroups.any((g) => g.key == 'order'), isFalse);
+    final views = [
+      view,
+      DashboardView.fromJson({'path': 'lights', 'title': 'Lights'}, 1),
+      DashboardView.fromJson({'path': 'climate', 'title': 'Climate'}, 2),
+    ];
+    final ordered = viewSettings(
+      context,
+      views[1],
+      edges: (_) => 16,
+      views: views,
+    );
+    final order = row(ordered, 'view_order');
+    expect(order.shown, 'lights');
+    expect(
+      [for (final v in order.value as List) (v as Map)['path']],
+      ['home', 'lights', 'climate'],
+    );
+    final doc = order.applyDoc!(
+      {
+        'views': [
+          for (final v in views) {'path': v.path},
+        ],
+        'docks': [
+          {
+            'edge': 'left',
+            'cards': [
+              {
+                'type': 'navigation',
+                'buttons': [
+                  {'navigation_path': 'home'},
+                  {'navigation_path': 'ks://calendar'},
+                  {'navigation_path': 'lights'},
+                  {'navigation_path': 'climate'},
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      [
+        {'path': 'climate'},
+        {'path': 'home'},
+        {'path': 'lights'},
+      ],
+    );
+    expect(
+      [for (final v in doc['views'] as List) (v as Map)['path']],
+      ['climate', 'home', 'lights'],
+    );
+    // A Navigation card's own buttons for views follow, and its link keeps
+    // its place.
+    final nav = ((doc['docks'] as List).single as Map)['cards'] as List;
+    expect(
+      [
+        for (final b in (nav.single as Map)['buttons'] as List)
+          (b as Map)['navigation_path'],
+      ],
+      ['climate', 'ks://calendar', 'home', 'lights'],
+    );
+  });
+
+  testWidgets('a Mini graph turns min, max and average on under Show', (
+    tester,
+  ) async {
+    final context = await contextOf(tester);
+    final card = <String, Object?>{
+      'type': 'mini-graph',
+      'entities': [
+        {'entity': 'sensor.grid'},
+      ],
+    };
+    final show = row(cardSettings(context, card, h24: false), 'show');
+    // On by default but these two, as in mini-graph-card.
+    expect(show.value, ['name', 'icon', 'state', 'legend', 'fill']);
+    final on = show.apply!([
+      'name',
+      'icon',
+      'state',
+      'legend',
+      'fill',
+      'extrema',
+      'average',
+    ]);
+    expect(on['show'], {'extrema': true, 'average': true});
+    final again = row(cardSettings(context, on, h24: false), 'show');
+    expect(again.value, contains('extrema'));
+    // Name off and min and max off again: only what differs is kept.
+    final off = again.apply!(['icon', 'state', 'legend', 'fill', 'average']);
+    expect(off['show'], {'name': false, 'average': true});
+    // The axes, off by default: mini-graph-card's labels for the values
+    // and the kiosk's own time_labels (#1776).
+    expect(
+      show.options.map((o) => o.$1),
+      containsAll(['labels', 'time_labels']),
+    );
+    final axes = row(cardSettings(context, off, h24: false), 'show').apply!([
+      'icon',
+      'state',
+      'legend',
+      'fill',
+      'labels',
+      'time_labels',
+    ]);
+    expect(axes['show'], {'name': false, 'labels': true, 'time_labels': true});
+    expect(
+      row(cardSettings(context, axes, h24: false), 'show').value,
+      containsAll(['labels', 'time_labels']),
+    );
+    // Its look: line color, colors by value, points, state size.
+    final groups = cardSettings(context, card, h24: false);
+    expect(
+      row(groups, 'line_color').apply!('#ff9800')['line_color'],
+      '#ff9800',
+    );
+    final colored = row(groups, 'color_thresholds').apply!([
+      {'value': 2800, 'color': '#4caf50'},
+      {'value': 0, 'color': '#95a5a6'},
+    ]);
+    expect(colored['color_thresholds'], [
+      {'value': 2800, 'color': '#4caf50'},
+      {'value': 0, 'color': '#95a5a6'},
+    ]);
+    expect(
+      row(
+        groups,
+        'color_thresholds',
+      ).apply!(<Object?>[]).containsKey('color_thresholds'),
+      isFalse,
+    );
+    expect(row(groups, 'points_per_hour').value, '0.5');
+    expect(row(groups, 'points_per_hour').apply!('30')['points_per_hour'], 30);
+    expect(
+      row(
+        groups,
+        'points_per_hour',
+      ).apply!('0.5').containsKey('points_per_hour'),
+      isFalse,
+    );
+    expect(row(groups, 'aggregate_func').value, 'avg');
+    expect(
+      row(groups, 'aggregate_func').apply!('max')['aggregate_func'],
+      'max',
+    );
+    expect(row(groups, 'font_size').apply!(130)['font_size'], 130);
+    expect(
+      row(groups, 'font_size').apply!(100).containsKey('font_size'),
+      isFalse,
+    );
+  });
+
+  testWidgets('a camera takes an aspect ratio and a Navigation card an icon '
+      'size', (tester) async {
+    final context = await contextOf(tester);
+    final camera = row(
+      cardSettings(context, {'type': 'picture-entity'}, h24: false),
+      'aspect_ratio',
+    );
+    expect(camera.value, 'auto');
+    expect(camera.apply!('4:3')['aspect_ratio'], '4:3');
+    expect(camera.apply!('auto').containsKey('aspect_ratio'), isFalse);
+    final nav = row(
+      cardSettings(context, {'type': 'navigation'}, h24: false),
+      'icon_size',
+    );
+    expect(nav.value, 24);
+    expect(nav.apply!(32)['icon_size'], 32);
+    expect(nav.apply!(24).containsKey('icon_size'), isFalse);
+  });
+
+  testWidgets('a stack sets its layout, its frame and its cards', (
+    tester,
+  ) async {
+    final context = await contextOf(tester);
+    final card = <String, Object?>{
+      'type': 'vertical-stack',
+      'cards': [
+        {'type': 'tile', 'entity': 'light.desk', 'name': 'Desk'},
+      ],
+    };
+    final groups = cardSettings(context, card, h24: false);
+    expect(groups.map((g) => g.key), contains('cards'));
+    expect(groups.map((g) => g.key), [
+      'general',
+      'cards',
+      'visibility',
+      'size',
+    ]);
+    expect(groups.expand((g) => g.rows).any((r) => r.id == 'entity'), isFalse);
+    expect(
+      row(groups, 'stack_layout').apply!('horizontal')['type'],
+      'horizontal-stack',
+    );
+    expect(row(groups, 'frame').apply!(true)['frame'], true);
+    expect(row(groups, 'frame').apply!(false).containsKey('frame'), isFalse);
+    final cards = row(groups, 'cards');
+    expect(cards.options.single.$2, 'Tile · Desk');
+    // A card added by its kind alone starts as Add card starts it.
+    final added = cards.apply!([
+      ...card['cards'] as List,
+      {'type': 'thermostat'},
+    ]);
+    expect((added['cards'] as List).last, newCard('thermostat'));
+  });
+
+  testWidgets('a gauge sets its style, needle, range, unit and segments', (
+    tester,
+  ) async {
+    final context = await contextOf(tester);
+    final card = <String, Object?>{
+      'type': 'gauge',
+      'entity': 'sensor.power',
+      'severity': {'green': 0, 'yellow': 40, 'red': 80},
+    };
+    final groups = cardSettings(context, card, h24: false);
+    expect(groups.map((g) => g.key), contains('actions'));
+    expect(row(groups, 'entity').domains, contains('sensor'));
+    final style = row(groups, 'gauge_style');
+    expect(style.value, 'classic');
+    expect(style.apply!('ring')['gauge_style'], 'ring');
+    expect(style.apply!('classic').containsKey('gauge_style'), isFalse);
+    expect(row(groups, 'needle').apply!(true)['needle'], true);
+    expect(row(groups, 'needle').apply!(false).containsKey('needle'), isFalse);
+    expect(row(groups, 'min').apply!('-20')['min'], -20);
+    expect(row(groups, 'max').value, '');
+    expect(row(groups, 'max').apply!('1.5')['max'], 1.5);
+    // What is not a number leaves the default.
+    expect(row(groups, 'max').apply!('-').containsKey('max'), isFalse);
+    expect(row(groups, 'unit').apply!(' kWh ')['unit'], 'kWh');
+    expect(row(groups, 'unit').apply!(' ').containsKey('unit'), isFalse);
+    // An older severity shows as segments, and turns into them once changed.
+    final segments = row(groups, 'segments');
+    expect(segments.value, [
+      {'value': 0, 'color': 'green'},
+      {'value': 40, 'color': 'amber'},
+      {'value': 80, 'color': 'red'},
+    ]);
+    final next = segments.apply!([
+      ...segments.value! as List,
+      {'value': 95, 'color': 'purple', 'label': 'Peak'},
+    ]);
+    expect(next.containsKey('severity'), isFalse);
+    expect(next['segments'], [
+      {'from': 0, 'color': 'green'},
+      {'from': 40, 'color': 'amber'},
+      {'from': 80, 'color': 'red'},
+      {'from': 95, 'color': 'purple', 'label': 'Peak'},
+    ]);
+    expect(segments.apply!(const []).containsKey('segments'), isFalse);
+    // The remote admin draws a named color's swatch from its RGB.
+    final rgbs = segments.toJson()['rgbs'] as Map?;
+    expect(rgbs?.keys, unorderedEquals(['green', 'amber', 'red']));
+    expect(rgbs?['red'], matches(RegExp(r'^\d+,\d+,\d+$')));
+  });
+
+  testWidgets('a separator, a Pill card and a popup set their settings', (
+    tester,
+  ) async {
+    final context = await contextOf(tester);
+    // Separator: a line by default, its title and look, or a space.
+    var groups = cardSettings(context, {'type': 'separator'}, h24: false);
+    expect(groups.expand((g) => g.rows).any((r) => r.id == 'entity'), isFalse);
+    expect(row(groups, 'separator_style').value, 'line');
+    expect(row(groups, 'line_style').apply!('dotted')['line_style'], 'dotted');
+    expect(row(groups, 'thickness').apply!(3)['thickness'], 3);
+    expect(row(groups, 'spacing').apply!(8).containsKey('spacing'), isFalse);
+    expect(
+      groups.expand((g) => g.rows).any((r) => r.id == 'background_color'),
+      isFalse,
+    );
+    groups = cardSettings(context, {
+      'type': 'separator',
+      'separator_style': 'space',
+    }, h24: false);
+    expect(row(groups, 'height').value, 24);
+    expect(
+      groups.expand((g) => g.rows).any((r) => r.id == 'line_style'),
+      isFalse,
+    );
+
+    // Pill: its type, what shows, a slider's range and its sub-buttons.
+    final pill = <String, Object?>{
+      'type': 'pill',
+      'entity': 'input_number.volume',
+      'button_type': 'slider',
+      'sub_button': [
+        {'entity': 'light.desk'},
+      ],
+    };
+    groups = cardSettings(context, pill, h24: false);
+    expect(groups.map((g) => g.key), containsAll(['sub_buttons', 'actions']));
+    expect(row(groups, 'button_type').value, 'slider');
+    expect(
+      row(groups, 'button_type').apply!('switch').containsKey('button_type'),
+      isFalse,
+    );
+    expect(row(groups, 'min_value').apply!('5')['min_value'], 5);
+    expect(row(groups, 'pill_show').value, ['name', 'icon', 'state']);
+    final shown = row(groups, 'pill_show').apply!(['name', 'last_changed']);
+    expect(shown['show_icon'], false);
+    expect(shown['show_state'], false);
+    expect(shown['show_last_changed'], true);
+    expect(
+      (row(groups, 'sub_names').apply!(true)['sub_button'] as List).single,
+      {'entity': 'light.desk', 'show_name': true},
+    );
+
+    // Popup: its link, how long it stays open and its cards, with no size
+    // or visibility of its own.
+    final popup = <String, Object?>{
+      'type': 'popup',
+      'name': 'Kitchen',
+      'cards': [
+        {'type': 'tile', 'entity': 'light.desk'},
+      ],
+    };
+    groups = cardSettings(context, popup, h24: false);
+    expect(groups.map((g) => g.key), isNot(contains('size')));
+    expect(groups.map((g) => g.key), isNot(contains('visibility')));
+    expect(groups.map((g) => g.key), contains('cards'));
+    expect(row(groups, 'hash').value, '#Kitchen');
+    expect(row(groups, 'hash').apply!('#back yard')['hash'], 'back-yard');
+    expect(row(groups, 'auto_close').apply!(30)['auto_close'], 30000);
+    expect(
+      row(groups, 'auto_close').apply!(0).containsKey('auto_close'),
+      isFalse,
+    );
+
+    // A navigate action can go to the dashboard's popups by their links.
+    final view = DashboardView.fromJson({
+      'path': 'main',
+      'sections': [
+        {
+          'cards': [
+            {...popup, 'hash': 'kitchen'},
+          ],
+        },
+      ],
+    }, 0);
+    groups = cardSettings(
+      context,
+      {
+        'type': 'tile',
+        'entity': 'light.desk',
+        'tap_action': {'action': 'navigate', 'navigation_path': '#kitchen'},
+      },
+      h24: false,
+      views: [view],
+    );
+    final goto = row(groups, 'tap_action:goto');
+    expect(goto.options.map((o) => o.$1), contains('#kitchen'));
+    expect(goto.value, '#kitchen');
+  });
+
+  testWidgets('a Swipe and a Tabs card set their pages and tabs', (
+    tester,
+  ) async {
+    final context = await contextOf(tester);
+    var groups = cardSettings(context, {
+      'type': 'swipe',
+      'cards': <Object?>[],
+    }, h24: false);
+    expect(row(groups, 'autoplay').apply!(5)['autoplay'], 5);
+    expect(row(groups, 'autoplay').apply!(0).containsKey('autoplay'), isFalse);
+    expect(row(groups, 'show_dots').apply!(false)['show_dots'], false);
+    // Loop pages is off unless it is turned on, and leaves nothing off.
+    expect(row(groups, 'loop').value, false);
+    expect(row(groups, 'loop').apply!(true)['loop'], true);
+    expect(row(groups, 'loop').apply!(false).containsKey('loop'), isFalse);
+    expect(row(groups, 'cards').holder, 'swipe');
+    expect(
+      groups
+          .expand((g) => g.rows)
+          .any((r) => r.id == 'entity' || r.id == 'name'),
+      isFalse,
+    );
+    final tabs = <String, Object?>{
+      'type': 'tabs',
+      'cards': [
+        {'type': 'tile', 'entity': 'light.a', 'tab_name': 'Living'},
+        {'type': 'tile', 'entity': 'light.b', 'name': 'Desk'},
+      ],
+    };
+    groups = cardSettings(context, tabs, h24: false);
+    expect(groups.firstWhere((g) => g.key == 'cards').title, 'Tabs');
+    final defaultTab = row(groups, 'default_tab');
+    expect(defaultTab.options.map((o) => o.$2), ['Living', 'Desk']);
+    expect(defaultTab.apply!('1')['default_tab'], 1);
+    expect(defaultTab.apply!('0').containsKey('default_tab'), isFalse);
+    // A card on a tab names its tab; the same card elsewhere does not.
+    final onTab = (tabs['cards'] as List).first as Map<String, Object?>;
+    groups = cardSettings(context, onTab, h24: false, holder: 'tabs');
+    expect(row(groups, 'tab_name').value, 'Living');
+    expect(row(groups, 'tab_icon').apply!('mdi:sofa')['tab_icon'], 'mdi:sofa');
+    groups = cardSettings(context, onTab, h24: false);
+    expect(groups.any((g) => g.key == 'tab'), isFalse);
+  });
+
+  testWidgets('a number row holds a typed number to its bounds', (
+    tester,
+  ) async {
+    final context = await contextOf(tester);
+    final groups = cardSettings(context, {
+      'type': 'swipe',
+      'autoplay': 20,
+      'cards': <Object?>[],
+    }, h24: false);
+    final autoplay = row(groups, 'autoplay');
+    expect(autoplay.cleaned(30), 30);
+    expect(autoplay.cleaned(5000), 60);
+    expect(autoplay.cleaned(-4), 0);
+    // A whole number, and the row's own for anything else.
+    expect(autoplay.cleaned(12.6), 13);
+    expect(autoplay.cleaned('45'), 20);
+    expect(autoplay.cleaned(null), 20);
+    expect(autoplay.cleaned(double.nan), 20);
+    // Only a number row's value is touched.
+    expect(row(groups, 'show_dots').cleaned(false), false);
+    // The browser always gets the bounds, a row with none of its own too.
+    SettingRow bare({int? min, int? max}) => SettingRow(
+      id: 'n',
+      kind: 'step',
+      title: 'N',
+      value: 5,
+      min: min,
+      max: max,
+    );
+    expect(bare().toJson()['min'], 0);
+    expect(bare().toJson()['max'], 100);
+    expect(bare().cleaned(250), 100);
+    expect(bare(max: 500).cleaned(250), 250);
+    expect(bare(min: -1, max: 3).cleaned(-9), -1);
+    expect(
+      const SettingRow(id: 't', kind: 'text', title: 'T').toJson(),
+      isNot(contains('min')),
+    );
+  });
+
+  testWidgets('entity lists set icon colors that can stay when off', (
+    tester,
+  ) async {
+    final context = await contextOf(tester);
+    for (final type in ['entities', 'glance', 'badges']) {
+      final card = {
+        'type': type,
+        'entities': ['light.desk'],
+      };
+      final groups = cardSettings(context, card, h24: false);
+      expect(row(groups, 'entities').colors, isTrue, reason: type);
+      final keep = row(groups, 'color_when_off');
+      expect(keep.value, isFalse);
+      expect(keep.apply!(true)['color_when_off'], true);
+      expect(keep.apply!(false).containsKey('color_when_off'), isFalse);
+    }
+    final graph = cardSettings(context, {
+      'type': 'mini-graph',
+      'entities': ['sensor.t'],
+    }, h24: false);
+    expect(
+      graph.expand((g) => g.rows).where((r) => r.id == 'color_when_off'),
+      isEmpty,
+    );
+  });
+
+  testWidgets('a Navigation button goes to a view or opens a popup', (
+    tester,
+  ) async {
+    final context = await contextOf(tester);
+    final d = NativeDashboard.fromJson({
+      'schema': 1,
+      'id': 'home',
+      'path': 'home',
+      'title': 'Home',
+      'views': [
+        {
+          'path': 'areas',
+          'title': 'Areas',
+          'sections': [
+            {
+              'cards': [
+                {
+                  'type': 'popup',
+                  'name': 'Her office',
+                  'hash': 'her-office',
+                  'cards': <Object?>[],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    final buttons = navigationButtonsRow(context, {
+      'type': 'navigation',
+    }, d.views);
+    expect(buttons.options, [
+      ('areas', 'Areas'),
+      ('#her-office', 'Popup · Her office'),
+    ]);
+    // An unnamed button takes the view's title or the popup's own name.
+    expect(navigationTargetName('areas', 'Areas'), 'Areas');
+    expect(
+      navigationTargetName('#her-office', 'Popup · Her office'),
+      'Her office',
+    );
+  });
+
+  testWidgets('a card never offers two settings with the same id', (
+    tester,
+  ) async {
+    // The remote admin finds a setting by its id: a second row with the
+    // same one would take the change meant for the first.
+    final context = await contextOf(tester);
+    for (final type in nativeCardTypes) {
+      final card = {
+        'type': type,
+        'entity': 'light.desk',
+        'entities': ['light.desk'],
+      };
+      final ids = [
+        for (final g in cardSettings(context, card, h24: false))
+          for (final r in g.rows) r.id,
+      ];
+      expect(ids.toSet().length, ids.length, reason: '$type: $ids');
+    }
+    // A Glance card's width sizes the card and its columns its entities.
+    final glance = {
+      'type': 'glance',
+      'entities': ['light.desk'],
+    };
+    final groups = cardSettings(context, glance, h24: false);
+    final narrow = row(groups, 'columns').apply!(6);
+    expect((narrow['grid_options'] as Map)['columns'], 6);
+    expect(narrow.containsKey('columns'), isFalse);
+    expect(row(groups, 'entity_columns').apply!(3)['columns'], 3);
+  });
+
+  testWidgets('a Map card sets its style, markers and how it moves', (
+    tester,
+  ) async {
+    final context = await contextOf(tester);
+    final card = {
+      'type': 'map',
+      'entities': ['person.ana'],
+    };
+    final groups = cardSettings(context, card, h24: false);
+    final ids = groups.expand((g) => g.rows).map((r) => r.id).toList();
+    expect(ids, isNot(contains('entity')));
+    expect(ids, isNot(contains('name')));
+    expect(ids, isNot(contains('color_when_off')));
+    expect(ids, containsAll(['title', 'theme_mode', 'marker_style']));
+    expect(ids, isNot(contains('tile_url')));
+    final entities = row(groups, 'entities');
+    expect(entities.domains, ['person', 'device_tracker', 'zone']);
+    expect(entities.rowIcons, isTrue);
+    expect(entities.colors, isTrue);
+
+    final style = row(groups, 'theme_mode');
+    expect(style.value, 'auto');
+    expect(style.apply!('gray')['theme_mode'], 'gray');
+    expect(style.apply!('auto').containsKey('theme_mode'), isFalse);
+    // Custom asks for its tile server's address.
+    final custom = cardSettings(context, {
+      ...card,
+      'theme_mode': 'custom',
+    }, h24: false);
+    final customIds = custom.expand((g) => g.rows).map((r) => r.id);
+    expect(customIds, contains('tile_url'));
+    expect(
+      row(custom, 'tile_url').apply!(' https://t/{z}/{x}/{y}.png ')['tile_url'],
+      'https://t/{z}/{x}/{y}.png',
+    );
+
+    expect(row(groups, 'marker_style').apply!('pin')['marker_style'], 'pin');
+    expect(
+      row(groups, 'marker_style').apply!('picture').containsKey('marker_style'),
+      isFalse,
+    );
+    expect(row(groups, 'default_zoom').value, 14);
+    expect(row(groups, 'hours_to_show').value, 0);
+    expect(row(groups, 'hours_to_show').apply!(24)['hours_to_show'], 24);
+    expect(row(groups, 'interactive').apply!(false)['interactive'], false);
+    expect(row(groups, 'show_fullscreen').value, isTrue);
+    expect(row(groups, 'auto_fit').apply!(true)['auto_fit'], true);
+  });
+
+  testWidgets('a card background can be see-through', (tester) async {
+    final context = await contextOf(tester);
+    final card = {
+      'type': 'tile',
+      'entity': 'light.desk',
+      'background_color': '#1e88e580',
+    };
+    final bg = row(cardSettings(context, card, h24: false), 'background_color');
+    expect(bg.value, '#1e88e580');
+    expect(bg.toJson()['rgb'], '30,136,229');
+  });
+
+  testWidgets('a dock and a Navigation card describe their settings', (
+    tester,
+  ) async {
+    final context = await contextOf(tester);
+    final dock = <String, Object?>{'edge': 'left'};
+    final groups = dockSettings(context, dock, ScreenClass.regular);
+    expect(row(groups, 'style').value, 'floating');
+    expect(row(groups, 'style').apply!('flat')['style'], 'flat');
+    expect(row(groups, 'size').value, 100);
+    // A new edge starts at its own usual size.
+    final bottom = row(groups, 'edge').apply!('bottom');
+    expect(bottom, {'edge': 'bottom'});
+    final d = NativeDashboard.fromJson({
+      'schema': 1,
+      'id': 'home',
+      'path': 'home',
+      'views': [
+        {'path': 'main', 'title': 'Main'},
+      ],
+    });
+    final nav = row(
+      cardSettings(context, {'type': 'navigation'}, h24: false, views: d.views),
+      'buttons',
+    );
+    expect(nav.value, [
+      {
+        'icon': 'mdi:view-dashboard-outline',
+        'name': 'Main',
+        'navigation_path': 'main',
+      },
+    ]);
+    expect(nav.allowClear, isFalse);
+    final own = nav.apply!([
+      {
+        'icon': 'mdi:calendar',
+        'name': 'Calendar',
+        'navigation_path': 'ks://calendar',
+      },
+    ]);
+    expect((own['buttons'] as List).length, 1);
+    expect(nav.apply!(null).containsKey('buttons'), isFalse);
+  });
+
+  testWidgets('an action shows what it performs and where it goes', (
+    tester,
+  ) async {
+    final context = await contextOf(tester);
+    final card = <String, Object?>{
+      'type': 'button',
+      'entity': 'script.scene_lights_max',
+      'tap_action': {
+        'action': 'perform-action',
+        'perform_action': 'script.scene_lights_max',
+      },
+    };
+    final views = [
+      DashboardView.fromJson({'title': 'Home', 'path': 'home'}, 0),
+      DashboardView.fromJson({'title': 'Lights', 'path': 'lights'}, 1),
+    ];
+    var groups = cardSettings(context, card, h24: false, views: views);
+    expect(row(groups, 'tap_action').value, 'perform-action');
+    expect(row(groups, 'tap_action:action').value, 'script.scene_lights_max');
+    expect(row(groups, 'tap_action:action').parent, 'tap_action');
+    // Data: an object, or none.
+    var next = row(groups, 'tap_action:data').apply!({'brightness_pct': 60});
+    expect((next['tap_action'] as Map)['data'], {'brightness_pct': 60});
+    next = row(
+      cardSettings(context, next, h24: false, views: views),
+      'tap_action:data',
+    ).apply!(null);
+    expect((next['tap_action'] as Map).containsKey('data'), false);
+    // An entity to act on, cleared again.
+    next = row(groups, 'tap_action:entity').apply!('light.desk');
+    expect((next['tap_action'] as Map)['target'], {'entity_id': 'light.desk'});
+    next = row(
+      cardSettings(context, next, h24: false, views: views),
+      'tap_action:entity',
+    ).apply!(null);
+    expect((next['tap_action'] as Map).containsKey('target'), false);
+    // The old call-service shape reads as Perform action.
+    groups = cardSettings(context, {
+      'type': 'button',
+      'tap_action': {'action': 'call-service', 'service': 'light.turn_on'},
+    }, h24: false);
+    expect(row(groups, 'tap_action').value, 'perform-action');
+    expect(row(groups, 'tap_action:action').value, 'light.turn_on');
+    // Navigate starts at the first view, then takes a link.
+    next = row(
+      cardSettings(context, card, h24: false, views: views),
+      'tap_action',
+    ).apply!('navigate');
+    expect(next['tap_action'], {
+      'action': 'navigate',
+      'navigation_path': 'home',
+    });
+    groups = cardSettings(context, next, h24: false, views: views);
+    expect(row(groups, 'tap_action:goto').value, 'home');
+    expect(
+      groups.expand((g) => g.rows).any((r) => r.id == 'tap_action:link'),
+      false,
+    );
+    next = row(groups, 'tap_action:goto').apply!('\u0000link');
+    groups = cardSettings(context, next, h24: false, views: views);
+    next = row(groups, 'tap_action:link').apply!(' ks://calendar ');
+    expect((next['tap_action'] as Map)['navigation_path'], 'ks://calendar');
+    // An action the editor does not build stays as it was.
+    groups = cardSettings(context, {
+      'type': 'button',
+      'tap_action': {'action': 'url', 'url_path': 'https://example.com'},
+    }, h24: false);
+    expect(row(groups, 'tap_action').value, 'custom');
+  });
+
+  testWidgets('a badge opens settings of its own', (tester) async {
+    final context = await contextOf(tester);
+    final card = {
+      'type': 'badges',
+      'show_name': true,
+      'entities': [
+        {'entity': 'cover.garage'},
+        {'entity': 'sensor.nws', 'name': 'Alerts'},
+      ],
+    };
+    // The card's entities open a badge's settings, and the card takes a
+    // tap and a hold action for all its badges.
+    var groups = cardSettings(context, card, h24: false);
+    expect(row(groups, 'entities').opens, isTrue);
+    expect(row(groups, 'entities').toJson()['opens'], isTrue);
+    expect(row(groups, 'tap_action').options.first.$2, contains('More info'));
+    expect(row(groups, 'hold_action').options.first.$2, contains('Nothing'));
+
+    groups = badgeSettings(context, card, 1);
+    expect(groups.map((g) => g.key), ['general', 'actions', 'visibility']);
+    expect(row(groups, 'name').value, 'Alerts');
+    // Each change gives the card with that badge changed.
+    var next = row(groups, 'name').apply!('NWS');
+    expect((next['entities'] as List)[1], {
+      'entity': 'sensor.nws',
+      'name': 'NWS',
+    });
+    expect((next['entities'] as List)[0], {'entity': 'cover.garage'});
+    expect(next['show_name'], isTrue);
+    // A show switch follows the card until the badge differs from it.
+    expect(row(groups, 'show_name').value, isTrue);
+    next = row(groups, 'show_name').apply!(false);
+    expect(((next['entities'] as List)[1] as Map)['show_name'], isFalse);
+    next = row(badgeSettings(context, next, 1), 'show_name').apply!(true);
+    expect(
+      ((next['entities'] as List)[1] as Map).containsKey('show_name'),
+      isFalse,
+    );
+    // Its own background color, which Default clears.
+    expect(row(groups, 'background_color').kind, 'color');
+    expect(row(groups, 'background_color').value, isNull);
+    next = row(groups, 'background_color').apply!('#e5393580');
+    expect((next['entities'] as List)[1], {
+      'entity': 'sensor.nws',
+      'name': 'Alerts',
+      'background_color': '#e5393580',
+    });
+    expect((next['entities'] as List)[0], {'entity': 'cover.garage'});
+    expect(next.containsKey('background_color'), isFalse);
+    final colored = badgeSettings(context, next, 1);
+    expect(row(colored, 'background_color').value, '#e5393580');
+    next = row(colored, 'background_color').apply!(null);
+    expect((next['entities'] as List)[1], {
+      'entity': 'sensor.nws',
+      'name': 'Alerts',
+    });
+    // Its own tap action, under Default, which runs the card's.
+    expect(row(groups, 'tap_action').options.first.$2, contains('More info'));
+    next = row(groups, 'tap_action').apply!('perform-action');
+    expect(((next['entities'] as List)[1] as Map)['tap_action'], {
+      'action': 'perform-action',
+    });
+    next = row(badgeSettings(context, next, 1), 'tap_action:action').apply!(
+      'script.open_garage',
+    );
+    expect(((next['entities'] as List)[1] as Map)['tap_action'], {
+      'action': 'perform-action',
+      'perform_action': 'script.open_garage',
+    });
+    // Its conditions.
+    final shows = [
+      {'condition': 'state', 'entity': 'cover.garage', 'state': 'open'},
+    ];
+    next = row(badgeSettings(context, card, 0), 'visibility').apply!(shows);
+    expect(((next['entities'] as List)[0] as Map)['visibility'], shows);
+    // The card's own action names Default.
+    final toggles = {
+      ...card,
+      'tap_action': {'action': 'toggle'},
+    };
+    expect(
+      row(badgeSettings(context, toggles, 0), 'tap_action').options.first.$2,
+      contains('Toggle'),
+    );
+    expect(() => badgeSettings(context, card, 2), throwsRangeError);
+  });
+
+  testWidgets('a Clock and weather card and an input select tile take '
+      'what they need', (tester) async {
+    final context = await contextOf(tester);
+    var groups = cardSettings(context, {
+      'type': 'clock-weather',
+      'entity': 'weather.home',
+    }, h24: false);
+    expect(groups.map((g) => g.key), contains('actions'));
+    expect(row(groups, 'tap_action').options.first.$2, contains('More info'));
+    final next = row(groups, 'tap_action').apply!('navigate');
+    expect((next['tap_action'] as Map)['action'], 'navigate');
+
+    groups = cardSettings(context, {
+      'type': 'tile',
+      'entity': 'input_select.dishwasher_program',
+    }, h24: false);
+    final feature = row(groups, 'feature:select-options');
+    expect(feature.title, 'Select options');
+    expect(feature.apply!(true)['features'], [
+      {'type': 'select-options'},
+    ]);
+  });
+
+  testWidgets('a person shows their photo where asked', (tester) async {
+    final context = await contextOf(tester);
+    final badges = {
+      'type': 'badges',
+      'entities': ['person.ana'],
+    };
+    var groups = cardSettings(context, badges, h24: false);
+    expect(row(groups, 'show_entity_picture').title, 'Show entity picture');
+    final on = row(groups, 'show_entity_picture').apply!(true);
+    expect(on['show_entity_picture'], isTrue);
+    // A badge follows the card until it sets its own.
+    groups = badgeSettings(context, on, 0);
+    expect(row(groups, 'show_entity_picture').value, isTrue);
+    final off = row(groups, 'show_entity_picture').apply!(false);
+    expect(
+      ((off['entities'] as List).first as Map)['show_entity_picture'],
+      isFalse,
+    );
+    groups = cardSettings(context, {
+      'type': 'tile',
+      'entity': 'person.ana',
+    }, h24: false);
+    expect(
+      row(groups, 'show_entity_picture').apply!(true)['show_entity_picture'],
+      isTrue,
     );
   });
 }

@@ -8,15 +8,23 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/command_registry.dart';
+import '../../managers/native_dashboards/dashboard_builder.dart'
+    show createdOn, duplicateDashboard;
 import '../../managers/native_dashboards/dashboard_conditions.dart';
 import '../../managers/native_dashboards/dashboard_editing.dart';
 import '../../managers/native_dashboards/native_dashboard_manager.dart';
 import '../../l10n/messages.dart';
 import '../../managers/native_dashboards/dashboard_model.dart';
+import '../../managers/native_dashboards/dashboard_share.dart';
+import '../../managers/native_dashboards/plugin_cards.dart';
 import '../theme.dart';
 import 'dashboard_cards.dart';
 import 'dashboard_editor.dart';
+import 'dashboard_skins.dart';
+import 'dashboard_template.dart';
 import 'dashboard_theme.dart';
+import 'glass_material.dart';
+import 'home_template.dart';
 import 'settings_schema.dart';
 
 /// The tallest picture drawn, in logical pixels, so a long view cannot ask
@@ -118,16 +126,40 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
       switch (p['target']) {
         case 'card':
           final a = p['at'] as Map;
-          final card = cardAt(doc, (
+          final picked = cardAt(doc, (
             view: (a['view'] as num).toInt(),
             section: (a['section'] as num).toInt(),
             card: (a['card'] as num).toInt(),
           ));
+          // A card inside it, by its place in each holder on the way.
+          final path = childPath(p['child']);
+          final card = cardInside(picked, path);
+          if (card == null) throw RangeError('no such card inside');
+          final holder = path.isEmpty
+              ? null
+              : cardInside(picked, path.sublist(0, path.length - 1))?['type'];
+          // One badge of a Badges card.
+          if (p['badge'] case final num badge when card['type'] == 'badges') {
+            return (
+              groups: badgeSettings(
+                context,
+                card,
+                badge.toInt(),
+                views: d.views,
+                manager: widget.manager,
+              ),
+              part: card,
+              title: l.nativeDashboardsBadge,
+            );
+          }
           return (
             groups: cardSettings(
               context,
               card,
               h24: MediaQuery.alwaysUse24HourFormatOf(context),
+              views: d.views,
+              manager: widget.manager,
+              holder: holder is String ? holder : null,
             ),
             part: card,
             title: cardTypeName(context, '${card['type'] ?? 'tile'}'),
@@ -139,6 +171,19 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
             groups: sectionSettings(context, view, raw),
             part: raw,
             title: l.nativeDashboardsSectionSettings,
+          );
+        case 'dock':
+          final raw = dockAt(doc, at('dock'));
+          final size = Size(
+            (p['width'] as num?)?.toDouble() ??
+                MediaQuery.sizeOf(context).width,
+            (p['height'] as num?)?.toDouble() ??
+                MediaQuery.sizeOf(context).height,
+          );
+          return (
+            groups: dockSettings(context, raw, screenClassOf(size)),
+            part: raw,
+            title: l.nativeDashboardsDock,
           );
         case 'view':
           final view = d.views[at('view')];
@@ -154,6 +199,7 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
               context,
               view,
               edges: (side) => m.edge(view, side).round(),
+              views: d.views,
             ),
             part: view.raw,
             title: l.nativeDashboardsViewSettings,
@@ -212,27 +258,49 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
     final row = [
       for (final g in found.groups) ...g.rows,
     ].where((r) => r.id == p['row']).firstOrNull;
-    if (row?.apply == null) {
+    if (row?.apply == null && row?.applyDoc == null) {
       return const CommandResult.fail('no such setting');
     }
-    final part = row!.apply!(p['value']);
     final doc = d.toJson();
     int at(String key) => (p[key] as num?)?.toInt() ?? 0;
-    final next = switch (p['target']) {
-      'card' => () {
-        final a = p['at'] as Map;
-        return replaceCard(doc, (
-          view: (a['view'] as num).toInt(),
-          section: (a['section'] as num).toInt(),
-          card: (a['card'] as num).toInt(),
-        ), part);
-      }(),
-      'section' => replaceSection(doc, at('view'), at('section'), part),
-      _ => replaceView(doc, at('view'), part),
-    };
+    // A setting of the whole dashboard, as the order of the views.
+    final whole = row!.applyDoc;
+    // A number typed in the browser, held to the row's own bounds.
+    final value = row.cleaned(p['value']);
+    final part = whole == null ? row.apply!(value) : null;
+    final next = whole != null
+        ? whole(doc, value)
+        : switch (p['target']) {
+            'card' => () {
+              final a = p['at'] as Map;
+              final at = (
+                view: (a['view'] as num).toInt(),
+                section: (a['section'] as num).toInt(),
+                card: (a['card'] as num).toInt(),
+              );
+              // A card inside goes back into its place in its holder.
+              final path = childPath(p['child']);
+              final whole = cardAt(doc, at);
+              return replaceCard(
+                doc,
+                at,
+                path.isEmpty ? part! : withCardInside(whole, path, part!),
+              );
+            }(),
+            'section' => replaceSection(doc, at('view'), at('section'), part!),
+            'dock' => replaceDock(doc, at('dock'), part!),
+            _ => replaceView(doc, at('view'), part!),
+          };
     try {
       final saved = await manager.put(next);
-      final again = mounted ? _describe(p, saved) : null;
+      // The same view after the views moved, found by its path.
+      var asked = p;
+      if (p['target'] == 'view' && at('view') < d.views.length) {
+        final path = d.views[at('view')].path;
+        final now = saved.views.indexWhere((v) => v.path == path);
+        if (now >= 0) asked = {...p, 'view': now};
+      }
+      final again = mounted ? _describe(asked, saved) : null;
       return CommandResult.ok({
         'rev': NativeDashboardManager.dashboardRev(saved),
         'doc': saved.toJson(),
@@ -243,8 +311,291 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
     }
   }
 
+  /// A new dashboard called [title] from the template, filled with Home
+  /// Assistant's entities for this kiosk's screen.
+  Future<CommandResult> _fromTemplate(Map<String, Object?> p) async {
+    final manager = widget.manager;
+    final title = '${p['title'] ?? ''}'.trim();
+    if (title.isEmpty) return const CommandResult.fail('name required');
+    final l = l10n(context);
+    final choice = dashboardTemplateChoices(
+      context,
+    ).where((t) => t.id == (p['template'] ?? 'tablet')).firstOrNull;
+    if (choice == null) return const CommandResult.fail('no such template');
+    final entities = await manager.templateEntities();
+    if (!mounted) return const CommandResult.fail('the kiosk screen is not up');
+    if (entities == null) return CommandResult.fail(l.dashboardPickerOffline);
+    // The screen the template is made for, else this kiosk's.
+    final screen =
+        templateScreen(choice.template) ?? MediaQuery.sizeOf(context);
+    final doc = fillDashboardTemplate(
+      choice.template,
+      title: title,
+      path: manager.newPath(title),
+      entities: entities,
+      screen: screen,
+    );
+    try {
+      final d = await manager.put(createdOn(doc, screen));
+      // The skin the template is made for, while it is not the one worn.
+      final skin = choice.skin;
+      final offer =
+          skin != null &&
+          dashboardSkins[skin] != null &&
+          manager.themeId.value != skin;
+      return CommandResult.ok({
+        'id': d.id,
+        'path': d.path,
+        if (offer) 'skin': skin,
+        if (offer) 'skinName': dashboardSkins[skin]!.name,
+      });
+    } on FormatException catch (e) {
+      return CommandResult.fail(e.message);
+    }
+  }
+
+  /// The file Export as file writes for the dashboard `id`, with or
+  /// without its entity IDs, and the name to save it under.
+  Future<CommandResult> _export(Map<String, Object?> p) async {
+    final manager = widget.manager;
+    final d = manager.dashboards.value['${p['id'] ?? ''}'];
+    if (d == null) return const CommandResult.fail('no such dashboard');
+    final entityIds = p['entityIds'] == true;
+    // What kind each entity is, from Home Assistant, so a home that picks
+    // its own finds the same kinds. Without Home Assistant, the domain.
+    final states = await manager.templateEntities();
+    final info = await widget.commands.execute('getDeviceInfo', const {});
+    final version = info.ok && info.data is Map
+        ? '${(info.data as Map)['appVersion'] ?? ''}'
+        : '';
+    final file = exportDashboard(
+      d.toJson(),
+      entityIds: entityIds,
+      appVersion: version,
+      skin: manager.themeId.value,
+      kinds: {
+        for (final e in states ?? const <TemplateEntity>[])
+          e.id: (
+            deviceClass: e.attributes['device_class'] is String
+                ? e.attributes['device_class'] as String
+                : null,
+            numeric: double.tryParse(e.state) != null,
+          ),
+      },
+    );
+    manager.onActivity?.call('native_dashboard_exports');
+    return CommandResult.ok({
+      'file': file,
+      'name': '${d.path}.ksdashboard.json',
+    });
+  }
+
+  /// A new dashboard called `title` from a dashboard `file`: as it was,
+  /// with `entityIds` and a file that has them, else filled with this
+  /// home's entities as a template is. With `id`, the file replaces that
+  /// dashboard instead: it keeps its ID, link, name and the size the
+  /// editor opens at, so links to it, the start URL, view rotation and
+  /// Compass still reach it.
+  Future<CommandResult> _import(Map<String, Object?> p) async {
+    final manager = widget.manager;
+    final NativeDashboard? into;
+    if (p['id'] case final Object id) {
+      into = manager.dashboards.value['$id'];
+      if (into == null) return const CommandResult.fail('no such dashboard');
+    } else {
+      into = null;
+    }
+    final title = into?.title ?? '${p['title'] ?? ''}'.trim();
+    if (title.isEmpty) return const CommandResult.fail('name required');
+    final DashboardFile file;
+    try {
+      file = readDashboardFile(p['file']);
+    } on FormatException catch (e) {
+      return CommandResult.fail(
+        e.message == 'newer dashboard file' ? 'newer_file' : 'bad_file',
+      );
+    }
+    final l = l10n(context);
+    final screen = MediaQuery.sizeOf(context);
+    final path = into?.path ?? manager.newPath(title);
+    Map<String, Object?> doc;
+    if (p['entityIds'] == true && file.entityIds) {
+      doc = duplicateDashboard(file.dashboard, path: path, title: title);
+    } else {
+      final entities = await manager.templateEntities();
+      if (!mounted) {
+        return const CommandResult.fail('the kiosk screen is not up');
+      }
+      if (entities == null) return CommandResult.fail(l.dashboardPickerOffline);
+      final template = templateOf(file);
+      doc = {
+        // The dashboard's own settings, which filling leaves out.
+        for (final e in template.entries)
+          if (!const {
+            'slots',
+            'views',
+            'docks',
+            'id',
+            'path',
+            'title',
+          }.contains(e.key))
+            e.key: e.value,
+        ...fillDashboardTemplate(
+          template,
+          title: title,
+          path: path,
+          entities: entities,
+          screen: screen,
+        ),
+      };
+    }
+    if (into != null) {
+      final size = into.raw['created_size'];
+      doc = {
+        ...doc,
+        'id': into.id,
+        'path': into.path,
+        'title': into.title,
+        'created_size': ?size,
+      };
+    }
+    try {
+      final d = await manager.put(
+        into?.raw['created_size'] == null ? createdOn(doc, screen) : doc,
+      );
+      manager.onActivity?.call('native_dashboard_imports');
+      // The plugins its cards and skin need that this kiosk lacks.
+      final here = {
+        for (final c in dashboardPluginCards.all) ?pluginOf(c.type),
+        for (final id in dashboardSkins.names.keys) ?pluginOf(id),
+      };
+      final missing = [
+        for (final id in file.plugins)
+          if (!here.contains(id)) id,
+      ];
+      final skin = file.skin;
+      final offer =
+          skin != null &&
+          dashboardSkins[skin] != null &&
+          manager.themeId.value != skin;
+      return CommandResult.ok({
+        'id': d.id,
+        'path': d.path,
+        if (missing.isNotEmpty) 'missingPlugins': missing,
+        if (offer) 'skin': skin,
+        if (offer) 'skinName': dashboardSkins[skin]!.name,
+      });
+    } on FormatException catch (e) {
+      return CommandResult.fail(e.message);
+    }
+  }
+
   void _registerSettings() {
     widget.commands
+      ..register(
+        Command(
+          name: 'dashboardExport',
+          description:
+              'A native dashboard as a file to share, with or without its '
+              'entity IDs. Without them each entity is a slot another home '
+              'fills.',
+          params: const {
+            'id': 'the dashboard id',
+            'entityIds': 'true to keep the entity IDs',
+          },
+          quiet: true,
+          handler: (p) async {
+            final host = _host;
+            if (host == null || !host.mounted) {
+              return const CommandResult.fail('the kiosk screen is not up');
+            }
+            return host._export(p);
+          },
+        ),
+      )
+      ..register(
+        Command(
+          name: 'dashboardImport',
+          description:
+              'Create a native dashboard from a file Export as file wrote, or '
+              'replace one with it: '
+              'as it was with its entity IDs, or filled with this home\'s '
+              'entities. Answers with the plugins it needs that are not '
+              'installed and the skin it was made with when that is not the '
+              'one worn.',
+          params: const {
+            'file': 'the file, as JSON',
+            'title': 'the new dashboard name',
+            'entityIds': 'true to use the entity IDs in the file',
+            'id':
+                'optional: the dashboard the file replaces, which keeps its '
+                'ID, link and name',
+          },
+          handler: (p) async {
+            final host = _host;
+            if (host == null || !host.mounted) {
+              return const CommandResult.fail('the kiosk screen is not up');
+            }
+            return host._import(p);
+          },
+        ),
+      )
+      ..register(
+        Command(
+          name: 'dashboardTemplates',
+          description:
+              'The templates Start from template offers: the built-in Home, '
+              "then the enabled plugins', with names, descriptions, previews "
+              'and the skins they are made for.',
+          quiet: true,
+          handler: (_) async {
+            final host = _host;
+            if (host == null || !host.mounted) {
+              return const CommandResult.fail('the kiosk screen is not up');
+            }
+            return CommandResult.ok([
+              for (final t in dashboardTemplateChoices(host.context))
+                {
+                  'id': t.id,
+                  'name': t.name,
+                  'description': t.description,
+                  if (t.preview case final bytes?)
+                    'preview': base64Encode(bytes),
+                  'skin': ?t.skin,
+                  'plugin': ?t.plugin,
+                },
+            ]);
+          },
+        ),
+      )
+      ..register(
+        Command(
+          name: 'dashboardFromTemplate',
+          description:
+              'Create a native dashboard from a template, filled with Home '
+              "Assistant's entities for this kiosk's screen. Answers with the "
+              'skin the template is made for when it is not the one worn.',
+          params: const {
+            'title': 'its name',
+            'template':
+                'optional: the template id, tablet, small, extra-small or a '
+                "plugin's, tablet by default",
+          },
+          handler: (p) async {
+            final host = _host;
+            if (host == null || !host.mounted) {
+              return const CommandResult.fail('the kiosk screen is not up');
+            }
+            final r = await host._fromTemplate(p);
+            if (r.ok) {
+              host.widget.manager.onActivity?.call(
+                'native_dashboard_from_template',
+              );
+            }
+            return r;
+          },
+        ),
+      )
       ..register(
         Command(
           name: 'dashboardSettings',
@@ -255,6 +606,12 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
             'id': 'the dashboard id',
             'target': 'card, section or view',
             'at': 'a card: {view, section, card}',
+            'child':
+                "optional: a card inside it, by its place in each holder on "
+                'the way down, as a number or a list of numbers',
+            'badge':
+                "optional: one badge of a Badges card, by its place in the "
+                "card's entities",
             'view': 'a section or view: the view index',
             'section': 'a section: its index',
           },
@@ -278,6 +635,12 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
             'id': 'the dashboard id',
             'rev': 'the revision the change was made on',
             'target': 'card, section or view',
+            'child':
+                "optional: a card inside it, by its place in each holder on "
+                'the way down, as a number or a list of numbers',
+            'badge':
+                "optional: one badge of a Badges card, by its place in the "
+                "card's entities",
             'row': 'the setting row id',
             'value': 'its new value',
           },
@@ -286,6 +649,9 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
             final host = _host;
             if (host == null || !host.mounted) {
               return const CommandResult.fail('the kiosk screen is not up');
+            }
+            if (p['id'] is String) {
+              host.widget.manager.noteRemoteEdit(p['id'] as String);
             }
             return host._dashboardSetting(p);
           },
@@ -302,7 +668,11 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
   }
 
   @override
-  Widget build(BuildContext context) => const SizedBox.shrink();
+  Widget build(BuildContext context) {
+    // The kiosk's own screen, which a dashboard made here records.
+    widget.manager.screenSize = MediaQuery.sizeOf(context);
+    return const SizedBox.shrink();
+  }
 
   Future<CommandResult> _render(Map<String, Object?> p) async {
     final watch = Stopwatch()..start();
@@ -319,15 +689,21 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
         };
     // The kiosk's own screen unless another size is asked.
     final own = MediaQuery.sizeOf(context);
-    final width = size('width', own.width, 240, 3840);
-    final screen = size('height', own.height, 240, 2160);
-    final ratio = size('ratio', 1, 1, 2);
+    // At the UI scale the dashboard lays out on a screen that many times
+    // smaller and draws that many times larger: the picture keeps its
+    // pixels and the browser its frame, told the scale.
+    final ui = manager.uiScale.value;
+    final width = size('width', own.width, 240, 3840) / ui;
+    final screen = size('height', own.height, 240, 2160) / ui;
+    final ratio = size('ratio', 1, 1, 2) * ui;
     final base = Theme.of(context);
     final dark = switch (p['dark']) {
       final bool b => b,
       _ => base.brightness == Brightness.dark,
     };
-    final key = '${d.id}|$width|$screen|$ratio|$dark|${manager.themeId.value}';
+    final key =
+        '${d.id}|$width|$screen|$ratio|$dark|${manager.themeId.value}|'
+        '${dashboardSkins.version}|${manager.textScale.value}';
     var session = _session;
     final fresh = session == null || session.key != key;
     if (fresh) {
@@ -343,9 +719,20 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
       );
     }
     session.used = DateTime.now();
+    // The view's entities live while it is drawn, as on the kiosk's screen.
+    manager.previewEntities({...view.entityIds, ...d.dockEntityIds});
     final report = await session.draw(d.toJson(), view.path, fresh: fresh);
     final drawn = watch.elapsedMilliseconds;
-    final (bytes, format) = await session.encode();
+    // The picture's pixels within what the device's memory tier encodes
+    // quickly: an Echo Show 5 took a second to encode a tall view at 2x.
+    final budget = manager.smallDevice
+        ? 1.3e6
+        : (manager.memoryGiB ?? 0) < 2.5
+        ? 2.5e6
+        : 8e6;
+    final (bytes, format) = await session.encode(
+      math.min(ratio, math.sqrt(budget / (width * session.height))),
+    );
     final encoded = watch.elapsedMilliseconds - drawn;
     Map<String, Object?> box(Rect r) => {
       'x': r.left,
@@ -359,6 +746,7 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
       'width': width,
       'height': session.height,
       'ratio': ratio,
+      'uiScale': ui,
       'rev': NativeDashboardManager.dashboardRev(d),
       'view': view.path,
       'views': [
@@ -390,6 +778,20 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
       ],
       if (report.header case final r?) 'header': box(r),
       if (report.footer case final r?) 'footer': box(r),
+      'docks': [
+        for (final k in report.docks)
+          {
+            'dock': k.dock,
+            'section': dockSection(k.dock),
+            'vertical': k.vertical,
+            ...box(k.rect),
+            'settings': box(k.settings),
+          },
+      ],
+      if (report.more case final r?) 'more': box(r),
+      'folded': [
+        for (final f in report.folded) {'dock': f.dock, 'edge': f.edge},
+      ],
       'sectionColumns': report.sectionColumns,
       'columnCount': report.columnCount,
       'shares': report.shares,
@@ -397,6 +799,8 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
       'timing': {
         'draw': drawn,
         'encode': encoded,
+        'readback': session.readbackMs,
+        'pixelRatio': session.pixelRatio,
         'bytes': bytes.length,
         'fresh': fresh,
       },
@@ -557,17 +961,20 @@ class _PreviewSession {
 
   /// The picture as JPEG from Android's encoder, or PNG where that is not
   /// at hand, and which of the two it is.
-  Future<(List<int>, String)> encode() async {
-    final image = await _boundary.toImage(pixelRatio: ratio);
+  Future<(List<int>, String)> encode([double? pixels]) async {
+    final watch = Stopwatch()..start();
+    pixelRatio = math.max(1.0, pixels ?? ratio);
+    final image = await _boundary.toImage(pixelRatio: pixelRatio);
     try {
       final raw = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      readbackMs = watch.elapsedMilliseconds;
       if (raw != null) {
         try {
           final jpeg = await _image.invokeMethod<Uint8List>('encodeJpeg', {
             'rgba': raw.buffer.asUint8List(),
             'width': image.width,
             'height': image.height,
-            'quality': 90,
+            'quality': 85,
           });
           if (jpeg != null) return (jpeg, 'jpeg');
         } on MissingPluginException {
@@ -583,12 +990,19 @@ class _PreviewSession {
     }
   }
 
+  /// How long the last [encode] took to read the picture's pixels.
+  int readbackMs = 0;
+
+  /// The pixels per logical pixel of the last [encode].
+  double pixelRatio = 1;
+
   static const _image = MethodChannel('kiosk_satellite/image');
 
   void dispose() {
     if (_disposed) return;
     _disposed = true;
     _idle.cancel();
+    manager.previewEntities(const {});
     // Unmounts the cards, so their subscriptions and timers end.
     _input.value = null;
     try {
@@ -623,12 +1037,19 @@ class _EditPicture extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = DashboardTheme.of(context, id: manager.themeId.value);
-    final m0 = DashboardMetrics.of(screenClassOf(screen));
+    final m0 = DashboardMetrics.of(
+      screenClassOf(screen),
+    ).withTextScale(manager.textScale.value);
     final cardRadius = theme.cardRadius;
     final m = cardRadius == null ? m0 : m0.withRadius(cardRadius);
-    final scope = CardScope(manager, theme, m, preview: true);
     final editor = DashboardEditor(input.doc);
     final view = editor.dashboard.view(input.path);
+    final scope = CardScope(
+      manager,
+      theme,
+      m,
+      preview: true,
+    ).on(editor.dashboard, ValueNotifier(view.path));
     final inputs = manager.visibilityInputs(screen.width);
     final inset = theme.pageInset(screen.width);
     return Theme(
@@ -636,33 +1057,52 @@ class _EditPicture extends StatelessWidget {
         theme.glass ? buildTheme(Brightness.dark) : Theme.of(context),
         theme,
       ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          DashboardBackdrop(theme: theme, own: manager.background.value),
-          Material(
-            color: Colors.transparent,
-            textStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: theme.text,
-              shadows: theme.textShadows,
-              fontFamily: theme.fontFamily,
-            ),
-            child: Padding(
-              padding: EdgeInsets.only(left: inset),
-              child: DashboardEditCanvas(
-                editor: editor,
-                manager: manager,
-                view: view,
-                viewPath: ValueNotifier(view.path),
-                scope: scope,
-                shows: (v) => visibilityMet(v, inputs),
-                onReport: (r) =>
-                    onReport(inset == 0 ? r : r.shifted(Offset(inset, 0))),
+      // Glass cards look through pictures of the backdrop, as on screen.
+      child: GlassScene(
+        enabled: theme.glass,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            GlassSource(
+              child: DashboardBackdrop(
+                theme: theme,
+                own: manager.background.value,
+                fetch: manager.backgroundFetch.value,
               ),
             ),
-          ),
-        ],
+            Material(
+              color: Colors.transparent,
+              textStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: theme.text,
+                shadows: theme.textShadows,
+                fontFamily: theme.fontFamily,
+              ),
+              child: Padding(
+                padding: EdgeInsets.only(left: inset),
+                child: DashboardEditCanvas(
+                  editor: editor,
+                  manager: manager,
+                  view: view,
+                  viewPath: ValueNotifier(view.path),
+                  scope: scope,
+                  shows: (v) => visibilityMet(v, inputs),
+                  onReport: (r) =>
+                      onReport(inset == 0 ? r : r.shifted(Offset(inset, 0))),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
+
+/// The `child` of a settings command as a path of places: a number for
+/// a card of a stack, a list for one deeper down, such as a card in a
+/// stack on a tab. Empty for the card itself.
+List<int> childPath(Object? child) => switch (child) {
+  final num i => [i.toInt()],
+  final List list => [for (final x in list) (x as num).toInt()],
+  _ => const [],
+};

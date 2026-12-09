@@ -1,16 +1,19 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/locale_dates.dart';
+import '../../l10n/messages.dart';
 import '../../managers/native_dashboards/dashboard_model.dart';
 import '../../managers/native_dashboards/entity_store.dart';
 import '../mdi_icon.dart';
 import 'dashboard_cards.dart';
 import 'dashboard_theme.dart';
+import 'weather_glyphs.dart';
 
 /// The cards that draw readings over time: a Mini graph of sensors' history
 /// as the mini-graph-card draws it, and a Clock and weather card with the
@@ -36,7 +39,8 @@ Color? _cardColor(DashboardTheme t, Object? value) => t.namedColor(value);
 /// with `name`, `color` and `show_state`), `name`, `icon`, `hours_to_show`,
 /// `points_per_hour`, `aggregate_func`, `decimals`, `line_width`,
 /// `line_color`, `color_thresholds`, `font_size`, `align_state`,
-/// `smoothing` and `show` (`name`, `icon`, `state`, `legend`, `fill`).
+/// `smoothing` and `show` (`name`, `icon`, `state`, `legend`, `fill`,
+/// `extrema` and `average`).
 class MiniGraphCard extends StatefulWidget {
   const MiniGraphCard({super.key, required this.card, required this.scope});
 
@@ -66,10 +70,30 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
   @override
   void initState() {
     super.initState();
+    // Lines fetched a moment ago draw in the first frame.
+    _history = widget.scope.manager.historyNow(_ids, _span) ?? const {};
     unawaited(_load());
-    // Fresh history now and then, and the newest state in between.
-    _refresh = Timer.periodic(const Duration(minutes: 5), (_) => _load());
+    // Fresh history now and then with the newest state in between. Not
+    // while the card is out of sight, on a view kept built or under a
+    // screensaver: it catches up when it shows again.
+    _refresh = Timer.periodic(_every, (_) {
+      if (_shown) unawaited(_load());
+    });
     widget.scope.manager.socket.connected.addListener(_onConnected);
+  }
+
+  static const _every = Duration(minutes: 5);
+  bool _shown = true;
+  DateTime _loaded = DateTime.fromMillisecondsSinceEpoch(0);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final shown = TickerMode.valuesOf(context).enabled;
+    if (shown && !_shown && DateTime.now().difference(_loaded) >= _every) {
+      unawaited(_load());
+    }
+    _shown = shown;
   }
 
   @override
@@ -94,6 +118,7 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
 
   Future<void> _load() async {
     if (_ids.isEmpty) return;
+    _loaded = DateTime.now();
     final data = await widget.scope.manager.history(_ids, _span);
     if (mounted && data.isNotEmpty) setState(() => _history = data);
   }
@@ -141,6 +166,179 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
     }
     if (now != null) out.add((at: end, value: now));
     return out;
+  }
+
+  /// The lowest and highest reading of [points] over the hours shown, each
+  /// with when it was read, and the mean of the readings, as
+  /// mini-graph-card's extrema and average. [now] is the state at present.
+  /// Null without a reading.
+  ({double min, DateTime minAt, double max, DateTime maxAt, double avg})?
+  _extrema(List<HistoryPoint> points, double? now) {
+    final end = DateTime.now();
+    final start = end.subtract(_span);
+    final sorted = [...points]..sort((a, b) => a.at.compareTo(b.at));
+    double? held;
+    var sum = 0.0;
+    var count = 0;
+    double? lo, hi;
+    DateTime? loAt, hiAt;
+    void read(double v, DateTime at) {
+      if (lo == null || v < lo!) (lo, loAt) = (v, at);
+      if (hi == null || v > hi!) (hi, hiAt) = (v, at);
+    }
+
+    for (final p in sorted) {
+      if (p.at.isBefore(start)) continue;
+      read(p.value, p.at);
+      sum += p.value;
+      count++;
+      held = p.value;
+    }
+    if (now != null) {
+      read(now, end);
+      held ??= now;
+    }
+    if (lo == null || hi == null || held == null) return null;
+    return (
+      min: lo!,
+      minAt: loAt!,
+      max: hi!,
+      maxAt: hiAt!,
+      avg: count > 0 ? sum / count : held,
+    );
+  }
+
+  /// A value on the graph's axis: to the card's `decimals` when set, else
+  /// to as many places as the step between the values needs.
+  static String _axisNumber(double v, double step, int? decimals) {
+    final places =
+        decimals ??
+        (step >= 1 ? 0 : (-math.log(step) / math.ln10).ceil().clamp(0, 4));
+    return NumberFormat.decimalPatternDigits(decimalDigits: places).format(v);
+  }
+
+  /// The unit every line shares, for the axis, or null when they differ.
+  static String? _sharedUnit(List<EntityState?> states) {
+    final units = {
+      for (final s in states) '${s?.attributes['unit_of_measurement'] ?? ''}',
+    };
+    return units.length == 1 && units.first.isNotEmpty ? units.first : null;
+  }
+
+  /// A time on the graph's axis: the hour in the kiosk's 12 or 24 hour
+  /// clock, or the day when the labels are days apart.
+  static String Function(DateTime, Duration) _axisTime(BuildContext context) {
+    final clock = MediaQuery.alwaysUse24HourFormatOf(context)
+        ? DateFormat('HH:mm')
+        : twelveHourFormat(short: true);
+    return (at, step) => step.inHours >= 24
+        ? (step.inHours >= 168 ? DateFormat.MMMd() : DateFormat.E()).format(at)
+        : clock.format(at);
+  }
+
+  /// mini-graph-card's info row under the state: Min, Avg and Max, each
+  /// as it is shown, min and max with the time they were read.
+  List<Widget> _info(BuildContext context, MiniGraphSizes z, int? decimals) {
+    final scope = widget.scope, t = scope.theme;
+    final l = l10n(context);
+    final id = _ids.first;
+    final s = scope.manager.entities[id];
+    final read = _extrema(
+      _history[id] ?? const [],
+      double.tryParse(s?.state ?? ''),
+    );
+    if (read == null) return [SizedBox(height: z.infoRow)];
+    final unit = '${s?.attributes['unit_of_measurement'] ?? ''}';
+    // As mini-graph-card writes them: its `decimals` when set, else the
+    // readings as they came and the average to two places.
+    String number(double v, {bool average = false}) {
+      final f = decimals != null
+          ? NumberFormat.decimalPatternDigits(decimalDigits: decimals)
+          : NumberFormat(average ? '#,##0.00' : '#,##0.##');
+      final text = f.format(v);
+      return unit.isEmpty ? text : '$text $unit';
+    }
+
+    final clock = MediaQuery.alwaysUse24HourFormatOf(context)
+        ? DateFormat('HH:mm')
+        : twelveHourFormat();
+    final label = TextStyle(
+      fontSize: z.infoFont,
+      fontWeight: FontWeight.w600,
+      color: t.text,
+      height: z.infoLine,
+    );
+    final value = TextStyle(
+      fontSize: z.infoFont,
+      color: t.text.withValues(alpha: .8),
+      height: z.infoLine,
+    );
+    final when = TextStyle(
+      fontSize: z.infoFont,
+      color: t.muted,
+      height: z.infoLine,
+    );
+    // Min at the left, Avg in the middle and Max at the right, each
+    // smaller rather than cut on a narrow card.
+    Widget item(String name, String v, DateTime? at, CrossAxisAlignment a) =>
+        Expanded(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: switch (a) {
+              CrossAxisAlignment.end => Alignment.topRight,
+              CrossAxisAlignment.center => Alignment.topCenter,
+              _ => Alignment.topLeft,
+            },
+            child: Column(
+              crossAxisAlignment: a,
+              children: [
+                Text(name, style: label, maxLines: 1),
+                Text(v, style: value, maxLines: 1),
+                if (at != null)
+                  Text(clock.format(at), style: when, maxLines: 1),
+              ],
+            ),
+          ),
+        );
+    final show = _config['show'] as Map? ?? const {};
+    return [
+      SizedBox(
+        height: z.infoRow,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(z.side, z.m.gap, z.side, 0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (show['extrema'] == true)
+                item(
+                  l.nativeDashboardsGraphMin,
+                  number(read.min),
+                  read.minAt,
+                  CrossAxisAlignment.start,
+                )
+              else
+                const Spacer(),
+              if (show['average'] == true)
+                item(
+                  l.nativeDashboardsGraphAverage,
+                  number(read.avg, average: true),
+                  null,
+                  CrossAxisAlignment.center,
+                )
+              else
+                const Spacer(),
+              if (show['extrema'] == true)
+                item(
+                  l.nativeDashboardsGraphMax,
+                  number(read.max),
+                  read.maxAt,
+                  CrossAxisAlignment.end,
+                ),
+            ],
+          ),
+        ),
+      ),
+    ];
   }
 
   @override
@@ -196,11 +394,8 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
             ? _config['decimals'] as int
             : null;
         String value(EntityState? s) {
-          final v = double.tryParse(s?.state ?? '');
-          if (v == null) return s?.state ?? '–';
-          return decimals == null
-              ? NumberFormat.decimalPattern().format(v)
-              : v.toStringAsFixed(decimals);
+          if (s == null) return '–';
+          return stateNumber(scope, s, decimals: decimals);
         }
 
         final name = _config['name'] as String? ?? first?.friendlyName ?? '';
@@ -214,6 +409,14 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
           for (var i = 0; i < _rows.length; i++)
             if (_rows[i]['show_state'] != false) i,
         ];
+        // mini-graph-card's color_thresholds color the line itself by
+        // value, for the first entity when it has no color of its own.
+        final thresholds = <(double, Color)>[
+          if (_config['color_thresholds'] case final List list)
+            for (final th in list)
+              if (th case {'value': final num v, 'color': final Object c})
+                if (_cardColor(t, c) case final color?) (v.toDouble(), color),
+        ]..sort((a, b) => a.$1.compareTo(b.$1));
         final lines = [
           for (var i = 0; i < _ids.length; i++)
             (
@@ -222,6 +425,9 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
                 _history[_ids[i]] ?? const [],
                 double.tryParse(states[i]?.state ?? ''),
               ),
+              thresholds: i == 0 && _cardColor(t, _rows[0]['color']) == null
+                  ? thresholds
+                  : const <(double, Color)>[],
             ),
         ];
         final z = MiniGraphSizes(widget.card, m);
@@ -357,6 +563,7 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
                     ],
                   ),
                 ),
+              if (z.infoShown) ..._info(context, z, decimals),
               SizedBox(height: z.beforeGraph),
               if (show['graph'] != false)
                 Expanded(
@@ -371,10 +578,30 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
                             (_config['line_width'] is num
                                     ? (_config['line_width'] as num).toDouble()
                                     : 5.0)
-                                .clamp(1.0, 10.0) *
-                            .6,
+                                .clamp(1.0, 10.0),
                         smooth: _config['smoothing'] != false,
                         fill: shows('fill'),
+                        valueLabel: z.valueAxis
+                            ? (v, step) => _axisNumber(v, step, decimals)
+                            : null,
+                        unit: _sharedUnit(states),
+                        timeLabel: z.timeAxis ? _axisTime(context) : null,
+                        timeRow: z.timeRow,
+                        valueRow: z.valueRow,
+                        labelStyle: TextStyle(
+                          fontSize: z.axisFont,
+                          fontFamily: t.fontFamily,
+                          color: t.muted,
+                          // A soft halo keeps a label legible over a line.
+                          shadows: [
+                            Shadow(
+                              color: (t.dark ? Colors.black : Colors.white)
+                                  .withValues(alpha: .75),
+                              blurRadius: 3,
+                            ),
+                          ],
+                        ),
+                        gridColor: t.muted.withValues(alpha: .18),
                       ),
                       child: const SizedBox.expand(),
                     ),
@@ -408,6 +635,20 @@ class MiniGraphSizes {
       stateShown =
           !(card.config['show'] is Map &&
               (card.config['show'] as Map)['state'] == false),
+      titleShown =
+          !(card.config['show'] is Map &&
+              (card.config['show'] as Map)['name'] == false &&
+              (card.config['show'] as Map)['icon'] == false),
+      infoShown =
+          card.config['show'] is Map &&
+          ((card.config['show'] as Map)['extrema'] == true ||
+              (card.config['show'] as Map)['average'] == true),
+      valueAxis =
+          card.config['show'] is Map &&
+          (card.config['show'] as Map)['labels'] == true,
+      timeAxis =
+          card.config['show'] is Map &&
+          (card.config['show'] as Map)['time_labels'] == true,
       graphHeight = card.config['height'] is num
           ? (card.config['height'] as num).toDouble()
           : 150;
@@ -417,26 +658,59 @@ class MiniGraphSizes {
   final int entities;
   final bool legendShown;
   final bool stateShown;
+
+  /// Whether the name or the icon shows: without either the state starts
+  /// at the top, as in mini-graph-card.
+  final bool titleShown;
+
+  /// mini-graph-card's `show.extrema` or `show.average`: a row of Min,
+  /// Avg and Max under the state.
+  final bool infoShown;
+
+  /// mini-graph-card's `show.labels`: values up the graph's left edge.
+  final bool valueAxis;
+
+  /// `show.time_labels`: times in a row under the graph.
+  final bool timeAxis;
   final double graphHeight;
+
+  double get axisFont => m.name * .8;
+
+  /// The row the time labels take under the graph's lines.
+  double get timeRow => timeAxis ? axisFont * 1.9 : 0;
+
+  /// The room the value labels take above and below the graph's lines,
+  /// so the lines keep their height.
+  double get valueRow => valueAxis ? axisFont * 1.5 : 0;
 
   double get side => m.inset + 2;
   double get top => m.inset;
   double get titleFont => m.name + 1;
   double get iconSize => m.disc * .66;
-  double get titleRow => iconSize + 12;
+  double get titleRow => titleShown ? iconSize + 12 : 0;
   double get valueFont => m.title * 1.7 * scale;
   double get unitFont => valueFont * .48;
   double get stateRow => stateShown ? valueFont * 1.6 : 0;
   double get legendFont => m.name + 1;
   double get legendRow => legendShown ? legendFont * 2.6 : 0;
   double get beforeGraph => m.gap * 1.5;
+  double get infoFont => m.name + 1;
+  double get infoLine => 1.4;
+
+  /// Three lines: the label, the value and when it was read, with a gap
+  /// over them that keeps them off the state.
+  double get infoRow => infoShown ? infoFont * infoLine * 3 + m.gap * 2 : 0;
 
   /// The height above the graph.
-  double get head => top + titleRow + stateRow + legendRow + beforeGraph;
+  double get head =>
+      top + titleRow + stateRow + legendRow + infoRow + beforeGraph;
 
-  /// The graph's height at [width].
+  /// The graph's height at [width], with the row of time labels under it
+  /// and the room of the value labels above and below its lines.
   double graph(double width) =>
-      (graphHeight * width / 500).clamp(24, 400).toDouble();
+      (graphHeight * width / 500).clamp(24, 400).toDouble() +
+      timeRow +
+      valueRow * 2;
 }
 
 /// The height a Mini graph takes at [width] sized to its content.
@@ -453,34 +727,207 @@ class GraphPainter extends CustomPainter {
     required this.width,
     required this.smooth,
     required this.fill,
+    this.valueLabel,
+    this.unit,
+    this.timeLabel,
+    this.timeRow = 0,
+    this.valueRow = 0,
+    this.labelStyle,
+    this.gridColor,
   });
 
-  final List<({Color color, List<HistoryPoint> points})> lines;
+  /// mini-graph-card's `show.labels`: values at even steps up the left
+  /// edge over faint lines across, on a scale stretched to the steps.
+  /// Null for none.
+  final String Function(double value, double step)? valueLabel;
+
+  /// The unit beside the top value, when every line shares it.
+  final String? unit;
+
+  /// `show.time_labels`: times along a row of [timeRow] under the lines,
+  /// at whole hours or days, over faint lines down. Null for none.
+  final String Function(DateTime at, Duration step)? timeLabel;
+  final double timeRow;
+
+  /// The room the labeled values take above and below the lines.
+  final double valueRow;
+  final TextStyle? labelStyle;
+  final Color? gridColor;
+
+  /// Each line's color and readings, and the color_thresholds that color
+  /// it by value instead, lowest first, empty for one color.
+  final List<
+    ({Color color, List<HistoryPoint> points, List<(double, Color)> thresholds})
+  >
+  lines;
+
+  /// mini-graph-card's `line_width`, in its drawing's units: it draws 500
+  /// wide and scales to the card, so the line grows with the card.
   final double width;
   final bool smooth;
   final bool fill;
 
+  /// A round step near [raw]: 1, 2 or 5 times a power of ten.
+  static double niceStep(double raw) {
+    if (raw <= 0 || !raw.isFinite) return 1;
+    final power = math.pow(10, (math.log(raw) / math.ln10).floor()).toDouble();
+    final f = raw / power;
+    final n = f < 1.5
+        ? 1
+        : f < 3
+        ? 2
+        : f < 7
+        ? 5
+        : 10;
+    return n * power;
+  }
+
+  /// The step between time labels over [span]: whole hours or days, four
+  /// or so across.
+  static Duration timeStep(Duration span) {
+    const hours = [1, 2, 3, 4, 6, 12, 24, 48, 72, 168, 336];
+    for (final h in hours) {
+      if (span.inMinutes / (h * 60) <= 5) return Duration(hours: h);
+    }
+    return Duration(hours: hours.last);
+  }
+
+  /// The times on [step] between [from] and [to], at whole hours of the
+  /// day or local midnights.
+  static List<DateTime> timeTicks(DateTime from, DateTime to, Duration step) {
+    final hours = step.inHours;
+    var at = DateTime(from.year, from.month, from.day);
+    final out = <DateTime>[];
+    while (!at.isAfter(to)) {
+      if (at.isAfter(from)) out.add(at);
+      at = hours < 24
+          ? DateTime(at.year, at.month, at.day, at.hour + hours)
+          : DateTime(at.year, at.month, at.day + hours ~/ 24);
+    }
+    return out;
+  }
+
   @override
-  void paint(Canvas canvas, Size size) {
+  void paint(Canvas canvas, Size full) {
     final all = [for (final l in lines) ...l.points];
     if (all.length < 2) return;
+    // The time labels take a row under the lines.
+    final size = Size(full.width, full.height - timeRow);
     var lo = all.map((p) => p.value).reduce(math.min);
     var hi = all.map((p) => p.value).reduce(math.max);
     if (hi - lo < 1e-6) {
       lo -= 1;
       hi += 1;
     }
+    final style = labelStyle ?? const TextStyle(fontSize: 11);
+    TextPainter text(String s) =>
+        TextPainter(
+            text: TextSpan(text: s, style: style),
+            maxLines: 1,
+          )
+          ..textDirection = ui.TextDirection.ltr
+          ..layout();
+    // Room for the stroke at the top and a little under the lowest value,
+    // with [valueRow] more at each end for the labeled values, so the
+    // lines keep their height: the highest label stands over its line
+    // and the lowest hangs under its own.
+    final stroke = math.max(1.0, width * size.width / 500);
+    final inner = math.max(1.0, size.height - valueRow * 2);
+    final top = valueRow + stroke + 2;
+    final bottom = valueRow + inner * .12;
+    // Labeled values, on the scale the lines have without them: round
+    // steps inside the readings' range, as many as have room, else the
+    // highest and lowest readings at the top and bottom, as
+    // mini-graph-card's labels.
+    var valueStep = 0.0;
+    var valueTicks = <double>[];
+    if (valueLabel != null) {
+      final room = math.max(1.0, size.height - top - bottom);
+      // A label's height and some air between lines: each label but the
+      // lowest stands over its line.
+      final gap = text('0').height * 1.4;
+      valueStep = niceStep((hi - lo) / 3);
+      while (valueStep / (hi - lo) * room < gap) {
+        valueStep = niceStep(valueStep * 2);
+      }
+      for (
+        var v = (lo / valueStep).ceil() * valueStep;
+        v <= hi + valueStep * 1e-6;
+        v += valueStep
+      ) {
+        valueTicks.add(v);
+      }
+      if (valueTicks.length < 2) {
+        valueTicks = [lo, hi];
+        valueStep = (hi - lo) < 10 ? .1 : 1;
+      }
+    }
     final t0 = all.map((p) => p.at.millisecondsSinceEpoch).reduce(math.min);
     final t1 = all.map((p) => p.at.millisecondsSinceEpoch).reduce(math.max);
     final span = math.max(1, t1 - t0);
-    // Room for the stroke at the top and a little under the lowest value.
-    final top = width + 2, bottom = size.height * .12;
     Offset at(HistoryPoint p) => Offset(
       (p.at.millisecondsSinceEpoch - t0) / span * size.width,
       top + (1 - (p.value - lo) / (hi - lo)) * (size.height - top - bottom),
     );
+    // A line colored by value: each threshold's color at the height its
+    // value stands on the graph, blending between them, the lowest below
+    // and the highest above, as mini-graph-card's smooth transition.
+    Shader? byValue(List<(double, Color)> thresholds, {double alpha = 1}) {
+      if (thresholds.isEmpty) return null;
+      final usable = size.height - top - bottom;
+      double fromBottom(double v) =>
+          ((size.height - (top + (1 - (v - lo) / (hi - lo)) * usable)) /
+                  size.height)
+              .clamp(0.0, 1.0);
+      final stops = [for (final (v, _) in thresholds) fromBottom(v)];
+      for (var i = 1; i < stops.length; i++) {
+        if (stops[i] < stops[i - 1]) stops[i] = stops[i - 1];
+      }
+      return ui.Gradient.linear(Offset(0, size.height), Offset.zero, [
+        for (final (_, c) in thresholds) c.withValues(alpha: alpha),
+      ], stops);
+    }
+
+    final grid = Paint()
+      ..color = gridColor ?? const Color(0x22FFFFFF)
+      ..strokeWidth = 1;
+    final labels = <(TextPainter, Offset)>[];
+    if (valueLabel case final label?) {
+      final usable = size.height - top - bottom;
+      for (final (i, v) in valueTicks.indexed) {
+        final y = top + (1 - (v - lo) / (hi - lo)) * usable;
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
+        final u = unit;
+        final t = text(
+          i == valueTicks.length - 1 && u != null && u.isNotEmpty
+              ? '${label(v, valueStep)} $u'
+              : label(v, valueStep),
+        );
+        // The lowest under its line and the others over theirs, away from
+        // the room between them.
+        final ty = i == 0 ? y + 1 : y - t.height - 1;
+        labels.add((t, Offset(4, ty)));
+      }
+    }
+    if (timeLabel case final label?) {
+      final from = DateTime.fromMillisecondsSinceEpoch(t0);
+      final to = DateTime.fromMillisecondsSinceEpoch(t1);
+      final step = timeStep(to.difference(from));
+      for (final at in timeTicks(from, to, step)) {
+        final x = (at.millisecondsSinceEpoch - t0) / span * size.width;
+        final t = text(label(at, step));
+        // A label cut by an edge is left out, its line with it.
+        if (x - t.width / 2 < 2 || x + t.width / 2 > size.width - 2) continue;
+        canvas.drawLine(Offset(x, 0), Offset(x, size.height), grid);
+        labels.add((
+          t,
+          Offset(x - t.width / 2, size.height + (timeRow - t.height) / 2),
+        ));
+      }
+    }
+
     // Fills first, so every line draws over them.
-    final paths = <(Color, Path)>[];
+    final paths = <(Color, Shader?, Path)>[];
     for (final l in lines) {
       if (l.points.length < 2) continue;
       final pts = [for (final p in l.points) at(p)];
@@ -502,12 +949,30 @@ class GraphPainter extends CustomPainter {
           p2.dy,
         );
       }
-      paths.add((l.color, path));
+      paths.add((l.color, byValue(l.thresholds), path));
       if (fill) {
         final area = Path.from(path)
           ..lineTo(pts.last.dx, size.height)
           ..lineTo(pts.first.dx, size.height)
           ..close();
+        final colored = byValue(l.thresholds, alpha: .3);
+        if (colored != null) {
+          // The value's colors, fading to the bottom.
+          canvas.saveLayer(Offset.zero & size, Paint());
+          canvas.drawPath(area, Paint()..shader = colored);
+          canvas.drawRect(
+            Offset.zero & size,
+            Paint()
+              ..blendMode = BlendMode.dstIn
+              ..shader = const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xFFFFFFFF), Color(0x22FFFFFF)],
+              ).createShader(Offset.zero & size),
+          );
+          canvas.restore();
+          continue;
+        }
         canvas.drawPath(
           area,
           Paint()
@@ -522,16 +987,20 @@ class GraphPainter extends CustomPainter {
         );
       }
     }
-    for (final (color, path) in paths) {
+    for (final (color, shader, path) in paths) {
       canvas.drawPath(
         path,
         Paint()
           ..color = color
+          ..shader = shader
           ..style = PaintingStyle.stroke
-          ..strokeWidth = width
+          ..strokeWidth = stroke
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round,
       );
+    }
+    for (final (t, at) in labels) {
+      t.paint(canvas, at);
     }
   }
 
@@ -593,6 +1062,129 @@ Color temperatureColor(double celsius) {
   return stops.last.$2;
 }
 
+/// A clock's time, in light digits of [size]: with [seconds], they stand
+/// small after the minutes with their tops on the tops of the digits, and
+/// [amPm] under them. Without seconds, AM or PM follows the minutes small.
+class ClockTime extends StatelessWidget {
+  const ClockTime({
+    super.key,
+    required this.time,
+    required this.size,
+    required this.color,
+    this.seconds,
+    this.amPm,
+  });
+
+  final String time;
+  final String? seconds;
+  final String? amPm;
+  final double size;
+  final Color color;
+
+  /// How tall digits stand over the baseline, for a size of 1.
+  static const _digitHeight = .72;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(
+      fontSize: size,
+      fontWeight: FontWeight.w300,
+      color: color,
+      height: 1,
+      // Digits of one width, so the clock holds still as they change.
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final seconds = this.seconds;
+    if (seconds == null) {
+      return Text.rich(
+        TextSpan(
+          text: time,
+          children: [
+            if (amPm != null)
+              TextSpan(
+                text: ' $amPm',
+                style: TextStyle(fontSize: size * .36),
+              ),
+          ],
+        ),
+        maxLines: 1,
+        style: style,
+      );
+    }
+    final small = size * .42;
+    final secondsStyle = style.copyWith(fontSize: small);
+    final amPmStyle = style.copyWith(
+      fontSize: size * .3,
+      fontWeight: FontWeight.w400,
+    );
+    final scaler = MediaQuery.textScalerOf(context);
+    // Measured in the style the text draws in, the inherited font included.
+    final inherited = DefaultTextStyle.of(context).style;
+    double width(String? text, TextStyle style) {
+      if (text == null) return 0;
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: inherited.merge(style)),
+        textDirection: Directionality.of(context),
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final w = painter.width;
+      painter.dispose();
+      return w;
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        Text(time, maxLines: 1, style: style),
+        SizedBox(width: size * .06),
+        // On the time's baseline, then raised by the difference of the two
+        // digit heights: the tops of the seconds meet the tops of the time.
+        // AM or PM hangs under them and takes no height of the row, which
+        // stays the time's own.
+        Transform.translate(
+          offset: Offset(0, -(size - small) * _digitHeight),
+          // As wide as the widest two digits, or as AM or PM where that is
+          // wider: the clock holds still as the seconds change, also in a
+          // font whose digits differ in width.
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: [
+                width(amPm, amPmStyle),
+                for (var d = 0; d < 10; d++) width('$d$d', secondsStyle),
+              ].reduce(math.max),
+            ),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Text(
+                  seconds,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: secondsStyle,
+                ),
+                if (amPm != null)
+                  Positioned(
+                    left: 0,
+                    top: small + size * .06,
+                    child: Text(
+                      amPm!,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: amPmStyle,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// A Clock and weather card: the weather now as a big icon beside the
 /// time, then a row for each day ahead with its icon, its low, a bar from
 /// its low to its high on the week's scale and its high, today's marked
@@ -610,22 +1202,38 @@ class ClockWeatherCard extends StatefulWidget {
 
 class _ClockWeatherCardState extends State<ClockWeatherCard> {
   Timer? _tick;
+  bool _shown = true;
   String? _forecastOf;
   ValueListenable<List<Map>?>? _forecast;
 
   String? get _entity => widget.card.entity;
 
+  /// Seconds after the minutes, on a card that shows its clock.
+  bool get _seconds =>
+      widget.card.config['show_seconds'] == true &&
+      widget.card.config['hide_clock'] != true;
+
   @override
   void initState() {
     super.initState();
     _watch();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _shown = TickerMode.valuesOf(context).enabled;
     _scheduleTick();
   }
 
   @override
   void didUpdateWidget(ClockWeatherCard old) {
     super.didUpdateWidget(old);
-    if (_entity != _forecastOf) _watch();
+    if ((_forecasting ? _entity : null) != _forecastOf) _watch();
+    if (old.card.config['show_seconds'] != widget.card.config['show_seconds'] ||
+        old.card.config['hide_clock'] != widget.card.config['hide_clock']) {
+      _scheduleTick();
+    }
   }
 
   @override
@@ -636,26 +1244,36 @@ class _ClockWeatherCardState extends State<ClockWeatherCard> {
     super.dispose();
   }
 
+  /// Whether the card lists the days ahead, and so needs the forecast.
+  bool get _forecasting => widget.card.config['hide_forecast_section'] != true;
+
   void _watch() {
     final was = _forecastOf;
     if (was != null) widget.scope.manager.releaseForecast(was);
-    _forecastOf = _entity;
-    _forecast = _entity == null
+    _forecastOf = _forecasting ? _entity : null;
+    _forecast = _forecastOf == null
         ? null
-        : widget.scope.manager.watchForecast(_entity!);
+        : widget.scope.manager.watchForecast(_forecastOf!);
   }
 
-  /// Redraws at each minute's turn, for the clock.
+  /// Redraws at each minute's turn for the clock, or each second while
+  /// it shows seconds. None while the card is out of sight.
   void _scheduleTick() {
+    _tick?.cancel();
+    _tick = null;
+    if (!_shown) return;
     final now = DateTime.now();
-    _tick = Timer(
-      Duration(seconds: 60 - now.second, milliseconds: -now.millisecond + 5),
-      () {
-        if (!mounted) return;
-        setState(() {});
-        _scheduleTick();
-      },
-    );
+    final wait = _seconds
+        ? Duration(milliseconds: 1000 - now.millisecond + 5)
+        : Duration(
+            seconds: 60 - now.second,
+            milliseconds: -now.millisecond + 5,
+          );
+    _tick = Timer(wait, () {
+      if (!mounted) return;
+      setState(() {});
+      _scheduleTick();
+    });
   }
 
   @override
@@ -663,13 +1281,13 @@ class _ClockWeatherCardState extends State<ClockWeatherCard> {
     final scope = widget.scope, t = scope.theme, m = scope.metrics;
     final store = scope.manager.entities;
     final sensor = widget.card.config['temperature_sensor'] as String?;
-    final rowsWanted = widget.card.config['forecast_rows'] is int
-        ? (widget.card.config['forecast_rows'] as int).clamp(1, 7)
-        : 3;
+    final z = ClockWeatherSizes(widget.card, m);
+    final rowsWanted = z.rows;
     return ListenableBuilder(
       listenable: Listenable.merge([
         if (_entity != null) store.watch(_entity!),
         if (sensor != null) store.watch(sensor),
+        store.watch('sun.sun'),
         ?_forecast,
       ]),
       builder: (context, _) {
@@ -701,8 +1319,12 @@ class _ClockWeatherCardState extends State<ClockWeatherCard> {
         final amPm = h24 || config['hide_am_pm'] == true
             ? null
             : DateFormat('a').format(now);
+        // Seconds small and high after the minutes, as Home Assistant's
+        // clock shows them.
+        final seconds = _seconds ? DateFormat('ss').format(now) : null;
         // The weather now in Home Assistant's words, and the temperature.
-        final current = config['show_current'] == true && condition != null
+        final current =
+            z.weather && config['show_current'] == true && condition != null
             ? [
                 scope.manager.stateWord('weather', condition),
                 if (nowTemp != null) '${nowTemp.round()}$unit',
@@ -719,156 +1341,206 @@ class _ClockWeatherCardState extends State<ClockWeatherCard> {
             ? (double f) => (f - 32) * 5 / 9
             : (double c) => c;
         String deg(double? v) => v == null ? '' : '${v.round()}$unit';
-        final z = ClockWeatherSizes(widget.card, m);
+        // The weather drawn as clock-weather-card draws it: a warm sun,
+        // soft clouds, blue rain. Notebook keeps its ink icons. A partly
+        // cloudy sky shows the moon while the sun is down.
+        final night = store['sun.sun']?.state == 'below_horizon';
+        Widget glyph(String? condition, double size, {bool night = false}) =>
+            t.sketch
+            ? MdiIcon(
+                name: weatherConditionIcon(condition),
+                size: size,
+                color: weatherConditionColor(condition),
+                fallback: Icons.cloud_outlined,
+              )
+            : WeatherGlyph(
+                condition: condition,
+                size: size,
+                night: night,
+                dark: t.dark,
+              );
         final style = TextStyle(fontSize: z.rowFont, color: t.text);
         return CardShell(
           scope: scope,
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: z.side, vertical: z.pad),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                // The weather now beside the time.
-                SizedBox(
-                  height: z.header,
-                  child: Row(
-                    children: [
+          child: Material(
+            type: MaterialType.transparency,
+            // A tap and a hold run the card's actions, more info on the
+            // weather by default.
+            child: InkWell(
+              onTap: runCardAction(
+                scope,
+                tapAction(widget.card, _entity),
+                _entity,
+              ),
+              onLongPress: runCardAction(
+                scope,
+                holdAction(widget.card, _entity),
+                _entity,
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: z.side,
+                  vertical: z.pad,
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // The weather now beside the time, or in its place, the
+                    // temperature now over the weather in words.
+                    if (z.top)
                       SizedBox(
-                        width: z.iconSize * 1.15,
-                        child: Center(
-                          child: MdiIcon(
-                            name: weatherConditionIcon(condition),
-                            size: z.iconSize,
-                            color: weatherConditionColor(condition),
-                            fallback: Icons.cloud_outlined,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        // Smaller rather than cut on a narrow card.
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text.rich(
-                                TextSpan(
-                                  text: time,
+                        height: z.header,
+                        child: Row(
+                          children: [
+                            if (z.weather)
+                              SizedBox(
+                                width: z.iconSize * 1.15,
+                                child: Center(
+                                  child: glyph(
+                                    condition,
+                                    z.iconSize * 1.1,
+                                    night: night,
+                                  ),
+                                ),
+                              ),
+                            Expanded(
+                              // Smaller rather than cut on a narrow card.
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    if (amPm != null)
-                                      TextSpan(
-                                        text: ' $amPm',
+                                    if (!z.clock) ...[
+                                      Text(
+                                        deg(nowTemp),
+                                        maxLines: 1,
                                         style: TextStyle(
-                                          fontSize: z.timeFont * .36,
+                                          fontSize: z.timeFont,
+                                          fontWeight: FontWeight.w300,
+                                          color: t.text.withValues(alpha: .8),
+                                          height: 1,
                                         ),
                                       ),
+                                      if (condition != null) ...[
+                                        SizedBox(height: z.rowFont * .45),
+                                        Text(
+                                          scope.manager.stateWord(
+                                            'weather',
+                                            condition,
+                                          ),
+                                          maxLines: 1,
+                                          style: TextStyle(
+                                            fontSize: z.rowFont,
+                                            color: t.muted,
+                                          ),
+                                        ),
+                                      ],
+                                    ] else
+                                      ClockTime(
+                                        time: time,
+                                        seconds: seconds,
+                                        amPm: amPm,
+                                        size: z.timeFont,
+                                        color: t.text.withValues(alpha: .8),
+                                      ),
+                                    if (current != null) ...[
+                                      SizedBox(height: z.rowFont * .45),
+                                      Text(
+                                        current,
+                                        maxLines: 1,
+                                        style: TextStyle(
+                                          fontSize: z.rowFont,
+                                          color: t.muted,
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
-                                maxLines: 1,
-                                style: TextStyle(
-                                  fontSize: z.timeFont,
-                                  fontWeight: FontWeight.w300,
-                                  color: t.text.withValues(alpha: .8),
-                                  height: 1,
-                                ),
-                              ),
-                              if (current != null) ...[
-                                SizedBox(height: z.rowFont * .45),
-                                Text(
-                                  current,
-                                  maxLines: 1,
-                                  style: TextStyle(
-                                    fontSize: z.rowFont,
-                                    color: t.muted,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (days.isNotEmpty) ...[
-                  SizedBox(height: z.ruleGap),
-                  Container(height: 1, color: t.cardBorder),
-                  SizedBox(height: z.ruleGap),
-                ],
-                for (final (i, d) in days.indexed)
-                  SizedBox(
-                    height: z.row,
-                    // On a narrow card the icon goes and the columns
-                    // tighten, so the bar keeps room between the temperatures.
-                    child: LayoutBuilder(
-                      builder: (context, box) {
-                        final roomy = box.maxWidth >= z.rowFont * 19;
-                        final temp = z.rowFont * (roomy ? 3.6 : 2.9);
-                        final gap = z.rowFont * (roomy ? .9 : .5);
-                        return Row(
-                          children: [
-                            SizedBox(
-                              width: z.rowFont * 2.6,
-                              child: Text(
-                                shortWeekdayName(d.day!),
-                                maxLines: 1,
-                                overflow: TextOverflow.clip,
-                                style: style,
-                              ),
-                            ),
-                            if (roomy)
-                              SizedBox(
-                                width: z.rowFont * 1.9,
-                                child: Center(
-                                  child: MdiIcon(
-                                    name: weatherConditionIcon(d.condition),
-                                    size: z.rowFont * 1.35,
-                                    color: weatherConditionColor(d.condition),
-                                    fallback: Icons.cloud_outlined,
-                                  ),
-                                ),
-                              ),
-                            SizedBox(
-                              width: temp,
-                              child: Text(
-                                deg(d.low),
-                                maxLines: 1,
-                                textAlign: TextAlign.end,
-                                style: style,
-                              ),
-                            ),
-                            SizedBox(width: gap),
-                            Expanded(
-                              child: CustomPaint(
-                                painter: _TemperatureBar(
-                                  lo: lo,
-                                  hi: hi,
-                                  low: d.low ?? d.high,
-                                  high: d.high,
-                                  now: i == 0 ? nowTemp : null,
-                                  track: t.box,
-                                  color: (v) => temperatureColor(celsius(v)),
-                                  knob: t.card,
-                                  knobRim: t.text,
-                                ),
-                                child: SizedBox(height: z.row),
-                              ),
-                            ),
-                            SizedBox(width: gap),
-                            SizedBox(
-                              width: temp,
-                              child: Text(
-                                deg(d.high),
-                                maxLines: 1,
-                                style: style,
                               ),
                             ),
                           ],
-                        );
-                      },
-                    ),
-                  ),
-              ],
+                        ),
+                      ),
+                    if (z.top && days.isNotEmpty) ...[
+                      SizedBox(height: z.ruleGap),
+                      Container(height: 1, color: t.cardBorder),
+                      SizedBox(height: z.ruleGap),
+                    ],
+                    for (final (i, d) in days.indexed)
+                      SizedBox(
+                        height: z.row,
+                        // On a narrow card the icon goes and the columns
+                        // tighten, so the bar keeps room between the temperatures.
+                        child: LayoutBuilder(
+                          builder: (context, box) {
+                            final roomy = box.maxWidth >= z.rowFont * 19;
+                            final temp = z.rowFont * (roomy ? 3.6 : 2.9);
+                            final gap = z.rowFont * (roomy ? .9 : .5);
+                            return Row(
+                              children: [
+                                SizedBox(
+                                  width: z.rowFont * 2.6,
+                                  child: Text(
+                                    shortWeekdayName(d.day!),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.clip,
+                                    style: style,
+                                  ),
+                                ),
+                                if (roomy)
+                                  SizedBox(
+                                    width: z.rowFont * 1.9,
+                                    child: Center(
+                                      child: glyph(
+                                        d.condition,
+                                        z.rowFont * 1.6,
+                                      ),
+                                    ),
+                                  ),
+                                SizedBox(
+                                  width: temp,
+                                  child: Text(
+                                    deg(d.low),
+                                    maxLines: 1,
+                                    textAlign: TextAlign.end,
+                                    style: style,
+                                  ),
+                                ),
+                                SizedBox(width: gap),
+                                Expanded(
+                                  child: CustomPaint(
+                                    painter: _TemperatureBar(
+                                      lo: lo,
+                                      hi: hi,
+                                      low: d.low ?? d.high,
+                                      high: d.high,
+                                      now: i == 0 ? nowTemp : null,
+                                      track: t.box,
+                                      color: (v) =>
+                                          temperatureColor(celsius(v)),
+                                      knob: t.card,
+                                      knobRim: t.text,
+                                    ),
+                                    child: SizedBox(height: z.row),
+                                  ),
+                                ),
+                                SizedBox(width: gap),
+                                SizedBox(
+                                  width: temp,
+                                  child: Text(
+                                    deg(d.high),
+                                    maxLines: 1,
+                                    style: style,
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         );
@@ -882,12 +1554,25 @@ class _ClockWeatherCardState extends State<ClockWeatherCard> {
 /// day it lists (`forecast_rows`, 3 by default).
 class ClockWeatherSizes {
   ClockWeatherSizes(DashboardCard card, this.m)
-    : rows = card.config['forecast_rows'] is int
+    : clock = card.config['hide_clock'] != true,
+      weather = card.config['hide_weather'] != true,
+      rows = card.config['hide_forecast_section'] == true
+          ? 0
+          : card.config['forecast_rows'] is int
           ? (card.config['forecast_rows'] as int).clamp(1, 7)
           : 3;
 
   final DashboardMetrics m;
+
+  /// What it shows: the time (`hide_clock` off), the weather now
+  /// (`hide_weather` off) and the days ahead, none with
+  /// clock-weather-card's `hide_forecast_section`.
+  final bool clock;
+  final bool weather;
   final int rows;
+
+  /// The time and the weather now share the top, which goes when both do.
+  bool get top => clock || weather;
 
   double get pad => m.inset;
   double get side => m.inset + 4;
@@ -898,7 +1583,11 @@ class ClockWeatherSizes {
   double get rowFont => m.name + .5;
   double get row => rowFont * 2.05;
 
-  double get height => 2 * pad + header + 2 * ruleGap + 1 + rows * row;
+  double get height =>
+      2 * pad +
+      (top ? header : 0) +
+      (top && rows > 0 ? 2 * ruleGap + 1 : 0) +
+      rows * row;
 }
 
 /// The height a Clock and weather card takes sized to its content.

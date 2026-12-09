@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
+import 'ui/native_dashboard/dashboard_skins.dart';
+import 'ui/native_dashboard/skin_material.dart';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
@@ -22,6 +25,7 @@ import 'managers/audio/adaptive_volume_manager.dart';
 import 'managers/audio/noise_level_manager.dart';
 import 'managers/browser/browser_manager.dart';
 import 'managers/camera/camera_manager.dart';
+import 'managers/device/device_details.dart';
 import 'managers/device/device_manager.dart';
 import 'managers/device/haptics.dart';
 import 'managers/device/tap_sound.dart';
@@ -56,6 +60,8 @@ import 'managers/fleet/fleet_sync_manager.dart';
 import 'managers/intercom/intercom_manager.dart';
 import 'managers/alarms/alarm_manager.dart';
 import 'managers/calendar/calendar_manager.dart';
+import 'managers/camera/kiosk_cameras.dart';
+import 'managers/native_dashboards/dashboard_media.dart';
 import 'managers/native_dashboards/native_dashboard_manager.dart';
 import 'managers/music_library/music_library_manager.dart';
 import 'managers/analytics/analytics_manager.dart';
@@ -79,6 +85,7 @@ import 'managers/settings/echo_defaults.dart';
 import 'managers/settings/echo_image_settings.dart';
 import 'managers/settings/headless_settings.dart';
 import 'managers/settings/provisioning.dart';
+import 'managers/navigation/compass_layout.dart';
 import 'managers/settings/settings_manager.dart';
 import 'managers/update/android_update_policy_manager.dart';
 import 'managers/update/system_update_manager.dart';
@@ -204,6 +211,11 @@ class AppContainer {
         covered: camera.activeViewId.value != null,
       ),
     );
+    // Slid all the way in, the view hides the dashboard already: it can
+    // stop compositing now.
+    camera.viewCovers.addListener(() {
+      if (camera.viewCovers.value) browser.coverPainted();
+    });
     void syncDlnaCover() =>
         browser.setCovered('dlna', covered: dlna.coversScreen);
     dlna.media.addListener(syncDlnaCover);
@@ -257,7 +269,8 @@ class AppContainer {
         settings: settings,
         log: log,
       )
-      ..runAction = gestures.runPluginSettingAction;
+      ..runAction = gestures.runPluginSettingAction
+      ..player = kioskMedia;
     pluginActionNames = plugins.actionNames;
     // A snapshot binding the camera mid-scan would take it from the scanner.
     deviceCamera.scannerActive = () => motion.scannerHeld;
@@ -269,6 +282,11 @@ class AppContainer {
     screensaver.dashboardPageInUse = () => browser.pageNeeded.value;
     homeAssistant.pageInUse = () => browser.pageNeeded.value;
     settings.pluginVoiceSkins = () => plugins.voiceSkinOptions;
+    settings.pluginDashboardSkins = () => dashboardSkins.names;
+    // Native dashboard skins from the plugins that are on, read again when
+    // a plugin is installed, updated, turned on or off.
+    plugins.installed.addListener(_loadDashboardSkins);
+    plugins.enabled.addListener(_loadDashboardSkins);
     remote = RemoteManager(bus, commands, log, settings);
     fleet = FleetManager(bus, commands, log, settings);
     fleetSync = FleetSyncManager(bus, commands, log, settings)
@@ -299,7 +317,13 @@ class AppContainer {
     );
     companion = CompanionManager(bus, commands, log, settings, voice);
     alarms = AlarmManager(bus, commands, log, settings)
-      ..screensaverModeOverride = () => screensaver.modeOverride.value;
+      ..screensaverModeOverride = (() => screensaver.modeOverride.value)
+      ..screensaverTakesAlarms = plugins.screensaverAlarms;
+    // A plugin screensaver showing an alarm that goes away hands the alarm
+    // back to its own view.
+    plugins.screensavers.addListener(
+      () => unawaited(alarms.screensaversChanged()),
+    );
     calendar = CalendarManager(bus, commands, log, settings);
     nativeDashboards =
         NativeDashboardManager(
@@ -311,9 +335,33 @@ class AppContainer {
             language: () => settings.get(uiLanguage),
           )
           ..runKioskAction = gestures.runGestureAction
+          ..media = kioskMedia
           ..onFeedback = _nativeDashboardFeedback
           ..cameraStream = homeAssistant.cameraStreamUrl
-          ..cameraSnapshot = homeAssistant.cameraSnapshotTarget;
+          ..cameraSnapshot = homeAssistant.cameraSnapshotTarget
+          ..cameras = kioskCameras
+          ..showCamera = camera.showCamera
+          ..onActivity = (name) =>
+              unawaited(UsageCounters.bump(settings, name));
+    // Native dashboards in Fleet Management: the leader pushes them, a
+    // follower's changes go to the leader first.
+    fleetSync.dashboards = nativeDashboards;
+    nativeDashboards.fleetTransport = fleetSync.dashboardTransport;
+    // How many views a dashboard keeps built follows the device's memory.
+    unawaited(
+      DeviceDetails.ram().then((ram) {
+        nativeDashboards
+          ..viewsToKeep = NativeDashboardManager.viewsToKeepFor(ram['total'])
+          ..memoryGiB = switch (ram['total']) {
+            final num n when n > 0 => n / (1024 * 1024 * 1024),
+            _ => null,
+          };
+        log.info(
+          'dashboards',
+          'Keeping ${nativeDashboards.viewsToKeep} dashboard views built',
+        );
+      }),
+    );
     musicLibrary = MusicLibraryManager(
       bus,
       commands,
@@ -332,6 +380,17 @@ class AppContainer {
     );
     calendar.visible.addListener(
       () => browser.setCovered('calendar', covered: calendar.visible.value),
+    );
+    // A native dashboard opened over the page hides it too. With the page
+    // left drawing under it, Flutter composites through an image view on
+    // older Android, and a dashboard that animates, such as a spinning
+    // icon or a texture card, then costs a bitmap and a garbage collection
+    // every few frames: 140% of a core on the Echo Show 5.
+    nativeDashboards.current.addListener(
+      () => browser.setCovered(
+        'native dashboard',
+        covered: nativeDashboards.current.value != null,
+      ),
     );
     screensaver.nowPlayingCovers.addListener(
       () => browser.setCovered(
@@ -400,6 +459,10 @@ class AppContainer {
   /// goes through it (CompassController.closeOverlays).
   Future<bool> Function()? compassCloseOverlays;
 
+  /// Set by Compass while it runs: shows a view of the layout, such as a
+  /// native dashboard just set as the default (CompassController.showView).
+  Future<bool> Function(CompassView view)? compassShowView;
+
   late final SettingsManager settings;
   late final DeviceManager device;
   late final AdaptiveLightManager adaptiveLight;
@@ -408,6 +471,10 @@ class AppContainer {
   late final ProxyManager proxy;
   late final BrowserManager browser;
   late final CameraManager camera;
+
+  /// The cameras of Settings > Cameras as native players reach them: the
+  /// camera view and a native dashboard's camera card.
+  late final KioskCameras kioskCameras = _KioskCameras(this);
   late final KioskManager kiosk;
   late final AppLauncherManager launcher;
   late final HomeLauncherManager homeLauncher;
@@ -456,6 +523,28 @@ class AppContainer {
   late final CalendarManager calendar;
   late final NativeDashboardManager nativeDashboards;
 
+  /// The player Now Playing shows, as native dashboards and plugins read
+  /// and steer it.
+  late final DashboardMedia kioskMedia = _KioskDashboardMedia(this);
+
+  /// Edit mode on the kiosk's screen dismisses the screensaver and keeps
+  /// it away until editing ends, which starts its countdown again.
+  void _holdScreensaverWhileEditing() {
+    var editing = false;
+    nativeDashboards.editor.addListener(() {
+      final now = nativeDashboards.editor.value != null;
+      if (now == editing) return;
+      editing = now;
+      unawaited(
+        commands.execute('holdScreensaver', {
+          'holder': 'native-dashboard-editor',
+          'held': now,
+        }),
+      );
+      if (now) unawaited(commands.execute('stopScreensaver', const {}));
+    });
+  }
+
   /// The background Settings > Native Dashboards > Theme picks over the
   /// theme's own: a color, an image, or null for the theme's.
   /// What native dashboards' visibility conditions read from the kiosk:
@@ -500,6 +589,65 @@ class AppContainer {
         ...known,
       ];
     };
+  }
+
+  /// The plugins' skins as last read, so a list that did not change for
+  /// them reads nothing again.
+  String _skinPlugins = '';
+  Future<void>? _skinsLoading;
+
+  /// [path] as the default native dashboard, shown at once: see the
+  /// setDefaultNativeDashboard command.
+  Future<CommandResult> _setDefaultNativeDashboard(String path) async {
+    final d = nativeDashboards.byPath(path);
+    if (d == null) return const CommandResult.fail('no such dashboard');
+    if (settings.get(navStyle) != 'compass') {
+      // Classic starts on it, and shows it now in place of any dashboard
+      // opened over the start one.
+      await settings.set(startUrl, 'ks://dashboard/${d.path}');
+      nativeDashboards.close();
+      return CommandResult.ok({'navigation': 'classic', 'path': d.path});
+    }
+    final view = CompassView('native_dashboard', path: d.path);
+    final layout = CompassLayout.decode(
+      settings.get(navCompassLayout),
+    ).withDefaultNative(d.path);
+    if (layout == null) {
+      return const CommandResult.fail('compass_full');
+    }
+    await settings.setFromJson(navCompassLayout.key, layout.encode());
+    await compassShowView?.call(view);
+    return CommandResult.ok({'navigation': 'compass', 'path': d.path});
+  }
+
+  void _loadDashboardSkins() {
+    final found = plugins.dashboardSkinPlugins;
+    final key = [for (final p in found) '${p['id']}@${p['sha256']}'].join(',');
+    if (key == _skinPlugins) return;
+    _skinPlugins = key;
+    final previous = _skinsLoading ?? Future<void>.value();
+    _skinsLoading = previous.then(
+      (_) => loadPluginSkins(
+        found,
+        plugins.dashboardAsset,
+        warn: (message) => log.warn('dashboards', message),
+      ),
+    );
+  }
+
+  /// Fetches an Image URL background again every Refresh image minutes,
+  /// while a native dashboard is on screen with no screensaver over it.
+  /// Nothing with 0, another kind of background or no address.
+  void _armDashboardBackgroundRefresh() {
+    final minutes = settings.get(nativeDashboardsBackgroundRefresh).round();
+    final on =
+        settings.get(nativeDashboardsBackground) == 'image_url' &&
+        settings.get(nativeDashboardsBackgroundUrl).trim().isNotEmpty;
+    nativeDashboards.refreshBackgroundEvery(
+      on ? minutes : 0,
+      seen: () =>
+          nativeDashboards.current.value != null && !screensaver.isActive,
+    );
   }
 
   void _followDashboardBackground() {
@@ -725,10 +873,68 @@ class AppContainer {
     });
     // The dashboard page exists only while something uses it.
     followDashboardPage(settings, bus, browser.pageNeeded);
+    // The start dashboard takes the page's place only in Classic with no
+    // page in use. Compass opens it as one of its native dashboard views.
+    nativeDashboards.homeInPlace = () =>
+        !browser.pageNeeded.value && settings.get(navStyle) != 'compass';
+    nativeDashboards.pageInUse = () => browser.pageNeeded.value;
+    browser.pageNeeded.addListener(nativeDashboards.placeHome);
+    browser.pageNeeded.addListener(nativeDashboards.statusMoved);
     nativeDashboards.setHomeLink(settings.get(startUrl));
+    // A start dashboard that is gone gives way to Home Assistant's default
+    // dashboard, the page a native start URL keeps under it.
+    nativeDashboards.onHomeGone = () async {
+      final page = browser.pageStartUrl;
+      if (page.isNotEmpty) {
+        await settings.set(startUrl, page, source: 'native_dashboards');
+      }
+    };
+    // A native dashboard that is gone leaves the Compass layout as well.
+    // Left in the center it had nothing to draw: the screen was black. It
+    // showed the dashboard page under it when the layout held one (issue
+    // #1785).
+    nativeDashboards.onDashboardsGone = () async {
+      final stored = CompassLayout.decode(settings.get(navCompassLayout));
+      final layout = stored.withNativesAmong({
+        for (final d in nativeDashboards.dashboards.value.values) d.path,
+      });
+      if (identical(layout, stored)) return;
+      await settings.setFromJson(
+        navCompassLayout.key,
+        layout.encode(),
+        source: 'native_dashboards',
+      );
+    };
     nativeDashboards.themeId.value = settings.get(nativeDashboardsTheme);
+    // Followed rather than read once: the platform seeds it after start,
+    // and a kiosk that starts with no network hears no change of it.
+    void followNetwork() =>
+        nativeDashboards.networkUp.value = device.networkUp.value;
+    followNetwork();
+    device.networkUp.addListener(followNetwork);
+    // Settings > Native Dashboards' UI scale and Text scale, as fractions.
+    void followScales() {
+      nativeDashboards.uiScale.value =
+          settings.get(nativeDashboardsUiScale).toDouble() / 100;
+      nativeDashboards.textScale.value =
+          settings.get(nativeDashboardsTextScale).toDouble() / 100;
+    }
+
+    followScales();
+    bus.on<SettingChanged>().listen((e) {
+      if (e.key == nativeDashboardsUiScale.key ||
+          e.key == nativeDashboardsTextScale.key) {
+        followScales();
+      }
+    });
     _followDashboardBackground();
+    _armDashboardBackgroundRefresh();
+    // A refresh missed under the screensaver happens once it ends.
+    bus.on<ScreensaverStateChanged>().listen((e) {
+      if (!e.active) nativeDashboards.backgroundShown();
+    });
     _followDashboardConditions();
+    _holdScreensaverWhileEditing();
     commands.register(
       Command(
         name: 'dashboardBackgroundUpload',
@@ -740,12 +946,63 @@ class AppContainer {
         handler: _receiveDashboardBackground,
       ),
     );
+    // The gallery image behind the native dashboards travels with a
+    // configuration backup: the setting alone names a file this kiosk
+    // keeps, which a new device would not have.
+    commands.register(
+      Command(
+        name: 'dashboardBackgroundBackup',
+        description:
+            "The native dashboards' background image from the gallery, as "
+            'base64, for a configuration backup.',
+        quiet: true,
+        handler: (_) async {
+          final path = settings.get(nativeDashboardsBackgroundImage).trim();
+          final file = File(path);
+          if (path.isEmpty || !await file.exists()) {
+            return const CommandResult.fail('no background image');
+          }
+          if (await file.length() > 25 * 1024 * 1024) {
+            return const CommandResult.fail('too large');
+          }
+          return CommandResult.ok({
+            'name': path.split('/').last,
+            'data': base64Encode(await file.readAsBytes()),
+          });
+        },
+      ),
+    );
+    commands.register(
+      Command(
+        name: 'dashboardBackgroundRestore',
+        description:
+            "Keep the background image of a configuration backup as the "
+            "native dashboards' background image.",
+        params: const {'name': 'the file name', 'data': 'the image, base64'},
+        secretParams: const {'data'},
+        handler: (p) async {
+          final List<int> bytes;
+          try {
+            bytes = base64Decode('${p['data'] ?? ''}');
+          } on FormatException {
+            return const CommandResult.fail('not base64');
+          }
+          return _receiveDashboardBackground({
+            'name': p['name'],
+            'stream': Stream<List<int>>.value(bytes),
+            'length': bytes.length,
+          });
+        },
+      ),
+    );
     // The color picker's last colors, which the remote admin's picker
     // shows and adds to as the app's does.
     commands.register(
       Command(
         name: 'colorRecents',
-        description: "The color picker's last colors, newest first, as r,g,b.",
+        description:
+            "The color picker's last colors, newest first, as r,g,b or "
+            'r,g,b,a when see-through.',
         quiet: true,
         handler: (_) async => CommandResult.ok(await ColorRecents.load()),
       ),
@@ -754,15 +1011,30 @@ class AppContainer {
       Command(
         name: 'colorRemember',
         description: "Put a color first among the color picker's last ones.",
-        params: const {'rgb': 'the color as r,g,b'},
+        params: const {
+          'rgb': 'the color as r,g,b, or r,g,b,a with its alpha from 0 to 255',
+        },
         quiet: true,
         handler: (p) async {
           final rgb = '${p['rgb'] ?? ''}';
-          if (!RegExp(r'^\d{1,3},\d{1,3},\d{1,3}$').hasMatch(rgb)) {
-            return const CommandResult.fail('rgb must be r,g,b');
+          if (!RegExp(r'^\d{1,3},\d{1,3},\d{1,3}(,\d{1,3})?$').hasMatch(rgb)) {
+            return const CommandResult.fail('rgb must be r,g,b or r,g,b,a');
           }
           return CommandResult.ok(await ColorRecents.remember(rgb));
         },
+      ),
+    );
+    commands.register(
+      Command(
+        name: 'setDefaultNativeDashboard',
+        description:
+            'Make a native dashboard the default and show it. In Classic it '
+            'becomes the start dashboard. In Compass it takes the place of '
+            'the native dashboard view, else of the Home Assistant dashboard '
+            'view, else a free spot. Fails with compass_full when Compass '
+            'has no room.',
+        params: const {'path': 'the native dashboard path'},
+        handler: (p) => _setDefaultNativeDashboard('${p['path'] ?? ''}'),
       ),
     );
     commands.register(
@@ -818,15 +1090,27 @@ class AppContainer {
       }
       if (e.key == haUrl.key || e.key == haToken.key) {
         plugins.haSocket?.restart();
+        nativeDashboards.socket.reconnect();
       }
       if (e.key == startUrl.key) {
         nativeDashboards.setHomeLink('${e.value ?? ''}');
       }
+      if (e.key == navStyle.key) nativeDashboards.placeHome();
       if (e.key == nativeDashboardsTheme.key) {
         nativeDashboards.themeId.value = settings.get(nativeDashboardsTheme);
+        // Only the skin worn keeps its images and baked cards in memory.
+        forgetSkinImages();
+        SkinMaterialPainter.forgetBakes();
       }
       if (e.key.startsWith('dashboards.background')) {
         _followDashboardBackground();
+        // Writing the address fetches it again, the same address included,
+        // as the clock screensaver's URL background: how Home Assistant
+        // asks for a new picture.
+        if (e.key == nativeDashboardsBackgroundUrl.key) {
+          nativeDashboards.backgroundFetch.value++;
+        }
+        _armDashboardBackgroundRefresh();
       }
       // Home Assistant's words on the native dashboards follow the app's
       // language.
@@ -866,4 +1150,152 @@ class AppContainer {
     await log.dispose();
     await bus.dispose();
   }
+}
+
+/// The Sendspin player and the Music Library as a native dashboard's Mini
+/// media player card sees them: the player the Now Playing surfaces
+/// follow, and the library when a source is set up.
+/// [now] when there is one, else [queued].
+class _PlayerTrack extends ValueNotifier<Map<String, Object?>?> {
+  _PlayerTrack(this.now, this.queued) : super(now.value ?? queued.value) {
+    now.addListener(_follow);
+    queued.addListener(_follow);
+  }
+
+  final ValueListenable<Map<String, Object?>?> now;
+  final ValueListenable<Map<String, Object?>?> queued;
+
+  void _follow() => value = now.value ?? queued.value;
+}
+
+/// The kiosk's cameras for the native players, from Settings > Cameras.
+class _KioskCameras implements KioskCameras {
+  _KioskCameras(this.c);
+
+  final AppContainer c;
+
+  @override
+  List<({String id, String name})> get list => [
+    for (final camera in c.camera.config.cameras)
+      (id: camera.id, name: camera.name),
+  ];
+
+  @override
+  String? sourceOf(String id) => c.camera.config.sourceKey(id);
+
+  @override
+  List<String> transports(String id) => c.camera.viewTransports(id);
+
+  @override
+  Future<Map<String, Object?>?> rtcConfig(String id) =>
+      c.camera.rtcConfigFor(id);
+
+  @override
+  Future<({String answer, Future<void> Function() close})> offer(
+    String id,
+    String offer,
+    void Function(Map<String, Object?> candidate) onCandidate, {
+    bool fullscreen = false,
+  }) => c.camera.nativeOffer(
+    cameraId: id,
+    offer: offer,
+    onCandidate: onCandidate,
+    fullscreen: fullscreen,
+  );
+
+  @override
+  Future<String?> hlsUrl(String id) => c.camera.nativeHlsUrl(id);
+
+  @override
+  Future<String?> go2rtcHlsUrl(String id, {bool fullscreen = false}) =>
+      c.camera.nativeGo2RtcHls(id, fullscreen: fullscreen);
+
+  @override
+  void releaseGo2rtcHls(String url) => c.camera.releaseNativeHls(url);
+
+  @override
+  ({Uri uri, String token})? mjpegTarget(String id) =>
+      c.camera.nativeMjpegTarget(id);
+
+  @override
+  Future<String?> snapshotUrl(String id, {bool fullscreen = false}) async {
+    final r = await c.camera.snapshotEndpoint(
+      cameraId: id,
+      fullscreen: fullscreen,
+    );
+    return r['ok'] == true ? r['url'] as String? : null;
+  }
+
+  @override
+  bool get allowH265 => c.settings.get(cameraAllowH265);
+}
+
+class _KioskDashboardMedia implements DashboardMedia {
+  _KioskDashboardMedia(this.c);
+
+  final AppContainer c;
+
+  /// The track on show, or the one queued while nothing has played yet,
+  /// as the Overview names it.
+  @override
+  late final ValueListenable<Map<String, Object?>?> nowPlaying = _PlayerTrack(
+    c.sendspin.nowPlaying,
+    c.sendspin.queued,
+  );
+
+  @override
+  String get playerName => c.sendspin.playerChipName;
+
+  @override
+  bool get volumeAvailable => c.sendspin.volumeAvailable;
+
+  @override
+  int? get volumeLevel => c.sendspin.volumeLevel;
+
+  @override
+  Future<void> control(String command) => c.sendspin.control(command);
+
+  @override
+  Future<void> setVolume(int percent) => c.sendspin.setVolume(percent);
+
+  @override
+  bool get muted => c.sendspin.muted;
+
+  @override
+  Future<void> toggleMute() => c.sendspin.toggleMute();
+
+  @override
+  Future<void> setMuted(bool muted) => c.sendspin.setMuted(muted);
+
+  @override
+  Future<Uint8List?> artwork(String url) => c.sendspin.loadArtwork(url);
+
+  @override
+  bool get libraryAvailable => c.musicLibrary.available.isNotEmpty;
+
+  @override
+  Future<void> showNowPlaying() => c.sendspin.showFullscreen();
+
+  @override
+  ValueListenable<List<Map<String, Object?>>> get queue =>
+      c.sendspin.queueItems;
+
+  @override
+  ValueListenable<int> get queueUpNext => c.sendspin.queueUpNext;
+
+  @override
+  void holdQueue(Object holder) => c.sendspin.holdQueue(holder);
+
+  @override
+  void releaseQueue(Object holder) => c.sendspin.releaseQueue(holder);
+
+  @override
+  bool get queueAvailable => c.sendspin.queueAvailable;
+
+  @override
+  Future<({List<Map<String, Object?>> items, int upNext})> readQueue() =>
+      c.sendspin.readQueue();
+
+  @override
+  Future<bool> playQueueItem(String id) => c.sendspin.playQueueItem(id);
 }

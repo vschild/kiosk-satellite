@@ -363,6 +363,21 @@ class HaDashboardsChanged extends AppEvent {
   final String reason;
 }
 
+/// A native dashboard was saved, deleted or renamed, on this kiosk or by
+/// the fleet. Internal: the dashboard view selects re-read their native
+/// options off it.
+class NativeDashboardsChanged extends AppEvent {
+  const NativeDashboardsChanged();
+}
+
+/// The native dashboard view on screen moved. [link] is its
+/// `ks://dashboard/<path>/<view>` link, or null when no native dashboard
+/// shows. Internal: the Dashboard view select follows it.
+class NativeDashboardShown extends AppEvent {
+  const NativeDashboardShown({required this.link});
+  final String? link;
+}
+
 // ── Updates ────────────────────────────────────────────────────────────
 
 /// The updater's picture of the world moved: a newer release appeared or
@@ -845,6 +860,54 @@ class FaceDetected extends AppEvent {
 
   @override
   String get wireName => 'face';
+}
+
+/// Where the largest face in view is, as the motion camera reports it on
+/// every run that looks for faces. [x] and [y] are the box center,
+/// [width] and [height] its size, all fractions of the upright frame and
+/// mirrored for a camera facing the person, so [x] grows the way the
+/// person moves to their right. [frontal] says the face looks at the
+/// screen.
+class FacePosition {
+  const FacePosition({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    required this.frontal,
+    required this.score,
+  });
+
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+  final bool frontal;
+  final double score;
+
+  static double _round(double v) => (v * 1000).round() / 1000;
+
+  Map<String, Object?> toJson() => {
+    'present': true,
+    'x': _round(x),
+    'y': _round(y),
+    'width': _round(width),
+    'height': _round(height),
+    'frontal': frontal,
+    'score': _round(score),
+  };
+}
+
+/// The face in view moved, or left ([position] null). Fires on every
+/// detector run that finds a face, a few times a second at most, so it
+/// has no wireName: only the JavaScript API sends it on, to Home
+/// Assistant and custom pages, never to the remote admin feed.
+class FacePositionChanged extends AppEvent {
+  const FacePositionChanged(this.position);
+  final FacePosition? position;
+
+  @override
+  Map<String, Object?> toJson() => position?.toJson() ?? {'present': false};
 }
 
 /// A face just dismissed the screensaver (discussion #371): the
@@ -1330,24 +1393,35 @@ class NavigationViewChanged extends AppEvent {
     required this.mode,
     required this.view,
     this.id,
+    this.dialog,
   });
 
   final String mode;
   final String view;
   final String? id;
 
+  /// What a native dashboard shows over its view while [view] is the
+  /// dashboard: `confirmation`, `more_info` or `popup`. Null for none.
+  final String? dialog;
+
   @override
-  Map<String, Object?> toJson() => {'mode': mode, 'view': view, 'id': id};
+  Map<String, Object?> toJson() => {
+    'mode': mode,
+    'view': view,
+    'id': id,
+    'dialog': dialog,
+  };
 
   @override
   bool operator ==(Object other) =>
       other is NavigationViewChanged &&
       other.mode == mode &&
       other.view == view &&
-      other.id == id;
+      other.id == id &&
+      other.dialog == dialog;
 
   @override
-  int get hashCode => Object.hash(mode, view, id);
+  int get hashCode => Object.hash(mode, view, id, dialog);
 }
 
 class CameraViewStateChanged extends AppEvent {

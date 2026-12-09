@@ -1,17 +1,23 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../l10n/messages.dart';
 import '../../managers/native_dashboards/entity_store.dart';
 import '../../managers/native_dashboards/native_dashboard_manager.dart';
+import '../build_failure.dart';
 import '../mdi_icon.dart';
 import '../theme.dart';
+import 'cover_card.dart';
 import 'dashboard_cards.dart';
 import 'dashboard_theme.dart';
 import 'dial_cards.dart';
+import 'glass_material.dart';
+import 'light_more_info.dart';
+
+export 'light_more_info.dart' show kelvinColor;
 
 /// The more info dialog of the entity in
 /// [NativeDashboardManager.moreInfo], over the native dashboards. A hold on
@@ -27,11 +33,20 @@ class NativeMoreInfoLayer extends StatelessWidget {
     valueListenable: manager.moreInfo,
     builder: (context, id, _) => id == null
         ? const SizedBox.shrink()
-        : Positioned.fill(
-            child: MoreInfoDialog(
-              key: ValueKey(id),
-              manager: manager,
-              entityId: id,
+        // It fills the room it is given rather than position itself: a
+        // dashboard UI scale other than 100% sets it in a scaled box, not
+        // directly in a Stack.
+        : SizedBox.expand(
+            // A dialog that could not be drawn says so and closes on a
+            // tap, rather than leave a gray screen only Back clears.
+            child: BuildFailureScope(
+              note: l10n(context).nativeDashboardMoreInfoFailed,
+              onTap: manager.closeMoreInfo,
+              child: MoreInfoDialog(
+                key: ValueKey(id),
+                manager: manager,
+                entityId: id,
+              ),
             ),
           ),
   );
@@ -58,16 +73,87 @@ const _footGap = 16.0;
 class _MoreInfoDialogState extends State<MoreInfoDialog> {
   late final Future<String?> _area = widget.manager.areaName(widget.entityId);
 
-  /// Which light control the swatches show: color temperature or color.
-  String _lightTab = 'temp';
+  /// What a light's big control sets: `brightness`, `color` or `temp`.
+  String _lightControl = 'brightness';
+
+  /// The light's entity registry entry, which holds its favorite colors
+  /// and a group's members, and whether Home Assistant has answered.
+  Map<String, Object?>? _entry;
+  bool _entryRead = false;
+
+  /// The lights of the group in the dialog, and which of them Home
+  /// Assistant hides, null until it has said.
+  List<String> _members = const [];
+  Set<String>? _hiddenMembers;
 
   NativeDashboardManager get m => widget.manager;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.entityId.startsWith('light.')) {
+      // Asked with the area, which reads the same entry.
+      unawaited(
+        m.registryEntry(widget.entityId).catchError((Object _) => null).then((
+          entry,
+        ) {
+          if (!mounted) return;
+          setState(() {
+            _entry = entry;
+            _entryRead = true;
+          });
+        }),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    m.releaseEntities(this);
+    super.dispose();
+  }
+
+  /// The control a light shows large: the one picked, while the light
+  /// still offers it.
+  String _lightControlOf(EntityState? s) => switch (_lightControl) {
+    'color' when lightSupportsColor(s) => 'color',
+    'temp' when lightSupportsTemperature(s) => 'temp',
+    _ => 'brightness',
+  };
+
+  /// The lights to list under a group's controls: its members that Home
+  /// Assistant does not hide, as its own more info lists them. Their
+  /// states are kept live while the dialog is up.
+  List<String> _membersOf(EntityState? s) {
+    final ids = _entryRead ? lightGroupMembers(s, _entry) : const <String>[];
+    if (!listEquals(ids, _members)) {
+      _members = ids;
+      _hiddenMembers = null;
+      m.holdEntities(this, ids.toSet());
+      unawaited(
+        m.hiddenEntities(ids).catchError((Object _) => const <String>{}).then((
+          hidden,
+        ) {
+          if (!mounted || !identical(_members, ids)) return;
+          setState(() => _hiddenMembers = hidden);
+        }),
+      );
+    }
+    final hidden = _hiddenMembers;
+    if (hidden == null) return const [];
+    return [
+      for (final id in ids)
+        if (!hidden.contains(id)) id,
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     final screen = screenClassOf(size);
-    final metrics = DashboardMetrics.of(screen);
+    final metrics = DashboardMetrics.of(
+      screen,
+    ).withTextScale(m.textScale.value);
     final t = DashboardTheme.of(context, id: m.themeId.value);
     final scope = CardScope(m, t, metrics);
     // The dialog is a card of the theme: its surface and its colors.
@@ -94,6 +180,7 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
           listenable: Listenable.merge([
             m.entities.watch(widget.entityId),
             m.words,
+            m.precisions,
           ]),
           builder: (context, _) {
             final s = m.entities.watch(widget.entityId).value;
@@ -105,13 +192,9 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
                 ? BorderRadius.vertical(top: Radius.circular(round))
                 : BorderRadius.circular(round);
             Widget panel = Material(
-              color: panelColor,
-              shape: RoundedRectangleBorder(
-                borderRadius: radius,
-                side: t.glass
-                    ? BorderSide(color: Colors.white.withValues(alpha: .22))
-                    : BorderSide.none,
-              ),
+              // On glass the pane under it carries the color and the rim.
+              color: t.glass ? Colors.transparent : panelColor,
+              shape: RoundedRectangleBorder(borderRadius: radius),
               textStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 color: t.text,
                 shadows: t.textShadows,
@@ -154,15 +237,21 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
                 ],
               ),
             );
-            // Glass frosts what lies under the dialog: the dashboard, held
-            // still while the dialog is up.
+            // Glass bends and frosts what lies under the dialog, as the
+            // cards do with what lies under them: the dashboard, held still
+            // while the dialog is up, so one picture of it is enough.
             if (t.glass) {
-              panel = ClipRRect(
-                borderRadius: radius,
-                child: BackdropFilter(
-                  filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-                  child: panel,
+              panel = GlassBody(
+                radius: radius,
+                tint: panelColor,
+                fallback: BoxDecoration(
+                  color: panelColor,
+                  borderRadius: radius,
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: .22),
+                  ),
                 ),
+                child: panel,
               );
             }
             // Notebook draws its frame by hand, like its cards.
@@ -208,7 +297,9 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
               ),
         t,
       ),
-      child: dialog,
+      // The picture the dialog's glass looks through is taken once, when
+      // the dialog comes up.
+      child: t.glass ? GlassStill(child: dialog) : dialog,
     );
   }
 
@@ -226,12 +317,39 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
     final color = t.domainColor(s);
     // The tall control: brightness, position, a toggle or a temperature.
     final sliderHeight = math.min(phone ? 280.0 : 320.0, size.height - 420);
-    final big = _big(context, scope, s, domain, color, sliderHeight, short);
+    // The room the dialog's content has across.
+    final across =
+        (phone ? size.width : math.min(460.0, size.width - 32)) -
+        (phone ? 48 : 56);
+    final big = _big(
+      context,
+      scope,
+      s,
+      domain,
+      color,
+      sliderHeight,
+      short,
+      across,
+    );
     final controls = _controls(context, scope, s, domain, color);
     // The area above the name, as Home Assistant's dialog shows it.
     final header = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Back to the group this light was opened from.
+        if (m.moreInfoFromGroup)
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: Transform.translate(
+              offset: const Offset(-8, -4),
+              child: IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                color: t.muted,
+                onPressed: scope.tapped(m.moreInfoBack),
+                icon: const BackButtonIcon(),
+              ),
+            ),
+          ),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -347,28 +465,92 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
     Color color,
     double height,
     bool across,
+    double width,
   ) {
     final t = scope.theme;
     final id = widget.entityId;
     final off = s == null || s.unavailable;
     switch (domain) {
       case 'light':
-        if (!lightHasBrightness(s)) break;
         final on = s?.state == 'on';
+        void turnOn(Map<String, Object?> data) => unawaited(
+          m.runAction({
+            'action': 'perform-action',
+            'perform_action': 'light.turn_on',
+            'target': {'entity_id': id},
+            'data': data,
+          }),
+        );
+        switch (_lightControlOf(s)) {
+          // Home Assistant's color wheel, in the room the slider takes so
+          // the dialog keeps its height, or a smaller one on a short
+          // screen.
+          case 'color':
+            final room = across ? 200.0 : height + 52;
+            return SizedBox(
+              height: math.min(room, math.max(width, 120)),
+              child: Center(
+                child: LightColorWheel(
+                  feel: scope.feedback,
+                  theme: t,
+                  diameter: math.max(
+                    120,
+                    [room, width, 320.0].reduce(math.min),
+                  ),
+                  value: lightHueSaturation(s),
+                  label: _colorLabel,
+                  enabled: !off,
+                  onDone: (hs) => turnOn({
+                    'hs_color': [hs.$1.round(), hs.$2.round()],
+                  }),
+                ),
+              ),
+            );
+          // Warm to cool: from the top down, as Home Assistant draws it,
+          // or from the left on a short screen.
+          case 'temp':
+            final (lo, hi) = lightKelvinRange(s);
+            int kelvin(double v) {
+              final k = across ? lo + (hi - lo) * v : hi - (hi - lo) * v;
+              return ((k / 50).round() * 50).clamp(lo.ceil(), hi.floor());
+            }
+            final k = s?.attributes['color_temp_kelvin'];
+            final shows =
+                on && s?.attributes['color_mode'] == 'color_temp' && k is num;
+            final at = shows ? ((k - lo) / (hi - lo)).clamp(0, 1) : .5;
+            return _BigSlider(
+              key: const ValueKey('temp'),
+              feel: scope.feedback,
+              theme: t,
+              color: color,
+              height: height,
+              across: across,
+              gradient: [
+                for (var i = 0; i <= 6; i++)
+                  kelvinColor(
+                    (across ? lo + (hi - lo) * i / 6 : hi - (hi - lo) * i / 6)
+                        .round(),
+                  ),
+              ],
+              unset: !shows,
+              value: (across ? at : 1 - at).toDouble(),
+              label: _tempLabel,
+              enabled: !off,
+              onDone: (v) => turnOn({'color_temp_kelvin': kelvin(v)}),
+              shown: (v) => '${kelvin(v)} K',
+            );
+        }
+        if (!lightHasBrightness(s)) break;
         final b = s?.attributes['brightness'];
         return _BigSlider(
+          key: const ValueKey('brightness'),
           feel: scope.feedback,
           theme: t,
           color: color,
           height: height,
           across: across,
           value: on ? (b is num ? (b / 255).clamp(0, 1).toDouble() : 1) : 0,
-          label: m.serviceName(
-            'light',
-            'turn_on',
-            'Brightness',
-            field: 'brightness_pct',
-          ),
+          label: _brightnessLabel,
           enabled: !off,
           onDone: (v) {
             final pct = (v * 100).round();
@@ -386,31 +568,67 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
               : m.stateWord('light', 'off'),
         );
       case 'cover':
-        if (!coverHasPosition(s)) return null;
+        // The cover itself, as Home Assistant draws it: open as far as it
+        // is, its edge dragged to where it should go.
+        final positioned = coverHasPosition(s);
         final p = s?.attributes['current_position'];
-        return _BigSlider(
+        return _CoverWindow(
           feel: scope.feedback,
           theme: t,
           color: color,
           height: height,
           across: across,
-          value: p is num ? (p / 100).clamp(0, 1).toDouble() : 0,
+          opens: coverOpens(m.moreInfoOpens),
+          positioned: positioned,
+          value: positioned && p is num
+              ? (p / 100).clamp(0, 1).toDouble()
+              : s?.state == 'closed'
+              ? 0
+              : 1,
+          word: s == null
+              ? ''
+              : m.stateWord(
+                  'cover',
+                  s.state,
+                  deviceClass: s.attributes['device_class'] as String?,
+                ),
           label: m.attributeName('cover', 'current_position', 'Position'),
           enabled: !off,
           onDone: (v) => unawaited(
-            m.runAction({
-              'action': 'perform-action',
-              'perform_action': 'cover.set_cover_position',
-              'target': {'entity_id': id},
-              'data': {'position': (v * 100).round()},
-            }),
+            m.runAction(
+              positioned
+                  ? {
+                      'action': 'perform-action',
+                      'perform_action': 'cover.set_cover_position',
+                      'target': {'entity_id': id},
+                      'data': {'position': (v * 100).round()},
+                    }
+                  : {
+                      'action': 'perform-action',
+                      'perform_action': v >= .5
+                          ? 'cover.open_cover'
+                          : 'cover.close_cover',
+                      'target': {'entity_id': id},
+                    },
+            ),
           ),
-          shown: (v) => '${(v * 100).round()}%',
         );
       case 'climate':
         return _Thermostat(manager: m, theme: t, state: s, color: color);
       case 'scene' || 'script' || 'button' || 'input_button':
         return null;
+      // An input select's options, the one picked checked.
+      case 'input_select' || 'select'
+          when s != null && selectOptions(s).isNotEmpty:
+        return _OptionList(
+          scope: scope,
+          options: selectOptions(s),
+          current: s.state,
+          color: color,
+          height: height,
+          enabled: !off,
+          onPick: (o) => pickSelectOption(scope, s, o),
+        );
     }
     if (toggleDomains.contains(domain) || domain == 'light') {
       return _BigToggle(
@@ -421,10 +639,18 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
         across: across,
         on: entityIsActive(s),
         enabled: !off,
-        onIcon: domain == 'lock'
-            ? 'mdi:lock-open-variant'
-            : s?.icon ?? domainIcon(s, fallbackDomain: domain),
-        offIcon: domain == 'lock' ? 'mdi:lock' : 'mdi:power',
+        // Home Assistant's two buttons when it cannot tell the state.
+        split: s?.state == 'unknown' || s?.attributes['assumed_state'] == true,
+        onIcon: switch (domain) {
+          'lock' => 'mdi:lock-open-variant',
+          'light' => 'mdi:lightbulb-on',
+          _ => s?.icon ?? domainIcon(s, fallbackDomain: domain),
+        },
+        offIcon: switch (domain) {
+          'lock' => 'mdi:lock',
+          'light' => 'mdi:lightbulb-off',
+          _ => 'mdi:power',
+        },
         onLabel: domain == 'lock'
             ? m.serviceName('lock', 'unlock', 'Unlock')
             : m.serviceName(_serviceDomain(domain), 'turn_on', 'Turn on'),
@@ -482,109 +708,83 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
     };
     switch (domain) {
       case 'light':
-        final modes = lightColorModes(s);
-        final temps = modes.contains('color_temp');
-        final colors = modes.any(_colorModes.contains);
+        final temps = lightSupportsTemperature(s);
+        final colors = lightSupportsColor(s);
         final on = s?.state == 'on';
-        final tab = !temps ? 'color' : (!colors ? 'temp' : _lightTab);
-        return [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              _CtrlButton(
-                feel: scope.feedback,
-                theme: t,
-                icon: 'mdi:power',
-                label: m.serviceName(
-                  'light',
-                  on ? 'turn_off' : 'turn_on',
-                  on ? 'Turn off' : 'Turn on',
-                ),
-                fill: on ? t.controls.onFill(color) : null,
-                onTap: off
-                    ? null
-                    : () => unawaited(
-                        m.runAction(
-                          call(on ? 'light.turn_off' : 'light.turn_on'),
-                        ),
-                      ),
+        final control = _lightControlOf(s);
+        // An on and off light has only the big toggle, as in Home
+        // Assistant. The power button stands in for it under a slider.
+        final dims = lightHasBrightness(s);
+        // What the big control sets, as Home Assistant's buttons pick it.
+        Widget pick(String which, String icon, String label) => _CtrlButton(
+          feel: scope.feedback,
+          theme: t,
+          icon: icon,
+          label: label,
+          selected: control == which,
+          onTap: () => setState(() => _lightControl = which),
+        );
+        final buttons = [
+          if (dims)
+            _CtrlButton(
+              feel: scope.feedback,
+              theme: t,
+              icon: 'mdi:power',
+              label: m.serviceName(
+                'light',
+                on ? 'turn_off' : 'turn_on',
+                on ? 'Turn off' : 'Turn on',
               ),
-              if (temps) ...[
-                const SizedBox(width: 12),
-                _CtrlButton(
-                  feel: scope.feedback,
-                  theme: t,
-                  icon: 'mdi:thermometer',
-                  label: _tempLabel,
-                  selected: tab == 'temp' && colors,
-                  onTap: () => setState(() => _lightTab = 'temp'),
-                ),
+              fill: on ? t.controls.onFill(color) : null,
+              onTap: off
+                  ? null
+                  : () => unawaited(
+                      m.runAction(
+                        call(on ? 'light.turn_off' : 'light.turn_on'),
+                      ),
+                    ),
+            ),
+          if (temps || colors)
+            pick('brightness', 'mdi:brightness-6', _brightnessLabel),
+          if (colors) pick('color', 'mdi:palette', _colorLabel),
+          if (temps) pick('temp', 'mdi:thermometer', _tempLabel),
+        ];
+        // The light's favorite colors, read from Home Assistant when the
+        // dialog opens. A row is kept for them until then.
+        final favorites = _entryRead ? lightFavoriteColors(s, _entry) : null;
+        final members = _membersOf(s);
+        return [
+          if (buttons.isNotEmpty)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (final (i, b) in buttons.indexed) ...[
+                  if (i > 0) const SizedBox(width: 12),
+                  b,
+                ],
               ],
-              if (colors) ...[
-                const SizedBox(width: 12),
-                _CtrlButton(
-                  feel: scope.feedback,
-                  theme: t,
-                  icon: 'mdi:palette',
-                  label: _colorLabel,
-                  selected: tab == 'color' && temps,
-                  onTap: () => setState(() => _lightTab = 'color'),
-                ),
-              ],
-            ],
-          ),
-          if (temps && tab == 'temp')
+            ),
+          if (favorites == null && (temps || colors))
+            const SizedBox(height: 40)
+          else if (favorites != null && favorites.isNotEmpty)
             _Swatches(
               feel: scope.feedback,
               theme: t,
-              title: _tempLabel,
               swatches: [
-                for (final k in colorTempSteps(s))
+                for (final f in favorites)
                   (
-                    label: '$k K',
-                    color: kelvinColor(k),
-                    picked:
-                        on &&
-                        s?.attributes['color_mode'] == 'color_temp' &&
-                        _near(s?.attributes['color_temp_kelvin'], k, s),
+                    label: lightFavoriteLabel(f, s, _colorLabel),
+                    color: lightFavoriteSwatch(f, s),
+                    picked: lightFavoriteIsCurrent(f, s),
                     onTap: off
                         ? null
-                        : () => unawaited(
-                            m.runAction(
-                              call('light.turn_on', {'color_temp_kelvin': k}),
-                            ),
-                          ),
+                        : () =>
+                              unawaited(m.runAction(call('light.turn_on', f))),
                   ),
               ],
             ),
-          if (colors && tab == 'color')
-            _Swatches(
-              feel: scope.feedback,
-              theme: t,
-              title: _colorLabel,
-              swatches: [
-                for (final hue in _hues)
-                  (
-                    label: '$_colorLabel $hue°',
-                    color: HSVColor.fromAHSV(
-                      1,
-                      hue.toDouble(),
-                      .7,
-                      1,
-                    ).toColor(),
-                    picked: on && _hueNear(s, hue),
-                    onTap: off
-                        ? null
-                        : () => unawaited(
-                            m.runAction(
-                              call('light.turn_on', {
-                                'hs_color': [hue, 70],
-                              }),
-                            ),
-                          ),
-                  ),
-              ],
-            ),
+          if (members.isNotEmpty)
+            LightGroupMembers(scope: scope, members: members),
         ];
       case 'cover':
         Widget button(String icon, String service, String fallback) =>
@@ -597,15 +797,20 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
                   ? null
                   : () => unawaited(m.runAction(call('cover.$service'))),
             );
+        // The icons the Cover card gives them, by the cover's kind.
         return [
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              button('mdi:arrow-up', 'open_cover', 'Open'),
+              button(coverOpenIcon(s, m.moreInfoOpens), 'open_cover', 'Open'),
               const SizedBox(width: 12),
               button('mdi:stop', 'stop_cover', 'Stop'),
               const SizedBox(width: 12),
-              button('mdi:arrow-down', 'close_cover', 'Close'),
+              button(
+                coverCloseIcon(s, m.moreInfoOpens),
+                'close_cover',
+                'Close',
+              ),
             ],
           ),
         ];
@@ -668,37 +873,8 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
   String get _colorLabel =>
       m.serviceName('light', 'turn_on', 'Color', field: 'rgb_color');
 
-  static const _colorModes = {'hs', 'rgb', 'rgbw', 'rgbww', 'xy'};
-  static const _hues = [0, 30, 50, 120, 180, 220, 270, 320];
-
-  /// Whether the light's color temperature is the step [k] stands for:
-  /// the nearest of the steps.
-  bool _near(Object? kelvin, int k, EntityState? s) {
-    if (kelvin is! num) return false;
-    final steps = colorTempSteps(s);
-    var best = steps.first;
-    for (final x in steps) {
-      if ((x - kelvin).abs() < (best - kelvin).abs()) best = x;
-    }
-    return best == k;
-  }
-
-  bool _hueNear(EntityState? s, int hue) {
-    if (!_colorModes.contains(s?.attributes['color_mode'])) return false;
-    final hs = s?.attributes['hs_color'];
-    if (hs is! List || hs.isEmpty || hs.first is! num) return false;
-    final h = (hs.first as num).toDouble();
-    var best = _hues.first;
-    double gap(int x) {
-      final d = (x - h).abs() % 360;
-      return d > 180 ? 360 - d : d;
-    }
-
-    for (final x in _hues) {
-      if (gap(x) < gap(best)) best = x;
-    }
-    return best == hue;
-  }
+  String get _brightnessLabel =>
+      m.serviceName('light', 'turn_on', 'Brightness', field: 'brightness_pct');
 }
 
 /// Whether the screen is too short for the dialog's tall sliders and
@@ -722,37 +898,6 @@ const toggleDomains = {
 bool coverHasPosition(EntityState? s) {
   final f = s?.attributes['supported_features'];
   return f is num && (f.toInt() & 4) != 0;
-}
-
-/// Five color temperatures across what the light supports, in kelvin and
-/// rounded to the hundred.
-List<int> colorTempSteps(EntityState? s) {
-  final lo = s?.attributes['min_color_temp_kelvin'];
-  final hi = s?.attributes['max_color_temp_kelvin'];
-  final min = lo is num ? lo.toDouble() : 2000.0;
-  final max = hi is num ? hi.toDouble() : 6500.0;
-  return [
-    for (var i = 0; i < 5; i++)
-      ((min + (max - min) * i / 4) / 100).round() * 100,
-  ];
-}
-
-/// An approximate sRGB color of light at [kelvin], for the swatches.
-Color kelvinColor(int kelvin) {
-  final t = kelvin / 100;
-  double r, g, b;
-  if (t <= 66) {
-    r = 255;
-    g = 99.4708025861 * math.log(t) - 161.1195681661;
-    b = t <= 19 ? 0 : 138.5177312231 * math.log(t - 10) - 305.0447927307;
-  } else {
-    r = 329.698727446 * math.pow(t - 60, -0.1332047592);
-    g = 288.1221695283 * math.pow(t - 60, -0.0755148492);
-    b = 255;
-  }
-  int c(double v) => v.clamp(0, 255).round();
-  // Paler, as Home Assistant's own swatches are.
-  return Color.lerp(Color.fromARGB(255, c(r), c(g), c(b)), Colors.white, .25)!;
 }
 
 /// How long ago [since] was, in the app's words: "just now",
@@ -780,6 +925,9 @@ String changedAgo(BuildContext context, DateTime since) {
 /// [onDone] runs once when the finger lifts.
 class _BigSlider extends StatefulWidget {
   const _BigSlider({
+    super.key,
+    this.gradient,
+    this.unset = false,
     required this.feel,
     required this.across,
     required this.theme,
@@ -806,6 +954,15 @@ class _BigSlider extends StatefulWidget {
 
   /// Lies across, full width, on a short screen.
   final bool across;
+
+  /// The colors along the bar, from its start to its end, for a slider
+  /// that picks among them, such as a color temperature: the bar shows
+  /// them all and a handle marks the value, in place of a fill.
+  final List<Color>? gradient;
+
+  /// The value is not known, as a color temperature is while the light
+  /// shows a color: no number and no handle until a touch picks one.
+  final bool unset;
 
   @override
   State<_BigSlider> createState() => _BigSliderState();
@@ -839,10 +996,16 @@ class _BigSliderState extends State<_BigSlider> {
     final t = widget.theme, ctl = t.controls;
     final value = _drag ?? _sent ?? widget.value;
     final across = widget.across;
-    final text = widget.shown(value);
-    final number = text.endsWith('%')
-        ? text.substring(0, text.length - 1)
-        : text;
+    final gradient = widget.gradient;
+    final known = !widget.unset || _drag != null || _sent != null;
+    final text = known ? widget.shown(value) : '';
+    // The unit after the number, smaller: a percent sign or kelvin.
+    final unit = text.endsWith('%')
+        ? '%'
+        : text.endsWith(' K')
+        ? ' K'
+        : '';
+    final number = text.substring(0, text.length - unit.length);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -850,9 +1013,9 @@ class _BigSliderState extends State<_BigSlider> {
           TextSpan(
             children: [
               TextSpan(text: number),
-              if (text.endsWith('%'))
+              if (unit.isNotEmpty)
                 TextSpan(
-                  text: '%',
+                  text: unit,
                   style: TextStyle(fontSize: 20, color: t.muted),
                 ),
             ],
@@ -918,41 +1081,76 @@ class _BigSliderState extends State<_BigSlider> {
                     height: h,
                     child: Stack(
                       children: [
-                        Positioned.fill(child: ColoredBox(color: ctl.track)),
-                        across
-                            ? Positioned(
-                                left: 0,
-                                top: 0,
-                                bottom: 0,
-                                width: w * value,
-                                child: ColoredBox(
-                                  color: ctl.sliderFill(widget.color),
+                        Positioned.fill(
+                          child: gradient == null
+                              ? ColoredBox(color: ctl.track)
+                              : DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: across
+                                          ? Alignment.centerLeft
+                                          : Alignment.bottomCenter,
+                                      end: across
+                                          ? Alignment.centerRight
+                                          : Alignment.topCenter,
+                                      colors: gradient,
+                                    ),
+                                  ),
                                 ),
-                              )
-                            : Positioned(
-                                left: 0,
-                                right: 0,
-                                bottom: 0,
-                                height: h * value,
-                                child: ColoredBox(
-                                  color: ctl.sliderFill(widget.color),
+                        ),
+                        if (gradient == null)
+                          across
+                              ? Positioned(
+                                  left: 0,
+                                  top: 0,
+                                  bottom: 0,
+                                  width: w * value,
+                                  child: ColoredBox(
+                                    color: ctl.sliderFill(widget.color),
+                                  ),
+                                )
+                              : Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  bottom: 0,
+                                  height: h * value,
+                                  child: ColoredBox(
+                                    color: ctl.sliderFill(widget.color),
+                                  ),
                                 ),
-                              ),
-                        across
-                            ? Positioned(
-                                top: 22,
-                                bottom: 22,
-                                left: (w * value - 12).clamp(8, w - 12),
-                                width: 4,
-                                child: _knob(t),
-                              )
-                            : Positioned(
-                                left: 36,
-                                right: 36,
-                                bottom: (h * value - 12).clamp(8, h - 12),
-                                height: 4,
-                                child: _knob(t),
-                              ),
+                        if (gradient != null && known)
+                          // A handle across the bar, where the value is.
+                          across
+                              ? Positioned(
+                                  top: 8,
+                                  bottom: 8,
+                                  left: (w * value - 4).clamp(6, w - 14),
+                                  width: 8,
+                                  child: _handle(),
+                                )
+                              : Positioned(
+                                  left: 12,
+                                  right: 12,
+                                  bottom: (h * value - 4).clamp(6, h - 14),
+                                  height: 8,
+                                  child: _handle(),
+                                )
+                        else if (gradient == null)
+                          across
+                              ? Positioned(
+                                  top: 22,
+                                  bottom: 22,
+                                  left: (w * value - 12).clamp(8, w - 12),
+                                  width: 4,
+                                  child: _knob(t),
+                                )
+                              : Positioned(
+                                  left: 36,
+                                  right: 36,
+                                  bottom: (h * value - 12).clamp(8, h - 12),
+                                  height: 4,
+                                  child: _knob(t),
+                                ),
                         // The rim on top, so the fill stays inside it.
                         if (ctl.rim != null)
                           Positioned.fill(
@@ -980,12 +1178,390 @@ class _BigSliderState extends State<_BigSlider> {
       borderRadius: BorderRadius.circular(2),
     ),
   );
+
+  /// White with a shadow, to read over any color of a gradient.
+  Widget _handle() => const DecoratedBox(
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.all(Radius.circular(4)),
+      boxShadow: [BoxShadow(color: Color(0x73000000), blurRadius: 4)],
+    ),
+  );
 }
 
-/// A two-part toggle: the upper half turns it on and the lower half off,
-/// or across on a short screen, off left and on right. The lit half shows
-/// which it is.
-class _BigToggle extends StatelessWidget {
+/// A cover as Home Assistant's more info draws it: a window, the cover
+/// over it as far as it is closed, and the cover's edge as a line to drag
+/// where it should go. A blind comes down from the top, a curtain closes
+/// from both sides. Without a position the drag still runs, and the cover
+/// snaps fully open or closed when let go. The percentage, or the state
+/// without a position, sits above it.
+class _CoverWindow extends StatefulWidget {
+  const _CoverWindow({
+    required this.feel,
+    required this.theme,
+    required this.color,
+    required this.height,
+    required this.across,
+    required this.opens,
+    required this.positioned,
+    required this.value,
+    required this.word,
+    required this.label,
+    required this.enabled,
+    required this.onDone,
+  });
+
+  final ValueChanged<TouchFeedback> feel;
+  final DashboardTheme theme;
+  final Color color;
+  final double height;
+  final bool across;
+
+  /// How it opens: `left`, `right`, `both`, `up` or `down`.
+  final String opens;
+
+  /// Whether the cover takes a position: without one it snaps to the ends.
+  final bool positioned;
+
+  /// How far open it is, 0 closed to 1 open.
+  final double value;
+  final String word;
+  final String label;
+  final bool enabled;
+  final ValueChanged<double> onDone;
+
+  @override
+  State<_CoverWindow> createState() => _CoverWindowState();
+}
+
+class _CoverWindowState extends State<_CoverWindow> {
+  double? _drag;
+  late final _ticks = StepTicks(() => widget.feel(TouchFeedback.tick));
+
+  /// Where the last drag left it, until Home Assistant's state gets there.
+  double? _sent;
+
+  @override
+  void didUpdateWidget(_CoverWindow old) {
+    super.didUpdateWidget(old);
+    if (_sent != null && (widget.value - _sent!).abs() < .02) _sent = null;
+    if (old.value != widget.value && _drag == null) _sent = null;
+  }
+
+  void _done(double v) {
+    // Without a position it goes all the way, one end or the other.
+    final to = widget.positioned ? v : (v >= .5 ? 1.0 : 0.0);
+    setState(() {
+      _drag = null;
+      _sent = to;
+    });
+    widget.onDone(to);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.theme;
+    final value = _drag ?? _sent ?? widget.value;
+    final percent = (value * 100).round();
+    // A cover with a position says how far open it is, one without its
+    // state. The line keeps its height either way, so nothing under it
+    // moves while the cover is dragged.
+    final showPercent = widget.positioned;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          height: 46,
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text.rich(
+                TextSpan(
+                  children: showPercent
+                      ? [
+                          TextSpan(text: '$percent'),
+                          TextSpan(
+                            text: '%',
+                            style: TextStyle(fontSize: 20, color: t.muted),
+                          ),
+                        ]
+                      : [TextSpan(text: widget.word)],
+                ),
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: showPercent ? 40 : 28,
+                  height: 1.15,
+                  color: t.text,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (context, box) {
+            final across = widget.across;
+            final w = across ? math.min(box.maxWidth, 260.0) : 150.0;
+            final h = across ? 112.0 : widget.height;
+            // How far open a touch at [p] means, where the cover's edge
+            // would be: from the side or the top it gathers on, or apart
+            // from the middle for a pair.
+            final x = ((p0) =>
+                ((p0.dx - 10) / (w - 20)).clamp(0, 1).toDouble());
+            final y = ((p0) =>
+                ((p0.dy - 10) / (h - 20)).clamp(0, 1).toDouble());
+            double at(Offset p) => switch (widget.opens) {
+              'both' =>
+                ((p.dx - w / 2).abs() / (w / 2 - 10)).clamp(0, 1).toDouble(),
+              'right' => x(p),
+              'up' => 1 - y(p),
+              'down' => y(p),
+              _ => 1 - x(p),
+            };
+            // Without a position the cover's edge sticks to the ends as it
+            // is dragged, fully open or fully closed.
+            void move(Offset p) {
+              final at0 = at(p);
+              final v = widget.positioned ? at0 : (at0 >= .5 ? 1.0 : 0.0);
+              _ticks.move(v);
+              setState(() => _drag = v);
+            }
+
+            void lifted() {
+              if (!_ticks.end()) widget.feel(TouchFeedback.tap);
+              _done(_drag ?? value);
+            }
+
+            final on = widget.enabled;
+            // Dragged across or up and down, as the cover moves.
+            final curtain = const {
+              'left',
+              'right',
+              'both',
+            }.contains(widget.opens);
+            return Semantics(
+              slider: true,
+              label: widget.label,
+              value: showPercent ? '$percent%' : widget.word,
+              increasedValue: widget.positioned
+                  ? '${math.min(100, percent + 10)}%'
+                  : '100%',
+              decreasedValue: widget.positioned
+                  ? '${math.max(0, percent - 10)}%'
+                  : '0%',
+              onIncrease: on
+                  ? () => _done(
+                      (value + (widget.positioned ? .1 : 1)).clamp(0, 1),
+                    )
+                  : null,
+              onDecrease: on
+                  ? () => _done(
+                      (value - (widget.positioned ? .1 : 1)).clamp(0, 1),
+                    )
+                  : null,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onVerticalDragStart: on && !curtain
+                    ? (d) => move(d.localPosition)
+                    : null,
+                onVerticalDragUpdate: on && !curtain
+                    ? (d) => move(d.localPosition)
+                    : null,
+                onVerticalDragEnd: on && !curtain ? (_) => lifted() : null,
+                onHorizontalDragStart: on && curtain
+                    ? (d) => move(d.localPosition)
+                    : null,
+                onHorizontalDragUpdate: on && curtain
+                    ? (d) => move(d.localPosition)
+                    : null,
+                onHorizontalDragEnd: on && curtain ? (_) => lifted() : null,
+                onTapUp: on
+                    ? (d) {
+                        widget.feel(TouchFeedback.tap);
+                        _done(at(d.localPosition));
+                      }
+                    : null,
+                child: CustomPaint(
+                  size: Size(w, h),
+                  painter: _CoverPainter(
+                    open: value,
+                    opens: widget.opens,
+                    frame: t.controls.track,
+                    glass: Color.alphaBlend(
+                      t.text.withValues(alpha: .05),
+                      t.controls.track,
+                    ),
+                    mullion: t.muted.withValues(alpha: .35),
+                    cover: t.controls.sliderFill(widget.color),
+                    line: t.controls.knob(widget.color),
+                    rim: t.controls.rim,
+                    corners: t.controls.corners(Size(w, h)),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// The window and the cover over it, [open] 0 closed to 1 open, gathering
+/// the way [opens] says.
+class _CoverPainter extends CustomPainter {
+  const _CoverPainter({
+    required this.open,
+    required this.opens,
+    required this.frame,
+    required this.glass,
+    required this.mullion,
+    required this.cover,
+    required this.line,
+    required this.rim,
+    required this.corners,
+  });
+
+  final double open;
+  final String opens;
+  final Color frame;
+  final Color glass;
+  final Color mullion;
+  final Color cover;
+  final Color line;
+  final Color? rim;
+  final BorderRadius corners;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outer = corners.toRRect(Offset.zero & size);
+    canvas.drawRRect(outer, Paint()..color = frame);
+    // The glass, in four panes.
+    const inset = 10.0;
+    final pane = Rect.fromLTRB(
+      inset,
+      inset,
+      size.width - inset,
+      size.height - inset,
+    );
+    final glassBox = RRect.fromRectAndRadius(pane, const Radius.circular(6));
+    canvas.drawRRect(glassBox, Paint()..color = glass);
+    final bar = Paint()
+      ..color = mullion
+      ..strokeWidth = 3;
+    canvas.drawLine(pane.topCenter, pane.bottomCenter, bar);
+    canvas.drawLine(pane.centerLeft, pane.centerRight, bar);
+    canvas.save();
+    canvas.clipRRect(glassBox);
+    final fill = Paint()..color = cover;
+    final fold = Paint()
+      ..color = Color.alphaBlend(const Color(0x22000000), cover)
+      ..strokeWidth = 1.5;
+    final edge = Paint()
+      ..color = line
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round;
+    final shut = 1 - open;
+    if (opens == 'left' || opens == 'right') {
+      // One panel, gathering to its side, its folds upright.
+      final width = pane.width * shut;
+      final r = opens == 'left'
+          ? Rect.fromLTWH(pane.left, pane.top, width, pane.height)
+          : Rect.fromLTWH(pane.right - width, pane.top, width, pane.height);
+      canvas.drawRect(r, fill);
+      for (var x = r.left + 7; x < r.right - 2; x += 9) {
+        canvas.drawLine(Offset(x, r.top), Offset(x, r.bottom), fold);
+      }
+      canvas.restore();
+      final x = opens == 'left' ? r.right : r.left;
+      canvas.drawLine(
+        Offset(x, pane.top + 6),
+        Offset(x, pane.bottom - 6),
+        edge,
+      );
+    } else if (opens == 'down') {
+      // A blind up from the bottom, opening down.
+      final up = pane.height * shut;
+      final r = Rect.fromLTWH(pane.left, pane.bottom - up, pane.width, up);
+      canvas.drawRect(r, fill);
+      for (var y = r.bottom - 8; y > r.top + 2; y -= 9) {
+        canvas.drawLine(Offset(r.left, y), Offset(r.right, y), fold);
+      }
+      canvas.restore();
+      canvas.drawLine(
+        Offset(pane.left + 6, r.top),
+        Offset(pane.right - 6, r.top),
+        edge,
+      );
+    } else if (opens == 'both') {
+      // Two panels, each over half the window as far as it is shut.
+      final each = pane.width / 2 * shut;
+      final left = Rect.fromLTWH(pane.left, pane.top, each, pane.height);
+      final right = Rect.fromLTWH(
+        pane.right - each,
+        pane.top,
+        each,
+        pane.height,
+      );
+      for (final r in [left, right]) {
+        canvas.drawRect(r, fill);
+        for (var x = r.left + 7; x < r.right - 2; x += 9) {
+          canvas.drawLine(Offset(x, r.top), Offset(x, r.bottom), fold);
+        }
+      }
+      canvas.restore();
+      // The edges to drag, a little over the window.
+      for (final x in [pane.left + each, pane.right - each]) {
+        canvas.drawLine(
+          Offset(x, pane.top + 6),
+          Offset(x, pane.bottom - 6),
+          edge,
+        );
+      }
+    } else {
+      // A blind down from the top, its slats as lines.
+      final down = pane.height * shut;
+      final r = Rect.fromLTWH(pane.left, pane.top, pane.width, down);
+      canvas.drawRect(r, fill);
+      for (var y = r.top + 8; y < r.bottom - 2; y += 9) {
+        canvas.drawLine(Offset(r.left, y), Offset(r.right, y), fold);
+      }
+      canvas.restore();
+      // Its bottom edge, the line to drag.
+      final y = pane.top + down;
+      canvas.drawLine(
+        Offset(pane.left + 6, y),
+        Offset(pane.right - 6, y),
+        edge,
+      );
+    }
+    if (rim != null) {
+      canvas.drawRRect(
+        outer.deflate(.75),
+        Paint()
+          ..color = rim!
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CoverPainter old) =>
+      old.open != open ||
+      old.opens != opens ||
+      old.cover != cover ||
+      old.frame != frame ||
+      old.line != line;
+}
+
+/// Home Assistant's toggle: a tall switch whose lit half shows the state
+/// and its icon, upper for on and lower for off, or across on a short
+/// screen with on to the right. A tap anywhere turns it the other way and
+/// a swipe turns it on or off. When [split], each half is its own button
+/// that shows its icon, as Home Assistant draws it when it cannot tell the
+/// state.
+class _BigToggle extends StatefulWidget {
   const _BigToggle({
     required this.feel,
     required this.across,
@@ -994,6 +1570,7 @@ class _BigToggle extends StatelessWidget {
     required this.height,
     required this.on,
     required this.enabled,
+    required this.split,
     required this.onIcon,
     required this.offIcon,
     required this.onLabel,
@@ -1009,6 +1586,7 @@ class _BigToggle extends StatelessWidget {
   final double height;
   final bool on;
   final bool enabled;
+  final bool split;
   final String onIcon;
   final String offIcon;
   final String onLabel;
@@ -1017,61 +1595,118 @@ class _BigToggle extends StatelessWidget {
   final bool across;
 
   @override
+  State<_BigToggle> createState() => _BigToggleState();
+}
+
+class _BigToggleState extends State<_BigToggle> {
+  /// How far the current swipe has gone, toward on when positive.
+  double _drag = 0;
+
+  void _set(bool on) {
+    widget.feel(TouchFeedback.tap);
+    widget.onSet(on);
+  }
+
+  void _dragged(double delta) => _drag += widget.across ? delta : -delta;
+
+  void _dragEnd(DragEndDetails d) {
+    final v = d.primaryVelocity ?? 0;
+    final toward = v.abs() > 200 ? (widget.across ? v : -v) : _drag;
+    _drag = 0;
+    if (toward.abs() < 16) return;
+    final on = toward > 0;
+    if (on != widget.on) _set(on);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final ctl = theme.controls;
+    final w = widget;
+    final ctl = w.theme.controls;
     Widget half(bool forOn) {
-      final lit = on == forOn;
-      return Expanded(
-        child: Semantics(
-          button: true,
-          selected: lit,
-          label: forOn ? onLabel : offLabel,
-          child: Material(
-            color: lit
-                ? (forOn ? ctl.onFill(color) : ctl.fill)
-                : Colors.transparent,
-            child: InkWell(
-              onTap: enabled
-                  ? () {
-                      feel(TouchFeedback.tap);
-                      onSet(forOn);
-                    }
-                  : null,
-              child: Center(
-                child: MdiIcon(
-                  name: forOn ? onIcon : offIcon,
+      final lit = w.on == forOn;
+      final face = ColoredBox(
+        color: lit
+            ? (forOn ? ctl.onFill(w.color) : ctl.fill)
+            : Colors.transparent,
+        child: Center(
+          child: lit || w.split
+              ? MdiIcon(
+                  name: forOn ? w.onIcon : w.offIcon,
                   size: 30,
                   color: lit ? ctl.icon : ctl.mutedIcon,
                   fallback: Icons.power_settings_new,
-                ),
-              ),
-            ),
-          ),
+                )
+              : null,
         ),
+      );
+      return Expanded(
+        child: w.split
+            ? Semantics(
+                button: true,
+                selected: lit,
+                label: forOn ? w.onLabel : w.offLabel,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    onTap: w.enabled ? () => _set(forOn) : null,
+                    child: face,
+                  ),
+                ),
+              )
+            : face,
       );
     }
 
-    final size = across
+    final size = w.across
         ? const Size(400, 72)
-        : Size(120, math.min(height, 260));
+        : Size(120, math.min(w.height, 260));
+    final halves = w.across
+        ? Row(children: [half(false), half(true)])
+        : Column(children: [half(true), half(false)]);
     return Container(
-      width: across ? double.infinity : 120,
+      width: w.across ? double.infinity : 120,
       height: size.height,
       foregroundDecoration: ShapeDecoration(shape: ctl.shape(size)),
       child: ClipRRect(
         borderRadius: ctl.corners(size),
         child: ColoredBox(
           color: ctl.track,
-          child: across
-              ? Row(children: [half(false), half(true)])
-              : Column(children: [half(true), half(false)]),
+          child: w.split
+              ? halves
+              : Semantics(
+                  button: true,
+                  toggled: w.on,
+                  label: w.on ? w.offLabel : w.onLabel,
+                  excludeSemantics: true,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      onTap: w.enabled ? () => _set(!w.on) : null,
+                      child: GestureDetector(
+                        onVerticalDragUpdate: !w.enabled || w.across
+                            ? null
+                            : (d) => _dragged(d.delta.dy),
+                        onVerticalDragEnd: !w.enabled || w.across
+                            ? null
+                            : _dragEnd,
+                        onHorizontalDragUpdate: !w.enabled || !w.across
+                            ? null
+                            : (d) => _dragged(d.delta.dx),
+                        onHorizontalDragEnd: !w.enabled || !w.across
+                            ? null
+                            : _dragEnd,
+                        child: halves,
+                      ),
+                    ),
+                  ),
+                ),
         ),
       ),
     );
   }
 }
 
-/// A rounded square control: power, open, a light's control tabs.
+/// A rounded square control: power, open, what a light's big control sets.
 class _CtrlButton extends StatelessWidget {
   const _CtrlButton({
     required this.feel,
@@ -1147,11 +1782,12 @@ typedef _Swatch = ({
   VoidCallback? onTap,
 });
 
+/// A light's favorite colors: a row of round swatches, the one the light
+/// shows now ringed.
 class _Swatches extends StatelessWidget {
   const _Swatches({
     required this.feel,
     required this.theme,
-    required this.title,
     required this.swatches,
   });
 
@@ -1159,7 +1795,6 @@ class _Swatches extends StatelessWidget {
   final ValueChanged<TouchFeedback> feel;
 
   final DashboardTheme theme;
-  final String title;
   final List<_Swatch> swatches;
 
   @override
@@ -1168,15 +1803,6 @@ class _Swatches extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w600,
-            color: t.text,
-          ),
-        ),
-        const SizedBox(height: 10),
         Wrap(
           alignment: WrapAlignment.center,
           spacing: 12,
@@ -1194,21 +1820,25 @@ class _Swatches extends StatelessWidget {
                           feel(TouchFeedback.tap);
                           s.onTap!();
                         },
+                  // The one picked sits inside a ring, apart from it, so
+                  // the ring reads around a swatch of any color.
                   child: Container(
                     width: 40,
                     height: 40,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: s.color,
-                      border: Border.all(color: t.cardBorder),
-                    ),
-                    foregroundDecoration: s.picked
+                    padding: EdgeInsets.all(s.picked ? 5 : 0),
+                    decoration: s.picked
                         ? BoxDecoration(
                             shape: BoxShape.circle,
                             border: Border.all(color: t.primary, width: 2),
                           )
                         : null,
-                    padding: const EdgeInsets.all(3),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: s.color,
+                        border: Border.all(color: t.cardBorder),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -1322,6 +1952,83 @@ class _ThermostatState extends State<_Thermostat> {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// An input select's options in more info, one under the other, the one
+/// picked tinted and checked. A tap picks another. A long list scrolls in
+/// the room the big controls take.
+class _OptionList extends StatelessWidget {
+  const _OptionList({
+    required this.scope,
+    required this.options,
+    required this.current,
+    required this.color,
+    required this.height,
+    required this.enabled,
+    required this.onPick,
+  });
+
+  final CardScope scope;
+  final List<String> options;
+  final String current;
+  final Color color;
+  final double height;
+  final bool enabled;
+  final ValueChanged<String> onPick;
+
+  static const _row = 52.0;
+  static const _gap = 6.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = scope.theme;
+    final tall = options.length * (_row + _gap);
+    return SizedBox(
+      height: math.min(math.max(height, _row * 3), tall),
+      child: ListView.separated(
+        padding: EdgeInsets.zero,
+        itemCount: options.length,
+        separatorBuilder: (_, _) => const SizedBox(height: _gap),
+        itemBuilder: (context, i) {
+          final o = options[i];
+          final picked = o == current;
+          return Material(
+            color: picked ? color.withValues(alpha: t.dark ? .28 : .18) : t.box,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: enabled ? () => onPick(o) : null,
+              child: SizedBox(
+                height: _row,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          o,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: picked
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: t.text,
+                          ),
+                        ),
+                      ),
+                      if (picked) Icon(Icons.check, color: color, size: 22),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }

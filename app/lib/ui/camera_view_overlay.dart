@@ -1,21 +1,12 @@
 import 'dart:async';
-import 'dart:collection';
-import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../app_container.dart';
-import '../l10n/camera_view_messages.dart';
-import '../l10n/messages.dart';
-import '../managers/camera/camera_manager.dart';
 import '../managers/camera/models.dart';
-import '../managers/settings/definitions.dart' as defs;
-import 'ui_scale.dart' show UiScaleExempt;
-import 'compass/compass_center.dart';
-import '../managers/device/webview_freeze.dart';
+import 'camera_player/native_camera_player.dart';
 
 class CameraViewOverlay extends StatelessWidget {
   const CameraViewOverlay({super.key, required this.container});
@@ -26,11 +17,8 @@ class CameraViewOverlay extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder<String?>(
     valueListenable: container.camera.activeViewId,
     builder: (context, viewId, _) {
-      final view = viewId == null
-          ? null
-          : container.camera.config.views
-                .where((item) => item.id == viewId)
-                .firstOrNull;
+      // A saved view, or the view of one camera a dashboard card opened.
+      final view = viewId == null ? null : container.camera.activeView;
       return Positioned.fill(
         child: ClosingCameraPlayer(container: container, view: view),
       );
@@ -38,18 +26,14 @@ class CameraViewOverlay extends StatelessWidget {
   );
 }
 
-/// Renders [view], and when it goes away keeps the player alive offstage
-/// just long enough to shut its streams down.
+/// Renders [view], and when it goes away keeps the player mounted offstage
+/// for a moment while it shuts its streams down.
 ///
-/// Dropping the player the instant the view closes looks right and is
-/// wrong: the teardown calls it makes on the way out are asynchronous
-/// platform-channel messages, and a platform view destroyed in the same
-/// frame never receives them. The page then survives the widget with every
-/// peer connection and decoder still running (measured on an Echo Show:
-/// four live sessions and four decoding videos long after the grid left
-/// the screen). Offstage the WebView keeps running JavaScript but paints
-/// nothing, so the close is instant on screen and the streams still get a
-/// real chance to stop.
+/// The player stops its streams the moment it is told the view is closing
+/// ([NativeCameraPlayer.closing]), and closing a connection takes a few
+/// asynchronous platform calls. The camera screensaver waits out the same
+/// moment between two views, so the next grid's streams never start on
+/// top of the last one's teardown.
 class ClosingCameraPlayer extends StatefulWidget {
   const ClosingCameraPlayer({
     super.key,
@@ -64,13 +48,13 @@ class ClosingCameraPlayer extends StatefulWidget {
   final AppContainer container;
   final CameraViewConfig? view;
 
-  /// While true the page is paused; see [CameraPlayer.paused].
+  /// While true the player pauses; see [NativeCameraPlayer.paused].
   final ValueListenable<bool>? paused;
   final bool interactive;
   final VoidCallback? onDismiss;
 
   /// Called each time a camera in the mounted view starts decoding; see
-  /// [CameraPlayer.onPlaying].
+  /// [NativeCameraPlayer.onPlaying].
   final VoidCallback? onPlaying;
 
   /// How long a closing player stays mounted offstage for its streams to
@@ -201,10 +185,42 @@ class _ClosingCameraPlayerState extends State<ClosingCameraPlayer>
   /// The exit finished: shut the streams down from a still-mounted widget
   /// (the whole point of this wrapper) and let the grace period run.
   void _onSlideStatus(AnimationStatus status) {
+    _syncCover();
     if (status != AnimationStatus.dismissed || !mounted) return;
     if (widget.view != null || _mounted == null) return;
     setState(() => _closing = true);
     _startDropTimer();
+  }
+
+  /// Whether the opened view fills the screen right now: all the way in,
+  /// playing, and not asked to leave.
+  bool get _covers =>
+      widget.interactive &&
+      widget.view != null &&
+      _mounted != null &&
+      !_closing &&
+      _slide.status == AnimationStatus.completed;
+
+  /// Tells the kiosk screen whether the view covers it
+  /// ([CameraManager.viewCovers]). What listens rebuilds, and this runs
+  /// from builds and from the slide's ticks alike, so the word goes out
+  /// between frames. Coming back is asked for the moment the view starts
+  /// to leave: the dashboard is drawn again before the slide uncovers any
+  /// of it.
+  void _syncCover() {
+    if (!widget.interactive) return;
+    final covers = widget.container.camera.viewCovers;
+    if (covers.value == _covers) return;
+    void apply() {
+      if (!mounted) return;
+      covers.value = _covers;
+    }
+
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+      apply();
+    } else {
+      scheduleMicrotask(apply);
+    }
   }
 
   void _startDropTimer() {
@@ -218,11 +234,18 @@ class _ClosingCameraPlayerState extends State<ClosingCameraPlayer>
   void dispose() {
     _drop?.cancel();
     _slide.dispose();
+    if (widget.interactive) {
+      // Between frames, like [_syncCover]: this runs while the tree is
+      // being torn down.
+      final covers = widget.container.camera.viewCovers;
+      scheduleMicrotask(() => covers.value = false);
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    _syncCover();
     final view = _mounted;
     if (view == null) return const SizedBox.shrink();
     return Offstage(
@@ -233,7 +256,7 @@ class _ClosingCameraPlayerState extends State<ClosingCameraPlayer>
         ignoring: widget.interactive && widget.view == null,
         child: SlideTransition(
           position: _slideOffset,
-          child: CameraPlayer(
+          child: NativeCameraPlayer(
             key: ValueKey('${view.id}-${widget.interactive}-$_generation'),
             container: widget.container,
             view: view,
@@ -247,458 +270,4 @@ class _ClosingCameraPlayerState extends State<ClosingCameraPlayer>
       ),
     );
   }
-}
-
-/// The WebRTC grid itself: one WebView playing every camera in [view].
-///
-/// Interactive by default (tap to focus, double tap or edge swipe to close),
-/// which is what an opened camera view is. The screensaver builds the same
-/// player with [interactive] off, where the grid is scenery and any touch
-/// wakes the kiosk instead.
-class CameraPlayer extends StatefulWidget {
-  const CameraPlayer({
-    super.key,
-    required this.container,
-    required this.view,
-    this.interactive = true,
-    this.onDismiss,
-    this.onPlaying,
-    this.closing = false,
-    this.paused,
-  });
-
-  final AppContainer container;
-  final CameraViewConfig view;
-  final bool interactive;
-
-  /// Called for a touch while [interactive] is false.
-  final VoidCallback? onDismiss;
-
-  /// Called each time a camera in the view starts decoding, whichever
-  /// transport carried it: the page's "playing" report, which is the only
-  /// point at which the grid is known to show video rather than a black
-  /// tile. The camera screensaver times its dwell from the first one.
-  final VoidCallback? onPlaying;
-
-  /// The view is on its way out: stop the streams now, while this widget is
-  /// still mounted and its channel still delivers. See [ClosingCameraPlayer].
-  final bool closing;
-
-  /// While true the page is paused (its own onPause, which stops its
-  /// rendering and video): the camera screensaver under the native voice
-  /// overlay, which shows a still of it.
-  final ValueListenable<bool>? paused;
-
-  @override
-  State<CameraPlayer> createState() => _CameraPlayerState();
-}
-
-class _CameraPlayerState extends State<CameraPlayer> {
-  late String _configJson;
-  String _messagesJson = '{}';
-  String _language = 'en';
-  InAppWebViewController? _controller;
-  bool _tornDown = false;
-
-  /// Whether the page has committed its first visible frame; until then a
-  /// black cover hides the WebView (see [build]).
-  bool _pageVisible = false;
-
-  /// Bumped to recreate the WebView after its renderer dies (WebRTC video
-  /// decoding is exactly the kind of load that kills renderers on low-RAM
-  /// devices). An unhandled renderer death here would take the whole app
-  /// down; a rebuilt WebView just renegotiates its streams.
-  int _epoch = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.interactive) {
-      widget.container.camera.focusedCameraId.addListener(_syncFocus);
-    }
-    widget.paused?.addListener(_syncPaused);
-  }
-
-  void _syncPaused() {
-    final controller = _controller;
-    if (controller == null || _tornDown) return;
-    final paused = widget.paused?.value ?? false;
-    unawaited(paused ? controller.pause() : controller.resume());
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final strings = l10n(context);
-    final messagesJson = jsonEncode(cameraViewMessages(strings));
-    final language = strings.localeName.replaceAll('_', '-');
-    final changed = messagesJson != _messagesJson || language != _language;
-    _messagesJson = messagesJson;
-    _language = language;
-    _configJson = _buildConfig();
-    if (changed && !_tornDown) {
-      _controller?.evaluateJavascript(source: _messageScript);
-    }
-  }
-
-  String get _messageScript =>
-      'window.ksSetMessages && window.ksSetMessages($_messagesJson, ${jsonEncode(_language)});';
-
-  /// Stop the streams from inside the page.
-  ///
-  /// Disposing the widget does NOT do this on its own: the Android WebView
-  /// outlives the platform view long enough to keep every peer connection
-  /// and decoder running (measured: four live sessions and four decoding
-  /// videos after the view had already left the screen). Worse, whether the
-  /// teardown lands is a race — closing from an async path gave the channel
-  /// call time to arrive, closing synchronously did not.
-  ///
-  /// So it runs from deactivate(), while the element is still in the tree
-  /// and the channel is certainly live, and again from dispose() for the
-  /// paths that skip deactivate. shutdown() is idempotent; the about:blank
-  /// navigation is the backstop that fires pagehide for anything it missed.
-  void _teardown() {
-    final controller = _controller;
-    if (controller == null || _tornDown) return;
-    _tornDown = true;
-    // The page's peers are about to die; the HA signaling sessions feeding
-    // them candidates die with them, and the candidate route is unhooked
-    // so a later surface starts clean.
-    if (widget.container.camera.onRemoteCandidate != null) {
-      widget.container.camera.onRemoteCandidate = null;
-    }
-    widget.container.camera.closeHaSessions();
-    widget.container.camera.closeRelaySessions();
-    controller.evaluateJavascript(source: 'window.shutdown && shutdown();');
-    controller.loadUrl(urlRequest: URLRequest(url: WebUri('about:blank')));
-  }
-
-  @override
-  void didUpdateWidget(CameraPlayer old) {
-    super.didUpdateWidget(old);
-    if (widget.closing && !old.closing) _teardown();
-  }
-
-  @override
-  void deactivate() {
-    _teardown();
-    super.deactivate();
-  }
-
-  @override
-  void dispose() {
-    if (widget.interactive) {
-      widget.container.camera.focusedCameraId.removeListener(_syncFocus);
-    }
-    widget.paused?.removeListener(_syncPaused);
-    _teardown();
-    super.dispose();
-  }
-
-  void _syncFocus() {
-    final cameraId = widget.container.camera.focusedCameraId.value;
-    _controller?.evaluateJavascript(
-      source: 'window.setFocus && setFocus(${jsonEncode(cameraId)}, false);',
-    );
-  }
-
-  List<String> _transportsFor(CameraSource camera) => camera.playbackTransports(
-    preferMse: widget.container.settings.get(defs.cameraPreferMse),
-    preferHls: widget.container.settings.get(defs.cameraPreferHls),
-  );
-
-  String _buildConfig() {
-    final camerasById = {
-      for (final camera in widget.container.camera.config.cameras)
-        camera.id: camera,
-    };
-    final snapshots = widget.container.settings.get(
-      defs.cameraSnapshotWhileConnecting,
-    );
-    return jsonEncode({
-      'messages': jsonDecode(_messagesJson),
-      'language': _language,
-      'viewId': widget.view.id,
-      'viewName': widget.view.name,
-      'showCameraNames': widget.view.showCameraNames,
-      'grid': widget.view.effectiveGrid,
-      'allowH265': widget.container.settings.get(defs.cameraAllowH265),
-      // The screensaver's grid is scenery and has its own mute over the
-      // single-camera sound switch; an opened view keeps the switch as is.
-      'singleAudio':
-          widget.container.settings.get(defs.cameraSingleAudio) &&
-          (widget.interactive ||
-              !widget.container.settings.get(defs.screensaverCameraMute)),
-      'pinchZoom': widget.container.settings.get(defs.cameraPinchZoom),
-      'interactive': widget.interactive,
-      'focusedCameraId': widget.interactive
-          ? widget.container.camera.focusedCameraId.value
-          : null,
-      'cameras': [
-        for (final id in widget.view.cameraIds)
-          if (camerasById[id] case final camera?)
-            {
-              'id': camera.id,
-              'name': camera.name,
-              'missing': camera.missing,
-              // Whether focusing this camera is worth a renegotiation: only
-              // a genuinely different stream changes what is on screen.
-              'hasFullscreen':
-                  camera.fullscreenStreamName != null &&
-                  camera.fullscreenStreamName!.isNotEmpty &&
-                  camera.fullscreenStreamName != camera.streamName,
-              'transports': _transportsFor(camera),
-              // A still picture fills the tile until the first frame
-              // (issue #1663).
-              'snapshot': snapshots && camera.hasSnapshot,
-            },
-      ],
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: Colors.black,
-    child: Stack(
-      fit: StackFit.expand,
-      children: [
-        // Exempt from the Scale UI factor like every WebView: the camera
-        // grid renders at its own scale, and a scaled platform view would
-        // resample the streams.
-        UiScaleExempt(child: _guardedWebView()),
-        // Android composites a fresh WebView surface before the page's
-        // first frame exists, and what it composites is white — a visible
-        // flash as the view slides up. Cover the WebView in black until
-        // the page reports its first frame committed; the page paints
-        // black immediately (hls.js is deferred off the parse path), so
-        // the cover lifts within the entrance animation.
-        if (!_pageVisible)
-          const Positioned.fill(child: ColoredBox(color: Colors.black)),
-      ],
-    ),
-  );
-
-  /// The WebView, after the HLS playlist deadline is installed.
-  Widget _guardedWebView() {
-    WebViewFreeze.ensureHlsGuard();
-    return _buildWebView();
-  }
-
-  Widget _buildWebView() => InAppWebView(
-    key: ValueKey(_epoch),
-    onRenderProcessGone: (controller, detail) {
-      widget.container.log.warn(
-        'camera',
-        'WebView renderer gone (crashed: ${detail.didCrash}) — '
-            'rebuilding the camera view',
-      );
-      // The old renderer took its streams with it; a fresh page
-      // renegotiates from the injected config. _tornDown stays false so
-      // the eventual real teardown still runs against the new page.
-      // The cover comes back for the fresh surface's own white phase.
-      if (mounted) {
-        setState(() {
-          _epoch++;
-          _pageVisible = false;
-        });
-      }
-    },
-    onPageCommitVisible: (controller, url) {
-      if (mounted && !_pageVisible) setState(() => _pageVisible = true);
-    },
-    onLoadStop: (controller, url) {
-      // WebViews older than 91 have no DOCUMENT_START_SCRIPT, and the
-      // fallback injection of the UserScript below loses the race against
-      // the local page's parse (issue #399). The page waits for its config
-      // rather than reading it at parse time; hand it over now for the
-      // WebViews where the injection arrived late. Where it arrived on
-      // time the page has already booted and dropped the hook.
-      controller.evaluateJavascript(
-        source:
-            'window.ksSetConfig && window.ksSetConfig($_configJson); $_messageScript',
-      );
-    },
-    initialFile: 'assets/camera-view/index.html',
-    initialUserScripts: UnmodifiableListView([
-      UserScript(
-        source: 'window.__ksCameraView = $_configJson;',
-        injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-      ),
-    ]),
-    initialSettings: InAppWebViewSettings(
-      // Transparent, with the black ColoredBox behind showing through:
-      // an opaque WebView composites its default white background for
-      // the first frame or two before the page paints, which flashed
-      // white as the view slid up (worse once hls.js sat in the parse
-      // path, but present without it).
-      transparentBackground: true,
-      mediaPlaybackRequiresUserGesture: false,
-      allowsInlineMediaPlayback: true,
-      supportZoom: false,
-    ),
-    onWebViewCreated: (controller) {
-      _controller = controller;
-      if (widget.paused?.value ?? false) unawaited(controller.pause());
-      // This player is the camera surface: Home Assistant's trickled ICE
-      // candidates (issue #124) land on the manager and are pushed into
-      // the page's matching peer connection from here.
-      widget.container.camera.onRemoteCandidate = (cameraId, candidate) {
-        _controller?.evaluateJavascript(
-          source:
-              'window.ksAddCandidate && ksAddCandidate('
-              '${jsonEncode(cameraId)}, ${jsonEncode(candidate)});',
-        );
-      };
-      controller.addJavaScriptHandler(
-        handlerName: 'cameraRtcConfig',
-        callback: (args) async {
-          try {
-            final request = (args.first as Map).cast<String, Object?>();
-            return await widget.container.camera.rtcConfigFor(
-              '${request['cameraId'] ?? ''}',
-            );
-          } catch (_) {
-            return null;
-          }
-        },
-      );
-      controller.addJavaScriptHandler(
-        handlerName: 'cameraOffer',
-        callback: (args) async {
-          try {
-            final request = (args.first as Map).cast<String, Object?>();
-            final answer = await widget.container.camera.negotiate(
-              cameraId: '${request['cameraId'] ?? ''}',
-              offer: '${request['offer'] ?? ''}',
-              fullscreen: request['fullscreen'] == true,
-            );
-            return {'ok': true, 'answer': answer};
-          } catch (error) {
-            widget.container.log.warn(
-              'camera',
-              'WebRTC signaling failed: $error',
-            );
-            // What the tile is allowed to claim: a server that answered and
-            // refused is not a network problem, and saying so sends people
-            // hunting the wrong thing (issue #160).
-            return {
-              'ok': false,
-              'error': '$error',
-              'kind': error is SocketException || error is TimeoutException
-                  ? 'network'
-                  : 'server',
-              if (error is CameraSignalingException) 'status': error.statusCode,
-            };
-          }
-        },
-      );
-      controller.addJavaScriptHandler(
-        handlerName: 'cameraMse',
-        callback: (args) async {
-          try {
-            final request = (args.first as Map).cast<String, Object?>();
-            return await widget.container.camera.mseEndpoint(
-              cameraId: '${request['cameraId'] ?? ''}',
-              fullscreen: request['fullscreen'] == true,
-            );
-          } catch (error) {
-            return {'ok': false, 'error': '$error'};
-          }
-        },
-      );
-      controller.addJavaScriptHandler(
-        handlerName: 'cameraHls',
-        callback: (args) async {
-          try {
-            final request = (args.first as Map).cast<String, Object?>();
-            return await widget.container.camera.hlsEndpoint(
-              cameraId: '${request['cameraId'] ?? ''}',
-            );
-          } catch (error) {
-            return {'ok': false, 'error': '$error'};
-          }
-        },
-      );
-      controller.addJavaScriptHandler(
-        handlerName: 'cameraMjpeg',
-        callback: (args) async {
-          try {
-            final request = (args.first as Map).cast<String, Object?>();
-            return await widget.container.camera.mjpegEndpoint(
-              cameraId: '${request['cameraId'] ?? ''}',
-            );
-          } catch (error) {
-            return {'ok': false, 'error': '$error'};
-          }
-        },
-      );
-      controller.addJavaScriptHandler(
-        handlerName: 'cameraSnapshot',
-        callback: (args) async {
-          try {
-            final request = (args.first as Map).cast<String, Object?>();
-            return await widget.container.camera.snapshotEndpoint(
-              cameraId: '${request['cameraId'] ?? ''}',
-              fullscreen: request['fullscreen'] == true,
-            );
-          } catch (error) {
-            return {'ok': false, 'error': '$error'};
-          }
-        },
-      );
-      controller.addJavaScriptHandler(
-        handlerName: 'cameraFocus',
-        callback: (args) {
-          final request = (args.first as Map).cast<String, Object?>();
-          final id = '${request['cameraId'] ?? ''}';
-          widget.container.camera.focusCamera(id.isEmpty ? null : id);
-          return null;
-        },
-      );
-      controller.addJavaScriptHandler(
-        handlerName: 'cameraClose',
-        callback: (_) {
-          compassClose(
-            widget.container,
-            'camera',
-            widget.container.camera.hideView,
-          );
-          return null;
-        },
-      );
-      controller.addJavaScriptHandler(
-        handlerName: 'cameraDismiss',
-        callback: (_) {
-          widget.onDismiss?.call();
-          return null;
-        },
-      );
-      controller.addJavaScriptHandler(
-        handlerName: 'cameraPlaying',
-        callback: (args) {
-          widget.onPlaying?.call();
-          return null;
-        },
-      );
-      controller.addJavaScriptHandler(
-        handlerName: 'cameraLog',
-        callback: (args) {
-          final first = args.isEmpty ? null : args.first;
-          final entry = first is Map
-              ? first.cast<String, Object?>()
-              : const <String, Object?>{};
-          final message = '${entry['message'] ?? first ?? ''}';
-          // A stream that connects and then decodes nothing is the one
-          // camera failure with no error behind it, so the page reports it
-          // as a warning and it shows up in About > App Logs (issue #160).
-          if (entry['level'] == 'warn') {
-            widget.container.log.warn('camera', message);
-          } else {
-            widget.container.log.debug('camera', message);
-          }
-          return null;
-        },
-      );
-    },
-  );
 }

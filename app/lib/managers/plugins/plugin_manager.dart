@@ -16,6 +16,8 @@ import 'plugin_directory.dart';
 import 'plugin_players.dart';
 import 'plugin_repository.dart';
 import '../home_assistant/plugin_ha_socket.dart';
+import '../native_dashboards/dashboard_media.dart';
+import '../native_dashboards/plugin_cards.dart';
 import '../sendspin/plugin_ma_socket.dart';
 import '../settings/definitions.dart' as defs;
 import 'plugin_camera.dart';
@@ -202,6 +204,12 @@ class PluginManager extends Manager implements FleetPluginHost {
     return renderer?['view'] == true && renderer?['touch'] == true;
   }
 
+  /// Whether an alarm rings on [mode] instead of on its own view: a native
+  /// renderer published with touch and alarms, which draws the ring and
+  /// its Snooze and Stop itself (issue #1794).
+  bool screensaverAlarms(String mode) =>
+      screensaverTouch(mode) && screensavers.value[mode]?['alarms'] == true;
+
   /// Enabled plugins that offer a voice skin, by the Skin setting's value.
   /// A disabled plugin cannot draw its skin, so it is not offered.
   Map<String, String> get voiceSkinOptions => {
@@ -220,6 +228,27 @@ class PluginManager extends Manager implements FleetPluginHost {
   /// none. It need not be running.
   Future<Uint8List?> voiceSkinThumbnail(String id) =>
       _picture('voiceSkinThumbnail', id);
+
+  /// A file of plugin [id]'s package that its dashboard skins read: the
+  /// skin file, a font or an image. The plugin must be on.
+  Future<Uint8List?> dashboardAsset(String id, String name) => channel
+      .invokeMethod<Uint8List>('dashboardAsset', {'id': id, 'name': name})
+      .timeout(const Duration(seconds: 10));
+
+  /// Plugins that are on and bring native dashboard skins, cards or
+  /// templates, as installed lists them with their manifests.
+  List<Map<String, Object?>> get dashboardSkinPlugins => [
+    for (final plugin in installed.value)
+      if (enabled.value &&
+          plugin['enabled'] == true &&
+          (plugin['capabilities'] as List? ?? const []).any(
+            (c) =>
+                c == 'dashboard.skin' ||
+                c == 'dashboard.card' ||
+                c == 'dashboard.template',
+          ))
+        plugin.cast<String, Object?>(),
+  ];
 
   /// The icon an installed plugin names in its manifest, or null for none.
   /// It need not be running.
@@ -355,6 +384,10 @@ class PluginManager extends Manager implements FleetPluginHost {
   /// before [init].
   PluginScreensaverFeed? screensaverFeed;
 
+  /// The player Now Playing shows, for getNowPlaying, the queue and the
+  /// player controls.
+  DashboardMedia? player;
+
   /// The device camera for the camera and barcode capabilities. Set by the
   /// app container before [init].
   PluginCamera? camera;
@@ -422,6 +455,7 @@ class PluginManager extends Manager implements FleetPluginHost {
 
   @override
   Future<void> init() async {
+    cardTextureHost = _ChannelCardTextures();
     for (final listenable in [
       installed,
       readings,
@@ -500,6 +534,7 @@ class PluginManager extends Manager implements FleetPluginHost {
       voice: voice,
       screensaverModes: screensaverModes,
       screensaver: screensaverFeed,
+      player: player,
     );
     channel.setMethodCallHandler((call) async {
       if (_disposed) return null;
@@ -529,6 +564,8 @@ class PluginManager extends Manager implements FleetPluginHost {
             _runtimeSessions.remove(data['id']);
             _setScreensavers(data['id'] as String, const []);
             _setCharts(data['id'] as String, const []);
+            pluginCardData.set(data['id'] as String, const {});
+            setPluginCardRenderers(data['id'] as String, const []);
             _setStatusTiles(data['id'] as String, const []);
             _setEntities(data['id'] as String, const []);
             _setOverlays(data['id'] as String, const []);
@@ -574,6 +611,24 @@ class PluginManager extends Manager implements FleetPluginHost {
           if (_runtimeSessions[data['id']] == data['session'] &&
               data['session'] != null) {
             _setCharts(data['id'] as String, data['charts'] as List);
+          }
+        case 'cardRenderers':
+          final data = call.arguments as Map;
+          if (_runtimeSessions[data['id']] == data['session'] &&
+              data['session'] != null) {
+            setPluginCardRenderers(
+              data['id'] as String,
+              (data['keys'] as List? ?? const []).whereType<String>(),
+            );
+          }
+        case 'cardData':
+          final data = call.arguments as Map;
+          if (_runtimeSessions[data['id']] == data['session'] &&
+              data['session'] != null) {
+            pluginCardData.set(
+              data['id'] as String,
+              (data['data'] as Map? ?? const {}).cast<String, Object?>(),
+            );
           }
         case 'statusTiles':
           final data = call.arguments as Map;
@@ -743,6 +798,13 @@ class PluginManager extends Manager implements FleetPluginHost {
       );
     }
 
+    register(
+      'dashboardTextureStats',
+      'How each texture card draws: its plugin and renderer, size, frames '
+          'in the last second, frame time and the CPU share it keeps to.',
+      (_) async => await channel.invokeMethod('cardTextureStats'),
+      const {},
+    );
     register(
       'getPluginVoiceSkinThumbnail',
       'Read the picture a plugin voice skin shows in the Skin picker.',
@@ -1755,6 +1817,20 @@ class PluginManager extends Manager implements FleetPluginHost {
       );
       item.remove('screensavers');
       final data = item.remove('charts');
+      final cardData = item.remove('cardData');
+      final renderers = item.remove('cardRenderers');
+      setPluginCardRenderers(
+        item['id'] as String,
+        enabled.value && item['running'] == true && renderers is List
+            ? renderers.whereType<String>()
+            : const [],
+      );
+      pluginCardData.set(
+        item['id'] as String,
+        enabled.value && item['running'] == true && cardData is Map
+            ? cardData.cast<String, Object?>()
+            : const {},
+      );
       final tiles = item.remove('statusTiles');
       final entities = item.remove('entities') as List? ?? const [];
       _runtimeEntities[item['id']
@@ -2083,4 +2159,60 @@ class PluginManager extends Manager implements FleetPluginHost {
     enabled.dispose();
     updates.dispose();
   }
+}
+
+/// Texture cards over the plugins channel.
+class _ChannelCardTextures implements CardTextureHost {
+  static const _channel = PluginManager.channel;
+
+  void _send(String method, Map<String, Object?> args) =>
+      unawaited(_channel.invokeMethod(method, args).catchError((_) => null));
+
+  @override
+  Future<int?> create(
+    String plugin,
+    String key,
+    int width,
+    int height,
+    double density,
+    Map<String, Object?> args,
+  ) async {
+    try {
+      final id = await _channel.invokeMethod<int>('cardTextureCreate', {
+        'id': plugin,
+        'key': key,
+        'width': width,
+        'height': height,
+        'density': density,
+        'args': args,
+      });
+      return id;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  @override
+  void resize(int texture, int width, int height) => _send(
+    'cardTextureResize',
+    {'texture': texture, 'width': width, 'height': height},
+  );
+
+  @override
+  void args(int texture, Map<String, Object?> args) =>
+      _send('cardTextureArgs', {'texture': texture, 'args': args});
+
+  @override
+  void visible(int texture, bool visible) =>
+      _send('cardTextureVisible', {'texture': texture, 'visible': visible});
+
+  @override
+  void touch(int texture, int action, double x, double y) => _send(
+    'cardTextureTouch',
+    {'texture': texture, 'action': action, 'x': x, 'y': y},
+  );
+
+  @override
+  void dispose(int texture) =>
+      _send('cardTextureDispose', {'texture': texture});
 }
