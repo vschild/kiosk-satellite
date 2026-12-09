@@ -46,5 +46,6 @@
   "overviewMetricPercent": "{value} %",
   "overviewMetricDegrees": "{value} °C",
   "overviewShowingCustomPages": "Affiche des pages personnalisées",
-  "overviewHeadlessMode": "Mode sans écran"
+  "overviewHeadlessMode": "Mode sans écran",
+  "overviewConnecting": "Connexion"
 }

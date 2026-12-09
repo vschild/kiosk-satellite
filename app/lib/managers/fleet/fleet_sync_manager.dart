@@ -18,6 +18,7 @@ import '../gestures/gesture_mappings.dart';
 import '../plugins/fleet_plugin_host.dart';
 import '../settings/definitions.dart' as defs;
 import '../settings/settings_manager.dart';
+import 'fleet_dashboards.dart';
 import 'fleet_manager.dart';
 
 /// A profile: what a follower assigned to it gets from its leader. The
@@ -34,6 +35,7 @@ class SyncProfile {
     this.dashboard = false,
     this.excluded = defs.fleetDefaultExcluded,
     this.plugins = const {},
+    this.nativeDashboards = true,
   });
 
   static const defaultId = 'default';
@@ -54,6 +56,7 @@ class SyncProfile {
     categories: {},
     credentials: {},
     excluded: {},
+    nativeDashboards: false,
   );
 
   final String id;
@@ -73,6 +76,11 @@ class SyncProfile {
   /// The leader's plugins that travel, by id: the package, its settings
   /// and whether it runs.
   final Set<String> plugins;
+
+  /// Whether the kiosks of this profile share every native dashboard with
+  /// the leader, which keeps them. On unless switched off, so a profile
+  /// stored before has it.
+  final bool nativeDashboards;
 
   /// A profile from its JSON (a map or the string it was stored as); null
   /// for nothing. A map without an id is a new profile for the caller to
@@ -108,6 +116,7 @@ class SyncProfile {
           ? {for (final k in excluded) '$k'}
           : defs.fleetDefaultExcluded,
       plugins: plugins is List ? {for (final id in plugins) '$id'} : const {},
+      nativeDashboards: value['nativeDashboards'] != false,
     );
   }
 
@@ -125,6 +134,7 @@ class SyncProfile {
     'dashboard': dashboard,
     'excluded': excluded.toList(),
     'plugins': plugins.toList(),
+    'nativeDashboards': nativeDashboards,
   };
 
   SyncProfile copyWith({
@@ -135,6 +145,7 @@ class SyncProfile {
     bool? dashboard,
     Set<String>? excluded,
     Set<String>? plugins,
+    bool? nativeDashboards,
   }) => SyncProfile(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -143,6 +154,7 @@ class SyncProfile {
     dashboard: dashboard ?? this.dashboard,
     excluded: excluded ?? this.excluded,
     plugins: plugins ?? this.plugins,
+    nativeDashboards: nativeDashboards ?? this.nativeDashboards,
   );
 
   bool get isDefault => id == defaultId;
@@ -169,7 +181,8 @@ class SyncProfile {
       setEquals(other.credentials, credentials) &&
       other.dashboard == dashboard &&
       setEquals(other.excluded, excluded) &&
-      setEquals(other.plugins, plugins);
+      setEquals(other.plugins, plugins) &&
+      other.nativeDashboards == nativeDashboards;
 
   @override
   int get hashCode => Object.hash(
@@ -180,6 +193,7 @@ class SyncProfile {
     dashboard,
     Object.hashAllUnordered(excluded),
     Object.hashAllUnordered(plugins),
+    nativeDashboards,
   );
 }
 
@@ -394,6 +408,10 @@ class FleetSyncManager extends Manager {
   List<Map<String, Object?>> _pluginState = const [];
   bool _pluginsKnown = false;
 
+  /// The native dashboards, set by the app container before [init]. Null
+  /// leaves them out of the fleet.
+  FleetDashboardHost? dashboards;
+
   /// Plugin packages a leader sent ahead of its push, by hash.
   final _staged = <String, Uint8List>{};
   bool _applyingPlugins = false;
@@ -543,14 +561,24 @@ class FleetSyncManager extends Manager {
         await _settings.set(defs.fleetInvite, '');
       }
     }
+    // A native dashboard saved or deleted on the leader goes out soon, as
+    // a setting change does.
+    dashboards?.fleetChanges.addListener(_onDashboardsChanged);
     await _readSelf();
     if (leading) await _readPlugins();
     _timer = Timer.periodic(tickInterval, (_) => _onTimer());
     if (leading) _scheduleTick();
   }
 
+  void _onDashboardsChanged() {
+    if (!leading) return;
+    _bump?.cancel();
+    _bump = Timer(const Duration(seconds: 1), _scheduleTick);
+  }
+
   @override
   Future<void> dispose() async {
+    dashboards?.fleetChanges.removeListener(_onDashboardsChanged);
     _timer?.cancel();
     _bump?.cancel();
     for (final s in _subs) {
@@ -787,14 +815,29 @@ class FleetSyncManager extends Manager {
   String fingerprintFor(Follower f) {
     final profile = profileFor(f);
     final settings = profileSettings(profile);
-    // A profile without plugins hashes as it always did, so adding the
-    // feature pushes nothing new to those followers.
-    if (profile.plugins.isEmpty) return fingerprintOf(settings);
+    // A profile without plugins or native dashboards hashes as it always
+    // did, so adding a feature pushes nothing new to those followers. One
+    // that shares dashboards hashes them even with none, so its followers
+    // hear of it once and send the dashboards of their own.
+    final docs = profileDashboards(profile);
+    if (profile.plugins.isEmpty && docs == null) {
+      return fingerprintOf(settings);
+    }
     return fingerprintOf({
       ...settings,
-      '\u0000plugins': _canonical(profilePlugins(profile)),
+      if (profile.plugins.isNotEmpty)
+        '\u0000plugins': _canonical(profilePlugins(profile)),
+      if (docs != null)
+        '\u0000dashboards': md5
+            .convert(utf8.encode(jsonEncode(docs)))
+            .toString(),
     });
   }
+
+  /// The native dashboards a follower on [profile] holds, or null when the
+  /// profile does not share them.
+  List<Map<String, Object?>>? profileDashboards(SyncProfile profile) =>
+      profile.nativeDashboards ? dashboards?.fleetDocuments() : null;
 
   static String fingerprintOf(Map<String, Object?> settings) {
     final sorted = SplayTreeMap<String, Object?>.from(settings);
@@ -834,8 +877,16 @@ class FleetSyncManager extends Manager {
   }
 
   Future<void> _tick({String? only, bool force = false}) async {
-    if (!leading || !enabled || _ticking) return;
+    if (!leading || !enabled) return;
+    // A change while a tick walks the followers is not lost: another tick
+    // runs once this one ends. A fleet with members offline takes seconds
+    // to walk, and the next timed tick can be minutes away.
+    if (_ticking) {
+      _tickAgain = true;
+      return;
+    }
     _ticking = true;
+    _tickAgain = false;
     try {
       await _readSelf();
       await _readPlugins();
@@ -918,10 +969,16 @@ class FleetSyncManager extends Manager {
         _loadFollowers();
         log.info(name, 'read the imported fleet settings');
         if (leading) _scheduleTick();
+      } else if (_tickAgain) {
+        _tickAgain = false;
+        if (leading) _scheduleTick();
       }
       _publish();
     }
   }
+
+  /// A tick was asked for while one was under way.
+  bool _tickAgain = false;
 
   Future<bool> _pollInvite(Follower f) async {
     final res = await _get('${f.url}/api/fleet/invite/${f.invite}');
@@ -1099,11 +1156,19 @@ class FleetSyncManager extends Manager {
     final revision = fingerprintFor(f);
     final wanted = profilePlugins(profile);
     await _sendPackages(f, wanted, force: force);
+    final docs = profileDashboards(profile);
+    // The follower's way back for its dashboard changes, good only for
+    // this kiosk's dashboard endpoints and only while it follows here.
+    final memberToken = docs == null ? null : await _memberToken(f.id);
     final res = await _post('${f.url}/api/fleet/apply', {
       'revision': revision,
       'version': _selfVersion,
       'settings': settings,
       'plugins': wanted,
+      if (docs != null && memberToken != null) ...{
+        'dashboards': docs,
+        'dashboardToken': memberToken,
+      },
     }, token: f.token);
     final body = _jsonOf(res);
     if (res == null || body == null) {
@@ -1537,6 +1602,71 @@ class FleetSyncManager extends Manager {
 
   void _register() {
     commands
+      // The leader's side of the fleet's native dashboards: a member's
+      // change, its delete and a look to see that the leader answers.
+      // [member] is the follower its token names.
+      ..register(
+        Command(
+          name: 'fleetDashboardSave',
+          description:
+              "A fleet member's change to a native dashboard, made on "
+              "revision base of this leader's copy (null for a new one).",
+          params: const {
+            'member': 'the follower id its token names',
+            'doc': 'the dashboard',
+            'base': 'the revision it was made on',
+          },
+          handler: (p) async {
+            final why = _memberRefused('${p['member'] ?? ''}');
+            if (why != null) return CommandResult.fail('fleet_refused: $why');
+            final doc = p['doc'];
+            if (doc is! Map) return const CommandResult.fail('doc required');
+            final saved = await dashboards!.memberSave(
+              doc.cast<String, Object?>(),
+              p['base'] as String?,
+            );
+            return CommandResult.ok({'doc': saved});
+          },
+        ),
+      )
+      ..register(
+        Command(
+          name: 'fleetDashboardDelete',
+          description:
+              "A fleet member's delete of a native dashboard, made on "
+              "revision base of this leader's copy.",
+          params: const {
+            'member': 'the follower id its token names',
+            'id': 'the dashboard id',
+            'base': 'the revision it was made on',
+          },
+          handler: (p) async {
+            final why = _memberRefused('${p['member'] ?? ''}');
+            if (why != null) return CommandResult.fail('fleet_refused: $why');
+            await dashboards!.memberDelete(
+              '${p['id'] ?? ''}',
+              p['base'] as String?,
+            );
+            return const CommandResult.ok();
+          },
+        ),
+      )
+      ..register(
+        Command(
+          name: 'fleetDashboardPing',
+          description:
+              'Whether this leader takes native dashboard changes from the '
+              'member its token names.',
+          quiet: true,
+          params: const {'member': 'the follower id its token names'},
+          handler: (p) async {
+            final why = _memberRefused('${p['member'] ?? ''}');
+            return why == null
+                ? const CommandResult.ok()
+                : CommandResult.fail('fleet_refused: $why');
+          },
+        ),
+      )
       ..register(
         Command(
           name: 'fleetStatus',
@@ -2326,11 +2456,17 @@ class FleetSyncManager extends Manager {
   /// the reason instead, so one tablet that is off never fails the rest.
   Future<Map<String, Object?>> exportFleet() async {
     await _readSelf();
-    final own = await commands.execute('exportConfig', const {});
+    // Settings only: the fleet's dashboards are the leader's to share.
+    final own = await commands.execute('exportConfig', const {
+      'dashboards': false,
+    });
     final ownConfig = (own.data as Map?)?.cast<String, Object?>();
     Future<Map<String, Object?>> follower(Follower f) async {
       final entry = <String, Object?>{'id': f.id, 'name': f.name};
-      final res = await _get('${f.url}/api/config/export', token: f.token);
+      final res = await _get(
+        '${f.url}/api/config/export?dashboards=0',
+        token: f.token,
+      );
       final body = _jsonOf(res);
       if (res == null) {
         entry['error'] = 'Unreachable';
@@ -2602,6 +2738,14 @@ class FleetSyncManager extends Manager {
     }
   }
 
+  Future<String?> _memberToken(String followerId) async {
+    final r = await commands.execute('issueFleetMemberToken', {
+      'member': followerId,
+    });
+    final token = r.data;
+    return r.ok && token is String && token.isNotEmpty ? token : null;
+  }
+
   Future<String?> _mintToken(String leaderId) async {
     final r = await commands.execute('issueFleetToken', {'leader': leaderId});
     final token = r.data;
@@ -2658,6 +2802,8 @@ class FleetSyncManager extends Manager {
     _staged.clear();
     await _settings.set(defs.fleetAppliedRevision, '');
     await _settings.set(defs.fleetLastSyncAt, 0);
+    // The fleet's dashboards stay, as this kiosk's own.
+    await dashboards?.releaseFleet();
     _publish();
   }
 
@@ -2733,6 +2879,7 @@ class FleetSyncManager extends Manager {
     final applied = changes.isEmpty
         ? 0
         : await _settings.import(changes, source: 'fleet');
+    await _applyDashboards(p);
     final revision = '${p['revision'] ?? ''}';
     await _settings.set(defs.fleetSyncedKeys, jsonEncode(wanted.keys.toList()));
     await _settings.set(defs.fleetAppliedRevision, revision);
@@ -2756,6 +2903,79 @@ class FleetSyncManager extends Manager {
         'pluginErrors': pluginErrors,
       },
     );
+  }
+
+  /// The native dashboards of a push: the leader's set replaces the one the
+  /// fleet shared before, and this kiosk's own dashboards go to the leader,
+  /// which sends them back to every member. A push without them means the
+  /// profile stopped sharing them: they stay, as this kiosk's own.
+  Future<void> _applyDashboards(Map<String, Object?> p) async {
+    final host = dashboards;
+    if (host == null) return;
+    final docs = p['dashboards'];
+    final token = p['dashboardToken'];
+    if (docs is! List || token is! String || token.isEmpty) {
+      await host.releaseFleet();
+      return;
+    }
+    final own = await host.applyFleet([
+      for (final d in docs)
+        if (d is Map) d.cast<String, Object?>(),
+    ], token);
+    if (own.isEmpty) return;
+    // After the answer to this push: the leader is busy until then.
+    unawaited(
+      Future<void>(() async {
+        final transport = dashboardTransport;
+        for (final doc in own) {
+          try {
+            await host.joinedFleet(
+              await transport.save(token, doc, null),
+              '${doc['id']}',
+            );
+            log.info(
+              name,
+              'shared the dashboard ${doc['title']} with the fleet',
+            );
+          } catch (e) {
+            log.warn(name, 'could not share the dashboard ${doc['title']}: $e');
+          }
+        }
+      }),
+    );
+  }
+
+  /// How the native dashboards reach the leader this kiosk follows.
+  late final DashboardFleetTransport dashboardTransport = _LeaderDashboards(
+    this,
+  );
+
+  /// The leader's address for a follower's calls, or null when this kiosk
+  /// follows nobody.
+  String? get _leaderUrl {
+    final l = leader;
+    if (l == null) return null;
+    final address = '${l['address'] ?? ''}';
+    final port = l['port'];
+    if (address.isEmpty || port is! num) return null;
+    return Uri(
+      scheme: l['tls'] == true ? 'https' : 'http',
+      host: address,
+      port: port.toInt(),
+    ).toString();
+  }
+
+  /// A member's call to this leader's dashboard endpoints: [member] is the
+  /// follower id its token names. Null when it may not: this kiosk does
+  /// not lead it, or its profile does not share native dashboards.
+  String? _memberRefused(String member) {
+    if (!leading || dashboards == null) return 'This kiosk leads no fleet';
+    final f = _followers.where((x) => x.id == member).firstOrNull;
+    if (f == null || f.token == null) return 'Not a member of this fleet';
+    if (!profileFor(f).nativeDashboards) {
+      return 'Its profile does not share native dashboards';
+    }
+    return null;
   }
 
   /// Holds a package the leader sent until the push that installs it.
@@ -3160,7 +3380,11 @@ class FleetSyncManager extends Manager {
     ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
   }
 
-  Future<http.Response?> _get(String url, {String? token}) async {
+  Future<http.Response?> _get(
+    String url, {
+    String? token,
+    Duration? timeout,
+  }) async {
     final client = clientFactory();
     try {
       return await client
@@ -3168,7 +3392,7 @@ class FleetSyncManager extends Manager {
             Uri.parse(url),
             headers: {if (token != null) 'Authorization': 'Bearer $token'},
           )
-          .timeout(requestTimeout);
+          .timeout(timeout ?? requestTimeout);
     } catch (e) {
       log.debug(name, 'GET $url: $e');
       return null;
@@ -3252,6 +3476,117 @@ class FleetSyncManager extends Manager {
       return decoded is Map ? decoded.cast<String, Object?>() : null;
     } catch (_) {
       return null;
+    }
+  }
+}
+
+/// A follower's calls to its leader's native dashboard endpoints.
+class _LeaderDashboards implements DashboardFleetTransport {
+  _LeaderDashboards(this._fleet);
+
+  final FleetSyncManager _fleet;
+
+  @override
+  String get leaderName => '${_fleet.leader?['name'] ?? ''}';
+
+  String _url() {
+    final url = _fleet._leaderUrl;
+    if (url == null) {
+      throw DashboardFleetException(
+        'refused',
+        'this kiosk follows no leader',
+        leader: leaderName,
+      );
+    }
+    return '$url/api/fleet/dashboards';
+  }
+
+  /// The leader's answer as data, or the reason it gave none.
+  Map<String, Object?> _answer(http.Response? res) {
+    if (res == null) {
+      throw DashboardFleetException(
+        'unreachable',
+        '$leaderName cannot be reached',
+        leader: leaderName,
+      );
+    }
+    final body = FleetSyncManager._jsonOf(res);
+    if (res.statusCode == 401 || res.statusCode == 403) {
+      throw DashboardFleetException(
+        'refused',
+        '${body?['error'] ?? 'the leader refused this kiosk'}',
+        leader: leaderName,
+      );
+    }
+    if (body == null || body['ok'] != true) {
+      final error = '${body?['error'] ?? 'Bad answer'}';
+      final code = RegExp(r'^fleet_([a-z]+): ').firstMatch(error);
+      throw DashboardFleetException(
+        code?.group(1) ?? 'invalid',
+        code == null ? error : error.substring(code.end),
+        leader: leaderName,
+      );
+    }
+    final data = body['data'];
+    return data is Map ? data.cast<String, Object?>() : const {};
+  }
+
+  /// This kiosk's set of dashboards is about to differ from the one the
+  /// leader last pushed: its applied revision goes, so the leader pushes
+  /// the whole set again. Without it a change undone elsewhere would bring
+  /// the leader back to the revision this kiosk last applied, and the
+  /// leader would take this kiosk for in step while it still held the
+  /// change.
+  Future<void> _stale() => _fleet._settings.set(defs.fleetAppliedRevision, '');
+
+  @override
+  Future<Map<String, Object?>> save(
+    String token,
+    Map<String, Object?> doc,
+    String? base,
+  ) async {
+    await _stale();
+    final data = _answer(
+      await _fleet._post(_url(), {'doc': doc, 'base': base}, token: token),
+    );
+    final saved = data['doc'];
+    if (saved is! Map) {
+      throw DashboardFleetException(
+        'invalid',
+        'the leader sent no dashboard back',
+        leader: leaderName,
+      );
+    }
+    return saved.cast<String, Object?>();
+  }
+
+  @override
+  Future<void> delete(String token, String id, String? base) async {
+    await _stale();
+    _answer(
+      await _fleet._post('${_url()}/delete', {
+        'id': id,
+        'base': base,
+      }, token: token),
+    );
+  }
+
+  @override
+  Future<bool> reachable(String token) async {
+    try {
+      // Asked before edit mode opens: a leader that is gone is told soon.
+      _answer(
+        await _fleet._get(
+          _url(),
+          token: token,
+          timeout: const Duration(seconds: 3),
+        ),
+      );
+      return true;
+    } on DashboardFleetException catch (e) {
+      // A leader that refuses this kiosk answers: the change it refuses
+      // says why.
+      return e.code != 'unreachable';
     }
   }
 }

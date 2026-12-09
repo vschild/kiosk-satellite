@@ -13,9 +13,12 @@ class PluginManifest(val json: JSONObject) {
     val version = text(json, "version", 40).also {
         require(it.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9.-]+)?"))) { "Invalid version" }
     }
-    val entryClass = text(json, "entryClass", 200).also {
+    /** The plugin's Java class, or null for a data-only plugin: files such as dashboard skins and cards, and no code. */
+    val entryClass: String? = if (!json.has("entryClass")) null else text(json, "entryClass", 200).also {
         require(it.matches(Regex("[a-zA-Z_$][a-zA-Z0-9_$]*(?:\\.[a-zA-Z_$][a-zA-Z0-9_$]*)+"))) { "Invalid entry class" }
     }
+    /** No code to load: enabling it makes its files available and starts nothing. */
+    val dataOnly get() = entryClass == null
     val minAndroidSdk = json.getInt("minAndroidSdk")
     val settings = json.optJSONArray("settings") ?: JSONArray()
     val commands = json.optJSONArray("commands") ?: JSONArray()
@@ -56,7 +59,8 @@ class PluginManifest(val json: JSONObject) {
         require(json.getInt("schemaVersion") == 1) { "Unsupported manifest schema" }
         require(apiVersion == 1) { "This plugin needs a different SDK version" }
         require(minAndroidSdk >= 24) { "Minimum Android SDK must be at least 24" }
-        require(capabilities.all { it in setOf("overlay", "native", "entities", "host.read", "host.control", "shizuku", "screensaver", "noise", "ha", "voice.skin", "voice.text", "face.recognition", "camera", "barcode", "ma", "screensaver.mode", "player", "device.owner") }) { "Unsupported plugin capability" }
+        require(capabilities.all { it in setOf("overlay", "native", "entities", "host.read", "host.control", "shizuku", "screensaver", "noise", "ha", "voice.skin", "voice.text", "face.recognition", "camera", "barcode", "ma", "screensaver.mode", "player", "device.owner", "dashboard.skin", "dashboard.card", "dashboard.template") }) { "Unsupported plugin capability" }
+        validateDashboard()
         // The room's noise level and the conversation's words are host reads, opted into on their own.
         require("noise" !in capabilities || "host.read" in capabilities) { "Unsupported plugin capability" }
         require("voice.text" !in capabilities || "host.read" in capabilities) { "Unsupported plugin capability" }
@@ -64,6 +68,11 @@ class PluginManifest(val json: JSONObject) {
         require("face.recognition" !in capabilities || "host.read" in capabilities) { "Unsupported plugin capability" }
         // A voice skin draws overlays and follows the turn it draws.
         require("voice.skin" !in capabilities || ("overlay" in capabilities && "host.read" in capabilities)) { "Unsupported plugin capability" }
+        // With no code, a plugin declares only what Kiosk Satellite reads from its files, and nothing a plugin runs.
+        if (dataOnly) {
+            require(capabilities.all { it in DATA_CAPABILITIES }) { "A plugin without code cannot declare this capability" }
+            require(commands.length() == 0 && triggers.length() == 0 && buttons.length() == 0) { "A plugin without code cannot declare commands, triggers or buttons" }
+        }
         text(json, "description", 1000)
         text(json, "author", 120)
         text(json, "license", 120)
@@ -310,6 +319,11 @@ class PluginManifest(val json: JSONObject) {
             }
             // A number shows as a slider, or as a typed field for a wide range or an exact value.
             if (field.has("input")) require(type == "number" && field.get("input") in setOf("slider", "field")) { "Invalid input" }
+            // The entity domains the picker offers, as a card's entity setting names them. Older apps list every entity.
+            if (field.has("domains")) {
+                require(type == "entity") { "Only entity settings take domains" }
+                require(validDomains(field.opt("domains"))) { "Invalid setting domains" }
+            }
             if (type == "list") validateList(field, depth)
             // Row fields may leave out their default. The type supplies one.
             normalize(field, if (depth == 0) field.get("default") else defaultOf(field), enforce = false)
@@ -325,6 +339,185 @@ class PluginManifest(val json: JSONObject) {
      * A button runs plugin code from the settings page. Its condition may name
      * any top-level setting, since buttons sit apart from the settings list.
      */
+    /**
+     * The native dashboard skins the plugin brings, under `dashboard.skins`: each a key, a name, a skin file and
+     * the fonts it writes in, all under assets/. A plugin declares `dashboard.skin` exactly when it lists skins.
+     */
+    val dashboardSkins: List<JSONObject> get() =
+        json.optJSONObject("dashboard")?.optJSONArray("skins")?.let { array -> (0 until array.length()).map { array.getJSONObject(it) } } ?: emptyList()
+
+    /**
+     * The native dashboard cards the plugin brings, under `dashboard.cards`: each a key, a name, a template file
+     * under assets/ and the settings the card editors show for it. A plugin declares `dashboard.card` exactly
+     * when it lists cards.
+     */
+    val dashboardCards: List<JSONObject> get() =
+        json.optJSONObject("dashboard")?.optJSONArray("cards")?.let { array -> (0 until array.length()).map { array.getJSONObject(it) } } ?: emptyList()
+
+    private fun validateDashboard() {
+        val dashboard = json.opt("dashboard") ?: run {
+            require("dashboard.skin" !in capabilities) { "dashboard.skin needs dashboard.skins" }
+            require("dashboard.card" !in capabilities) { "dashboard.card needs dashboard.cards" }
+            require("dashboard.template" !in capabilities) { "dashboard.template needs dashboard.templates" }
+            return
+        }
+        require(dashboard is JSONObject) { "Invalid dashboard" }
+        require(dashboard.keys().asSequence().all { it in setOf("skins", "cards", "templates") }) { "Unsupported dashboard entry" }
+        validateDashboardCards(dashboard.opt("cards"))
+        validateDashboardTemplates(dashboard.opt("templates"), dashboard.optJSONArray("skins"))
+        val skins = dashboard.optJSONArray("skins")
+        require((skins != null && skins.length() > 0) == ("dashboard.skin" in capabilities)) { "dashboard.skins needs the dashboard.skin capability" }
+        if (skins == null) return
+        require(skins.length() <= 8) { "Too many dashboard skins" }
+        val keys = mutableSetOf<String>()
+        for (i in 0 until skins.length()) {
+            val skin = skins.getJSONObject(i)
+            require(skin.keys().asSequence().all { it in setOf("key", "name", "skin", "fonts") }) { "Unsupported dashboard skin entry" }
+            val key = text(skin, "key", 40)
+            require(key.matches(Regex("[a-z][a-z0-9-]*")) && keys.add(key)) { "Invalid or duplicate dashboard skin key" }
+            text(skin, "name", 40)
+            val file = text(skin, "skin", 240)
+            require(PluginPackage.validAssetPath(file) && file.endsWith(".json")) { "Invalid dashboard skin file" }
+            val fonts = skin.optJSONArray("fonts") ?: JSONArray()
+            require(fonts.length() <= 4) { "Too many dashboard skin fonts" }
+            for (j in 0 until fonts.length()) {
+                val font = fonts.getString(j)
+                require(PluginPackage.validAssetPath(font) && font.lowercase().substringAfterLast('.') in setOf("ttf", "otf")) { "Invalid dashboard skin font" }
+            }
+        }
+    }
+
+    /**
+     * The dashboards the plugin offers to start from, under `dashboard.templates`: each a key, a name, a template file
+     * filled with the person's entities, and an optional description, preview image and skin of its own.
+     */
+    val dashboardTemplates: List<JSONObject> get() =
+        json.optJSONObject("dashboard")?.optJSONArray("templates")?.let { array -> (0 until array.length()).map { array.getJSONObject(it) } } ?: emptyList()
+
+    private fun validateDashboardTemplates(value: Any?, skins: JSONArray?) {
+        val templates = value as? JSONArray
+        require(value == null || (templates != null && templates.length() > 0)) { "Invalid dashboard templates" }
+        require((templates != null) == ("dashboard.template" in capabilities)) { "dashboard.templates needs the dashboard.template capability" }
+        if (templates == null) return
+        require(templates.length() <= 8) { "Too many dashboard templates" }
+        val skinKeys = (0 until (skins?.length() ?: 0)).map { skins!!.getJSONObject(it).optString("key") }.toSet()
+        val keys = mutableSetOf<String>()
+        for (i in 0 until templates.length()) {
+            val template = templates.optJSONObject(i)
+            requireNotNull(template) { "Invalid dashboard template" }
+            require(template.keys().asSequence().all { it in setOf("key", "name", "description", "template", "preview", "skin") }) { "Unsupported dashboard template entry" }
+            val key = text(template, "key", 40)
+            require(key.matches(Regex("[a-z][a-z0-9-]*")) && keys.add(key)) { "Invalid or duplicate dashboard template key" }
+            text(template, "name", 40)
+            if (template.has("description")) text(template, "description", 120)
+            val file = text(template, "template", 240)
+            require(PluginPackage.validAssetPath(file) && file.endsWith(".json")) { "Invalid dashboard template file" }
+            if (template.has("preview")) {
+                val preview = text(template, "preview", 240)
+                require(PluginPackage.validAssetPath(preview) && preview.lowercase().substringAfterLast('.') in setOf("png", "jpg", "jpeg", "webp")) { "Invalid dashboard template preview" }
+            }
+            if (template.has("skin")) require(text(template, "skin", 40) in skinKeys) { "A dashboard template's skin is one of the plugin's own skins" }
+        }
+    }
+
+    private fun validateDashboardCards(value: Any?) {
+        val cards = value as? JSONArray
+        require(value == null || (cards != null && cards.length() > 0)) { "Invalid dashboard cards" }
+        require((cards != null && cards.length() > 0) == ("dashboard.card" in capabilities)) { "dashboard.cards needs the dashboard.card capability" }
+        if (cards == null) return
+        require(cards.length() <= 16) { "Too many dashboard cards" }
+        val keys = mutableSetOf<String>()
+        for (i in 0 until cards.length()) {
+            val card = cards.optJSONObject(i)
+            requireNotNull(card) { "Invalid dashboard card" }
+            require(card.keys().asSequence().all { it in CARD_KEYS }) { "Unsupported dashboard card entry" }
+            val key = text(card, "key", 40)
+            require(key.matches(Regex("[a-z][a-z0-9-]*")) && keys.add(key)) { "Invalid or duplicate dashboard card key" }
+            text(card, "name", 40)
+            if (card.has("description")) text(card, "description", 120)
+            if (card.has("icon")) require(text(card, "icon", 80).matches(Regex("mdi:[a-z0-9-]+"))) { "Invalid dashboard card icon" }
+            if (card.has("group")) require(card.get("group") in setOf("controls", "information", "layout")) { "Invalid dashboard card group" }
+            val file = text(card, "template", 240)
+            require(PluginPackage.validAssetPath(file) && file.endsWith(".json")) { "Invalid dashboard card template" }
+            // The card's own popup: a second template shown in a sheet by the popup action, with the card's settings.
+            if (card.has("popup")) {
+                val popup = card.optJSONObject("popup")
+                require(popup != null && popup.opt("template") is String && popup.keys().asSequence().all { it in setOf("template", "name", "icon") }) { "Invalid dashboard card popup" }
+                val popupFile = text(popup, "template", 240)
+                require(PluginPackage.validAssetPath(popupFile) && popupFile.endsWith(".json")) { "Invalid dashboard card popup" }
+                if (popup.has("name")) text(popup, "name", 40)
+                if (popup.has("icon")) require(text(popup, "icon", 80).matches(Regex("mdi:[a-z0-9-]+"))) { "Invalid dashboard card popup" }
+            }
+            if (card.has("size")) {
+                val size = card.optJSONObject("size")
+                // Rows may be "auto": the card is as tall as what its template draws.
+                require(size != null && size.keys().asSequence().all { it == "columns" || it == "rows" } &&
+                    listOf("columns", "rows").all { !size.has(it) || size.get(it).let { n -> (n is Int && n in 1..12) || (it == "rows" && n == "auto") } }) { "Invalid dashboard card size" }
+            }
+            validateCardSettings(card.opt("settings"))
+        }
+    }
+
+    /** The settings of a plugin card: rows the card editors draw, each storing its value under its key on the card. */
+    private fun validateCardSettings(value: Any?) {
+        if (value == null) return
+        val settings = value as? JSONArray
+        require(settings != null && settings.length() <= 24) { "Invalid or too many dashboard card settings" }
+        val keys = mutableSetOf<String>()
+        for (i in 0 until settings.length()) {
+            val row = settings.optJSONObject(i)
+            requireNotNull(row) { "Invalid dashboard card setting" }
+            require(row.keys().asSequence().all { it in CARD_SETTING_KEYS }) { "Unsupported dashboard card setting entry" }
+            val key = text(row, "key", 32)
+            require(key.matches(Regex("[a-z][a-z0-9_]*")) && key !in CARD_RESERVED_KEYS && keys.add(key)) { "Invalid or duplicate dashboard card setting key" }
+            val type = text(row, "type", 16)
+            require(type in CARD_SETTING_TYPES) { "Unsupported dashboard card setting type" }
+            text(row, "name", 40)
+            if (row.has("placeholder")) text(row, "placeholder", 120)
+            // A list of rows, each with the fields of a plugin's own list setting, kept on the card. Its rows
+            // are edited where the card is, so they take no action, no choices from code and no list inside.
+            if (type == "list") {
+                require(!row.has("default") && !row.has("domains") && !row.has("options")) { "Invalid dashboard card list setting" }
+                validateList(row, 1)
+                val fields = row.getJSONArray("fields")
+                require((0 until fields.length()).all { fields.getJSONObject(it).let { f -> f.getString("type") != "action" && !f.has("choices") } }) { "Invalid dashboard card list setting" }
+            } else {
+                require(CARD_LIST_KEYS.none { row.has(it) }) { "Only list settings take fields" }
+            }
+            if (row.has("domains")) {
+                require(type == "entity" || type == "entities") { "Only entity settings take domains" }
+                require(validDomains(row.opt("domains"))) { "Invalid dashboard card setting domains" }
+            }
+            for (bound in listOf("min", "max", "step")) {
+                if (!row.has(bound)) continue
+                require(type == "number") { "Only number settings take $bound" }
+                val n = row.get(bound)
+                require(n is Int && n in -100000..100000 && (bound != "step" || n >= 1)) { "Invalid dashboard card setting $bound" }
+            }
+            if (type == "select") {
+                val options = row.optJSONArray("options")
+                require(options != null && options.length() in 1..24) { "A select setting needs 1 to 24 options" }
+                for (j in 0 until options.length()) {
+                    val option = options.optJSONObject(j)
+                    require(option != null && option.keys().asSequence().all { it == "value" || it == "label" }) { "Invalid dashboard card setting option" }
+                    text(option, "value", 64)
+                    text(option, "label", 40)
+                }
+            } else {
+                require(!row.has("options")) { "Only select settings take options" }
+            }
+            if (row.has("default")) {
+                val d = row.get("default")
+                require(when (type) {
+                    "switch" -> d is Boolean
+                    "number" -> d is Int && d in -100000..100000
+                    "entities" -> d is JSONArray && d.length() <= 24 && (0 until d.length()).all { d.opt(it).let { e -> e is String && e.length <= 255 } }
+                    else -> d is String && d.length <= 2000
+                }) { "Invalid dashboard card setting default" }
+            }
+        }
+    }
+
     private fun validateButtons() {
         val ids = mutableSetOf<String>()
         for (i in 0 until buttons.length()) {
@@ -526,6 +719,16 @@ class PluginManifest(val json: JSONObject) {
     private data class GroupReferences(val kind: String, val used: MutableSet<String>, val pattern: String, val maximum: Int)
 
     companion object {
+        /** The capabilities a data-only plugin can declare: those Kiosk Satellite serves from the plugin's files. */
+        val DATA_CAPABILITIES: Set<String> = setOf("dashboard.skin", "dashboard.card", "dashboard.template")
+        private val CARD_KEYS = setOf("key", "name", "description", "icon", "group", "template", "size", "settings", "popup")
+        /** What only a card's list setting takes, as a plugin's own list setting does. */
+        private val CARD_LIST_KEYS = setOf("fields", "row", "addTitle", "maxItems", "minItems", "duplicate")
+        private val CARD_SETTING_KEYS = setOf("key", "type", "name", "default", "placeholder", "options", "domains", "min", "max", "step") + CARD_LIST_KEYS
+        private val CARD_SETTING_TYPES = setOf("text", "number", "switch", "entity", "entities", "select", "color", "icon", "template", "list")
+        /** Card fields the dashboard itself stores, which a plugin card's settings cannot take over. */
+        private val CARD_RESERVED_KEYS = setOf("type", "grid_options", "visibility", "tap_action", "hold_action", "double_tap_action", "view_layout", "layout_options", "background_color")
+
         /** Settings per plugin. Display groups keep a long list navigable. */
         const val MAX_SETTINGS = 50
         const val MAX_BUTTONS = 20
@@ -537,6 +740,10 @@ class PluginManifest(val json: JSONObject) {
         const val MAX_ACTION_CHARS = 4096
         /** The types a list field can mark as required. */
         val TEXT_TYPES = setOf("string", "entity", "icon", "dashboard", "cameraView")
+
+        /** Whether [value] lists 1 to 8 Home Assistant entity domains, such as `["binary_sensor", "lock"]`. */
+        fun validDomains(value: Any?): Boolean = value is JSONArray && value.length() in 1..8 &&
+            (0 until value.length()).all { value.opt(it).let { d -> d is String && d.matches(Regex("[a-z_]{1,32}")) } }
         /** Stands in for a saved secret, the same marker core password settings use. */
         const val SECRET_SET = "__set__"
         /** A Kiosk Satellite release: year, month and the release within the month, without padding. */

@@ -48,6 +48,7 @@ import { loadSettings, refreshRealMacNote, syncSubpages, updateCelestialLocation
 import { dashboardField } from './dashboard_picker.js';
 import { describeGestureAction, loadPluginActionNames } from './gestures.js';
 import { drawerItemsText, openDrawerItemsPicker } from './drawer_items.js';
+import { decodeLibraryHidden, encodeLibraryHidden, libraryHiddenText, openLibraryHiddenPicker } from './library_hidden.js';
 import { compassLayoutRow, compassStyleRow } from './compass.js';
 import { KIOSK_ICON, openShareWithPicker, shareKiosksSpec, shareWithPicked, shareWithText } from './timers.js';
 import { PERSON_ICON, groundControlTag, groundControlValueText, openPeoplePicker, peopleChosen, peopleMissingText, peopleText, voiceMatchPeopleSpec } from './ground_control.js';
@@ -555,7 +556,8 @@ export function settingRow(s) {
   // The Home Assistant Dashboard screensaver's view and Now Playing's
   // chosen view are picked in the dashboard picker, mirroring the
   // device's row: the field shows the stored view and opens the picker.
-  if (s.key === 'screensaver.dashboard_view' || s.key === 'sendspin.fullscreen_return_view') {
+  if (s.key === 'screensaver.dashboard_view' || s.key === 'sendspin.fullscreen_return_view'
+    || s.key === 'screensaver.native_dashboard') {
     // The live value: save() writes the confirmed pick into the cache.
     const current = () => (state.settings || []).find((o) => o.key === s.key)?.value ?? s.value ?? '';
     const missing = document.createElement('div');
@@ -567,6 +569,8 @@ export function settingRow(s) {
       value: current(),
       title: s.title,
       onPick: (path) => save(path),
+      // The Native Dashboard screensaver takes a native dashboard alone.
+      ...(s.key === 'screensaver.native_dashboard' ? { native: 'only' } : {}),
     });
     field.el.addEventListener('dp-painted', (e) => { missing.hidden = !e.detail.missing; });
     // Once more now that someone listens: the first paint went unheard.
@@ -624,6 +628,24 @@ export function settingRow(s) {
       field.setText(wakeSourcesText(decodeWakeSources(current())));
     });
     bindUpdate(field.el, () => field.setText(wakeSourcesText(decodeWakeSources(current()))));
+    row.classList.add('dp-field-row');
+    row.appendChild(field.el);
+    return row;
+  }
+
+  // Show lists and folders, mirroring the device's row: how many are hidden
+  // at rest in a dropdown-style box that opens a dialog of what each music
+  // source lists.
+  if (s.key === 'library.hidden') {
+    const current = () => (state.settings || []).find((o) => o.key === s.key)?.value ?? s.value ?? '{}';
+    const field = choiceBox(libraryHiddenText(decodeLibraryHidden(current())), async () => {
+      const hidden = await openLibraryHiddenPicker(s.title, decodeLibraryHidden(current()));
+      if (!hidden) return;
+      field.setText(libraryHiddenText(hidden));
+      await save(encodeLibraryHidden(hidden));
+      field.setText(libraryHiddenText(decodeLibraryHidden(current())));
+    });
+    bindUpdate(field.el, () => field.setText(libraryHiddenText(decodeLibraryHidden(current()))));
     row.classList.add('dp-field-row');
     row.appendChild(field.el);
     return row;

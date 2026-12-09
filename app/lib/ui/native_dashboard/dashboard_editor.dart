@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../l10n/messages.dart';
@@ -9,6 +11,7 @@ import '../../managers/native_dashboards/dashboard_conditions.dart';
 import '../../managers/native_dashboards/dashboard_editing.dart';
 import '../../managers/native_dashboards/dashboard_model.dart';
 import '../../managers/native_dashboards/native_dashboard_manager.dart';
+import '../../managers/native_dashboards/plugin_cards.dart';
 import '../color_picker.dart';
 import '../entity_picker.dart';
 import '../ground_control_tag.dart';
@@ -16,9 +19,12 @@ import '../kit.dart';
 import '../mdi_icon.dart';
 import '../picker_dialog.dart';
 import '../plugin_list_setting.dart';
+import '../toast.dart';
 import 'dashboard_cards.dart';
 import 'dashboard_layout.dart';
 import 'dashboard_theme.dart';
+import 'dock_widgets.dart';
+import 'fleet_errors.dart';
 import 'settings_schema.dart';
 
 /// The native dashboard editor, on the device: the edit bar, the dashboard
@@ -30,83 +36,167 @@ import 'settings_schema.dart';
 String cardTypeName(BuildContext context, String type) {
   final l = l10n(context);
   return switch (type) {
+    'vertical-stack' || 'horizontal-stack' => l.nativeDashboardsStack,
     'tile' => l.nativeDashboardsTile,
     'light' => l.nativeDashboardsLightCard,
     'thermostat' => l.nativeDashboardsThermostat,
     'button' => l.gestureButton,
     'entities' => l.settingScreensaverGlanceEntitiesTitle,
     'sensor' => l.esphomeTypeSensorGroup,
+    'gauge' => l.nativeDashboardsGauge,
+    'map' => l.nativeDashboardsMap,
+    'separator' => l.nativeDashboardsSeparator,
+    'pill' => l.nativeDashboardsPill,
+    'popup' => l.nativeDashboardsPopup,
+    'swipe' => l.nativeDashboardsSwipe,
+    'tabs' => l.nativeDashboardsTabs,
     'heading' => l.nativeDashboardsHeading,
     'mini-graph' => l.nativeDashboardsMiniGraph,
     'clock-weather' => l.nativeDashboardsClockWeather,
     'picture-entity' => l.nativeDashboardsCamera,
     'cover' => l.nativeDashboardsCover,
-    _ => type,
+    'navigation' => l.settingsMenuNavigation,
+    'glance' => l.nativeDashboardsGlance,
+    'picture' => l.nativeDashboardsPicture,
+    'badges' => l.nativeDashboardsBadges,
+    'clock' => l.nativeDashboardsDigitalClock,
+    'mini-media-player' => l.nativeDashboardsMiniMediaPlayer,
+    'markdown' => l.nativeDashboardsMarkdown,
+    'template' => l.nativeDashboardsTemplateCard,
+    // A plugin's card by the name it gives.
+    _ => dashboardPluginCards[type]?.name ?? type,
   };
 }
 
 String _cardTypeHint(BuildContext context, String type) {
   final l = l10n(context);
   return switch (type) {
+    'vertical-stack' || 'horizontal-stack' => l.nativeDashboardsStackHint,
     'tile' => l.nativeDashboardsTileHint,
     'light' => l.nativeDashboardsLightHint,
     'thermostat' => l.nativeDashboardsThermostatHint,
     'button' => l.nativeDashboardsButtonHint,
     'entities' => l.nativeDashboardsEntitiesHint,
     'sensor' => l.nativeDashboardsSensorHint,
+    'gauge' => l.nativeDashboardsGaugeHint,
+    'map' => l.nativeDashboardsMapHint,
+    'separator' => l.nativeDashboardsSeparatorHint,
+    'pill' => l.nativeDashboardsPillHint,
+    'popup' => l.nativeDashboardsPopupHint,
+    'swipe' => l.nativeDashboardsSwipeHint,
+    'tabs' => l.nativeDashboardsTabsHint,
     'heading' => l.nativeDashboardsHeadingHint,
     'mini-graph' => l.nativeDashboardsMiniGraphHint,
     'clock-weather' => l.nativeDashboardsClockWeatherHint,
     'picture-entity' => l.nativeDashboardsCameraHint,
     'cover' => l.nativeDashboardsCoverHint,
-    _ => '',
+    'navigation' => l.nativeDashboardsNavigationHint,
+    'glance' => l.nativeDashboardsGlanceHint,
+    'picture' => l.nativeDashboardsPictureHint,
+    'badges' => l.nativeDashboardsBadgesHint,
+    'clock' => l.nativeDashboardsDigitalClockHint,
+    'mini-media-player' => l.nativeDashboardsMiniMediaPlayerHint,
+    'markdown' => l.nativeDashboardsMarkdownHint,
+    'template' => l.nativeDashboardsTemplateCardHint,
+    _ => dashboardPluginCards[type]?.description ?? '',
   };
 }
 
+/// A card type's icon in the Add card picker.
+String _cardTypeIcon(String type) =>
+    _cardTypeIcons[type] ??
+    dashboardPluginCards[type]?.icon ??
+    'mdi:puzzle-outline';
+
 const _cardTypeIcons = {
+  'vertical-stack': 'mdi:view-agenda-outline',
+  'horizontal-stack': 'mdi:view-agenda-outline',
   'tile': 'mdi:card-outline',
   'light': 'mdi:lightbulb',
   'thermostat': 'mdi:thermostat',
   'button': 'mdi:gesture-tap-button',
   'entities': 'mdi:format-list-bulleted',
   'sensor': 'mdi:eye',
+  'gauge': 'mdi:gauge',
+  'map': 'mdi:map-outline',
+  'separator': 'mdi:minus',
+  'pill': 'mdi:pill',
+  'popup': 'mdi:dock-window',
+  'swipe': 'mdi:gesture-swipe-horizontal',
+  'tabs': 'mdi:tab',
   'heading': 'mdi:format-header-1',
   'mini-graph': 'mdi:chart-bell-curve-cumulative',
   'clock-weather': 'mdi:weather-partly-cloudy',
   'picture-entity': 'mdi:cctv',
   'cover': 'mdi:window-shutter',
+  'navigation': 'mdi:compass-outline',
+  'glance': 'mdi:view-grid-outline',
+  'picture': 'mdi:image-outline',
+  'badges': 'mdi:tag-multiple-outline',
+  'clock': 'mdi:clock-digital',
+  'mini-media-player': 'mdi:music-box-outline',
+  'markdown': 'mdi:language-markdown-outline',
+  'template': 'mdi:code-braces',
 };
 
 /// The card types by kind, as the Add card picker groups them.
 const cardTypeGroups = {
-  'controls': ['tile', 'light', 'thermostat', 'cover', 'button'],
+  'controls': [
+    'tile',
+    'pill',
+    'light',
+    'thermostat',
+    'cover',
+    'button',
+    'mini-media-player',
+  ],
   'information': [
     'sensor',
+    'gauge',
     'entities',
     'mini-graph',
     'clock-weather',
+    'clock',
     'picture-entity',
+    'glance',
+    'badges',
+    'map',
+    'template',
   ],
-  'layout': ['heading'],
+  'layout': [
+    'heading',
+    'separator',
+    'navigation',
+    'picture',
+    'markdown',
+    'vertical-stack',
+    'swipe',
+    'tabs',
+    'popup',
+  ],
 };
 
 /// The Add card picker, in the frame and look of the entity and dashboard
 /// pickers: a search, chips for each kind of card, and a tile for each
 /// type with its icon, name and what it shows. The type, or null when
 /// dismissed.
-Future<String?> showCardPicker(BuildContext context) => showDialog<String>(
-  context: context,
-  barrierDismissible: false,
-  builder: (context) => PickerDialog<String>(
-    title: l10n(context).nativeDashboardsAddCard,
-    builder: (close) => _CardPicker(onPick: close),
-  ),
-);
+/// [inside] is the type of the card a new card goes into: the picker then
+/// leaves out what may not go inside it ([fitsInside]).
+Future<String?> showCardPicker(BuildContext context, {String? inside}) =>
+    showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => PickerDialog<String>(
+        title: l10n(context).nativeDashboardsAddCard,
+        builder: (close) => _CardPicker(onPick: close, inside: inside),
+      ),
+    );
 
 class _CardPicker extends StatefulWidget {
-  const _CardPicker({required this.onPick});
+  const _CardPicker({required this.onPick, this.inside});
 
   final void Function(String?) onPick;
+  final String? inside;
 
   @override
   State<_CardPicker> createState() => _CardPickerState();
@@ -186,10 +276,22 @@ class _CardPickerState extends State<_CardPicker> {
     final shown = [
       for (final MapEntry(key: group, value: types) in cardTypeGroups.entries)
         if (_group == null || _group == group)
-          for (final type in types)
-            if (_query.isEmpty ||
-                cardTypeName(context, type).toLowerCase().contains(_query) ||
-                _cardTypeHint(context, type).toLowerCase().contains(_query))
+          for (final type in [
+            ...types,
+            // The cards plugins bring, after the app's own of their kind.
+            for (final card in dashboardPluginCards.all)
+              if (card.group == group) card.type,
+          ])
+            if ((widget.inside == null || fitsInside(widget.inside!, type)) &&
+                (_query.isEmpty ||
+                    cardTypeName(
+                      context,
+                      type,
+                    ).toLowerCase().contains(_query) ||
+                    _cardTypeHint(
+                      context,
+                      type,
+                    ).toLowerCase().contains(_query)))
               type,
     ];
     return LayoutBuilder(
@@ -307,7 +409,7 @@ class _CardTypeTile extends StatelessWidget {
                 ),
                 alignment: Alignment.center,
                 child: MdiIcon(
-                  name: _cardTypeIcons[type]!,
+                  name: _cardTypeIcon(type),
                   size: 22,
                   color: scheme.onPrimaryContainer,
                   fallback: Icons.dashboard_outlined,
@@ -349,8 +451,9 @@ class _CardTypeTile extends StatelessWidget {
 
 /// The bar that floats at the bottom of a dashboard in edit mode, so the
 /// top of the dashboard stays the user's: the view on screen when there are
-/// several, Undo and Redo, Add card and Add section, and Done. On a narrow
-/// screen the two Add buttons keep only their icons.
+/// several with its settings and Add view, Undo and Redo, one Add menu
+/// (card, section, dock), and Done. On a narrow screen Add keeps only its
+/// icon.
 class DashboardEditBar extends StatelessWidget {
   const DashboardEditBar({
     super.key,
@@ -363,6 +466,7 @@ class DashboardEditBar extends StatelessWidget {
     required this.onAddSection,
     required this.onViewSettings,
     required this.onAddView,
+    this.onAddDock,
   });
 
   final DashboardEditor editor;
@@ -374,6 +478,43 @@ class DashboardEditBar extends StatelessWidget {
   final VoidCallback onAddSection;
   final VoidCallback onViewSettings;
   final VoidCallback onAddView;
+  final VoidCallback? onAddDock;
+
+  /// Saves and leaves edit mode. A save that fails, such as while the
+  /// fleet leader cannot be reached, keeps edit mode and its edits.
+  Future<void> _done(BuildContext context) async {
+    try {
+      await manager.finishEditing();
+    } on FormatException catch (e) {
+      // Changed elsewhere meanwhile: saving would undo that, so the edits
+      // go and the dashboard shows as it is now.
+      if (e.message.startsWith('fleet_changed')) manager.discardEditing();
+      if (!context.mounted) return;
+      showToast(
+        context,
+        title: dashboardErrorText(
+          context,
+          e.message,
+          manager.fleetLeader ?? '',
+        ),
+        kind: ToastKind.error,
+      );
+    }
+  }
+
+  /// Asks first, then leaves edit mode with every change made since it
+  /// began undone. Nothing was saved yet, so the dashboard stays as it was.
+  Future<void> _discard(BuildContext context) async {
+    final l = l10n(context);
+    final sure = await showConfirmDialog(
+      context,
+      title: l.nativeDashboardsDiscardTitle,
+      message: l.nativeDashboardsDiscardRevertMessage,
+      confirmLabel: l.nativeDashboardsDiscard,
+      destructive: true,
+    );
+    if (sure) manager.discardEditing();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -386,131 +527,185 @@ class DashboardEditBar extends StatelessWidget {
       margin: const EdgeInsets.symmetric(horizontal: 6),
       color: scheme.outlineVariant,
     );
-    Widget add(IconData icon, String label, VoidCallback onTap) => compact
-        ? IconButton(tooltip: label, onPressed: onTap, icon: Icon(icon))
-        : TextButton.icon(
-            onPressed: onTap,
-            icon: Icon(icon),
-            label: Text(label),
-          );
-    return Material(
-      elevation: 6,
-      color: scheme.surfaceContainerHigh,
-      shape: const StadiumBorder(),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // The view on screen: the other views to switch to, its
-            // settings and Add view.
-            ...[
-              PopupMenuButton<String>(
-                tooltip: l.libraryView,
-                onSelected: (value) {
-                  switch (value) {
-                    case '\u0000settings':
-                      onViewSettings();
-                    case '\u0000add':
-                      onAddView();
-                    default:
-                      editor.select(null);
-                      viewPath.value = value;
-                  }
+    PopupMenuItem<VoidCallback> addItem(
+      IconData icon,
+      String label,
+      VoidCallback onTap,
+    ) => PopupMenuItem(
+      value: onTap,
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(icon),
+        title: Text(label),
+      ),
+    );
+    return RepaintBoundary(
+      child: Material(
+        elevation: 6,
+        color: scheme.surfaceContainerHigh,
+        shape: const StadiumBorder(),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // The view on screen: the other views to switch to, its
+              // settings and Add view.
+              ...[
+                PopupMenuButton<String>(
+                  tooltip: l.libraryView,
+                  onSelected: (value) {
+                    switch (value) {
+                      case '\u0000settings':
+                        onViewSettings();
+                      case '\u0000add':
+                        onAddView();
+                      default:
+                        editor.select(null);
+                        viewPath.value = value;
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    for (final v in views)
+                      CheckedPopupMenuItem(
+                        value: v.path,
+                        checked: v.path == view.path,
+                        child: Text(v.title),
+                      ),
+                    const PopupMenuDivider(),
+                    PopupMenuItem(
+                      value: '\u0000settings',
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.tune),
+                        title: Text(l.nativeDashboardsViewSettings),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: '\u0000add',
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.add),
+                        title: Text(l.compassAddView),
+                      ),
+                    ),
+                  ],
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 10, right: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: compact ? 90 : 180,
+                          ),
+                          child: Text(
+                            view.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        const Icon(Icons.arrow_drop_down),
+                      ],
+                    ),
+                  ),
+                ),
+                rule(),
+              ],
+              // What the visibility conditions show for someone else,
+              // another time or another kiosk. Lit while it is in use.
+              ValueListenableBuilder<VisibilityPreview?>(
+                valueListenable: manager.preview,
+                builder: (context, preview, _) {
+                  final on = preview != null && !preview.isEmpty;
+                  return IconButton(
+                    tooltip: l.nativeDashboardsPreviewAs,
+                    isSelected: on,
+                    style: on
+                        ? IconButton.styleFrom(
+                            backgroundColor: scheme.secondaryContainer,
+                            foregroundColor: scheme.onSecondaryContainer,
+                          )
+                        : null,
+                    onPressed: () =>
+                        unawaited(showPreviewAsDialog(context, manager)),
+                    icon: const Icon(Icons.visibility_outlined),
+                  );
                 },
+              ),
+              rule(),
+              IconButton(
+                tooltip: l.gestureUndo,
+                onPressed: editor.canUndo ? editor.undo : null,
+                icon: const Icon(Icons.undo),
+              ),
+              IconButton(
+                tooltip: l.nativeDashboardsRedo,
+                onPressed: editor.canRedo ? editor.redo : null,
+                icon: const Icon(Icons.redo),
+              ),
+              rule(),
+              // Every Add in one menu.
+              PopupMenuButton<VoidCallback>(
+                tooltip: l.commonAdd,
+                onSelected: (action) => action(),
                 itemBuilder: (context) => [
-                  for (final v in views)
-                    CheckedPopupMenuItem(
-                      value: v.path,
-                      checked: v.path == view.path,
-                      child: Text(v.title),
-                    ),
-                  const PopupMenuDivider(),
-                  PopupMenuItem(
-                    value: '\u0000settings',
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.tune),
-                      title: Text(l.nativeDashboardsViewSettings),
-                    ),
+                  addItem(
+                    Icons.add_box_outlined,
+                    l.nativeDashboardsAddCard,
+                    onAddCard,
                   ),
-                  PopupMenuItem(
-                    value: '\u0000add',
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.add),
-                      title: Text(l.compassAddView),
-                    ),
+                  addItem(
+                    Icons.dashboard_customize_outlined,
+                    l.nativeDashboardsAddSection,
+                    onAddSection,
                   ),
+                  if (onAddDock case final dock?)
+                    addItem(
+                      Icons.view_sidebar_outlined,
+                      l.nativeDashboardsAddDock,
+                      dock,
+                    ),
                 ],
                 child: Padding(
-                  padding: const EdgeInsets.only(left: 10, right: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 8,
+                  ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: compact ? 90 : 180,
+                      Icon(Icons.add, color: scheme.primary),
+                      if (!compact) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          l.commonAdd,
+                          style: TextStyle(
+                            color: scheme.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                        child: Text(
-                          view.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                      const Icon(Icons.arrow_drop_down),
+                      ],
+                      Icon(Icons.arrow_drop_down, color: scheme.primary),
                     ],
                   ),
                 ),
               ),
               rule(),
+              TextButton(
+                onPressed: editor.changed
+                    ? () => unawaited(_discard(context))
+                    : null,
+                child: Text(l.nativeDashboardsDiscard),
+              ),
+              const SizedBox(width: 4),
+              FilledButton(
+                onPressed: () => unawaited(_done(context)),
+                child: Text(l.dashboardPickerDone),
+              ),
             ],
-            // What the visibility conditions show for someone else,
-            // another time or another kiosk. Lit while it is in use.
-            ValueListenableBuilder<VisibilityPreview?>(
-              valueListenable: manager.preview,
-              builder: (context, preview, _) {
-                final on = preview != null && !preview.isEmpty;
-                return IconButton(
-                  tooltip: l.nativeDashboardsPreviewAs,
-                  isSelected: on,
-                  style: on
-                      ? IconButton.styleFrom(
-                          backgroundColor: scheme.secondaryContainer,
-                          foregroundColor: scheme.onSecondaryContainer,
-                        )
-                      : null,
-                  onPressed: () =>
-                      unawaited(showPreviewAsDialog(context, manager)),
-                  icon: const Icon(Icons.visibility_outlined),
-                );
-              },
-            ),
-            rule(),
-            IconButton(
-              tooltip: l.gestureUndo,
-              onPressed: editor.canUndo ? editor.undo : null,
-              icon: const Icon(Icons.undo),
-            ),
-            IconButton(
-              tooltip: l.nativeDashboardsRedo,
-              onPressed: editor.canRedo ? editor.redo : null,
-              icon: const Icon(Icons.redo),
-            ),
-            rule(),
-            add(Icons.add_box_outlined, l.nativeDashboardsAddCard, onAddCard),
-            add(
-              Icons.dashboard_customize_outlined,
-              l.nativeDashboardsAddSection,
-              onAddSection,
-            ),
-            rule(),
-            FilledButton(
-              onPressed: () => unawaited(manager.finishEditing()),
-              child: Text(l.dashboardPickerDone),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -562,6 +757,11 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
     final shows = widget.shows;
     if (shows == null) return false;
     final view = widget.view;
+    if (dockOfSection(at.section) case final d?) {
+      final docks = editor.dashboard.docks;
+      return !shows(card.config['visibility']) ||
+          (d < docks.length && !shows(docks[d].raw['visibility']));
+    }
     final section = switch (at.section) {
       headerSection => view.header,
       footerSection => view.footer,
@@ -588,6 +788,23 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
   /// column's bottom.
   int? _dragging;
   ({int column, int? before})? _drop;
+
+  /// The card being dragged after a long press, and where it would land:
+  /// a section, the header or the footer, before one of its cards or at
+  /// its end.
+  CardAt? _cardDragging;
+  ({int section, int? before})? _cardDrop;
+
+  /// The cards as laid out without a drag's preview, and the sections,
+  /// header and footer a card can land in, which a card drag measures
+  /// against.
+  List<({Rect rect, CardAt at})> _baseCards = const [];
+  List<({Rect rect, int section})> _landings = const [];
+
+  /// The docks as laid out without a drag's preview, in the frame's own
+  /// coordinates, where a dragged card can land too.
+  List<DockPlacement> _baseDocks = const [];
+  final _frame = GlobalKey();
 
   /// The column gap being dragged to resize the columns beside it, the
   /// widths when it began and the share it has moved since.
@@ -675,11 +892,6 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
     final views = editor.dashboard.views;
     widget.viewPath.value = views[v.clamp(0, views.length - 1)].path;
     setState(() => _viewSettings = false);
-  }
-
-  void _moveView(int by) {
-    final next = moveView(editor.doc, _viewIndex, by);
-    if (next != null) editor.apply(next);
   }
 
   /// The column each section stands in on screen and how many columns
@@ -785,6 +997,134 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
     return NativeDashboard.fromJson(drawn).views[v];
   }
 
+  /// Scrolls the canvas while a drag nears its top or bottom edge.
+  void _edgeScroll(Offset global) {
+    final viewport = _viewport.currentContext?.findRenderObject() as RenderBox?;
+    if (viewport == null || !_scroll.hasClients) return;
+    final y = viewport.globalToLocal(global).dy;
+    final p = _scroll.position;
+    final step = y < 64
+        ? -14.0
+        : y > viewport.size.height - 120
+        ? 14.0
+        : 0.0;
+    if (step != 0) {
+      _scroll.jumpTo((p.pixels + step).clamp(0.0, p.maxScrollExtent));
+    }
+  }
+
+  void _cardDragStart(CardAt at) {
+    editor.select(null);
+    setState(() {
+      _settings = false;
+      _cardDragging = at;
+      _cardDrop = null;
+    });
+  }
+
+  /// Follows a dragged card: the section, header or footer under the
+  /// finger, before the first of its cards the finger is above or left
+  /// of, else at its end. The cards reflow to show it.
+  void _cardDragUpdate(Offset global) {
+    final from = _cardDragging;
+    if (from == null) return;
+    _edgeScroll(global);
+    final frame = _frame.currentContext?.findRenderObject() as RenderBox?;
+    final box = _content.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || frame == null) return;
+    final next =
+        dockLanding(frame.globalToLocal(global), from) ??
+        cardLanding(box.globalToLocal(global), from);
+    if (next != _cardDrop) setState(() => _cardDrop = next);
+  }
+
+  /// Where a card dragged from [from] lands with the finger at [p], in
+  /// the canvas's own coordinates.
+  ({int section, int? before})? cardLanding(Offset p, CardAt from) {
+    int? into;
+    for (final l in _landings) {
+      if (l.rect.contains(p)) into = l.section;
+    }
+    if (into == null) return null;
+    final cards = [
+      for (final c in _baseCards)
+        if (c.at.section == into && c.at != from) c,
+    ]..sort((a, b) => a.at.card.compareTo(b.at.card));
+    for (final c in cards) {
+      if (p.dy < c.rect.top ||
+          (p.dy <= c.rect.bottom && p.dx < c.rect.center.dx)) {
+        return (section: into, before: c.at.card);
+      }
+    }
+    return (section: into, before: null);
+  }
+
+  /// Where a card dragged from [from] lands in a dock with the finger at
+  /// [p], in the frame's coordinates: before the first of its cards the
+  /// finger is ahead of along the dock, else at its end. Null away from
+  /// the docks.
+  ({int section, int? before})? dockLanding(Offset p, CardAt from) {
+    for (final d in _baseDocks) {
+      if (!d.rect.contains(p)) continue;
+      final into = dockSection(d.index);
+      for (final c in d.cards) {
+        final at = (view: from.view, section: into, card: c.card);
+        if (at == from) continue;
+        if (d.vertical ? p.dy < c.rect.center.dy : p.dx < c.rect.center.dx) {
+          return (section: into, before: c.card);
+        }
+      }
+      return (section: into, before: null);
+    }
+    return null;
+  }
+
+  /// Lists the docks that do not fit, behind the More button, to open
+  /// one's settings.
+  Future<void> _pickFolded(List<int> folded, List<DashboardDock> docks) async {
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(l10n(context).nativeDashboardsFoldedDocks),
+        children: [
+          for (final i in folded)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, i),
+              child: Text(dockLabel(context, i, docks[i].edge)),
+            ),
+        ],
+      ),
+    );
+    if (picked != null && mounted) _editDock(picked);
+  }
+
+  /// Opens the settings of the dock at [dock].
+  void _editDock(int dock) {
+    editor.selectDock(dock);
+    setState(() => _settings = true);
+  }
+
+  /// Adds a dock on the first free edge, with a Navigation card, and opens
+  /// its settings.
+  void addNewDock() {
+    final made = addDock(editor.doc, freeDockEdge(editor.doc));
+    editor.apply(made.doc, dock: made.dock);
+    setState(() => _settings = true);
+  }
+
+  /// Drops the dragged card where the cards show it, and picks it.
+  void _cardDragEnd() {
+    final from = _cardDragging, drop = _cardDrop;
+    setState(() {
+      _cardDragging = null;
+      _cardDrop = null;
+    });
+    if (from == null || drop == null) return;
+    final placed = placeCard(editor.doc, from, drop.section, drop.before);
+    if (placed.at == from) return;
+    editor.apply(placed.doc, select: placed.at);
+  }
+
   /// Starts dragging the section at [section], grabbed at [global].
   void _dragStart(int section, Offset global) {
     final box = _content.currentContext?.findRenderObject() as RenderBox?;
@@ -807,19 +1147,7 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
   void _dragUpdate(Offset global) {
     final from = _dragging;
     if (from == null) return;
-    final viewport = _viewport.currentContext?.findRenderObject() as RenderBox?;
-    if (viewport != null && _scroll.hasClients) {
-      final y = viewport.globalToLocal(global).dy;
-      final p = _scroll.position;
-      final step = y < 64
-          ? -14.0
-          : y > viewport.size.height - 120
-          ? 14.0
-          : 0.0;
-      if (step != 0) {
-        _scroll.jumpTo((p.pixels + step).clamp(0.0, p.maxScrollExtent));
-      }
-    }
+    _edgeScroll(global);
     final box = _content.currentContext?.findRenderObject() as RenderBox?;
     final base = _base;
     final size = _outlines.elementAtOrNull(from)?.size;
@@ -874,8 +1202,16 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
         l.nativeDashboardsCardSettings,
         () => _act(at, 'settings'),
       ),
-      (Icons.arrow_upward, l.commonMoveUp, () => _act(at, 'up')),
-      (Icons.arrow_downward, l.commonMoveDown, () => _act(at, 'down')),
+      (
+        Icons.arrow_upward,
+        l.nativeDashboardsMoveToPrevious,
+        () => _act(at, 'up'),
+      ),
+      (
+        Icons.arrow_downward,
+        l.nativeDashboardsMoveToNext,
+        () => _act(at, 'down'),
+      ),
       (
         Icons.content_copy_outlined,
         l.fleetDuplicate,
@@ -886,7 +1222,20 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    measuredCardHeights.addListener(_measured);
+  }
+
+  /// A card sized by what it shows measured a new height: the canvas lays
+  /// out again around it.
+  void _measured() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    measuredCardHeights.removeListener(_measured);
     _scroll.dispose();
     _sideways.dispose();
     super.dispose();
@@ -918,41 +1267,85 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
       doc = placed.doc;
       order = placed.order;
     }
+    // While a card is dragged the cards show it where it would land.
+    final cardFrom = _cardDragging, cardDrop = _cardDrop;
+    CardAt? landed;
+    // Between the view and a dock the card is not shown moving, since it
+    // would leave the widget it is dragged from: the place it lands on
+    // shows solid instead.
+    final crossing =
+        cardFrom != null &&
+        cardDrop != null &&
+        (dockOfSection(cardFrom.section) == null) !=
+            (dockOfSection(cardDrop.section) == null);
+    if (cardFrom != null && cardDrop != null && !crossing) {
+      final placed = placeCard(
+        doc,
+        cardFrom,
+        cardDrop.section,
+        cardDrop.before,
+      );
+      doc = placed.doc;
+      landed = placed.at;
+    }
     final view = _drawnView(doc, v);
     final baseView = identical(doc, editor.doc)
         ? view
         : _drawnView(editor.doc, v);
-    final cardAtOf = Map<DashboardCard, CardAt>.identity();
-    final slotOf = Map<DashboardCard, int>.identity();
-    for (final (si, s) in [
-      (headerSection, view.header!),
-      ...view.sections.indexed,
-      (footerSection, view.footer!),
-    ]) {
-      for (final (ci, c) in s.cards.indexed) {
-        if (ci == s.cards.length - 1) {
-          slotOf[c] = si;
-        } else {
-          cardAtOf[c] = (view: v, section: si, card: ci);
+    // Where each drawn card is, and which section each Add card slot
+    // closes.
+    ({Map<DashboardCard, CardAt> cards, Map<DashboardCard, int> slots}) places(
+      DashboardView view,
+    ) {
+      final cards = Map<DashboardCard, CardAt>.identity();
+      final slots = Map<DashboardCard, int>.identity();
+      for (final (si, s) in [
+        (headerSection, view.header!),
+        ...view.sections.indexed,
+        (footerSection, view.footer!),
+      ]) {
+        for (final (ci, c) in s.cards.indexed) {
+          if (ci == s.cards.length - 1) {
+            slots[c] = si;
+          } else {
+            cards[c] = (view: v, section: si, card: ci);
+          }
         }
       }
+      return (cards: cards, slots: slots);
     }
+
+    final (cards: cardAtOf, slots: slotOf) = places(view);
     // A section's own place, which its widgets keep so they glide during a
     // drag. The header and footer keep theirs.
     int own(int si) => si < 0 ? si : order[si];
     Key cardKey(DashboardCard c) {
-      final si = slotOf[c] ?? cardAtOf[c]!.section;
-      final ci = slotOf.containsKey(c) ? 'add' : '${cardAtOf[c]!.card}';
-      return ValueKey('card-${own(si)}-$ci');
+      if (slotOf[c] case final si?) return ValueKey('card-${own(si)}-add');
+      var at = cardAtOf[c]!;
+      if (cardFrom != null && landed != null) {
+        at = cardBeforePlace(at, cardFrom, landed);
+      }
+      return ValueKey('card-${own(at.section)}-${at.card}');
     }
 
     final selected = editor.selected;
     final pickedCard = selected != null && selected.view == v;
     final pickedSection = editor.selectedSection;
-    // A picked card or section takes the panel from the view's settings.
-    final viewPanel = _viewSettings && !pickedCard && pickedSection == null;
+    final pickedDock = editor.selectedDock;
+    // A picked card, section or dock takes the panel from the view's
+    // settings.
+    final viewPanel =
+        _viewSettings &&
+        !pickedCard &&
+        pickedSection == null &&
+        pickedDock == null;
     final open =
-        viewPanel || (_settings && (pickedCard || pickedSection != null));
+        viewPanel ||
+        (_settings &&
+            (pickedCard || pickedSection != null || pickedDock != null));
+    final docksNow = identical(doc, editor.doc)
+        ? editor.dashboard.docks
+        : NativeDashboard.fromJson(doc).docks;
     if (_reveal) {
       _reveal = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -962,7 +1355,11 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
           Scrollable.ensureVisible(
             target,
             alignment: .4,
-            duration: const Duration(milliseconds: 250),
+            // An Echo Show 5 draws the glide at a few frames a second:
+            // there it jumps.
+            duration: widget.manager.smallDevice
+                ? Duration.zero
+                : const Duration(milliseconds: 250),
             curve: Curves.easeOut,
           ),
         );
@@ -974,27 +1371,60 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
     final inset = em.editInset, tab = em.editTab;
     final outlineRadius = m.radius + inset;
     // Only a drag animates: other changes land at once.
-    final glide = from != null
+    final glide = from != null || cardFrom != null
         ? const Duration(milliseconds: 180)
         : Duration.zero;
     return LayoutBuilder(
       builder: (context, box) {
         final narrow = box.maxWidth < 640;
         final panelWidth = narrow ? box.maxWidth : 420.0;
+        // The docks take their edges first, each closing with its Add
+        // card and settings buttons, and the view gets the room left.
+        // The remote admin's picture draws the whole view, taller than the
+        // screen, and the docks keep a screen's length.
+        final shown = MediaQuery.sizeOf(context);
+        final screen = screenClassOf(shown);
+        final laid = Size(box.maxWidth, math.min(box.maxHeight, shown.height));
+        final extra = box.maxHeight - laid.height;
+        final docks = layoutDocks(
+          docksNow,
+          laid,
+          screen,
+          m,
+          endSlot: _dockEnd,
+        ).taller(extra);
+        _baseDocks = identical(docksNow, editor.dashboard.docks)
+            ? docks.docks
+            : layoutDocks(
+                editor.dashboard.docks,
+                laid,
+                screen,
+                m,
+                endSlot: _dockEnd,
+              ).taller(extra).docks;
+        final free = docks.free;
         // The dashboard keeps its full width under a settings panel, so it
         // looks as it will. The panel lies over its right side, and the
         // dashboard scrolls sideways to what is under it.
-        final canvasWidth = box.maxWidth;
+        final canvasWidth = free.width;
         final viewWidth = open && !narrow
             ? box.maxWidth - panelWidth
             : box.maxWidth;
+        final viewportWidth = math.max(
+          0.0,
+          math.min(free.right, viewWidth) - free.left,
+        );
         // The footer keeps clear of the columns' Add section slots.
         final belowColumns = m.rowHeight + inset + m.sectionGap;
+        // A view's own columns stay while the dashboard keeps them at this
+        // width: a screen too narrow for them shows the columns the
+        // dashboard falls back to, as it does out of edit mode.
+        bool keeps(DashboardView v) => layoutView(v, canvasWidth, m).ownColumns;
         final layout = layoutView(
           view,
           canvasWidth,
           em,
-          keepColumns: true,
+          keepColumns: keeps(view),
           belowColumns: belowColumns,
         );
         _base = identical(view, baseView)
@@ -1003,7 +1433,7 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
                 baseView,
                 canvasWidth,
                 em,
-                keepColumns: true,
+                keepColumns: keeps(baseView),
                 belowColumns: belowColumns,
               );
         // Room under the cards to scroll them clear of the floating bar,
@@ -1013,6 +1443,23 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
         Rect down(Rect r) => r.shift(Offset(0, lift));
         Rect outline(Rect section) => down(section.inflate(inset));
         _lift = lift;
+        final base = _base!;
+        final basePlaces = identical(view, baseView)
+            ? (cards: cardAtOf, slots: slotOf)
+            : places(baseView);
+        _baseCards = [
+          for (final p in base.cards)
+            if (basePlaces.cards[p.card] case final a?)
+              (rect: down(p.rect), at: a),
+        ];
+        _landings = [
+          if (base.header case final r?)
+            (rect: outline(r), section: headerSection),
+          for (final (i, r) in base.sections.indexed)
+            (rect: outline(r), section: i),
+          if (base.footer case final r?)
+            (rect: outline(r), section: footerSection),
+        ];
         // Each column ends with an Add section slot, so an empty column
         // shows where a section can go.
         final slotHeight = m.rowHeight;
@@ -1051,7 +1498,7 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
         if (onReport != null) {
           // Where each part is, from the picture's top left corner.
           final top = m.edge(view, 'top');
-          Rect at(Rect r) => r.shift(Offset(0, top));
+          Rect at(Rect r) => r.shift(Offset(free.left, free.top + top));
           final gaps = <({Rect rect, int column})>[
             if (layout.ownColumns)
               for (var c = 0; c < layout.columns - 1; c++)
@@ -1075,7 +1522,8 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
           ];
           onReport(
             EditCanvasReport(
-              height: top + contentHeight,
+              height:
+                  free.top + top + contentHeight + box.maxHeight - free.bottom,
               cards: [
                 for (final p in layout.cards)
                   if (cardAtOf[p.card] case final a?)
@@ -1085,11 +1533,46 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
                       type: p.card.type,
                       hidden: _hiddenNow(p.card, a),
                     ),
+                for (final d in docks.docks)
+                  for (final c in d.cards)
+                    (
+                      rect: c.rect,
+                      at: (
+                        view: v,
+                        section: dockSection(d.index),
+                        card: c.card,
+                      ),
+                      type: d.dock.cards[c.card].type,
+                      hidden: _hiddenNow(d.dock.cards[c.card], (
+                        view: v,
+                        section: dockSection(d.index),
+                        card: c.card,
+                      )),
+                    ),
               ],
               addCard: [
                 for (final p in layout.cards)
                   if (slotOf[p.card] case final si?)
                     (rect: at(down(p.rect)), section: si),
+                for (final d in docks.docks)
+                  if (d.end case final e?)
+                    (
+                      rect: _dockButtons(e, d.vertical).$1,
+                      section: dockSection(d.index),
+                    ),
+              ],
+              docks: [
+                for (final d in docks.docks)
+                  (
+                    rect: d.rect,
+                    settings: _dockButtons(d.end!, d.vertical).$2,
+                    dock: d.index,
+                    vertical: d.vertical,
+                  ),
+              ],
+              more: [for (final d in docks.docks) ?d.more].firstOrNull,
+              folded: [
+                for (final i in docks.folded) (dock: i, edge: docksNow[i].edge),
               ],
               sections: [
                 for (final (i, r) in outlines.indexed)
@@ -1121,20 +1604,32 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
             ),
           );
         }
-        Rect? cardRect;
-        if (pickedCard && from == null) {
+        Rect? cardRect, dockCardRect;
+        if (pickedCard && from == null && cardFrom == null) {
           for (final p in layout.cards) {
             if (cardAtOf[p.card] == selected) cardRect = down(p.rect);
           }
+          for (final d in docks.docks) {
+            for (final c in d.cards) {
+              if ((view: v, section: dockSection(d.index), card: c.card) ==
+                  selected) {
+                dockCardRect = c.rect;
+              }
+            }
+          }
         }
+        // Where a card dragged between the view and a dock lands, shown
+        // solid since the cards do not move to show it.
+        final crossInto = crossing ? cardDrop.section : null;
         return Stack(
+          key: _frame,
           children: [
             Positioned(
               key: _viewport,
-              left: 0,
-              top: 0,
-              bottom: 0,
-              width: viewWidth,
+              left: free.left,
+              top: free.top,
+              height: free.height,
+              width: viewportWidth,
               child: GestureDetector(
                 // A tap on the page away from the cards lets go of the pick.
                 behavior: HitTestBehavior.translucent,
@@ -1161,201 +1656,331 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
                         child: SingleChildScrollView(
                           controller: _sideways,
                           scrollDirection: Axis.horizontal,
-                          child: SizedBox(
-                            key: _content,
-                            width: canvasWidth,
-                            height: contentHeight,
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                // The header and footer: dashed bands across
-                                // the full width, each named on its outline.
-                                for (final (band, label) in [
-                                  (layout.header, l.nativeDashboardsHeader),
-                                  (layout.footer, l.nativeDashboardsFooter),
-                                ])
-                                  if (band != null)
-                                    Positioned.fromRect(
-                                      key: ValueKey('band-$label'),
-                                      rect: outline(band),
-                                      child: _BandOutline(
-                                        label: label,
-                                        radius: outlineRadius,
-                                        color: scope.theme.muted.withValues(
-                                          alpha: .55,
-                                        ),
-                                      ),
-                                    ),
-                                for (final (i, r) in outlines.indexed)
-                                  AnimatedPositioned.fromRect(
-                                    key: ValueKey('section-${order[i]}'),
-                                    duration: glide,
-                                    curve: Curves.easeOut,
-                                    rect: r,
-                                    child: KeyedSubtree(
-                                      key: i == pickedSection ? _picked : null,
-                                      child: _SectionOutline(
-                                        radius: outlineRadius,
-                                        // Where the dragged section lands
-                                        // shows solid.
-                                        color:
-                                            i == pickedSection ||
-                                                order[i] == from
-                                            ? scheme.primary
-                                            : scope.theme.muted.withValues(
-                                                alpha: .55,
-                                              ),
-                                        solid:
-                                            i == pickedSection ||
-                                            order[i] == from,
-                                      ),
-                                    ),
-                                  ),
-                                for (final p in layout.cards)
-                                  AnimatedPositioned.fromRect(
-                                    key: cardKey(p.card),
-                                    duration: glide,
-                                    curve: Curves.easeOut,
-                                    rect: down(p.rect),
-                                    child: Opacity(
-                                      opacity:
-                                          from != null &&
-                                              own(
-                                                    slotOf[p.card] ??
-                                                        cardAtOf[p.card]!
-                                                            .section,
-                                                  ) ==
-                                                  from
-                                          ? .35
-                                          : 1,
-                                      child: slotOf.containsKey(p.card)
-                                          ? _AddSlot(
-                                              scope: scope,
-                                              onTap: () => unawaited(
-                                                add(section: slotOf[p.card]),
-                                              ),
-                                            )
-                                          : _EditableCard(
-                                              key: cardAtOf[p.card] == selected
-                                                  ? _picked
-                                                  : null,
-                                              card: p.card,
-                                              at: cardAtOf[p.card]!,
-                                              hidden: _hiddenNow(
-                                                p.card,
-                                                cardAtOf[p.card]!,
-                                              ),
-                                              selected:
-                                                  cardAtOf[p.card] == selected,
-                                              scope: scope,
-                                              onTap: editor.select,
-                                            ),
-                                    ),
-                                  ),
-                                // Each section's tab, on its outline's top
-                                // right corner: the handle that drags the
-                                // section and the button for its settings.
-                                for (final (i, r) in outlines.indexed)
-                                  AnimatedPositioned(
-                                    key: ValueKey('tab-${order[i]}'),
-                                    duration: glide,
-                                    curve: Curves.easeOut,
-                                    right:
-                                        canvasWidth - r.right + outlineRadius,
-                                    top: r.top - tab,
-                                    height: tab,
-                                    child: _SectionTab(
-                                      picked: i == pickedSection,
-                                      onEdit: () => _editSection(i),
-                                      feedback: _SectionGhost(
-                                        size: r.size,
-                                        radius: outlineRadius,
-                                        color: scheme.primary,
-                                      ),
-                                      feedbackOffset: Offset(
-                                        -(r.width - outlineRadius - _tabWidth),
-                                        tab,
-                                      ),
-                                      section: i,
-                                      onPointerDown: (p) => _downAt = p,
-                                      onDragStart: () => _dragStart(i, _downAt),
-                                      onDragUpdate: _dragUpdate,
-                                      onDragEnd: _dragEnd,
-                                    ),
-                                  ),
-                                for (final (c, r) in slots.indexed)
-                                  Positioned.fromRect(
-                                    key: ValueKey('column-slot-$c'),
-                                    rect: r,
-                                    child: _AddSectionSlot(
-                                      scope: scope,
-                                      radius: outlineRadius,
-                                      onTap: () => _addSectionTo(c),
-                                    ),
-                                  ),
-                                // The gaps between the view's own columns
-                                // drag to resize the columns beside them.
-                                if (layout.ownColumns && from == null)
-                                  for (var c = 0; c < layout.columns - 1; c++)
-                                    Positioned(
-                                      key: ValueKey('column-gap-$c'),
-                                      left:
-                                          layout.columnLefts[c] +
-                                          layout.columnWidths[c] +
-                                          em.columnGap / 2 -
-                                          10,
-                                      width: 20,
-                                      // Between the header and the footer,
-                                      // which span the gap.
-                                      top: gapTop,
-                                      height: gapBottom - gapTop,
-                                      child: _ColumnGap(
-                                        active: _resizing == c,
-                                        shares: (
-                                          editView.columnWidths[c],
-                                          editView.columnWidths[c + 1],
-                                        ),
-                                        onStart: () => setState(() {
-                                          editor.select(null);
-                                          _resizing = c;
-                                          _resizeFrom = editView.columnWidths;
-                                          _resized = 0;
-                                          _resizeId++;
-                                        }),
-                                        onMove: (dx) => _resize(c, dx, usable),
-                                        onEnd: () =>
-                                            setState(() => _resizing = null),
-                                      ),
-                                    ),
-                                if (cardRect != null)
-                                  Positioned(
-                                    // Over the card's top right corner, kept
-                                    // on screen for a card at an edge.
-                                    left: (cardRect.right - 8 - _toolbarWidth)
-                                        .clamp(
-                                          8.0,
-                                          math.max(
-                                            8.0,
-                                            canvasWidth - _toolbarWidth - 8,
+                          // Painted once and moved as a layer while it
+                          // scrolls, outlines and all.
+                          child: RepaintBoundary(
+                            child: SizedBox(
+                              key: _content,
+                              width: canvasWidth,
+                              height: contentHeight,
+                              child: Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  // The header and footer: dashed bands across
+                                  // the full width, each named on its outline.
+                                  for (final (band, label) in [
+                                    (layout.header, l.nativeDashboardsHeader),
+                                    (layout.footer, l.nativeDashboardsFooter),
+                                  ])
+                                    if (band != null)
+                                      Positioned.fromRect(
+                                        key: ValueKey('band-$label'),
+                                        rect: outline(band),
+                                        child: _BandOutline(
+                                          label: label,
+                                          radius: outlineRadius,
+                                          color: scope.theme.muted.withValues(
+                                            alpha: .55,
                                           ),
                                         ),
-                                    top: cardRect.top - 20,
-                                    child: _Toolbar(
-                                      tools: _cardTools(context, selected!),
+                                      ),
+                                  for (final (i, r) in outlines.indexed)
+                                    AnimatedPositioned.fromRect(
+                                      key: ValueKey('section-${order[i]}'),
+                                      duration: glide,
+                                      curve: Curves.easeOut,
+                                      rect: r,
+                                      child: KeyedSubtree(
+                                        key: i == pickedSection
+                                            ? _picked
+                                            : null,
+                                        child: _SectionOutline(
+                                          radius: outlineRadius,
+                                          // Where the dragged section lands
+                                          // shows solid.
+                                          color:
+                                              i == pickedSection ||
+                                                  order[i] == from ||
+                                                  i == crossInto
+                                              ? scheme.primary
+                                              : scope.theme.muted.withValues(
+                                                  alpha: .55,
+                                                ),
+                                          solid:
+                                              i == pickedSection ||
+                                              order[i] == from ||
+                                              i == crossInto,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                              ],
+                                  for (final p in layout.cards)
+                                    AnimatedPositioned.fromRect(
+                                      key: cardKey(p.card),
+                                      duration: glide,
+                                      curve: Curves.easeOut,
+                                      rect: down(p.rect),
+                                      child: Opacity(
+                                        opacity:
+                                            (landed != null &&
+                                                    cardAtOf[p.card] ==
+                                                        landed) ||
+                                                (crossing &&
+                                                    cardAtOf[p.card] ==
+                                                        cardFrom) ||
+                                                from != null &&
+                                                    own(
+                                                          slotOf[p.card] ??
+                                                              cardAtOf[p.card]!
+                                                                  .section,
+                                                        ) ==
+                                                        from
+                                            ? .35
+                                            : 1,
+                                        child: slotOf.containsKey(p.card)
+                                            ? _AddSlot(
+                                                scope: scope,
+                                                onTap: () => unawaited(
+                                                  add(section: slotOf[p.card]),
+                                                ),
+                                              )
+                                            : _CardDrag(
+                                                at: cardAtOf[p.card]!,
+                                                size: p.rect.size,
+                                                radius: m.radius,
+                                                color: scheme.primary,
+                                                onStart: _cardDragStart,
+                                                onUpdate: _cardDragUpdate,
+                                                onEnd: _cardDragEnd,
+                                                child: _EditableCard(
+                                                  key:
+                                                      cardAtOf[p.card] ==
+                                                          selected
+                                                      ? _picked
+                                                      : null,
+                                                  card: p.card,
+                                                  at: cardAtOf[p.card]!,
+                                                  hidden: _hiddenNow(
+                                                    p.card,
+                                                    cardAtOf[p.card]!,
+                                                  ),
+                                                  selected:
+                                                      cardAtOf[p.card] ==
+                                                      selected,
+                                                  scope: scope,
+                                                  onTap: editor.select,
+                                                ),
+                                              ),
+                                      ),
+                                    ),
+                                  // Each section's tab, on its outline's top
+                                  // right corner: the handle that drags the
+                                  // section and the button for its settings.
+                                  for (final (i, r) in outlines.indexed)
+                                    AnimatedPositioned(
+                                      key: ValueKey('tab-${order[i]}'),
+                                      duration: glide,
+                                      curve: Curves.easeOut,
+                                      right:
+                                          canvasWidth - r.right + outlineRadius,
+                                      top: r.top - tab,
+                                      height: tab,
+                                      child: _SectionTab(
+                                        picked: i == pickedSection,
+                                        onEdit: () => _editSection(i),
+                                        feedback: _SectionGhost(
+                                          size: r.size,
+                                          radius: outlineRadius,
+                                          color: scheme.primary,
+                                        ),
+                                        feedbackOffset: Offset(
+                                          -(r.width -
+                                              outlineRadius -
+                                              _tabWidth),
+                                          tab,
+                                        ),
+                                        section: i,
+                                        onPointerDown: (p) => _downAt = p,
+                                        onDragStart: () =>
+                                            _dragStart(i, _downAt),
+                                        onDragUpdate: _dragUpdate,
+                                        onDragEnd: _dragEnd,
+                                      ),
+                                    ),
+                                  for (final (c, r) in slots.indexed)
+                                    Positioned.fromRect(
+                                      key: ValueKey('column-slot-$c'),
+                                      rect: r,
+                                      child: _AddSectionSlot(
+                                        scope: scope,
+                                        radius: outlineRadius,
+                                        onTap: () => _addSectionTo(c),
+                                      ),
+                                    ),
+                                  // The gaps between the view's own columns
+                                  // drag to resize the columns beside them.
+                                  if (layout.ownColumns && from == null)
+                                    for (var c = 0; c < layout.columns - 1; c++)
+                                      Positioned(
+                                        key: ValueKey('column-gap-$c'),
+                                        left:
+                                            layout.columnLefts[c] +
+                                            layout.columnWidths[c] +
+                                            em.columnGap / 2 -
+                                            10,
+                                        width: 20,
+                                        // Between the header and the footer,
+                                        // which span the gap.
+                                        top: gapTop,
+                                        height: gapBottom - gapTop,
+                                        child: _ColumnGap(
+                                          active: _resizing == c,
+                                          shares: (
+                                            editView.columnWidths[c],
+                                            editView.columnWidths[c + 1],
+                                          ),
+                                          onStart: () => setState(() {
+                                            editor.select(null);
+                                            _resizing = c;
+                                            _resizeFrom = editView.columnWidths;
+                                            _resized = 0;
+                                            _resizeId++;
+                                          }),
+                                          onMove: (dx) =>
+                                              _resize(c, dx, usable),
+                                          onEnd: () =>
+                                              setState(() => _resizing = null),
+                                        ),
+                                      ),
+                                  if (cardRect != null)
+                                    Positioned(
+                                      // Over the card's top right corner, kept
+                                      // on screen for a card at an edge.
+                                      left: (cardRect.right - 8 - _toolbarWidth)
+                                          .clamp(
+                                            8.0,
+                                            math.max(
+                                              8.0,
+                                              canvasWidth - _toolbarWidth - 8,
+                                            ),
+                                          ),
+                                      top: cardRect.top - 20,
+                                      child: _Toolbar(
+                                        tools: _cardTools(context, selected!),
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
               ),
             ),
+            for (final d in docks.docks) ...[
+              Positioned.fromRect(
+                key: ValueKey('dock-outline-${d.dock.id}'),
+                rect: d.rect.deflate(dockPadding(m) / 3),
+                child: IgnorePointer(
+                  child: _SectionOutline(
+                    radius: m.radius + dockPadding(m) * 2 / 3,
+                    color:
+                        d.index == pickedDock ||
+                            crossInto == dockSection(d.index)
+                        ? scheme.primary
+                        : scope.theme.muted.withValues(alpha: .55),
+                    solid:
+                        d.index == pickedDock ||
+                        crossInto == dockSection(d.index),
+                  ),
+                ),
+              ),
+              for (final c in d.cards)
+                () {
+                  final at = (
+                    view: v,
+                    section: dockSection(d.index),
+                    card: c.card,
+                  );
+                  final own = cardFrom != null && landed != null
+                      ? cardBeforePlace(at, cardFrom, landed)
+                      : at;
+                  final card = d.dock.cards[c.card];
+                  return AnimatedPositioned.fromRect(
+                    key: ValueKey('dock-card-${own.section}-${own.card}'),
+                    duration: glide,
+                    curve: Curves.easeOut,
+                    rect: c.rect,
+                    child: Opacity(
+                      opacity: at == landed || (crossing && at == cardFrom)
+                          ? .35
+                          : 1,
+                      child: _CardDrag(
+                        at: at,
+                        size: c.rect.size,
+                        radius: d.dock.flat ? 0 : m.radius,
+                        color: scheme.primary,
+                        onStart: _cardDragStart,
+                        onUpdate: _cardDragUpdate,
+                        onEnd: _cardDragEnd,
+                        child: _EditableCard(
+                          card: card,
+                          at: at,
+                          hidden: _hiddenNow(card, at),
+                          selected: at == selected,
+                          scope: d.dock.flat ? scope.square : scope,
+                          onTap: editor.select,
+                        ),
+                      ),
+                    ),
+                  );
+                }(),
+              if (d.more case final r?)
+                Positioned.fromRect(
+                  rect: r,
+                  child: DockMoreButton(
+                    scope: d.dock.flat ? scope.square : scope,
+                    onTap: () => unawaited(_pickFolded(docks.folded, docksNow)),
+                  ),
+                ),
+              if (d.end case final e?)
+                for (final (r, icon, tip, onTap) in [
+                  (
+                    _dockButtons(e, d.vertical).$1,
+                    Icons.add,
+                    l.nativeDashboardsAddCard,
+                    () => unawaited(add(section: dockSection(d.index))),
+                  ),
+                  (
+                    _dockButtons(e, d.vertical).$2,
+                    Icons.tune,
+                    l.nativeDashboardsDockSettings,
+                    () => _editDock(d.index),
+                  ),
+                ])
+                  Positioned.fromRect(
+                    rect: r,
+                    child: _DockButton(
+                      icon: icon,
+                      tooltip: tip,
+                      scope: scope,
+                      onTap: onTap,
+                    ),
+                  ),
+            ],
+            if (dockCardRect != null)
+              Positioned(
+                left: (dockCardRect.right - 8 - _toolbarWidth).clamp(
+                  8.0,
+                  math.max(8.0, box.maxWidth - _toolbarWidth - 8),
+                ),
+                top: math.max(4.0, dockCardRect.top - 20),
+                child: _Toolbar(tools: _cardTools(context, selected!)),
+              ),
             if (!(open && narrow) && !widget.remote)
               Positioned(
                 left: 0,
                 width: viewWidth,
-                bottom: 16,
+                bottom: 16 + box.maxHeight - free.bottom,
                 child: Center(
                   // Icons alone where the labels do not fit, and smaller
                   // rather than cut on the narrowest screens.
@@ -1373,6 +1998,7 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
                         onAddSection: addEmptySection,
                         onViewSettings: openViewSettings,
                         onAddView: addNewView,
+                        onAddDock: addNewDock,
                       ),
                     ),
                   ),
@@ -1390,7 +2016,6 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
                         editor: editor,
                         view: v,
                         onClose: () => setState(() => _viewSettings = false),
-                        onMove: _moveView,
                         onRemove: () => unawaited(_removeView()),
                         manager: widget.manager,
                       )
@@ -1401,6 +2026,14 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
                         at: selected,
                         scope: scope,
                         onClose: () => setState(() => _settings = false),
+                      )
+                    : pickedDock != null
+                    ? DockSettingsPanel(
+                        key: ValueKey(('dock', pickedDock)),
+                        editor: editor,
+                        dock: pickedDock,
+                        onClose: () => setState(() => _settings = false),
+                        manager: widget.manager,
                       )
                     : SectionSettingsPanel(
                         key: ValueKey(('section', pickedSection)),
@@ -1422,6 +2055,63 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
 /// settings button.
 const _tabWidth = 92.0;
 
+/// The room at the end of a dock in edit mode for its Add card and
+/// settings buttons, one after the other along the dock.
+const _dockEnd = 88.0;
+
+/// The Add card and the settings button in the end [e] of a dock.
+(Rect, Rect) _dockButtons(Rect e, bool vertical) {
+  if (vertical) {
+    final h = (e.height - 8) / 2;
+    return (
+      Rect.fromLTWH(e.left, e.top, e.width, h),
+      Rect.fromLTWH(e.left, e.bottom - h, e.width, h),
+    );
+  }
+  final w = (e.width - 8) / 2;
+  return (
+    Rect.fromLTWH(e.left, e.top, w, e.height),
+    Rect.fromLTWH(e.right - w, e.top, w, e.height),
+  );
+}
+
+/// One of the buttons at the end of a dock in edit mode: an outline like
+/// the Add card slots, with its icon.
+class _DockButton extends StatelessWidget {
+  const _DockButton({
+    required this.icon,
+    required this.tooltip,
+    required this.scope,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final CardScope scope;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = scope.theme;
+    final radius = BorderRadius.circular(scope.metrics.radius * .6);
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(color: t.muted.withValues(alpha: .5), width: 1.5),
+        ),
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: Center(child: Icon(icon, color: t.muted)),
+        ),
+      ),
+    );
+  }
+}
+
 /// Where the parts of a view in edit mode landed, for the remote admin's
 /// editor to lay its clicks and drags over the picture: the cards and
 /// their Add card slots, each section's outline and tab, the Add section
@@ -1439,6 +2129,9 @@ class EditCanvasReport {
     required this.gaps,
     required this.header,
     required this.footer,
+    this.docks = const [],
+    this.more,
+    this.folded = const [],
     required this.sectionColumns,
     required this.columnCount,
     required this.shares,
@@ -1453,6 +2146,14 @@ class EditCanvasReport {
   final List<({Rect rect, int column})> gaps;
   final Rect? header;
   final Rect? footer;
+
+  /// Each dock's band, its settings button, its place in the dashboard's
+  /// docks and whether it runs down a side.
+  final List<({Rect rect, Rect settings, int dock, bool vertical})> docks;
+
+  /// The More button and the docks that do not fit behind it.
+  final Rect? more;
+  final List<({int dock, String edge})> folded;
   final List<int?> sectionColumns;
   final int columnCount;
   final List<double> shares;
@@ -1482,6 +2183,17 @@ class EditCanvasReport {
     gaps: [for (final g in gaps) (rect: g.rect.shift(by), column: g.column)],
     header: header?.shift(by),
     footer: footer?.shift(by),
+    docks: [
+      for (final d in docks)
+        (
+          rect: d.rect.shift(by),
+          settings: d.settings.shift(by),
+          dock: d.dock,
+          vertical: d.vertical,
+        ),
+    ],
+    more: more?.shift(by),
+    folded: folded,
     sectionColumns: sectionColumns,
     columnCount: columnCount,
     shares: shares,
@@ -1635,6 +2347,41 @@ class _SectionTab extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A card in edit mode that a long press lifts to drag elsewhere: a
+/// tinted outline of it follows the finger. The card it is dragged from
+/// is the one at [at] when the drag starts.
+class _CardDrag extends StatelessWidget {
+  const _CardDrag({
+    required this.at,
+    required this.size,
+    required this.radius,
+    required this.color,
+    required this.onStart,
+    required this.onUpdate,
+    required this.onEnd,
+    required this.child,
+  });
+
+  final CardAt at;
+  final Size size;
+  final double radius;
+  final Color color;
+  final ValueChanged<CardAt> onStart;
+  final ValueChanged<Offset> onUpdate;
+  final VoidCallback onEnd;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LongPressDraggable<CardAt>(
+    data: at,
+    feedback: _SectionGhost(size: size, radius: radius, color: color),
+    onDragStarted: () => onStart(at),
+    onDragUpdate: (d) => onUpdate(d.globalPosition),
+    onDragEnd: (_) => onEnd(),
+    child: child,
+  );
 }
 
 /// What follows the finger while a section is dragged: its outline, tinted.
@@ -1854,27 +2601,35 @@ class _Toolbar extends StatelessWidget {
   final List<(IconData, String, VoidCallback)> tools;
 
   @override
-  Widget build(BuildContext context) => Material(
-    elevation: 3,
-    color: Theme.of(context).colorScheme.surfaceContainerHigh,
-    borderRadius: BorderRadius.circular(100),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (icon, label, onTap) in tools)
-            IconButton(
-              tooltip: label,
-              // A fixed size, so the toolbar's width is known to keep it
-              // on screen.
-              constraints: const BoxConstraints.tightFor(width: 40, height: 40),
-              padding: EdgeInsets.zero,
-              iconSize: 20,
-              onPressed: onTap,
-              icon: Icon(icon),
-            ),
-        ],
+  // Its own layer: a button's ripple repaints the toolbar, not the whole
+  // canvas under it, which took 21 ms a frame on an Echo Show 5. The edit
+  // bar and settings panels have one too.
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: Material(
+      elevation: 3,
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(100),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (icon, label, onTap) in tools)
+              IconButton(
+                tooltip: label,
+                // A fixed size, so the toolbar's width is known to keep it
+                // on screen.
+                constraints: const BoxConstraints.tightFor(
+                  width: 40,
+                  height: 40,
+                ),
+                padding: EdgeInsets.zero,
+                iconSize: 20,
+                onPressed: onTap,
+                icon: Icon(icon),
+              ),
+          ],
+        ),
       ),
     ),
   );
@@ -2034,34 +2789,109 @@ class _CardSettingsPanelState extends State<CardSettingsPanel> {
   /// The open group.
   String _open = 'general';
 
+  /// The card inside this one whose settings show, by its place in each
+  /// holder on the way down: a stack's card, or a card in a stack on a
+  /// tab. Empty for the card itself.
+  List<int> _path = const [];
+
+  /// The badge of a Badges card whose settings show, by its place in the
+  /// card's list. Null for the card.
+  int? _badge;
+
   DashboardEditor get editor => widget.editor;
-  Map<String, Object?> get _card => cardAt(editor.doc, widget.at);
+  Map<String, Object?> get _picked => cardAt(editor.doc, widget.at);
+
+  Map<String, Object?> get _card => cardInside(_picked, _path) ?? _picked;
+
+  /// The type of the card that holds the one shown, null for the card
+  /// itself.
+  String? get _holder => _path.isEmpty
+      ? null
+      : '${cardInside(_picked, _path.sublist(0, _path.length - 1))?['type']}';
+
   String get _type => '${_card['type'] ?? 'tile'}';
 
-  void _set(Map<String, Object?> next, {String? merge}) => editor.apply(
-    replaceCard(editor.doc, widget.at, next),
-    select: widget.at,
-    merge: merge == null ? null : '${widget.at}:$merge',
-  );
+  void _set(Map<String, Object?> next, {String? merge}) {
+    final whole = cardInside(_picked, _path) == null
+        ? next
+        : withCardInside(_picked, _path, next);
+    editor.apply(
+      replaceCard(editor.doc, widget.at, whole),
+      select: widget.at,
+      merge: merge == null ? null : '${widget.at}:${_path.join('.')}:$merge',
+    );
+  }
 
   @override
   Widget build(BuildContext context) => _PanelShell(
-    title: cardTypeName(context, _type),
+    title: _badge != null
+        ? l10n(context).nativeDashboardsBadge
+        : cardTypeName(context, _type),
     onClose: widget.onClose,
+    // Back from a badge to its card, and from a card inside to the card
+    // that holds it.
+    onBack: _badge != null
+        ? () => setState(() {
+            _badge = null;
+            _open = 'entities';
+          })
+        : _path.isEmpty
+        ? null
+        : () => setState(() {
+            _path = _path.sublist(0, _path.length - 1);
+            _open = 'cards';
+          }),
     child: ListenableBuilder(
       listenable: editor,
-      builder: (context, _) => _SchemaGroups(
-        groups: cardSettings(
-          context,
-          _card,
-          h24: MediaQuery.alwaysUse24HourFormatOf(context),
-        ),
-        open: _open,
-        onToggle: (key) => setState(() => _open = _open == key ? '' : key),
-        manager: widget.scope.manager,
-        onChanged: (row, value, merge) =>
-            _set(row.apply!(value), merge: merge ? row.id : null),
-      ),
+      builder: (context, _) {
+        // The card inside was removed meanwhile, as by Undo.
+        if (cardInside(_picked, _path) == null) _path = const [];
+        // The same for the badge.
+        final badge = _badge;
+        if (badge != null &&
+            (_type != 'badges' ||
+                badge >= ((_card['entities'] as List?)?.length ?? 0))) {
+          _badge = null;
+        }
+        final groups = _badge != null
+            ? badgeSettings(
+                context,
+                _card,
+                _badge!,
+                views: editor.dashboard.views,
+                manager: widget.scope.manager,
+              )
+            : cardSettings(
+                context,
+                _card,
+                h24: MediaQuery.alwaysUse24HourFormatOf(context),
+                views: editor.dashboard.views,
+                manager: widget.scope.manager,
+                holder: _holder,
+              );
+        // A card with no General group opens on its first.
+        final open = _open == 'general' && groups.first.key != 'general'
+            ? groups.first.key
+            : _open;
+        return _SchemaGroups(
+          // A badge's rows are not the card's, nor another badge's.
+          key: ValueKey('${_path.join('.')}:$_badge'),
+          groups: groups,
+          open: open,
+          onToggle: (key) => setState(() => _open = _open == key ? '' : key),
+          manager: widget.scope.manager,
+          onChanged: (row, value, merge) =>
+              _set(row.apply!(value), merge: merge ? row.id : null),
+          onOpenCard: (i) => setState(() {
+            _path = [..._path, i];
+            _open = 'general';
+          }),
+          onOpenRow: (i) => setState(() {
+            _badge = i;
+            _open = 'general';
+          }),
+        );
+      },
     ),
   );
 }
@@ -2070,12 +2900,15 @@ class _CardSettingsPanelState extends State<CardSettingsPanel> {
 /// drawn with the panel's own controls.
 class _SchemaGroups extends StatelessWidget {
   const _SchemaGroups({
+    super.key,
     required this.groups,
     required this.open,
     required this.onToggle,
     required this.manager,
     required this.onChanged,
     this.trailing = const [],
+    this.onOpenCard,
+    this.onOpenRow,
   });
 
   final List<SettingGroup> groups;
@@ -2083,6 +2916,13 @@ class _SchemaGroups extends StatelessWidget {
   final ValueChanged<String> onToggle;
   final NativeDashboardManager manager;
   final void Function(SettingRow row, Object? value, bool merge) onChanged;
+
+  /// Opens one of a stack's cards, by its place in the stack.
+  final ValueChanged<int>? onOpenCard;
+
+  /// Opens the settings of one entity of an `entities` row that [opens]
+  /// them, such as a badge, by its place in the list.
+  final ValueChanged<int>? onOpenRow;
 
   /// What follows the groups, such as a section's Duplicate and Remove.
   final List<Widget> trailing;
@@ -2096,21 +2936,123 @@ class _SchemaGroups extends StatelessWidget {
           title: g.title,
           open: open == g.key,
           onToggle: () => onToggle(g.key),
-          rows: () => [
-            for (final row in g.rows)
-              _SchemaRow(
-                key: ValueKey(row.id),
-                row: row,
-                manager: manager,
-                onChanged: (value, {merge = false}) =>
-                    onChanged(row, value, merge),
-              ),
-          ],
+          rows: () => _rows(context, g.rows),
         ),
       ...trailing,
     ],
   );
+
+  /// The rows, each row's own rows (its [SettingRow.parent]) indented
+  /// under it behind a rule, so a feature's Style and Modes read as part
+  /// of its switch.
+  List<Widget> _rows(BuildContext context, List<SettingRow> rows) {
+    final ids = {for (final r in rows) r.id};
+    final rule = Theme.of(context).colorScheme.primary.withValues(alpha: .35);
+    Widget one(SettingRow row) => _SchemaRow(
+      key: ValueKey(row.id),
+      row: row,
+      manager: manager,
+      onChanged: (value, {merge = false}) => onChanged(row, value, merge),
+      onOpenCard: onOpenCard,
+      onOpenRow: onOpenRow,
+    );
+    return [
+      for (final row in rows)
+        if (row.parent == null || !ids.contains(row.parent)) ...[
+          one(row),
+          if (rows.where((r) => r.parent == row.id).toList() case final own
+              when own.isNotEmpty)
+            Container(
+              margin: const EdgeInsets.only(left: 4, bottom: 8),
+              padding: const EdgeInsets.only(left: 14),
+              decoration: BoxDecoration(
+                border: Border(left: BorderSide(color: rule, width: 2)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [for (final r in own) one(r)],
+              ),
+            ),
+        ],
+    ];
+  }
 }
+
+/// A JSON object typed in, such as an action's data. Only a whole object
+/// is sent, or null once the field is empty. Until then it says what is
+/// wrong under the field.
+class _JsonField extends StatefulWidget {
+  const _JsonField({
+    required this.value,
+    required this.onChanged,
+    this.placeholder,
+  });
+
+  final Map? value;
+  final String? placeholder;
+  final ValueChanged<Map<String, Object?>?> onChanged;
+
+  @override
+  State<_JsonField> createState() => _JsonFieldState();
+}
+
+class _JsonFieldState extends State<_JsonField> {
+  late final _text = TextEditingController(
+    text: widget.value == null ? '' : jsonEncode(widget.value),
+  );
+  bool _bad = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _typed(String v) {
+    Map<String, Object?>? parsed;
+    var bad = false;
+    if (v.trim().isNotEmpty) {
+      try {
+        final o = jsonDecode(v);
+        if (o is Map) {
+          parsed = o.cast<String, Object?>();
+        } else {
+          bad = true;
+        }
+      } catch (_) {
+        bad = true;
+      }
+    }
+    if (bad != _bad) setState(() => _bad = bad);
+    if (!bad) widget.onChanged(parsed);
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: _text,
+    minLines: 1,
+    maxLines: 4,
+    autocorrect: false,
+    enableSuggestions: false,
+    keyboardType: TextInputType.multiline,
+    style: const TextStyle(fontFamily: 'monospace'),
+    decoration: InputDecoration(
+      hintText: widget.placeholder,
+      errorText: _bad ? l10n(context).nativeDashboardsActionDataInvalid : null,
+    ),
+    onChanged: _typed,
+  );
+}
+
+/// The control for a card's Kiosk Satellite action: what it does, opening
+/// the Gestures action chooser. Set by the kiosk screen, which has the app
+/// the chooser needs.
+Widget Function(
+  BuildContext context,
+  Map<String, Object?> value,
+  ValueChanged<Map<String, Object?>> onPick,
+)?
+kioskActionField;
 
 /// One row of a settings description, as the kiosk's panels draw it.
 class _SchemaRow extends StatefulWidget {
@@ -2119,11 +3061,15 @@ class _SchemaRow extends StatefulWidget {
     required this.row,
     required this.manager,
     required this.onChanged,
+    this.onOpenCard,
+    this.onOpenRow,
   });
 
   final SettingRow row;
   final NativeDashboardManager manager;
   final void Function(Object? value, {bool merge}) onChanged;
+  final ValueChanged<int>? onOpenCard;
+  final ValueChanged<int>? onOpenRow;
 
   @override
   State<_SchemaRow> createState() => _SchemaRowState();
@@ -2156,6 +3102,23 @@ class _SchemaRowState extends State<_SchemaRow> {
     return picked.id ?? '';
   }
 
+  /// Several entities at once for a list such as a Glance card's: the
+  /// picks in the order they were checked.
+  Future<List<String>> _pickMany() async {
+    final row = widget.row;
+    final picked = await showItemMultiPicker(
+      context,
+      title: row.title,
+      spec: entitySpec(
+        context,
+        widget.manager.commands,
+        domains: row.domains ?? const [],
+      ),
+    );
+    if (picked == null || !mounted) return const [];
+    return picked;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = l10n(context);
@@ -2168,6 +3131,23 @@ class _SchemaRowState extends State<_SchemaRow> {
           title: row.title,
           child: TextField(
             controller: _text,
+            decoration: InputDecoration(hintText: row.placeholder),
+            onChanged: (v) => widget.onChanged(v, merge: row.merge),
+          ),
+        );
+      // A Home Assistant template: several lines in a typewriter face,
+      // with no autocorrect to change its words.
+      case 'template':
+        return _Row(
+          title: row.title,
+          child: TextField(
+            controller: _text,
+            minLines: 1,
+            maxLines: 8,
+            autocorrect: false,
+            enableSuggestions: false,
+            keyboardType: TextInputType.multiline,
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 14),
             decoration: InputDecoration(hintText: row.placeholder),
             onChanged: (v) => widget.onChanged(v, merge: row.merge),
           ),
@@ -2190,6 +3170,45 @@ class _SchemaRowState extends State<_SchemaRow> {
               );
               if (id != null) changed(id.isEmpty ? null : id);
             },
+          ),
+        );
+      case 'service':
+        // Home Assistant's own actions, under their integrations.
+        final spec = serviceSpec(context, widget.manager.commands, all: true);
+        return _Row(
+          title: row.title,
+          child: PickFieldBox(
+            spec: spec,
+            value: row.value as String? ?? '',
+            placeholder: row.placeholder,
+            onTap: () async {
+              final picked = await showItemPicker(
+                context,
+                title: row.title,
+                spec: spec,
+                selected: '${row.value ?? ''}'.isEmpty ? null : '${row.value}',
+              );
+              if (picked?.id != null && mounted) changed(picked!.id);
+            },
+          ),
+        );
+      case 'kioskAction':
+        final value = row.value is Map
+            ? (row.value as Map).cast<String, Object?>()
+            : const <String, Object?>{};
+        return _Row(
+          title: row.title,
+          child:
+              kioskActionField?.call(context, value, changed) ??
+              const SizedBox.shrink(),
+        );
+      case 'json':
+        return _Row(
+          title: row.title,
+          child: _JsonField(
+            value: row.value is Map ? row.value as Map : null,
+            placeholder: row.placeholder,
+            onChanged: (v) => widget.onChanged(v, merge: row.merge),
           ),
         );
       case 'choice':
@@ -2225,8 +3244,8 @@ class _SchemaRowState extends State<_SchemaRow> {
           title: row.title,
           value: row.value as int,
           shown: row.shown,
-          min: row.min ?? 0,
-          max: row.max ?? 100,
+          min: row.least,
+          max: row.most,
           step: row.step,
           onChanged: changed,
         );
@@ -2237,7 +3256,11 @@ class _SchemaRowState extends State<_SchemaRow> {
           onChanged: changed,
         );
       case 'color':
-        return IconColorField(value: row.value as String?, onChanged: changed);
+        return IconColorField(
+          value: row.value as String?,
+          title: row.title,
+          onChanged: changed,
+        );
       case 'chips':
         final on = {...(row.value as List? ?? const []).map((e) => '$e')};
         return _Row(
@@ -2258,6 +3281,21 @@ class _SchemaRowState extends State<_SchemaRow> {
             ],
           ),
         );
+      case 'buttons':
+        return _NavButtons(row: row, onChanged: changed);
+      case 'views':
+        return _ViewOrder(row: row, onChanged: changed);
+      case 'cards':
+        return _StackCards(
+          row: row,
+          onChanged: changed,
+          onOpen: widget.onOpenCard,
+        );
+      case 'thresholds':
+        return _Row(
+          title: row.title,
+          child: _Thresholds(row: row, onChanged: changed),
+        );
       case 'entities':
         // An Entities card's rows or a Mini graph's lines, each with a
         // remove button, a graph's with its color, and Add entity.
@@ -2265,36 +3303,104 @@ class _SchemaRowState extends State<_SchemaRow> {
           for (final e in row.value as List? ?? const [])
             (e as Map).cast<String, Object?>(),
         ];
+        final scheme = Theme.of(context).colorScheme;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final (i, e) in list.indexed)
-              _Row(
-                title: '${e['entity']}',
-                leading: row.colors
-                    ? _RowColor(
-                        value: e['color'] as String?,
-                        onChanged: (color) => changed([
-                          for (final (j, x) in list.indexed)
-                            j == i ? withField(x, 'color', color) : x,
-                        ]),
-                      )
-                    : null,
-                trailing: IconButton(
-                  tooltip: l.commonRemove,
-                  icon: const Icon(Icons.close),
-                  onPressed: () => changed([...list]..removeAt(i)),
-                ),
-              ),
+            // Dragged by the handle into another place, as the
+            // Navigation card's buttons are.
+            ReorderableListView(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              // The index arrives adjusted for the removal.
+              onReorderItem: (from, to) {
+                final next = [...list];
+                next.insert(to, next.removeAt(from));
+                changed(next);
+              },
+              children: [
+                for (final (i, e) in list.indexed)
+                  InkWell(
+                    key: ValueKey(i),
+                    borderRadius: BorderRadius.circular(12),
+                    // A tap renames it, and gives it an icon and color, or
+                    // opens its own settings, as a badge's.
+                    onTap: () async {
+                      final open = widget.onOpenRow;
+                      if (row.opens && open != null) return open(i);
+                      final next = await showDialog<Map<String, Object?>>(
+                        context: context,
+                        builder: (_) => _EntityRowDialog(
+                          entry: e,
+                          own: _entityName(row, '${e['entity']}'),
+                          icons: row.rowIcons,
+                          colors: row.colors && row.rowIcons,
+                        ),
+                      );
+                      if (next == null) return;
+                      changed([
+                        for (final (j, x) in list.indexed) j == i ? next : x,
+                      ]);
+                    },
+                    child: _Row(
+                      // Its name, its own or the entity's, over its id.
+                      title:
+                          e['name'] as String? ??
+                          _entityName(row, '${e['entity']}'),
+                      subtitle:
+                          (e['name'] as String? ??
+                                  _entityName(row, '${e['entity']}')) ==
+                              '${e['entity']}'
+                          ? null
+                          : '${e['entity']}',
+                      leading: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ReorderableDragStartListener(
+                            index: i,
+                            child: Icon(
+                              Icons.drag_indicator,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                          if (row.colors) ...[
+                            const SizedBox(width: 8),
+                            _RowColor(
+                              value: e['color'] as String?,
+                              onChanged: (color) => changed([
+                                for (final (j, x) in list.indexed)
+                                  j == i ? withField(x, 'color', color) : x,
+                              ]),
+                            ),
+                          ],
+                        ],
+                      ),
+                      trailing: IconButton(
+                        tooltip: l.commonRemove,
+                        icon: const Icon(Icons.close),
+                        onPressed: () => changed([...list]..removeAt(i)),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
+                // Several at once, added in the order they were checked.
+                // Those already in the list keep their place and their
+                // own name, icon and color.
                 onPressed: () async {
-                  final id = await _pick();
-                  if (id != null && id.isNotEmpty) {
+                  final have = {for (final e in list) e['entity']};
+                  final ids = [
+                    for (final id in await _pickMany())
+                      if (id.isNotEmpty && !have.contains(id)) id,
+                  ];
+                  if (ids.isNotEmpty) {
                     changed([
                       ...list,
-                      {'entity': id},
+                      for (final id in ids) {'entity': id},
                     ]);
                   }
                 },
@@ -2303,6 +3409,23 @@ class _SchemaRowState extends State<_SchemaRow> {
               ),
             ),
           ],
+        );
+      // A plugin card's rows of its own fields, drawn and edited as a
+      // plugin's own list setting is.
+      case 'list':
+        final spec = row.list;
+        if (spec == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: PluginListSetting(
+            setting: spec,
+            rows: [
+              if (row.value case final List list) ...list.whereType<Map>(),
+            ],
+            services: PluginFieldServices(commands: widget.manager.commands),
+            enabled: true,
+            onChanged: changed,
+          ),
         );
       case 'visibility':
         return VisibilityRows(
@@ -2334,6 +3457,15 @@ class _SchemaRowState extends State<_SchemaRow> {
   }
 }
 
+/// An `entities` row's name for [id], from the names the kiosk sent with
+/// it, else the id.
+String _entityName(SettingRow row, String id) {
+  for (final (v, name) in row.options) {
+    if (v == id) return name;
+  }
+  return id;
+}
+
 /// A settings panel beside the dashboard: its title and close button over
 /// a scrolling body.
 class _PanelShell extends StatelessWidget {
@@ -2341,44 +3473,57 @@ class _PanelShell extends StatelessWidget {
     required this.title,
     required this.onClose,
     required this.child,
+    this.onBack,
   });
 
   final String title;
   final VoidCallback onClose;
   final Widget child;
 
+  /// Back to the panel this one opened from, as a stack's from one of its
+  /// cards. No back button without it.
+  final VoidCallback? onBack;
+
   @override
   Widget build(BuildContext context) {
     final l = l10n(context);
     final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surfaceContainerLow,
-      elevation: 4,
-      child: SafeArea(
-        left: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 8, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: Theme.of(context).textTheme.titleLarge,
+    return RepaintBoundary(
+      child: Material(
+        color: scheme.surfaceContainerLow,
+        elevation: 4,
+        child: SafeArea(
+          left: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 8, 8),
+                child: Row(
+                  children: [
+                    if (onBack != null)
+                      IconButton(
+                        tooltip: l.commonBack,
+                        onPressed: onBack,
+                        icon: const Icon(Icons.arrow_back),
+                      ),
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: l.commonClose,
-                    onPressed: onClose,
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
+                    IconButton(
+                      tooltip: l.commonClose,
+                      onPressed: onClose,
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Expanded(child: child),
-          ],
+              Expanded(child: child),
+            ],
+          ),
         ),
       ),
     );
@@ -2455,9 +3600,18 @@ class _Group extends StatelessWidget {
 /// control ([child], a field, a picker, a choice) sits under the title, a
 /// small one ([trailing], a switch, a stepper) beside it.
 class _Row extends StatelessWidget {
-  const _Row({required this.title, this.child, this.trailing, this.leading});
+  const _Row({
+    required this.title,
+    this.child,
+    this.trailing,
+    this.leading,
+    this.subtitle,
+  });
 
   final String title;
+
+  /// A second, smaller line under the title, such as an entity's id.
+  final String? subtitle;
   final Widget? child;
   final Widget? trailing;
   final Widget? leading;
@@ -2481,12 +3635,34 @@ class _Row extends StatelessWidget {
               children: [
                 if (leading != null) ...[leading!, const SizedBox(width: 12)],
                 Expanded(
-                  child: Text(
-                    title,
-                    style: style,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  child: subtitle == null
+                      ? Text(
+                          title,
+                          style: style,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              title,
+                              style: style,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              subtitle!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 12.5,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
                 ),
                 ?trailing,
               ],
@@ -2518,8 +3694,10 @@ class _SwitchRow extends StatelessWidget {
   );
 }
 
-/// A number with a step down and a step up beside its title.
-class _StepRow extends StatelessWidget {
+/// A number with a step down and a step up beside its title. A tap on the
+/// number types it in place: Done or a tap anywhere else sets it, held to
+/// [min] and [max], and anything but a number leaves the value as it was.
+class _StepRow extends StatefulWidget {
   const _StepRow({
     required this.title,
     required this.value,
@@ -2543,34 +3721,110 @@ class _StepRow extends StatelessWidget {
   final int step;
 
   @override
-  Widget build(BuildContext context) => _Row(
-    title: title,
-    trailing: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          onPressed: value > min
-              ? () => onChanged(math.max(min, value - step))
-              : null,
-          icon: const Icon(Icons.remove),
-        ),
-        SizedBox(
-          width: 52,
-          child: Text(
-            shown ?? '$value',
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.w600),
+  State<_StepRow> createState() => _StepRowState();
+}
+
+class _StepRowState extends State<_StepRow> {
+  final _field = TextEditingController();
+  final _focus = FocusNode();
+
+  // Whether the number is being typed.
+  bool _typing = false;
+
+  @override
+  void dispose() {
+    _field.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  // The field in place of the number, with the number selected so the
+  // first key replaces it.
+  void _type() {
+    final text = '${widget.value}';
+    _field.value = TextEditingValue(
+      text: text,
+      selection: TextSelection(baseOffset: 0, extentOffset: text.length),
+    );
+    setState(() => _typing = true);
+    _focus.requestFocus();
+  }
+
+  void _done() {
+    if (!_typing) return;
+    final typed = int.tryParse(_field.text.trim());
+    setState(() => _typing = false);
+    if (typed == null) return;
+    final next = typed.clamp(widget.min, widget.max);
+    if (next != widget.value) widget.onChanged(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final value = widget.value;
+    final min = widget.min, max = widget.max, step = widget.step;
+    const style = TextStyle(fontWeight: FontWeight.w600);
+    return _Row(
+      title: widget.title,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            onPressed: value > min
+                ? () => widget.onChanged(math.max(min, value - step))
+                : null,
+            icon: const Icon(Icons.remove),
           ),
-        ),
-        IconButton(
-          onPressed: value < max
-              ? () => onChanged(math.min(max, value + step))
-              : null,
-          icon: const Icon(Icons.add),
-        ),
-      ],
-    ),
-  );
+          SizedBox(
+            width: 52,
+            child: _typing
+                ? TextField(
+                    controller: _field,
+                    focusNode: _focus,
+                    textAlign: TextAlign.center,
+                    style: style,
+                    keyboardType: TextInputType.numberWithOptions(
+                      signed: min < 0,
+                    ),
+                    textInputAction: TextInputAction.done,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(
+                        RegExp(min < 0 ? r'^-?\d*' : r'\d'),
+                      ),
+                      LengthLimitingTextInputFormatter(6),
+                    ],
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(vertical: 8),
+                    ),
+                    onSubmitted: (_) => _done(),
+                    onTapOutside: (_) => _done(),
+                  )
+                : InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: min < max ? _type : null,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 40),
+                      child: Center(
+                        child: Text(
+                          widget.shown ?? '$value',
+                          textAlign: TextAlign.center,
+                          style: style,
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
+          IconButton(
+            onPressed: value < max
+                ? () => widget.onChanged(math.min(max, value + step))
+                : null,
+            icon: const Icon(Icons.add),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// A choice among a few, as one segmented row across the panel.
@@ -2598,6 +3852,116 @@ class _Choice<T> extends StatelessWidget {
     selected: {value},
     onSelectionChanged: (v) => onChanged(v.first),
   );
+}
+
+/// The settings of the dock at [dock]: its edge, its size and its
+/// visibility, with Move earlier, Move later and Remove. Each change goes
+/// to the working copy at once.
+class DockSettingsPanel extends StatefulWidget {
+  const DockSettingsPanel({
+    super.key,
+    required this.editor,
+    required this.dock,
+    required this.onClose,
+    required this.manager,
+  });
+
+  final DashboardEditor editor;
+  final int dock;
+  final VoidCallback onClose;
+  final NativeDashboardManager manager;
+
+  @override
+  State<DockSettingsPanel> createState() => _DockSettingsPanelState();
+}
+
+class _DockSettingsPanelState extends State<DockSettingsPanel> {
+  /// The open group.
+  String _open = 'general';
+
+  DashboardEditor get editor => widget.editor;
+  int get dock => widget.dock;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = l10n(context);
+    final scheme = Theme.of(context).colorScheme;
+    final screen = screenClassOf(MediaQuery.sizeOf(context));
+    return _PanelShell(
+      title: l.nativeDashboardsDock,
+      onClose: widget.onClose,
+      child: ListenableBuilder(
+        listenable: editor,
+        builder: (context, _) {
+          final docks = editor.dashboard.docks;
+          if (dock >= docks.length) return const SizedBox.shrink();
+          return _SchemaGroups(
+            groups: dockSettings(context, dockAt(editor.doc, dock), screen),
+            open: _open,
+            onToggle: (key) => setState(() => _open = _open == key ? '' : key),
+            manager: widget.manager,
+            onChanged: (row, value, merge) => editor.apply(
+              replaceDock(editor.doc, dock, row.apply!(value)),
+              dock: dock,
+              merge: merge ? 'dock$dock:${row.id}' : null,
+            ),
+            trailing: [
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: dock == 0
+                        ? null
+                        : () {
+                            final moved = moveDock(editor.doc, dock, -1);
+                            if (moved != null) {
+                              editor.apply(moved.doc, dock: moved.dock);
+                            }
+                          },
+                    icon: const Icon(Icons.arrow_upward),
+                    label: Text(l.nativeDashboardsMoveEarlier),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: dock >= docks.length - 1
+                        ? null
+                        : () {
+                            final moved = moveDock(editor.doc, dock, 1);
+                            if (moved != null) {
+                              editor.apply(moved.doc, dock: moved.dock);
+                            }
+                          },
+                    icon: const Icon(Icons.arrow_downward),
+                    label: Text(l.nativeDashboardsMoveLater),
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: scheme.error,
+                    ),
+                    onPressed: () async {
+                      final sure = await showConfirmDialog(
+                        context,
+                        title: l.nativeDashboardsRemoveDockTitle,
+                        message: l.nativeDashboardsRemoveDockMessage,
+                        confirmLabel: l.commonRemove,
+                        destructive: true,
+                      );
+                      if (!sure) return;
+                      editor.apply(removeDock(editor.doc, dock));
+                      widget.onClose();
+                    },
+                    icon: const Icon(Icons.delete_outline),
+                    label: Text(l.commonRemove),
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
 }
 
 /// The settings of the section at [section] of [view]: how many of the
@@ -2701,8 +4065,8 @@ class _SectionSettingsPanelState extends State<SectionSettingsPanel> {
 }
 
 /// The settings of the view at [view]: its name, icon and how many
-/// sections it lays side by side at most, and its column widths. Move
-/// left and Move right, which change its place among the view tabs, and
+/// sections it lays side by side at most, its column widths, the order of
+/// the view tabs, and
 /// Remove at the end when there are other views. Each change goes to the working copy at once.
 class ViewSettingsPanel extends StatefulWidget {
   const ViewSettingsPanel({
@@ -2710,7 +4074,6 @@ class ViewSettingsPanel extends StatefulWidget {
     required this.editor,
     required this.view,
     required this.onClose,
-    required this.onMove,
     required this.onRemove,
     required this.manager,
   });
@@ -2718,7 +4081,6 @@ class ViewSettingsPanel extends StatefulWidget {
   final DashboardEditor editor;
   final int view;
   final VoidCallback onClose;
-  final ValueChanged<int> onMove;
   final VoidCallback onRemove;
   final NativeDashboardManager manager;
 
@@ -2751,46 +4113,31 @@ class _ViewSettingsPanelState extends State<ViewSettingsPanel> {
               context,
               view,
               edges: (side) => m.edge(view, side).round(),
+              views: views,
             ),
             open: _open,
             onToggle: (key) => setState(() => _open = _open == key ? '' : key),
             manager: widget.manager,
             onChanged: (row, value, merge) => editor.apply(
-              replaceView(editor.doc, widget.view, row.apply!(value)),
+              row.applyDoc != null
+                  ? row.applyDoc!(editor.doc, value)
+                  : replaceView(editor.doc, widget.view, row.apply!(value)),
               merge: merge ? 'view${widget.view}:${row.id}' : null,
             ),
             trailing: [
-              // Moving and removing a view only mean something beside
-              // other views.
+              // Removing a view only means something beside other views.
               if (views.length > 1) ...[
                 const SizedBox(height: 8),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: widget.view > 0
-                          ? () => widget.onMove(-1)
-                          : null,
-                      icon: const Icon(Icons.arrow_back),
-                      label: Text(l.nativeDashboardsMoveLeft),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: scheme.error,
                     ),
-                    OutlinedButton.icon(
-                      onPressed: widget.view < views.length - 1
-                          ? () => widget.onMove(1)
-                          : null,
-                      icon: const Icon(Icons.arrow_forward),
-                      label: Text(l.nativeDashboardsMoveRight),
-                    ),
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: scheme.error,
-                      ),
-                      onPressed: widget.onRemove,
-                      icon: const Icon(Icons.delete_outline),
-                      label: Text(l.commonRemove),
-                    ),
-                  ],
+                    onPressed: widget.onRemove,
+                    icon: const Icon(Icons.delete_outline),
+                    label: Text(l.commonRemove),
+                  ),
                 ),
               ],
             ],
@@ -2836,44 +4183,646 @@ class IconField extends StatelessWidget {
   }
 }
 
-/// An icon's color, as Home Assistant's tile `color` and Mushroom's
-/// `icon_color`: one swatch that opens the app's color picker, and a clear
-/// button back to Default, the state's own color. A picked color is written
-/// as `#rrggbb`. A named color a card already has shows as it draws.
-class IconColorField extends StatelessWidget {
-  const IconColorField({
-    super.key,
-    required this.value,
-    required this.onChanged,
-  });
+/// A stack's cards, each named by its kind and what it shows: dragged by
+/// the handle into another place, a tap to open its settings, a remove
+/// button, then Add card.
+class _StackCards extends StatelessWidget {
+  const _StackCards({required this.row, required this.onChanged, this.onOpen});
 
-  final String? value;
-  final ValueChanged<String?> onChanged;
+  final SettingRow row;
+  final ValueChanged<Object?> onChanged;
+  final ValueChanged<int>? onOpen;
 
   @override
   Widget build(BuildContext context) {
     final l = l10n(context);
     final scheme = Theme.of(context).colorScheme;
+    final list = [
+      for (final c in row.value as List? ?? const [])
+        (c as Map).cast<String, Object?>(),
+    ];
+    final labels = {for (final (k, v) in row.options) k: v};
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ReorderableListView(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          buildDefaultDragHandles: false,
+          // The index arrives adjusted for the removal.
+          onReorderItem: (from, to) {
+            final next = [...list];
+            next.insert(to, next.removeAt(from));
+            onChanged(next);
+          },
+          children: [
+            for (final (i, c) in list.indexed)
+              Material(
+                key: ValueKey(i),
+                color: Colors.transparent,
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  onTap: onOpen == null ? null : () => onOpen!(i),
+                  leading: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ReorderableDragStartListener(
+                        index: i,
+                        child: Icon(
+                          Icons.drag_indicator,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      MdiIcon(
+                        name: _cardTypeIcon('${c['type'] ?? 'tile'}'),
+                        size: 22,
+                        color: scheme.onSurface,
+                        fallback: Icons.dashboard_outlined,
+                      ),
+                    ],
+                  ),
+                  title: Text(
+                    labels['$i'] ?? '${c['type']}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: IconButton(
+                    tooltip: l.commonRemove,
+                    icon: const Icon(Icons.close),
+                    onPressed: () => onChanged([...list]..removeAt(i)),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            onPressed: () async {
+              final type = await showCardPicker(context, inside: row.holder);
+              if (type == null) return;
+              onChanged([...list, newCard(type)]);
+            },
+            icon: const Icon(Icons.add),
+            label: Text(l.nativeDashboardsAddCard),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// A Mini graph's colors by value: each a color and the value it starts
+/// at, with a remove button, then Add color. The value is typed in.
+class _Thresholds extends StatelessWidget {
+  const _Thresholds({required this.row, required this.onChanged});
+
+  final SettingRow row;
+  final ValueChanged<Object?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = l10n(context);
+    final list = [
+      for (final th in row.value as List? ?? const [])
+        (th as Map).cast<String, Object?>(),
+    ];
+    String text(Object? v) => switch (v) {
+      final num n when n == n.roundToDouble() => '${n.round()}',
+      final num n => '$n',
+      _ => '',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, th) in list.indexed)
+          Padding(
+            key: ValueKey(i),
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                _RowColor(
+                  value: th['color'] as String?,
+                  onChanged: (c) => onChanged([
+                    for (final (j, x) in list.indexed)
+                      j == i ? withField(x, 'color', c) : x,
+                  ]),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    initialValue: text(th['value']),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                      signed: true,
+                    ),
+                    decoration: const InputDecoration(isDense: true),
+                    onChanged: (v) {
+                      final n = num.tryParse(v.trim());
+                      if (n == null) return;
+                      onChanged([
+                        for (final (j, x) in list.indexed)
+                          j == i ? withField(x, 'value', n) : x,
+                      ]);
+                    },
+                  ),
+                ),
+                IconButton(
+                  tooltip: l.commonRemove,
+                  icon: const Icon(Icons.close),
+                  onPressed: () => onChanged([...list]..removeAt(i)),
+                ),
+              ],
+            ),
+          ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            onPressed: () {
+              // The next color starts above the highest so far.
+              final top = list
+                  .map((th) => th['value'])
+                  .whereType<num>()
+                  .fold<num>(0, (a, b) => b > a ? b : a);
+              onChanged([
+                ...list,
+                {'value': list.isEmpty ? 0 : top + 1, 'color': '#3498db'},
+              ]);
+            },
+            icon: const Icon(Icons.add),
+            label: Text(l.nativeDashboardsAddColor),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The views of a dashboard in the order of their tabs, each with its icon
+/// and name, dragged by the handle into another place. The view whose
+/// settings are open is marked.
+class _ViewOrder extends StatelessWidget {
+  const _ViewOrder({required this.row, required this.onChanged});
+
+  final SettingRow row;
+  final ValueChanged<Object?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final list = [
+      for (final v in row.value as List? ?? const [])
+        (v as Map).cast<String, Object?>(),
+    ];
+    return ReorderableListView(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      buildDefaultDragHandles: false,
+      // The index arrives adjusted for the removal.
+      onReorderItem: (from, to) {
+        final next = [...list];
+        next.insert(to, next.removeAt(from));
+        onChanged(next);
+      },
+      children: [
+        for (final (i, v) in list.indexed)
+          Material(
+            key: ValueKey(v['path']),
+            color: v['path'] == row.shown
+                ? scheme.secondaryContainer
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+              child: Row(
+                children: [
+                  ReorderableDragStartListener(
+                    index: i,
+                    child: Icon(
+                      Icons.drag_indicator,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  MdiIcon(
+                    name: '${v['icon'] ?? 'mdi:view-dashboard-outline'}',
+                    size: 22,
+                    color: scheme.onSurface,
+                    fallback: Icons.dashboard_outlined,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      '${v['title'] ?? ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: v['path'] == row.shown
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// A Navigation card's buttons: each with its icon in its color, its name
+/// and where it goes, dragged by its handle to reorder, a tap to edit it
+/// and a remove button, then Add button and, for buttons of its own, Use
+/// the dashboard's views.
+class _NavButtons extends StatelessWidget {
+  const _NavButtons({required this.row, required this.onChanged});
+
+  final SettingRow row;
+  final ValueChanged<Object?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = l10n(context);
+    final scheme = Theme.of(context).colorScheme;
+    final list = [
+      for (final b in row.value as List? ?? const [])
+        (b as Map).cast<String, Object?>(),
+    ];
+    String where(Map<String, Object?> b) {
+      final path = '${b['navigation_path'] ?? ''}';
+      for (final (v, title) in row.options) {
+        if (v == path) return title;
+      }
+      return path;
+    }
+
+    Future<void> edit(int? i) async {
+      final next = await showDialog<Map<String, Object?>>(
+        context: context,
+        builder: (_) => _NavButtonDialog(
+          button: i == null ? const {} : list[i],
+          views: row.options,
+        ),
+      );
+      if (next == null) return;
+      onChanged(
+        i == null
+            ? [...list, next]
+            : [for (final (j, b) in list.indexed) j == i ? next : b],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ReorderableListView(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          buildDefaultDragHandles: false,
+          // newIndex is already adjusted for the removal.
+          onReorderItem: (from, to) {
+            final next = [...list];
+            next.insert(to, next.removeAt(from));
+            onChanged(next);
+          },
+          children: [
+            for (final (i, b) in list.indexed)
+              Material(
+                key: ValueKey(i),
+                color: Colors.transparent,
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  onTap: () => unawaited(edit(i)),
+                  leading: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ReorderableDragStartListener(
+                        index: i,
+                        child: Icon(
+                          Icons.drag_indicator,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      MdiIcon(
+                        name: '${b['icon'] ?? 'mdi:circle-outline'}',
+                        size: 24,
+                        color:
+                            settingColor(b['icon_color']) ?? scheme.onSurface,
+                        fallback: Icons.circle_outlined,
+                      ),
+                    ],
+                  ),
+                  title: Text(
+                    '${b['name'] ?? ''}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    where(b),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: IconButton(
+                    tooltip: l.commonRemove,
+                    icon: const Icon(Icons.close),
+                    onPressed: () => onChanged([...list]..removeAt(i)),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            TextButton.icon(
+              onPressed: () => unawaited(edit(null)),
+              icon: const Icon(Icons.add),
+              label: Text(l.nativeDashboardsAddButton),
+            ),
+            if (row.allowClear)
+              TextButton.icon(
+                onPressed: () => onChanged(null),
+                icon: const Icon(Icons.restart_alt),
+                label: Text(l.nativeDashboardsUseViews),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Edits one entity of a card's list: the name it shows in place of the
+/// entity's own ([own], the field's hint), and where the card has them its
+/// icon and icon color. Other keys of the entry, such as a tap action, stay.
+class _EntityRowDialog extends StatefulWidget {
+  const _EntityRowDialog({
+    required this.entry,
+    required this.own,
+    required this.icons,
+    required this.colors,
+  });
+
+  final Map<String, Object?> entry;
+  final String own;
+  final bool icons;
+  final bool colors;
+
+  @override
+  State<_EntityRowDialog> createState() => _EntityRowDialogState();
+}
+
+class _EntityRowDialogState extends State<_EntityRowDialog> {
+  late final _name = TextEditingController(
+    text: widget.entry['name'] as String? ?? '',
+  );
+  late String? _icon = widget.entry['icon'] as String?;
+  late String? _color = widget.entry['color'] as String?;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = l10n(context);
+    return AlertDialog(
+      title: Text(l.nativeDashboardsEditEntity),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Row(
+                title: l.calendarEditName,
+                child: TextField(
+                  controller: _name,
+                  decoration: InputDecoration(hintText: widget.own),
+                ),
+              ),
+              if (widget.icons)
+                IconField(
+                  value: _icon,
+                  onChanged: (v) => setState(() => _icon = v),
+                ),
+              if (widget.colors)
+                IconColorField(
+                  value: _color,
+                  onChanged: (v) => setState(() => _color = v),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l.commonCancel),
+        ),
+        FilledButton(
+          onPressed: () {
+            final name = _name.text.trim();
+            var next = withField(
+              widget.entry,
+              'name',
+              name.isEmpty ? null : name,
+            );
+            if (widget.icons) next = withField(next, 'icon', _icon);
+            if (widget.colors) next = withField(next, 'color', _color);
+            Navigator.pop(context, next);
+          },
+          child: Text(l.commonSave),
+        ),
+      ],
+    );
+  }
+}
+
+/// Edits one Navigation button: its name, icon, icon color and where it
+/// goes, a view of the dashboard or a link such as `ks://calendar`.
+class _NavButtonDialog extends StatefulWidget {
+  const _NavButtonDialog({required this.button, required this.views});
+
+  final Map<String, Object?> button;
+  final List<(String, String)> views;
+
+  @override
+  State<_NavButtonDialog> createState() => _NavButtonDialogState();
+}
+
+class _NavButtonDialogState extends State<_NavButtonDialog> {
+  static const _link = '\u0000link';
+  late final _name = TextEditingController(
+    text: '${widget.button['name'] ?? ''}',
+  );
+  late final _url = TextEditingController(
+    text: _isView ? '' : '${widget.button['navigation_path'] ?? ''}',
+  );
+  late String? _icon = widget.button['icon'] as String?;
+  late String? _color = widget.button['icon_color'] as String?;
+  late String _target = _isView
+      ? '${widget.button['navigation_path']}'
+      : widget.button.isEmpty && widget.views.isNotEmpty
+      ? widget.views.first.$1
+      : _link;
+
+  bool get _isView =>
+      widget.views.any((v) => v.$1 == widget.button['navigation_path']);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _url.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = l10n(context);
+    final path = _target == _link ? _url.text.trim() : _target;
+    return AlertDialog(
+      title: Text(l.nativeDashboardsEditButton),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Row(
+                title: l.calendarEditName,
+                child: TextField(
+                  controller: _name,
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              IconField(
+                value: _icon,
+                onChanged: (v) => setState(() => _icon = v),
+              ),
+              IconColorField(
+                value: _color,
+                onChanged: (v) => setState(() => _color = v),
+              ),
+              _Row(
+                title: l.nativeDashboardsGoTo,
+                child: KsDropdown<String>(
+                  expand: true,
+                  value: _target,
+                  items: [
+                    for (final (v, title) in widget.views)
+                      DropdownMenuItem(value: v, child: Text(title)),
+                    DropdownMenuItem(
+                      value: _link,
+                      child: Text(l.nativeDashboardsLink),
+                    ),
+                  ],
+                  onChanged: (v) => setState(() => _target = v ?? _link),
+                ),
+              ),
+              if (_target == _link)
+                _Row(
+                  title: l.nativeDashboardsLink,
+                  child: TextField(
+                    controller: _url,
+                    keyboardType: TextInputType.url,
+                    autocorrect: false,
+                    decoration: const InputDecoration(
+                      hintText: 'ks://calendar',
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l.commonCancel),
+        ),
+        FilledButton(
+          onPressed: path.isEmpty
+              ? null
+              : () => Navigator.pop(context, {
+                  'icon': _icon ?? 'mdi:circle-outline',
+                  // A view's or a popup's button takes its name until
+                  // named.
+                  'name': _name.text.trim().isNotEmpty
+                      ? _name.text.trim()
+                      : navigationTargetName(
+                          path,
+                          widget.views
+                                  .where((v) => v.$1 == path)
+                                  .firstOrNull
+                                  ?.$2 ??
+                              '',
+                        ),
+                  'navigation_path': path,
+                  'icon_color': ?_color,
+                }),
+          child: Text(l.commonSave),
+        ),
+      ],
+    );
+  }
+}
+
+/// An icon's color, as Home Assistant's tile `color` and Mushroom's
+/// `icon_color`: one swatch that opens the app's color picker, and a clear
+/// button back to Default, the state's own color. A picked color is written
+/// as `#rrggbb`, or `#rrggbbaa` with the opacity the picker sets. A named
+/// color a card already has shows as it draws.
+class IconColorField extends StatelessWidget {
+  const IconColorField({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.title,
+  });
+
+  final String? value;
+  final ValueChanged<String?> onChanged;
+
+  /// The row's title, Icon color when not set.
+  final String? title;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = l10n(context);
+    final scheme = Theme.of(context).colorScheme;
+    final title = this.title ?? l.nativeDashboardsIconColor;
     final set = value != null && value!.isNotEmpty && value != 'state';
-    final shown = !set
-        ? null
-        : value!.startsWith('#') && value!.length == 7
-        ? Color(
-            0xFF000000 | (int.tryParse(value!.substring(1), radix: 16) ?? 0),
-          )
-        : namedCardColors[value];
-    String rgb(Color c) =>
-        '${(c.r * 255).round()},${(c.g * 255).round()},${(c.b * 255).round()}';
+    final shown = set ? settingColor(value) : null;
+    String rgba(Color c) {
+      final alpha = (c.a * 255).round();
+      return '${(c.r * 255).round()},${(c.g * 255).round()},'
+          '${(c.b * 255).round()}${alpha == 255 ? '' : ',$alpha'}';
+    }
+
     Future<void> pick() async {
       final picked = await pickColor(
         context,
-        initial: rgb(shown ?? const Color(0xFF9E9E9E)),
-        title: l.nativeDashboardsIconColor,
+        initial: rgba(shown ?? const Color(0xFF9E9E9E)),
+        title: title,
+        offerOpacity: true,
       );
-      if (picked == null) return;
-      final parts = picked.split(',').map(int.parse);
+      if (picked == null || picked.isEmpty) return;
+      final p = picked.split(',').map(int.parse).toList();
       onChanged(
-        '#${parts.map((p) => p.toRadixString(16).padLeft(2, '0')).join()}',
+        hexOfCardColor(
+          Color.fromARGB(p.length > 3 ? p[3] : 255, p[0], p[1], p[2]),
+        ),
       );
     }
 
@@ -2922,7 +4871,7 @@ class IconColorField extends StatelessWidget {
     );
 
     return _Row(
-      title: l.nativeDashboardsIconColor,
+      title: title,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -2936,7 +4885,7 @@ class IconColorField extends StatelessWidget {
           const SizedBox(width: 8),
           circle(
             picked: set,
-            tooltip: l.nativeDashboardsIconColor,
+            tooltip: title,
             onTap: () => unawaited(pick()),
             fill: shown ?? scheme.surfaceContainerHighest,
             child: shown == null
@@ -2993,12 +4942,14 @@ List<Widget> _columnWidthRows(
   // Whole percents adding up to 100.
   final pct = [for (final s in shares) (s * 100).round()];
   pct[pct.length - 1] += 100 - pct.fold(0, (a, b) => a + b);
-  void step(int i, int to) {
+  void step(int i, int asked) {
     final j = i < pct.length - 1 ? i + 1 : i - 1;
+    // A typed width takes no more than its neighbor can give.
+    final to = math.min(asked, pct[i] + pct[j] - least);
     final next = [...pct];
     next[j] -= to - pct[i];
     next[i] = to;
-    if (next[j] < least || next[i] < least) return;
+    if (to == pct[i] || next[j] < least || next[i] < least) return;
     onChanged(next);
   }
 
@@ -3039,11 +4990,7 @@ class _RowColor extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = l10n(context);
     final scheme = Theme.of(context).colorScheme;
-    final shown = value != null && value!.startsWith('#') && value!.length == 7
-        ? Color(
-            0xFF000000 | (int.tryParse(value!.substring(1), radix: 16) ?? 0),
-          )
-        : namedCardColors[value];
+    final shown = settingColor(value);
     return Tooltip(
       message: l.calendarEditColor,
       child: InkResponse(
@@ -3056,8 +5003,11 @@ class _RowColor extends StatelessWidget {
             initial:
                 '${(c.r * 255).round()},${(c.g * 255).round()},${(c.b * 255).round()}',
             title: l.calendarEditColor,
+            offerDefault: shown != null,
           );
           if (picked == null) return;
+          // Default: the state's color again.
+          if (picked.isEmpty) return onChanged(null);
           onChanged(
             '#${picked.split(',').map((p) => int.parse(p).toRadixString(16).padLeft(2, '0')).join()}',
           );
@@ -3259,6 +5209,13 @@ class _ConditionBoxState extends State<_ConditionBox> {
   late final _above = TextEditingController(text: '${c['above'] ?? ''}');
   late final _below = TextEditingController(text: '${c['below'] ?? ''}');
 
+  /// Other state is picked: a field takes any state the list does not
+  /// name.
+  bool _other = false;
+
+  /// The list's choice that shows the field.
+  static const _otherState = '\u0000other';
+
   @override
   void dispose() {
     _state.dispose();
@@ -3286,7 +5243,10 @@ class _ConditionBoxState extends State<_ConditionBox> {
       selected: c['entity'] as String?,
     );
     final id = picked?.id;
-    if (id != null && mounted) _set('entity', id);
+    if (id == null || !mounted) return;
+    // Another entity has its own states to pick from.
+    if (id != c['entity']) setState(() => _other = false);
+    _set('entity', id);
   }
 
   Future<void> _pickTime(String key) async {
@@ -3378,6 +5338,13 @@ class _ConditionBoxState extends State<_ConditionBox> {
       case 'state':
         final not = c.containsKey('state_not');
         final current = widget.manager.entities['${c['entity']}']?.state;
+        final states = widget.manager.knownStates('${c['entity'] ?? ''}');
+        final picked = '${c[not ? 'state_not' : 'state'] ?? ''}';
+        // A state the list does not name, typed or picked as Other state.
+        final typed =
+            states.isNotEmpty &&
+            (_other ||
+                (picked.isNotEmpty && !states.any((x) => x.$1 == picked)));
         return [
           _entityRow(),
           _Row(
@@ -3398,12 +5365,48 @@ class _ConditionBoxState extends State<_ConditionBox> {
               },
             ),
           ),
-          TextField(
-            controller: _state,
-            decoration: InputDecoration(hintText: current),
-            onChanged: (v) =>
-                _set(not ? 'state_not' : 'state', v.trim(), merge: 'state'),
-          ),
+          // Picked from the states the entity can have where Home
+          // Assistant names them, with Other state for one it does not
+          // name, such as a template sensor's own. Typed where they are
+          // free.
+          if (states.isNotEmpty)
+            KsDropdown<String>(
+              expand: true,
+              value: typed
+                  ? _otherState
+                  : picked.isEmpty
+                  ? null
+                  : picked,
+              items: [
+                for (final (state, word) in states)
+                  DropdownMenuItem(value: state, child: Text(word)),
+                DropdownMenuItem(
+                  value: _otherState,
+                  child: Text(l.nativeDashboardsOtherState),
+                ),
+              ],
+              onChanged: (v) {
+                if (v == null) return;
+                if (v == _otherState) {
+                  if (!typed) _state.clear();
+                  setState(() => _other = true);
+                  return;
+                }
+                setState(() => _other = false);
+                _state.text = v;
+                _set(not ? 'state_not' : 'state', v);
+              },
+            ),
+          if (states.isEmpty || typed) ...[
+            if (typed) const SizedBox(height: 6),
+            TextField(
+              controller: _state,
+              autofocus: typed && picked.isEmpty,
+              decoration: InputDecoration(hintText: current),
+              onChanged: (v) =>
+                  _set(not ? 'state_not' : 'state', v.trim(), merge: 'state'),
+            ),
+          ],
           const SizedBox(height: 6),
         ];
       case 'numeric_state':

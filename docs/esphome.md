@@ -68,7 +68,7 @@ Use **Settings > ESPHome > Excluded entities** to pick entities that should stay
 | **Show <view>** (one per camera view), **Close camera view** | button | Opens a specific named view or closes whichever view is currently open. |
 | **Active camera view** | text sensor | Displays the name of the view currently on screen, or reads `none` when closed. |
 | **Intercom**, **Intercom kiosk** | text sensor | The [intercom's](intercom.md#home-assistant) state (`idle`, `calling`, `ringing`, `in_call`, `broadcasting`, `listening`, `missed` for a minute after a call nobody answered) and the other kiosk's name. Listed while the intercom is on. |
-| **Dashboard view** | select | Provides one option per dashboard view (`dashboard/view`), then one per app in the Home Assistant sidebar (`1e25efb6_panalume`), then one per Home Assistant page such as Energy (`energy`), followed by your [custom pages](custom-pages.md) (`local/page.html`). This list re reads when Home Assistant reports that a dashboard or sidebar panel was created, deleted, or edited, and when the dashboard connection returns after an outage (it never re reads on a timer). The last read list is saved across restarts, so the selector is available immediately upon the first connection even if Home Assistant is temporarily down. |
+| **Dashboard view** | select | Provides one option per view of each [native dashboard](native-dashboards.md) by its link (`ks://dashboard/home/main`), then one per dashboard view (`dashboard/view`), then one per app in the Home Assistant sidebar (`1e25efb6_panalume`), then one per Home Assistant page such as Energy (`energy`), followed by your [custom pages](custom-pages.md) (`local/page.html`). This list re reads when Home Assistant reports that a dashboard or sidebar panel was created, deleted, or edited, and when the dashboard connection returns after an outage (it never re reads on a timer). The last read list is saved across restarts, so the selector is available immediately upon the first connection even if Home Assistant is temporarily down. Native dashboards come from the kiosk itself, and their options change when one is added, renamed or deleted. Picking one opens it on the kiosk the way a `ks://dashboard` link does, and picking a Home Assistant view closes a native dashboard opened over the page. The state is the native dashboard view on screen, else the Home Assistant view. |
 | **Update** | update | Displays the latest release and its release notes, which you can install directly from Home Assistant (see [updates.md](updates.md)). Calling `homeassistant.update_entity` on it checks the release source right away instead of waiting for the next scheduled check. |
 | **Firmware** | update | Only on the Kiosk Satellite Edition images for the Echo Dot (2nd and 3rd gen), the Echo Show 5 (1st and 2nd gen) and the Echo Show 8 (1st and 2nd gen). Displays the newest release of the image and its release notes, which you can install from Home Assistant. The device restarts to install it. Calling `homeassistant.update_entity` on it checks for a newer release right away (see [Echo Dot (2nd gen)](echo-dot.md#system-updates), [Echo Dot (3rd gen)](echo-dot-3rd-gen.md#system-updates), [Echo Show 5 (1st gen)](echo-show-5-1st-gen.md#system-updates), [Echo Show 5 (2nd gen)](echo-show-5.md#system-updates), [Echo Show 8 (1st gen)](echo-show-8.md#system-updates) and [Echo Show 8 (2nd gen)](echo-show-8-2nd-gen.md#system-updates)). |
 | **Screenshot** | camera | Exposes the display as a still camera on every kiosk. It is fed by the Take screenshot button or by fetching the entity itself. |
@@ -93,7 +93,7 @@ Use **Settings > ESPHome > Excluded entities** to pick entities that should stay
 | **Alarm ringing** | binary sensor | On while one of the kiosk's [alarms](alarms.md) rings. |
 | **Alarm snoozed until** | timestamp | When a snoozed alarm rings again. Reads unknown when nothing is snoozed. |
 | **Stop alarm**, **Snooze alarm** | button | Stop the ringing, snoozed or sunrise alarm, or snooze a ringing one. |
-| **Skip next alarm** | button | Skips the next ring of the kiosk's [alarms](alarms.md#skipping-the-next-alarm), however far away it is. A repeating alarm rings again on its next day and a one time alarm turns off. Does nothing while an alarm rings or is snoozed. |
+| **Skip next alarm** | button | Skips the next ring of the kiosk's [alarms](alarms.md#skipping-the-next-alarm), however far away it is. A repeating alarm rings again on its next day and a one time alarm turns off. Does nothing while an alarm rings or is snoozed. To skip one alarm by its id, see [Alarm actions](#alarm-actions). |
 | **Last interaction** | timestamp | Records the timestamp of the last touch, spoken voice turn, or gesture based wake. The value is saved across restarts. |
 | **Next screensaver** | timestamp | Indicates exactly when the idle clock will trigger the screensaver. This updates on every touch, dismissal, or timeout change, allowing an automation to trigger off it directly, or a template to count down to it without the device needing to push a new value every single second. It reads "unknown" when nothing is actively counting down (e.g., if the screensaver is off, already showing, during a voice turn, in a camera view, in hold mode, or if another app is in front). Under a rapid stream of touches, it republishes at most once a minute, and always before the previously reported moment passes. |
 
@@ -123,7 +123,7 @@ Every item in this list corresponds directly to a kiosk setting. They are fully 
 | **Voice Satellite auto start** | switch | Voice Satellite integration on the dashboard only. Controls whether the voice engine starts automatically with the dashboard. This allows an automation to delay voice services on slower devices that need all their processing power for the initial dashboard load. Requires a bound satellite. |
 | **Theme** | select | Options are Auto, Light, or Dark. Selecting Light or Dark forcibly pins the dashboard theme, overriding both the on device schedule and the app theme sync for as long as it is active. If theme sync is enabled, pinning the theme will flip the app's internal screens as well. |
 | **Screensaver mode**, **Clock style** | select | Provides the exact same options found on the device settings pages. |
-| **Default dashboard** | select | The dashboard the kiosk starts on, returns to with the Go to dashboard button and reloads after a crash or restart. Same `dashboard/view` options as the Dashboard view select. Changing it rewrites the start URL but leaves the page where it is, so an automation can make a night dashboard the one the kiosk always comes back to and use the Dashboard view select when it should show right away. |
+| **Default dashboard** | select | The dashboard the kiosk starts on, returns to with the Go to dashboard button and reloads after a crash or restart. Same options as the Dashboard view select, native dashboards included. Changing it rewrites the start URL but leaves the page where it is, so an automation can make a night dashboard the one the kiosk always comes back to and use the Dashboard view select when it should show right away. |
 | **Camera facing** | select | Requires both a front and back physical camera. |
 | **Intercom do not disturb** | switch | The [intercom's](intercom.md) answer mode as Do not disturb, on or off. Listed while the intercom is on. |
 | **Intercom answer mode** | select | Ring, Answer automatically or Do not disturb. Listed while the intercom is on. |
@@ -394,6 +394,22 @@ Two actions follow a player from an automation, the way the Media Player page's 
 A name that two players share goes to the available one. On the [remote API](remote-api.md) the same two are the `mediaPlayers` and `mediaPlayerSet` commands.
 
 The followed player's buttons and sensors (see [Controls](#controls)) have remote API twins too: `sendspinControl` with a `command` of `play`, `pause`, `toggle`, `next` or `previous`, and `mediaPlayerState` for the state, title, artist and source.
+
+## Alarm actions
+
+Two actions work on one of the kiosk's [alarms](alarms.md). Both come with **Expose kiosk entities**.
+
+`esphome.<node name>_alarm_list` takes no arguments and answers with every alarm on the kiosk, each with its `alarm_id`, read through `response_variable`.
+
+`esphome.<node name>_alarm_skip` takes an `alarm_id` and skips the next ring of that alarm only. The **Skip next alarm** button skips whichever alarm rings next instead.
+
+```yaml
+- action: esphome.bedroom_kiosk_alarm_skip
+  data:
+    alarm_id: k3v9x2qa
+```
+
+See [Alarm actions](alarms.md#alarm-actions) for what the list holds and when a skip fails.
 
 ## Announcements
 

@@ -9,6 +9,7 @@
 library;
 
 import 'dashboard_conditions.dart';
+import 'plugin_cards.dart';
 
 /// The schema this app writes and reads. A newer schema is refused rather
 /// than half drawn.
@@ -29,12 +30,27 @@ const nativeCardTypes = {
   'clock-weather',
   'picture-entity',
   'cover',
+  'navigation',
+  'glance',
+  'picture',
+  'badges',
+  'clock',
+  'mini-media-player',
+  'markdown',
+  'template',
+  'gauge',
+  'separator',
+  'pill',
+  'popup',
+  'swipe',
+  'tabs',
+  'map',
 };
 
 final dashboardPathPattern = RegExp(r'^[a-z0-9][a-z0-9-]{0,63}$');
 
 class NativeDashboard {
-  NativeDashboard._(this.raw, this.views);
+  NativeDashboard._(this.raw, this.views, this.docks);
 
   /// Parses a stored or submitted dashboard. Throws [FormatException] with
   /// a short reason when the document cannot be drawn.
@@ -69,11 +85,58 @@ class NativeDashboard {
     if (paths.length != views.length) {
       throw const FormatException('view paths repeat');
     }
-    return NativeDashboard._(Map.unmodifiable(json), List.unmodifiable(views));
+    final docks = <DashboardDock>[];
+    if (json['docks'] case final List list) {
+      for (final (i, d) in list.indexed) {
+        if (d is Map) {
+          docks.add(DashboardDock.fromJson(d.cast<String, Object?>(), i));
+        }
+      }
+    }
+    return NativeDashboard._(
+      Map.unmodifiable(json),
+      List.unmodifiable(views),
+      List.unmodifiable(docks),
+    );
   }
 
   final Map<String, Object?> raw;
   final List<DashboardView> views;
+
+  /// The bands of cards along the screen's edges that stay in place on
+  /// every view, in the order they are laid out.
+  final List<DashboardDock> docks;
+
+  /// Every entity the docks' cards and conditions read.
+  Set<String> get dockEntityIds => {
+    for (final dock in docks) ...[
+      for (final card in dock.cards) ...card.entityIds,
+      ...conditionEntities(dock.raw['visibility']),
+      for (final card in dock.cards)
+        ...conditionEntities(card.config['visibility']),
+      for (final card in dock.cards)
+        for (final list in card.innerVisibilityLists)
+          ...conditionEntities(list),
+    ],
+  };
+
+  /// Every entity the views' own conditions read, whichever view is on
+  /// screen: they decide the view the dashboard opens on and the views a
+  /// Navigation card offers.
+  Set<String> get viewVisibilityEntityIds => {
+    for (final view in views) ...conditionEntities(view.raw['visibility']),
+  };
+
+  /// The `visibility` lists of the docks and their cards.
+  Iterable<Object?> get dockVisibilityLists sync* {
+    for (final dock in docks) {
+      yield dock.raw['visibility'];
+      for (final card in dock.cards) {
+        yield card.config['visibility'];
+        yield* card.innerVisibilityLists;
+      }
+    }
+  }
 
   String get id => raw['id'] as String;
   String get path => raw['path'] as String;
@@ -196,9 +259,53 @@ class DashboardView {
       yield section.raw['visibility'];
       for (final card in section.cards) {
         yield card.config['visibility'];
+        yield* card.innerVisibilityLists;
       }
     }
   }
+}
+
+/// The edges a dock can stand on.
+const dockEdges = ['left', 'right', 'top', 'bottom'];
+
+/// A band of cards along one edge of the screen that stays in place on
+/// every view of its dashboard: its `edge`, its `size` across the edge in
+/// logical pixels and its `cards`, side by side along the edge.
+class DashboardDock {
+  DashboardDock._(this.raw, this.id, this.cards);
+
+  factory DashboardDock.fromJson(Map<String, Object?> json, int index) {
+    final id = _string(json['id']) ?? 'dock$index';
+    final cards = <DashboardCard>[
+      if (json['cards'] case final List list)
+        for (final (i, c) in list.indexed)
+          if (c is Map)
+            DashboardCard.fromJson(c.cast<String, Object?>(), '$id/$i'),
+    ];
+    return DashboardDock._(json, id, List.unmodifiable(cards));
+  }
+
+  final Map<String, Object?> raw;
+  final String id;
+  final List<DashboardCard> cards;
+
+  /// `left`, `right`, `top` or `bottom`. Left unless it says otherwise.
+  String get edge => switch (raw['edge']) {
+    final String e when dockEdges.contains(e) => e,
+    _ => 'left',
+  };
+
+  bool get vertical => edge == 'left' || edge == 'right';
+
+  /// A flat bar: its cards fill it edge to edge, with no room around them
+  /// and no rounded corners.
+  bool get flat => raw['style'] == 'flat';
+
+  /// Its own size across its edge, or null for the usual one.
+  double? get size => switch (raw['size']) {
+    final num v when v > 0 => v.toDouble(),
+    _ => null,
+  };
 }
 
 class DashboardSection {
@@ -260,6 +367,40 @@ class DashboardCard {
   final String id;
 
   String get type => _string(config['type']) ?? 'tile';
+
+  /// Home Assistant's vertical-stack or horizontal-stack: cards one above
+  /// the other or side by side, as one card.
+  bool get isStack => type == 'vertical-stack' || type == 'horizontal-stack';
+
+  /// A popup: its cards show in a sheet over the dashboard when a
+  /// `navigate` action goes to `#` and its [popupHash]. It takes no room
+  /// in its section.
+  bool get isPopup => type == 'popup';
+
+  /// What opens a popup, without the `#`: its `hash`, else its name.
+  String get popupHash {
+    final own = _string(config['hash'])?.trim() ?? name ?? '';
+    return own.startsWith('#') ? own.substring(1) : own;
+  }
+
+  /// Whether the card holds cards of its own under `cards`: a stack, a
+  /// popup, a Swipe or a Tabs card.
+  bool get holds => holderCardTypes.contains(type);
+
+  /// The cards a stack, a popup, a Swipe or a Tabs card holds, in order.
+  /// None for another card. A card that may not go inside this one
+  /// ([fitsInside]) is left out.
+  late final List<DashboardCard> stackCards = [
+    if (holds)
+      if (config['cards'] case final List list)
+        for (final (i, c) in list.indexed)
+          if (c is Map && fitsInside(type, '${c['type'] ?? 'tile'}'))
+            DashboardCard.fromJson(c.cast<String, Object?>(), '$id-$i'),
+  ];
+
+  /// A stack drawn as one card, its cards inside one frame with no gaps
+  /// between them.
+  bool get framed => isStack && config['frame'] == true;
   String? get entity => _string(config['entity']);
   String? get name => _string(config['name'])?.trim();
   String? get icon => _string(config['icon']);
@@ -273,6 +414,14 @@ class DashboardCard {
         if (f is Map && f['type'] is String) f['type'] as String,
   ];
 
+  /// Whether a tile shows its first feature beside its name, as Home
+  /// Assistant's `features_position: inline`, rather than in rows under
+  /// it. A vertical tile keeps them under it, as in Home Assistant.
+  bool get featuresInline =>
+      config['features_position'] == 'inline' &&
+      config['vertical'] != true &&
+      features.isNotEmpty;
+
   /// The card's size on its section's 12 column grid: `grid_options` when
   /// set, else the size Home Assistant gives the type.
   /// Whether the card's height comes from its content, as Home Assistant's
@@ -283,14 +432,37 @@ class DashboardCard {
     final rows = options is Map ? options['rows'] : null;
     if (rows == 'auto') return true;
     if (rows is int) return false;
-    return const {
-      'button',
-      'mini-graph',
-      'clock-weather',
-      'picture-entity',
-      'cover',
-    }.contains(type);
+    return fitsContent(type);
   }
+
+  /// Whether a card of [type] can be as tall as its content: one of
+  /// [contentHeightTypes], or a plugin's card whose manifest sets its
+  /// rows to `auto`.
+  static bool fitsContent(String type) =>
+      contentHeightTypes.contains(type) ||
+      (dashboardPluginCards[type]?.autoRows ?? false);
+
+  /// The card types sized to their content unless they set their rows.
+  static const contentHeightTypes = {
+    'separator',
+    'swipe',
+    'tabs',
+    'vertical-stack',
+    'horizontal-stack',
+    'button',
+    'mini-graph',
+    'clock-weather',
+    'picture-entity',
+    'cover',
+    'glance',
+    'picture',
+    'badges',
+    'light',
+    'entities',
+    'clock',
+    'mini-media-player',
+    'markdown',
+  };
 
   ({int columns, int rows}) get grid {
     final (columns, rows) = _defaultGrid;
@@ -308,24 +480,63 @@ class DashboardCard {
 
   (int, int) get _defaultGrid => switch (type) {
     'heading' => (12, 1),
+    // A stack across the section, as tall as its cards.
+    'vertical-stack' || 'horizontal-stack' => (12, 2),
     'button' => (3, 2),
     'sensor' => (6, 2),
+    // A line across the section, as tall as it draws.
+    'separator' => (12, 1),
+    // A pill, one row.
+    'pill' => (6, 1),
+    // Only its place in the editor: a dashboard never draws it there.
+    'popup' => (12, 1),
+    // Their pages and tabs across the section, as tall as the tallest.
+    'swipe' || 'tabs' => (12, 2),
+    // Half a section, as Home Assistant's gauge, and a bar as tall as a
+    // sensor's card.
+    'gauge' => (6, config['gauge_style'] == 'bar' ? 2 : 3),
+    // A map across the section, as Home Assistant's.
+    'map' => (12, 4),
     'entities' => (12, 1 + _entityRows.length),
-    // The dial cards: a light's ring, and a thermostat's ring with a row
-    // under it for each feature, such as its HVAC modes.
-    'light' => (6, 4),
-    'thermostat' => (12, 4 + features.length.clamp(0, 2)),
+    // A light's card across the section, sized to its rows, and a
+    // thermostat's ring with a row under it for each feature, such as its
+    // HVAC modes.
+    'light' => (12, 4),
+    // A compact one is a row with its features under it.
+    'thermostat' => (
+      12,
+      (config['layout'] == 'compact' ? 1 : 4) + features.length.clamp(0, 5),
+    ),
     // A graph under the states, and the time over the days ahead.
     'mini-graph' => (12, 3),
     'clock-weather' => (12, 4),
+    // Home Assistant's Clock card takes half a section.
+    'clock' => (6, 2),
+    // The kiosk's player across the section.
+    'mini-media-player' => (12, 3),
     // A picture across the section, as Home Assistant's.
     'picture-entity' => (12, 4),
     'cover' => (6, 2),
-    // A tile is one row, plus one for each feature row it shows.
-    // A vertical tile takes a second row for its icon over its name.
+    // A bar of buttons across a section.
+    'navigation' => (12, 2),
+    // Entities side by side, a picture across the section, and a row of
+    // badges as tall as its chips.
+    'glance' => (12, 2),
+    'picture' => (12, 4),
+    'badges' => (12, 1),
+    // Text across the section, as tall as it is.
+    'markdown' => (12, 2),
+    // Mushroom's template card is a tile's size, its icon over its lines
+    // when vertical.
+    'template' => (6, config['layout'] == 'vertical' ? 2 : 1),
+    // A tile is one row, plus one for each feature row it shows, none
+    // when its feature sits beside the name. A vertical tile takes a
+    // second row for its icon over its name.
     _ => (
       6,
-      (config['vertical'] == true ? 2 : 1) + features.length.clamp(0, 2),
+      featuresInline
+          ? 1
+          : (config['vertical'] == true ? 2 : 1) + features.length.clamp(0, 2),
     ),
   };
 
@@ -341,11 +552,128 @@ class DashboardCard {
           row.cast<String, Object?>(),
   ];
 
+  /// The `visibility` lists inside the card: those of the cards it holds
+  /// and theirs, and a Badges card's badges'. What they read changes what
+  /// the card shows.
+  Iterable<Object?> get innerVisibilityLists sync* {
+    if (type == 'badges') {
+      for (final row in _entityRows) {
+        yield row['visibility'];
+      }
+    }
+    for (final c in stackCards) {
+      yield c.config['visibility'];
+      yield* c.innerVisibilityLists;
+    }
+  }
+
+  /// The rows of a Badges card that show: each whose visibility
+  /// conditions [shows] meets, or all of them with no [shows], as in the
+  /// editor.
+  List<Map<String, Object?>> shownBadges(
+    bool Function(Object? visibility)? shows,
+  ) => [
+    for (final row in _entityRows)
+      if (shows == null || shows(row['visibility'])) row,
+  ];
+
+  /// Whether the card takes room where [shows] decides what shows: its own
+  /// conditions are met and, on a Badges card with badges, a badge shows.
+  bool showsWith(bool Function(Object? visibility)? shows) {
+    if (shows == null) return true;
+    if (!shows(config['visibility'])) return false;
+    return type != 'badges' ||
+        _entityRows.isEmpty ||
+        shownBadges(shows).isNotEmpty;
+  }
+
   /// Every entity the card reads.
   Set<String> get entityIds => {
     ?entity,
+    ?_string(config['image_entity']),
+    ?_string(config['toggle_entity']),
+    // A Clock and weather card's temperature now, and the sun, which
+    // tells day from night for its weather now.
+    if (type == 'clock-weather') ...[
+      ?_string(config['temperature_sensor']),
+      'sun.sun',
+    ],
+    if (config['scenes'] case final List list)
+      for (final row in list)
+        if (row is String)
+          row
+        else if (row is Map && row['entity'] is String)
+          row['entity'] as String,
     for (final row in _entityRows) row['entity'] as String,
+    // A Map card with nothing to show centers on home.
+    if (type == 'map') 'zone.home',
+    for (final c in stackCards) ...c.entityIds,
+    // A Pill card's sub-buttons.
+    if (config['sub_button'] case final List list)
+      for (final b in list)
+        if (b is Map && b['entity'] is String) b['entity'] as String,
   };
 }
 
 String? _string(Object? v) => v is String && v.isNotEmpty ? v : null;
+
+/// The card types that hold cards of their own under `cards`.
+const holderCardTypes = {
+  'vertical-stack',
+  'horizontal-stack',
+  'popup',
+  'swipe',
+  'tabs',
+};
+
+/// Whether a card of [type] may go inside a card of [holder]. A stack
+/// holds plain cards only, as its cards stand side by side or one under
+/// the other. A popup, a Swipe or a Tabs card holds any card but a popup,
+/// so a tab or a page can be a stack of several.
+bool fitsInside(String holder, String type) => switch (holder) {
+  'vertical-stack' || 'horizontal-stack' => !holderCardTypes.contains(type),
+  _ => type != 'popup',
+};
+
+/// What a tap on a card runs when it sets no `tap_action`: `toggle`, `run`
+/// (a script or scene), `press` (a button), `more-info`, or null for
+/// nothing. Light and Thermostat cards open more info, as their controls
+/// are on the card. The cards run it and the editor names it, so the two
+/// never part.
+String? defaultTapKind(String type, String? entity) {
+  // A badge opens its entity's more info, as in Home Assistant.
+  if (type == 'badges') return 'more-info';
+  // A plugin's card with a popup of its own opens it.
+  if (dashboardPluginCards[type]?.popup != null) return 'popup';
+  if (type == 'picture' || entity == null || entity.isEmpty) return null;
+  if (type == 'markdown') return null;
+  if (type == 'template') return 'more-info';
+  // A Cover card's own buttons move it: a tap opens its more info.
+  if (type == 'light' || type == 'thermostat' || type == 'cover') {
+    return 'more-info';
+  }
+  switch (entity.split('.').first) {
+    case 'script' || 'scene':
+      return 'run';
+    case 'button' || 'input_button':
+      return 'press';
+    case 'light' ||
+        'switch' ||
+        'input_boolean' ||
+        'fan' ||
+        'cover' ||
+        'lock' ||
+        'automation':
+      return 'toggle';
+  }
+  // A camera picture has no more info of its own yet.
+  if (type == 'picture-entity') return null;
+  return 'more-info';
+}
+
+/// What a hold on a card runs when it sets no `hold_action`: more info, as
+/// in Home Assistant, or null for nothing, as on a badge.
+String? defaultHoldKind(String type, String? entity) =>
+    type == 'picture' || type == 'badges' || entity == null || entity.isEmpty
+    ? null
+    : 'more-info';

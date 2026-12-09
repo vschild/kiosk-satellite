@@ -42,6 +42,10 @@
   "libraryDensityComfortable": "Amplia",
   "libraryDensityStandard": "Estándar",
   "libraryDensityCompact": "Compacta",
+  "settingLibraryNavigationTitle": "Navegación",
+  "settingLibraryNavigationDescription": "Barra lateral o barra de iconos en una tablet. Automático usa la barra de iconos en vertical.",
+  "libraryNavigationSidebar": "Barra lateral",
+  "libraryNavigationRail": "Barra de iconos",
   "libraryMoreResults": "Más resultados",
   "libraryTopTracks": "Canciones populares",
   "libraryKindArtist": "Artista",
@@ -140,5 +144,8 @@
   "musicPickerSonosNote": "La música de Sonos solo suena en altavoces Sonos.",
   "musicPickerNoSpeakers": "No hay altavoces para reproducir",
   "musicPickerOpen": "Abrir {title}",
-  "musicPickerKindFolder": "Carpeta"
+  "musicPickerKindFolder": "Carpeta",
+  "settingLibraryHiddenTitle": "Mostrar listas y carpetas",
+  "settingLibraryHiddenDescription": "Elige lo que muestra la biblioteca en Biblioteca y Explorar.",
+  "libraryHiddenCount": "Ocultos: {count}"
 }

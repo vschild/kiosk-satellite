@@ -1,0 +1,330 @@
+import 'package:flutter/material.dart';
+
+import '../../managers/native_dashboards/dashboard_conditions.dart';
+import '../../managers/native_dashboards/dashboard_model.dart';
+import '../mdi_icon.dart';
+import 'dashboard_cards.dart';
+import 'settings_schema.dart';
+
+/// One button of a Navigation card: its icon, its name, where it goes (a
+/// view path of the dashboard or a `ks://` link, as a `navigate` action's
+/// `navigation_path`) and its icon's color, null for the theme's.
+typedef NavigationButton = ({
+  String icon,
+  String name,
+  String path,
+  String? color,
+});
+
+/// The buttons of a Navigation card [card] on [dashboard]: its own
+/// `buttons`, or a button for each view of the dashboard. A button for a
+/// view its conditions hide is left out.
+List<NavigationButton> navigationButtons(
+  DashboardCard card,
+  NativeDashboard? dashboard,
+  bool Function(Object? visibility) shows,
+) {
+  final views = dashboard?.views ?? const <DashboardView>[];
+  bool hidden(String path) =>
+      views.any((v) => v.path == path && !shows(v.raw['visibility']));
+  final own = card.config['buttons'];
+  if (own is List && own.isNotEmpty) {
+    return [
+      for (final b in own)
+        if (b is Map && !hidden('${b['navigation_path'] ?? ''}'))
+          (
+            icon: '${b['icon'] ?? 'mdi:circle-outline'}',
+            name: '${b['name'] ?? ''}',
+            path: '${b['navigation_path'] ?? ''}',
+            color: b['icon_color'] as String?,
+          ),
+    ];
+  }
+  return [
+    for (final v in views)
+      if (shows(v.raw['visibility']))
+        (
+          icon: v.icon ?? 'mdi:view-dashboard-outline',
+          name: v.title,
+          path: v.path,
+          color: null,
+        ),
+  ];
+}
+
+/// Buttons for the views of the dashboard it is on, or for its own
+/// `buttons`, made for docks: down a rail when it is taller than wide,
+/// along a bar when it is wider. The view on screen is lit. A Kiosk
+/// Satellite card, not one of Home Assistant's.
+class NavigationCard extends StatelessWidget {
+  const NavigationCard({super.key, required this.card, required this.scope});
+
+  final DashboardCard card;
+  final CardScope scope;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = scope.theme, m = scope.metrics;
+    final names = card.config['show_name'] != false;
+    final viewPath = scope.viewPath;
+    final width = MediaQuery.sizeOf(context).width;
+    return CardShell(
+      scope: scope,
+      child: ListenableBuilder(
+        listenable: viewPath ?? const AlwaysStoppedAnimation(0),
+        builder: (context, _) {
+          final inputs = scope.manager.visibilityInputs(width);
+          final buttons = navigationButtons(
+            card,
+            scope.dashboard,
+            (v) => visibilityMet(v, inputs),
+          );
+          final current = viewPath?.value ?? scope.dashboard?.views.first.path;
+          return LayoutBuilder(
+            builder: (context, box) {
+              final vertical = box.maxHeight > box.maxWidth;
+              final pad = m.gap * .75;
+              // The name keeps its size and wraps to a second line, as
+              // the icon keeps its size. In a bar too short for the icon
+              // and a line, as along a phone's bottom edge, the padding
+              // goes and the icon gives up the few pixels the line needs.
+              // Shorter still, the icon shows alone.
+              final fontSize = m.state - 1;
+              // Its own Icon size, else the screen's usual.
+              final iconSize = switch (card.config['icon_size']) {
+                final num n when n > 0 => n.toDouble().clamp(12.0, 64.0),
+                _ => m.rowHeight < 56 ? 22.0 : 24.0,
+              };
+              const lineHeight = 1.2;
+              final line = fontSize * lineHeight;
+              Widget button(NavigationButton b, {double? room}) {
+                final on = b.path == current;
+                final color = on ? t.text : t.muted;
+                final own = settingColor(b.color);
+                // Notebook marks the view on screen as it marks what is
+                // on: a highlighter stroke, not a tinted pill.
+                final marked = on && t.sketch;
+                final tight = room != null && room - 8 - iconSize - 3 < line;
+                final gap = tight ? 1.0 : 3.0;
+                final glyph = tight
+                    ? (room - line - gap - .5).clamp(16.0, iconSize)
+                    : iconSize;
+                final lines = room == null
+                    ? 2
+                    : ((room - (tight ? 0 : 8) - glyph - gap) / line)
+                          .floor()
+                          .clamp(0, 2);
+                final named = names && b.name.isNotEmpty && lines > 0;
+                // The stroke goes over the name, as a pen marks a word,
+                // or over the icon when names are off.
+                Widget mark(Widget child, bool on) => on
+                    ? CustomPaint(
+                        painter: HighlighterPainter(
+                          color: t.dark
+                              ? const Color(0x66E8C547)
+                              : const Color(0x8CFFE15A),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
+                          child: child,
+                        ),
+                      )
+                    : child;
+                final button = Material(
+                  color: on && !t.sketch
+                      ? t.primary.withValues(alpha: t.dark ? .22 : .14)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: b.path.isEmpty
+                        ? null
+                        : scope.tapped(
+                            () => scope.manager.runAction({
+                              'action': 'navigate',
+                              'navigation_path': b.path,
+                            }),
+                          ),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 2,
+                        vertical: tight ? 0 : 4,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          mark(
+                            MdiIcon(
+                              name: b.icon,
+                              size: glyph,
+                              color: own ?? (on ? t.primary : color),
+                              fallback: Icons.circle_outlined,
+                            ),
+                            marked && !named,
+                          ),
+                          if (named) ...[
+                            SizedBox(height: gap),
+                            mark(
+                              _Name(
+                                text: b.name,
+                                lines: lines,
+                                style: TextStyle(
+                                  fontSize: fontSize,
+                                  height: lineHeight,
+                                  fontWeight: on
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                  color: color,
+                                ),
+                              ),
+                              marked,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+                return button;
+              }
+
+              if (vertical) {
+                final each = names ? (m.rowHeight < 56 ? 56.0 : 64.0) : 48.0;
+                return ListView(
+                  padding: EdgeInsets.all(pad),
+                  children: [
+                    // A name on two lines makes its button taller.
+                    for (final b in buttons)
+                      Padding(
+                        padding: EdgeInsets.only(bottom: pad / 2),
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(minHeight: each),
+                          child: button(b),
+                        ),
+                      ),
+                  ],
+                );
+              }
+              return Padding(
+                padding: EdgeInsets.all(pad),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    for (final b in buttons)
+                      Flexible(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 120),
+                          child: SizedBox(
+                            height: double.infinity,
+                            width: double.infinity,
+                            child: button(
+                              b,
+                              room: (box.maxHeight - pad * 2).clamp(
+                                0,
+                                double.infinity,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// A button's name, wrapped between its words onto up to [lines] lines at
+/// full size. A word wider than the button would break in the middle, so
+/// a name with one smaller instead, the name alone and only that much.
+class _Name extends StatelessWidget {
+  const _Name({required this.text, required this.lines, required this.style});
+
+  final String text;
+  final int lines;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = Text(
+      text,
+      maxLines: lines,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.center,
+      style: style,
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final scaler = MediaQuery.textScalerOf(context);
+        final style = DefaultTextStyle.of(context).style.merge(this.style);
+        final widest = text.split(RegExp(r'\s+')).fold<double>(0, (w, word) {
+          final p = TextPainter(
+            text: TextSpan(text: word, style: style),
+            textDirection: Directionality.of(context),
+            textScaler: scaler,
+            maxLines: 1,
+          )..layout();
+          final width = p.width;
+          p.dispose();
+          return width > w ? width : w;
+        });
+        if (!box.hasBoundedWidth || widest <= box.maxWidth) return label;
+        return SizedBox(
+          width: box.maxWidth,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: SizedBox(width: widest, child: label),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// A stroke of highlighter across a word or an icon, as a pen marks
+/// a word on a notebook page: a band with slanted, slightly ragged ends.
+/// The wobble is seeded by the box's size, so it keeps its shape.
+class HighlighterPainter extends CustomPainter {
+  const HighlighterPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final seed = (size.width * 13 + size.height * 7).round();
+    double wobble(int i, double by) =>
+        (((seed * (i + 3) * 2654435761) % 1000) / 1000 * 2 - 1) * by;
+    final w = size.width, h = size.height;
+    final top = h * .18, bottom = h * .96;
+    final left = 0.0, right = w;
+    final slant = h * .10;
+    final path = Path()
+      ..moveTo(left + slant + wobble(0, 2), top + wobble(1, 1.5))
+      ..quadraticBezierTo(
+        w / 2,
+        top - h * .03 + wobble(2, 1.5),
+        right + wobble(3, 2),
+        top + wobble(4, 1.5),
+      )
+      ..lineTo(right - slant + wobble(5, 2), bottom + wobble(6, 1.5))
+      ..quadraticBezierTo(
+        w / 2,
+        bottom + h * .03 + wobble(7, 1.5),
+        left + wobble(8, 2),
+        bottom + wobble(9, 1.5),
+      )
+      ..close();
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(HighlighterPainter old) => old.color != color;
+}

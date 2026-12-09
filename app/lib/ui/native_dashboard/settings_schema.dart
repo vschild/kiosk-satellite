@@ -1,9 +1,20 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/messages.dart';
+import '../../managers/camera/kiosk_cameras.dart';
 import '../../managers/native_dashboards/dashboard_editing.dart';
 import '../../managers/native_dashboards/dashboard_model.dart';
+import '../../managers/native_dashboards/native_dashboard_manager.dart';
+import '../../managers/native_dashboards/plugin_cards.dart';
+import '../entity_picker.dart';
+import 'cover_card.dart';
+import 'dashboard_editor.dart' show cardTypeName;
+import 'dashboard_layout.dart';
 import 'dashboard_theme.dart';
+import 'gauge_card.dart' show gaugeSegments, gaugeStyle;
+import 'holder_cards.dart' show tabLabel;
 
 /// The settings of a card, a section or a view, described once: the groups
 /// of rows the kiosk's settings panels draw and the remote admin's editor
@@ -27,7 +38,8 @@ class SettingGroup {
 /// One setting. [kind] is the control: `text`, `entity`, `choice`
 /// (segments), `select` (a dropdown), `switch`, `step` (a stepper), `icon`,
 /// `color` (Default or a color), `chips` (several on or off), `entities`
-/// (a list of entities, with line colors when [colors]), `visibility`
+/// (a list of entities, with line colors when [colors]), `list` (rows of a
+/// plugin card's own fields, described by [list]), `visibility`
 /// (conditions), `columns` (column widths in percent) or `note` (a line of
 /// text). [apply] takes the new value and gives the part with it.
 class SettingRow {
@@ -47,7 +59,13 @@ class SettingRow {
     this.tag,
     this.merge = false,
     this.colors = false,
+    this.parent,
+    this.rowIcons = true,
+    this.opens = false,
     this.apply,
+    this.applyDoc,
+    this.holder,
+    this.list,
   });
 
   final String id;
@@ -58,6 +76,19 @@ class SettingRow {
   final int? min;
   final int? max;
   final int step;
+
+  /// A `step` row's least and most, 0 to 100 unless it says.
+  int get least => min ?? 0;
+  int get most => (max ?? 100) < least ? least : max ?? 100;
+
+  /// [value] as this row takes it. A `step` row's number is typed on the
+  /// kiosk or sent by the remote admin, so it is made a whole one from
+  /// [least] to [most] here, and anything but a number gives the row's own.
+  Object? cleaned(Object? value) {
+    if (kind != 'step') return value;
+    final n = value is num && value.isFinite ? value.round() : this.value;
+    return n is int ? n.clamp(least, most) : least;
+  }
 
   /// The value as shown, when not the value itself.
   final String? shown;
@@ -75,7 +106,60 @@ class SettingRow {
 
   /// An `entities` row whose entities each take a line color.
   final bool colors;
+
+  /// The id of the row this one belongs to, such as a feature's switch for
+  /// its Style and Modes: the editors draw them together, in one box.
+  final String? parent;
+
+  /// An `entities` row whose entities each take an icon of their own, as a
+  /// Glance card's do and a Mini graph's lines do not.
+  final bool rowIcons;
+
+  /// An `entities` row whose entities open settings of their own, as a
+  /// Badges card's badges do, in place of the dialog that names them.
+  final bool opens;
   final Map<String, Object?> Function(Object? value)? apply;
+
+  /// A `cards` row's card type: what may go inside it ([fitsInside]).
+  final String? holder;
+
+  /// A `list` row's fields and how its rows read, as a plugin's own list
+  /// setting describes them: the editors draw it with the list editor of
+  /// the plugin settings.
+  final Map<String, Object?>? list;
+
+  /// This row with [apply] in place of its own, such as a badge's setting
+  /// that gives the Badges card with the badge changed.
+  SettingRow withApply(Map<String, Object?> Function(Object? value) apply) =>
+      SettingRow(
+        id: id,
+        kind: kind,
+        title: title,
+        value: value,
+        options: options,
+        min: min,
+        max: max,
+        step: step,
+        shown: shown,
+        placeholder: placeholder,
+        domains: domains,
+        allowClear: allowClear,
+        tag: tag,
+        merge: merge,
+        colors: colors,
+        parent: parent,
+        rowIcons: rowIcons,
+        opens: opens,
+        apply: apply,
+        holder: holder,
+        list: list,
+      );
+
+  /// For a setting of the whole dashboard shown with a part, such as the
+  /// order of the views in View settings: the dashboard document with the
+  /// value set, in place of [apply]'s part.
+  final Map<String, Object?> Function(Map<String, Object?> doc, Object? value)?
+  applyDoc;
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -86,8 +170,10 @@ class SettingRow {
       'options': [
         for (final (v, label) in options) [v, label],
       ],
-    'min': ?min,
-    'max': ?max,
+    // A step row's bounds always go, so the browser holds a typed number
+    // to the same ones.
+    'min': ?(kind == 'step' ? least : min),
+    'max': ?(kind == 'step' ? most : max),
     if (step != 1) 'step': step,
     'shown': ?shown,
     'placeholder': ?placeholder,
@@ -96,30 +182,65 @@ class SettingRow {
     'tag': ?tag,
     if (merge) 'merge': true,
     if (colors) 'colors': true,
+    'parent': ?parent,
+    if (!rowIcons) 'rowIcons': false,
+    if (opens) 'opens': true,
+    'holder': ?holder,
+    'list': ?list,
     // A named color resolves on the kiosk, so the browser gets its RGB.
     if (kind == 'color')
-      if (settingColor(value) case final c?)
-        'rgb':
-            '${(c.r * 255).round()},${(c.g * 255).round()},${(c.b * 255).round()}',
+      if (settingColor(value) case final c?) 'rgb': _rgbText(c),
+    // The same for each named color of a list of colors by value, such as
+    // a Gauge's green, amber and red, so its swatches show them.
+    if (kind == 'thresholds')
+      if (_namedRgbs(value) case final rgbs when rgbs.isNotEmpty) 'rgbs': rgbs,
   };
 }
 
-/// A `color` row's value as a color to draw: a named Home Assistant color
-/// or `#rrggbb`, null for Default.
+String _rgbText(Color c) =>
+    '${(c.r * 255).round()},${(c.g * 255).round()},${(c.b * 255).round()}';
+
+/// The RGB of each color [list]'s entries name rather than give as hex.
+Map<String, String> _namedRgbs(Object? list) => {
+  if (list is List)
+    for (final e in list)
+      if (e is Map && e['color'] is String && !'${e['color']}'.startsWith('#'))
+        if (settingColor(e['color']) case final c?)
+          '${e['color']}': _rgbText(c),
+};
+
+/// A `color` row's value as a color to draw: a named Home Assistant color,
+/// `#rrggbb` or `#rrggbbaa` with its opacity, null for Default.
 Color? settingColor(Object? value) {
   if (value is! String || value.isEmpty || value == 'state') return null;
-  if (value.startsWith('#') && value.length == 7) {
-    final n = int.tryParse(value.substring(1), radix: 16);
-    return n == null ? null : Color(0xFF000000 | n);
-  }
+  if (value.startsWith('#')) return hexCardColor(value);
   return namedCardColors[value];
 }
+
+/// The attribute listing a climate mode feature's modes, and the one
+/// holding the current mode (null for the HVAC mode, the entity's state).
+const climateModeLists = <String, (String, String?)>{
+  'climate-hvac-modes': ('hvac_modes', null),
+  'climate-fan-modes': ('fan_modes', 'fan_mode'),
+  'climate-swing-modes': ('swing_modes', 'swing_mode'),
+  'climate-swing-horizontal-modes': (
+    'swing_horizontal_modes',
+    'swing_horizontal_mode',
+  ),
+  'climate-preset-modes': ('preset_modes', 'preset_mode'),
+};
 
 /// The features a card's entity offers.
 List<String> offeredFeatures(Map<String, Object?> card) =>
     switch (card['type']) {
       'tile' => tileFeaturesFor(card['entity'] as String?),
-      'thermostat' => const ['climate-hvac-modes'],
+      'thermostat' => const [
+        'climate-hvac-modes',
+        'climate-fan-modes',
+        'climate-swing-modes',
+        'climate-swing-horizontal-modes',
+        'climate-preset-modes',
+      ],
       _ => const <String>[],
     };
 
@@ -144,27 +265,109 @@ List<SettingGroup> cardSettings(
   BuildContext context,
   Map<String, Object?> card, {
   required bool h24,
+  List<DashboardView> views = const [],
+  NativeDashboardManager? manager,
+  // The type of the card this one is inside, such as `tabs` for a tab's
+  // card, which then names its tab.
+  String? holder,
 }) {
   final l = l10n(context);
   final type = '${card['type'] ?? 'tile'}';
   Map<String, Object?> set(String key, Object? value) =>
       withField(card, key, value);
+  // The names of a list's entities, for the editors to show over their ids.
+  List<(String, String)> entityNames(Object? rows) => [
+    for (final r in (rows is List ? rows : const []))
+      if ((r is Map ? r['entity'] : r) case final String id)
+        (id, manager?.entities[id]?.friendlyName ?? id),
+  ];
+  // A field Home Assistant renders as a template: several lines, in a
+  // typewriter face, one undo step while typed.
+  SettingRow template(String key, String title, {String? placeholder}) =>
+      SettingRow(
+        id: key,
+        kind: 'template',
+        title: title,
+        value: '${card[key] ?? ''}',
+        placeholder: placeholder,
+        merge: true,
+        apply: (v) {
+          final text = '${v ?? ''}';
+          return set(key, text.trim().isEmpty ? null : text);
+        },
+      );
   SettingRow toggle(
     String key,
     String title, {
     required bool on,
     required Object? Function(bool) store,
+    String? parent,
   }) => SettingRow(
     id: key,
     kind: 'switch',
     title: title,
     value: on,
+    parent: parent,
     apply: (v) => set(key, store(v == true)),
   );
   int number(String key, int fallback) =>
       card[key] is int ? card[key] as int : fallback;
+  // A number typed in, such as a Gauge's Min and Max. What does not read
+  // as a number leaves the default.
+  SettingRow numberField(String key, String title, {String? placeholder}) =>
+      SettingRow(
+        id: key,
+        kind: 'text',
+        title: title,
+        value: switch (card[key]) {
+          final num n when n == n.roundToDouble() => '${n.round()}',
+          final num n => '$n',
+          _ => '',
+        },
+        placeholder: placeholder,
+        merge: true,
+        apply: (v) => set(key, num.tryParse('${v ?? ''}'.trim())),
+      );
+  final kioskCameras = manager?.cameras?.list ?? const [];
+  final kioskCamera = card['camera'] is String;
+  // The camera picked, as this kiosk knows it: another kiosk of the fleet
+  // may have picked it under its own id.
+  final pickedId = kioskCamera
+      ? pickedCamera(manager?.cameras, card['camera'], card['camera_source'])
+      : null;
 
+  final stack = type == 'vertical-stack' || type == 'horizontal-stack';
+  // A popup holds cards as a stack does, and shows them in a sheet.
+  final popup = type == 'popup';
+  final swipe = type == 'swipe';
+  final tabs = type == 'tabs';
+  final holds = holderCardTypes.contains(type);
   final general = <SettingRow>[
+    // Home Assistant's two stacks are one card here: its Layout picks
+    // which, and a frame draws its cards as one.
+    if (stack) ...[
+      SettingRow(
+        id: 'stack_layout',
+        kind: 'choice',
+        title: l.nativeDashboardsLayout,
+        value: type == 'horizontal-stack' ? 'horizontal' : 'vertical',
+        options: [
+          ('vertical', l.nativeDashboardsVertical),
+          ('horizontal', l.nativeDashboardsHorizontal),
+        ],
+        apply: (v) => set(
+          'type',
+          v == 'horizontal' ? 'horizontal-stack' : 'vertical-stack',
+        ),
+      ),
+      SettingRow(
+        id: 'frame',
+        kind: 'switch',
+        title: l.nativeDashboardsStackFrame,
+        value: card['frame'] == true,
+        apply: (v) => set('frame', v == true ? true : null),
+      ),
+    ],
     if (type == 'heading') ...[
       SettingRow(
         id: 'heading',
@@ -204,7 +407,103 @@ List<SettingGroup> cardSettings(
         apply: (v) => set('alignment', v == 'start' ? null : v),
       ),
     ],
-    if (!const {'heading', 'entities', 'mini-graph'}.contains(type))
+    if (type == 'glance' || type == 'clock' || type == 'map')
+      SettingRow(
+        id: 'title',
+        kind: 'text',
+        title: l.nativeDashboardsHeadingStyleTitle,
+        value: '${card['title'] ?? ''}',
+        merge: true,
+        apply: (v) => set('title', '${v ?? ''}'.trim()),
+      ),
+    // Home Assistant's Markdown card: a title over Markdown whose Jinja
+    // templates Home Assistant renders.
+    if (type == 'markdown') ...[
+      SettingRow(
+        id: 'title',
+        kind: 'text',
+        title: l.nativeDashboardsHeadingStyleTitle,
+        value: '${card['title'] ?? ''}',
+        merge: true,
+        apply: (v) => set('title', '${v ?? ''}'.trim()),
+      ),
+      template(
+        'content',
+        l.nativeDashboardsContent,
+        placeholder: '## {{ now().strftime("%A") }}',
+      ),
+    ],
+    if (type == 'picture') ...[
+      SettingRow(
+        id: 'image',
+        kind: 'text',
+        title: l.screensaverModeUrl,
+        value: '${card['image'] ?? ''}',
+        placeholder: '/local/picture.jpg',
+        merge: true,
+        apply: (v) => set('image', '${v ?? ''}'.trim()),
+      ),
+      // An entity's own picture in place of the link, such as a person's.
+      SettingRow(
+        id: 'image_entity',
+        kind: 'entity',
+        title: l.settingScreensaverCelestialEntityTitle,
+        value: card['image_entity'] as String?,
+        domains: const ['image', 'person', 'camera'],
+        placeholder: l.entityPickerChoose,
+        allowClear: true,
+        apply: (v) => set('image_entity', v),
+      ),
+    ],
+    // A camera card plays one of the kiosk's own cameras, from Settings >
+    // Cameras, or a Home Assistant camera entity.
+    if (type == 'picture-entity' && (kioskCameras.isNotEmpty || kioskCamera))
+      SettingRow(
+        id: 'camera',
+        kind: 'select',
+        title: l.nativeDashboardsCamera,
+        value: kioskCamera ? pickedId ?? card['camera'] : '',
+        options: [
+          for (final c in kioskCameras) (c.id, c.name),
+          // A camera removed from Settings stays picked until another is.
+          if (kioskCamera && pickedId == null)
+            ('${card['camera']}', '${card['camera']}'),
+          ('', l.cameraStreamsHaCamera),
+        ],
+        apply: (v) => v == ''
+            ? withField(set('camera', null), 'camera_source', null)
+            // A kiosk camera plays live, and has no entity of its own.
+            // What it plays finds it on the other kiosks of a fleet.
+            : withField(
+                withField(
+                  withField(set('camera', v), 'camera_view', 'live'),
+                  'entity',
+                  null,
+                ),
+                'camera_source',
+                manager?.cameras?.sourceOf('$v'),
+              ),
+      ),
+    if (!const {
+          'heading',
+          'entities',
+          'mini-graph',
+          'navigation',
+          'glance',
+          'picture',
+          'badges',
+          'clock',
+          'mini-media-player',
+          'markdown',
+          'vertical-stack',
+          'horizontal-stack',
+          'separator',
+          'swipe',
+          'tabs',
+          'map',
+        }.contains(type) &&
+        !(type == 'picture-entity' && kioskCamera) &&
+        !isPluginCardType(type))
       SettingRow(
         id: 'entity',
         kind: 'entity',
@@ -212,9 +511,30 @@ List<SettingGroup> cardSettings(
         value: card['entity'] as String?,
         domains: cardEntityDomains(type),
         placeholder: l.entityPickerChoose,
+        // A popup's header and a Pill card's Name type need none.
+        allowClear: popup || type == 'pill',
         apply: (v) => withCardEntity(card, v as String?),
       ),
-    if (!const {'heading', 'entities', 'clock-weather'}.contains(type))
+    if (!const {
+          'heading',
+          'entities',
+          'clock-weather',
+          'navigation',
+          'glance',
+          'picture',
+          'badges',
+          'clock',
+          'mini-media-player',
+          'markdown',
+          'template',
+          'vertical-stack',
+          'horizontal-stack',
+          'separator',
+          'swipe',
+          'tabs',
+          'map',
+        }.contains(type) &&
+        !isPluginCardType(type))
       SettingRow(
         id: 'name',
         kind: 'text',
@@ -224,10 +544,339 @@ List<SettingGroup> cardSettings(
         merge: true,
         apply: (v) => set('name', '${v ?? ''}'.trim()),
       ),
+    // Mushroom's template card: its lines are templates, about the
+    // entity picked above them.
+    if (type == 'template') ...[
+      template(
+        'primary',
+        l.nativeDashboardsPrimaryInfo,
+        placeholder: "{{ states('sensor.temperature') }} °C",
+      ),
+      template('secondary', l.nativeDashboardsSecondaryInfo),
+    ],
+    // A popup's icon in its header, the name a link opens it by and how
+    // long it stays open on its own.
+    if (popup) ...[
+      SettingRow(
+        id: 'icon',
+        kind: 'icon',
+        title: l.intercomCallButtonIcon,
+        value: card['icon'] as String?,
+        placeholder: l.nativeDashboardsFromEntity,
+        apply: (v) => set('icon', v),
+      ),
+      SettingRow(
+        id: 'hash',
+        kind: 'text',
+        title: l.nativeDashboardsLink,
+        value: '#${DashboardCard.fromJson(card, '').popupHash}',
+        placeholder: '#kitchen',
+        merge: true,
+        apply: (v) {
+          var text = '${v ?? ''}'.trim();
+          if (text.startsWith('#')) text = text.substring(1);
+          return set('hash', text.replaceAll(RegExp(r'\s+'), '-'));
+        },
+      ),
+      SettingRow(
+        id: 'auto_close',
+        kind: 'step',
+        title: l.nativeDashboardsCloseAfter,
+        value: card['auto_close'] is num
+            ? ((card['auto_close'] as num) / 1000).round()
+            : 0,
+        shown: card['auto_close'] is num && (card['auto_close'] as num) > 0
+            ? '${((card['auto_close'] as num) / 1000).round()} s'
+            : l.calendarIdleNever,
+        min: 0,
+        max: 600,
+        step: 10,
+        // Kept in milliseconds.
+        apply: (v) =>
+            set('auto_close', v is num && v > 0 ? v.round() * 1000 : null),
+      ),
+    ],
+    // A Swipe card turns its pages on its own every few seconds when
+    // asked, shows a dot for each page under them, and goes round from
+    // its last page to its first when it loops.
+    if (swipe) ...[
+      SettingRow(
+        id: 'autoplay',
+        kind: 'step',
+        title: l.nativeDashboardsAutoAdvance,
+        value: card['autoplay'] is num ? (card['autoplay'] as num).round() : 0,
+        shown: card['autoplay'] is num && (card['autoplay'] as num) > 0
+            ? '${(card['autoplay'] as num).round()} s'
+            : l.screensaverOff,
+        min: 0,
+        max: 60,
+        apply: (v) => set('autoplay', v is num && v > 0 ? v.round() : null),
+      ),
+      toggle(
+        'show_dots',
+        l.nativeDashboardsPageDots,
+        on: card['show_dots'] != false,
+        store: (v) => v ? null : false,
+      ),
+      toggle(
+        'loop',
+        l.nativeDashboardsLoopPages,
+        on: card['loop'] == true,
+        store: (v) => v ? true : null,
+      ),
+    ],
+    // A Tabs card opens on its first tab unless another is picked.
+    if (tabs && card['cards'] is List && (card['cards'] as List).length > 1)
+      SettingRow(
+        id: 'default_tab',
+        kind: 'select',
+        title: l.nativeDashboardsDefaultTab,
+        value: '${card['default_tab'] is int ? card['default_tab'] : 0}',
+        options: [
+          for (final (i, c) in (card['cards'] as List).indexed)
+            if (c is Map) ('$i', tabLabel(c.cast<String, Object?>(), i)),
+        ],
+        apply: (v) {
+          final i = int.tryParse('$v') ?? 0;
+          return set('default_tab', i == 0 ? null : i);
+        },
+      ),
   ];
 
   final appearance = <SettingRow>[
-    if (type == 'clock-weather')
+    if (type == 'separator')
+      ...() {
+        final space = card['separator_style'] == 'space';
+        final vertical = card['orientation'] == 'vertical';
+        num at(String key, num fallback) =>
+            card[key] is num ? card[key] as num : fallback;
+        return [
+          SettingRow(
+            id: 'separator_style',
+            kind: 'choice',
+            title: l.nativeDashboardsHeadingStyle,
+            value: space ? 'space' : 'line',
+            options: [
+              ('line', l.nativeDashboardsSeparatorLine),
+              ('space', l.nativeDashboardsSeparatorSpace),
+            ],
+            apply: (v) => set('separator_style', v == 'space' ? 'space' : null),
+          ),
+          if (space)
+            SettingRow(
+              id: 'height',
+              kind: 'step',
+              title: l.nativeDashboardsHeight,
+              value: at('height', 24).round(),
+              shown: '${at('height', 24).round()} px',
+              min: 4,
+              max: 200,
+              step: 4,
+              apply: (v) => set('height', v == 24 ? null : v),
+            )
+          else ...[
+            // Across the section, or down the middle of the card, as
+            // between two cards of a horizontal stack.
+            SettingRow(
+              id: 'orientation',
+              kind: 'choice',
+              title: l.nativeDashboardsLayout,
+              value: vertical ? 'vertical' : 'horizontal',
+              options: [
+                ('horizontal', l.nativeDashboardsHorizontal),
+                ('vertical', l.nativeDashboardsVertical),
+              ],
+              apply: (v) =>
+                  set('orientation', v == 'vertical' ? 'vertical' : null),
+            ),
+            if (!vertical) ...[
+              SettingRow(
+                id: 'name',
+                kind: 'text',
+                title: l.calendarEditName,
+                value: '${card['name'] ?? ''}',
+                merge: true,
+                apply: (v) => set('name', '${v ?? ''}'.trim()),
+              ),
+              SettingRow(
+                id: 'icon',
+                kind: 'icon',
+                title: l.intercomCallButtonIcon,
+                value: card['icon'] as String?,
+                apply: (v) => set('icon', v),
+              ),
+              if ('${card['name'] ?? ''}'.trim().isNotEmpty ||
+                  card['icon'] is String)
+                SettingRow(
+                  id: 'alignment',
+                  kind: 'choice',
+                  title: l.nativeDashboardsAlignment,
+                  value: switch (card['alignment']) {
+                    'center' => 'center',
+                    'end' => 'end',
+                    _ => 'start',
+                  },
+                  options: [
+                    ('start', l.nativeDashboardsAlignLeft),
+                    ('center', l.nativeDashboardsAlignCenter),
+                    ('end', l.nativeDashboardsAlignRight),
+                  ],
+                  apply: (v) => set('alignment', v == 'start' ? null : v),
+                ),
+            ],
+            SettingRow(
+              id: 'line_style',
+              kind: 'choice',
+              title: l.nativeDashboardsLineStyle,
+              value: switch (card['line_style']) {
+                'dashed' => 'dashed',
+                'dotted' => 'dotted',
+                _ => 'solid',
+              },
+              options: [
+                ('solid', l.nativeDashboardsLineSolid),
+                ('dashed', l.nativeDashboardsLineDashed),
+                ('dotted', l.nativeDashboardsLineDotted),
+              ],
+              apply: (v) => set('line_style', v == 'solid' ? null : v),
+            ),
+            SettingRow(
+              id: 'thickness',
+              kind: 'step',
+              title: l.nativeDashboardsThickness,
+              value: at('thickness', 1).round(),
+              shown: '${at('thickness', 1).round()} px',
+              min: 1,
+              max: 8,
+              apply: (v) => set('thickness', v == 1 ? null : v),
+            ),
+            SettingRow(
+              id: 'color',
+              kind: 'color',
+              title: l.nativeDashboardsLineColor,
+              value: card['color'] as String?,
+              apply: (v) => set('color', v),
+            ),
+            SettingRow(
+              id: 'spacing',
+              kind: 'step',
+              title: l.nativeDashboardsSpacing,
+              value: at('spacing', 8).round(),
+              shown: '${at('spacing', 8).round()} px',
+              min: 0,
+              max: 64,
+              step: 2,
+              apply: (v) => set('spacing', v == 8 ? null : v),
+            ),
+          ],
+        ];
+      }()
+    else if (type == 'pill')
+      ...() {
+        final kind = card['button_type'] is String
+            ? '${card['button_type']}'
+            : 'switch';
+        final slider = kind == 'slider';
+        // The entity's domain decides what a slider sets: a number of any
+        // other kind takes its range from Min and Max.
+        final domain = '${card['entity'] ?? ''}'.split('.').first;
+        final ranged = !const {
+          'light',
+          'cover',
+          'media_player',
+          'fan',
+        }.contains(domain);
+        return [
+          SettingRow(
+            id: 'button_type',
+            kind: 'choice',
+            title: l.cameraStreamsType,
+            value: const ['switch', 'slider', 'state', 'name'].contains(kind)
+                ? kind
+                : 'switch',
+            options: [
+              ('switch', l.nativeDashboardsPillSwitch),
+              ('slider', l.nativeDashboardsPillSlider),
+              ('state', l.nativeDashboardsInfoState),
+              ('name', l.calendarEditName),
+            ],
+            apply: (v) => set('button_type', v == 'switch' ? null : v),
+          ),
+          SettingRow(
+            id: 'icon',
+            kind: 'icon',
+            title: l.intercomCallButtonIcon,
+            value: card['icon'] as String?,
+            placeholder: l.nativeDashboardsFromEntity,
+            apply: (v) => set('icon', v),
+          ),
+          SettingRow(
+            id: 'color',
+            kind: 'color',
+            title: l.calendarEditColor,
+            value: card['color'] as String?,
+            apply: (v) => set('color', v),
+          ),
+          // Its show_name, show_icon, show_state and
+          // show_last_changed.
+          SettingRow(
+            id: 'pill_show',
+            kind: 'chips',
+            title: l.nativeDashboardsShow,
+            value: [
+              if (card['show_name'] != false) 'name',
+              if (card['show_icon'] != false) 'icon',
+              if ((card['show_state'] ?? (kind != 'name')) == true) 'state',
+              if (card['show_last_changed'] == true) 'last_changed',
+            ],
+            options: [
+              ('name', l.calendarEditName),
+              ('icon', l.intercomCallButtonIcon),
+              ('state', l.nativeDashboardsInfoState),
+              ('last_changed', l.nativeDashboardsInfoLastChanged),
+            ],
+            apply: (v) {
+              final on = {if (v is List) ...v.map((e) => '$e')};
+              var next = withField(
+                card,
+                'show_name',
+                on.contains('name') ? null : false,
+              );
+              next = withField(
+                next,
+                'show_icon',
+                on.contains('icon') ? null : false,
+              );
+              next = withField(
+                next,
+                'show_state',
+                on.contains('state') == (kind != 'name')
+                    ? null
+                    : on.contains('state'),
+              );
+              return withField(
+                next,
+                'show_last_changed',
+                on.contains('last_changed') ? true : null,
+              );
+            },
+          ),
+          if (slider) ...[
+            if (ranged) ...[
+              numberField('min_value', l.nativeDashboardsGraphMin),
+              numberField('max_value', l.nativeDashboardsGraphMax),
+            ],
+            if (domain == 'light')
+              toggle(
+                'allow_light_slider_to_0',
+                l.nativeDashboardsSlideToOff,
+                on: card['allow_light_slider_to_0'] == true,
+                store: (v) => v ? true : null,
+              ),
+          ],
+        ];
+      }()
+    else if (type == 'clock-weather')
       ...() {
         // The clock's format as clock-weather-card's time_format, the
         // device's until set, and the weather now under it.
@@ -236,34 +885,436 @@ List<SettingGroup> cardSettings(
           '12' => false,
           _ => h24,
         };
+        // clock-weather-card's hide_clock, and hide_weather of ours for
+        // the weather now, each over its own settings.
+        final clock = card['hide_clock'] != true;
+        final weather = card['hide_weather'] != true;
         return [
           toggle(
-            'time_format',
-            l.settingScreensaverClock24hTitle,
-            on: on24,
-            store: (v) => v ? '24' : '12',
+            'hide_clock',
+            l.nativeDashboardsShowClock,
+            on: clock,
+            store: (v) => v ? null : true,
           ),
-          if (!on24)
+          if (clock) ...[
             toggle(
-              'hide_am_pm',
-              l.settingScreensaverClockAmPmTitle,
-              on: card['hide_am_pm'] != true,
-              store: (v) => v ? null : true,
+              'time_format',
+              l.settingScreensaverClock24hTitle,
+              on: on24,
+              store: (v) => v ? '24' : '12',
+              parent: 'hide_clock',
             ),
+            if (!on24)
+              toggle(
+                'hide_am_pm',
+                l.settingScreensaverClockAmPmTitle,
+                on: card['hide_am_pm'] != true,
+                store: (v) => v ? null : true,
+                parent: 'hide_clock',
+              ),
+            // Seconds after the minutes, small and high, as the Digital
+            // clock's show_seconds.
+            toggle(
+              'show_seconds',
+              l.settingScreensaverClockSecondsTitle,
+              on: card['show_seconds'] == true,
+              store: (v) => v ? true : null,
+              parent: 'hide_clock',
+            ),
+          ],
           toggle(
-            'show_current',
-            l.nativeDashboardsShowCurrentWeather,
-            on: card['show_current'] == true,
-            store: (v) => v ? true : null,
+            'hide_weather',
+            l.nativeDashboardsShowWeather,
+            on: weather,
+            store: (v) => v ? null : true,
           ),
+          // Under the clock: without it the weather says itself.
+          if (weather && clock)
+            toggle(
+              'show_current',
+              l.nativeDashboardsShowCurrentWeather,
+              on: card['show_current'] == true,
+              store: (v) => v ? true : null,
+              parent: 'hide_weather',
+            ),
         ];
       }()
-    else if (type == 'picture-entity') ...[
+    else if (type == 'markdown') ...[
+      // Home Assistant's text_only: the text alone, on no card.
+      toggle(
+        'text_only',
+        l.nativeDashboardsShowCardBackground,
+        on: card['text_only'] != true,
+        store: (v) => v ? null : true,
+      ),
+    ] else if (type == 'template') ...[
+      template('icon', l.intercomCallButtonIcon, placeholder: 'mdi:home'),
+      template('icon_color', l.nativeDashboardsIconColor, placeholder: 'amber'),
+      template(
+        'picture',
+        l.nativeDashboardsPicture,
+        placeholder: "{{ state_attr('person.you', 'entity_picture') }}",
+      ),
+      template(
+        'badge_icon',
+        l.nativeDashboardsBadgeIcon,
+        placeholder: 'mdi:alert',
+      ),
+      template('badge_color', l.nativeDashboardsBadgeColor, placeholder: 'red'),
+      SettingRow(
+        id: 'layout',
+        kind: 'choice',
+        title: l.nativeDashboardsLayout,
+        value: card['layout'] == 'vertical' ? 'vertical' : 'horizontal',
+        options: [
+          ('horizontal', l.nativeDashboardsHorizontal),
+          ('vertical', l.nativeDashboardsVertical),
+        ],
+        apply: (v) => set('layout', v == 'vertical' ? 'vertical' : null),
+      ),
+      toggle(
+        'multiline_secondary',
+        l.nativeDashboardsWrapSecondaryInfo,
+        on: card['multiline_secondary'] == true,
+        store: (v) => v ? true : null,
+      ),
+    ] else if (type == 'clock') ...[
+      // Home Assistant's Clock card: clock_size, show_seconds and
+      // time_format, and the date under it.
+      SettingRow(
+        id: 'clock_size',
+        kind: 'choice',
+        title: l.nativeDashboardsClockSize,
+        value: switch (card['clock_size']) {
+          'small' => 'small',
+          'large' => 'large',
+          _ => 'medium',
+        },
+        options: [
+          ('small', l.nativeDashboardsSmall),
+          ('medium', l.nativeDashboardsMedium),
+          ('large', l.nativeDashboardsLarge),
+        ],
+        apply: (v) => set('clock_size', v == 'medium' ? null : v),
+      ),
+      toggle(
+        'time_format',
+        l.settingScreensaverClock24hTitle,
+        on: switch ('${card['time_format'] ?? ''}') {
+          '24' => true,
+          '12' => false,
+          _ => h24,
+        },
+        store: (v) => v ? '24' : '12',
+      ),
+      toggle(
+        'show_seconds',
+        l.settingScreensaverClockSecondsTitle,
+        on: card['show_seconds'] == true,
+        store: (v) => v ? true : null,
+      ),
+      toggle(
+        'show_date',
+        l.settingScreensaverClockDateTitle,
+        on: card['show_date'] == true,
+        store: (v) => v ? true : null,
+      ),
+    ] else if (type == 'mini-media-player') ...[
+      // The artwork always shows beside the track. mini-media-player's
+      // artwork: cover lays it behind the whole card as well.
+      toggle(
+        'artwork',
+        l.nativeDashboardsShowArtworkBackground,
+        on: card['artwork'] == 'cover',
+        store: (v) => v ? 'cover' : null,
+      ),
+      toggle(
+        'show_volume',
+        l.mediaShowVolume,
+        on: card['show_volume'] != false,
+        store: (v) => v ? null : false,
+      ),
+      toggle(
+        'show_library',
+        l.nativeDashboardsLibraryButton,
+        on: card['show_library'] != false,
+        store: (v) => v ? null : false,
+      ),
+    ] else if (type == 'thermostat') ...[
+      // A row with the target between minus and plus, as Mushroom's
+      // climate card, in place of the dial.
+      toggle(
+        'layout',
+        l.nativeDashboardsCompactStyle,
+        on: card['layout'] == 'compact',
+        store: (v) => v ? 'compact' : null,
+      ),
+    ] else if (type == 'glance') ...[
+      toggle(
+        'show_name',
+        l.nativeDashboardsShowName,
+        on: card['show_name'] != false,
+        store: (v) => v ? null : false,
+      ),
+      toggle(
+        'show_icon',
+        l.screensaverOverlayShowIcon,
+        on: card['show_icon'] != false,
+        store: (v) => v ? null : false,
+      ),
+      toggle(
+        'show_state',
+        l.nativeDashboardsShowState,
+        on: card['show_state'] != false,
+        store: (v) => v ? null : false,
+      ),
+      // Its own id: 'columns' is the card's width under Size, and the
+      // remote admin finds a row by its id.
+      SettingRow(
+        id: 'entity_columns',
+        kind: 'step',
+        title: l.nativeDashboardsColumns,
+        value: card['columns'] is int
+            ? card['columns']
+            : DashboardCard.fromJson(card, '').entityRows.length.clamp(1, 5),
+        min: 1,
+        max: 8,
+        apply: (v) => set('columns', v),
+      ),
+    ] else if (type == 'badges') ...[
+      toggle(
+        'show_name',
+        l.nativeDashboardsShowName,
+        on: card['show_name'] == true,
+        store: (v) => v ? true : null,
+      ),
+      toggle(
+        'show_icon',
+        l.screensaverOverlayShowIcon,
+        on: card['show_icon'] != false,
+        store: (v) => v ? null : false,
+      ),
+      // A person's photo in place of the icon.
+      toggle(
+        'show_entity_picture',
+        l.nativeDashboardsShowEntityPicture,
+        on: card['show_entity_picture'] == true,
+        store: (v) => v ? true : null,
+      ),
+      toggle(
+        'show_state',
+        l.nativeDashboardsShowState,
+        on: card['show_state'] != false,
+        store: (v) => v ? null : false,
+      ),
+      SettingRow(
+        id: 'alignment',
+        kind: 'choice',
+        title: l.nativeDashboardsAlignment,
+        value: switch (card['alignment']) {
+          'start' => 'start',
+          'end' => 'end',
+          _ => 'center',
+        },
+        options: [
+          ('start', l.nativeDashboardsAlignLeft),
+          ('center', l.nativeDashboardsAlignCenter),
+          ('end', l.nativeDashboardsAlignRight),
+        ],
+        apply: (v) => set('alignment', v == 'center' ? null : v),
+      ),
+    ] else if (type == 'picture') ...[
+      SettingRow(
+        id: 'fit_mode',
+        kind: 'choice',
+        title: l.nativeDashboardsFit,
+        value: switch (card['fit_mode']) {
+          'contain' => 'contain',
+          'fill' => 'fill',
+          _ => 'cover',
+        },
+        options: [
+          ('cover', l.nativeDashboardsFitCover),
+          ('contain', l.nativeDashboardsFitContain),
+          ('fill', l.nativeDashboardsFitFill),
+        ],
+        apply: (v) => set('fit_mode', v == 'cover' ? null : v),
+      ),
+    ] else if (type == 'navigation') ...[
+      toggle(
+        'show_name',
+        l.nativeDashboardsShowName,
+        on: card['show_name'] != false,
+        store: (v) => v ? null : false,
+      ),
+      SettingRow(
+        id: 'icon_size',
+        kind: 'step',
+        title: l.nativeDashboardsIconSize,
+        value: number('icon_size', 24),
+        shown: '${number('icon_size', 24)} px',
+        min: 12,
+        max: 64,
+        step: 2,
+        apply: (v) => set('icon_size', v == 24 ? null : v),
+      ),
+    ] else if (type == 'map') ...[
+      // Home Assistant's OpenStreetMap map as it is, dark, gray or muted,
+      // as the skin by default, or a tile server of the user's own.
+      SettingRow(
+        id: 'theme_mode',
+        kind: 'select',
+        title: l.nativeDashboardsMapStyle,
+        value: switch (card['theme_mode']) {
+          'light' ||
+          'dark' ||
+          'gray' ||
+          'muted' ||
+          'custom' => '${card['theme_mode']}',
+          _ => 'auto',
+        },
+        options: [
+          ('auto', l.nativeDashboardsAuto),
+          ('light', l.deviceThemeLight),
+          ('dark', l.deviceThemeDark),
+          ('gray', l.nativeDashboardsMapGray),
+          ('muted', l.nativeDashboardsMapMuted),
+          ('custom', l.calendarColorCustom),
+        ],
+        apply: (v) => withField(
+          set('theme_mode', v == 'auto' ? null : v),
+          'dark_mode',
+          null,
+        ),
+      ),
+      if (card['theme_mode'] == 'custom')
+        SettingRow(
+          id: 'tile_url',
+          kind: 'text',
+          parent: 'theme_mode',
+          title: l.nativeDashboardsMapTileUrl,
+          value: '${card['tile_url'] ?? ''}',
+          placeholder: 'https://tile.example.com/{z}/{x}/{y}.png',
+          merge: true,
+          apply: (v) => set(
+            'tile_url',
+            '${v ?? ''}'.trim().isEmpty ? null : '${v ?? ''}'.trim(),
+          ),
+        ),
+      SettingRow(
+        id: 'marker_style',
+        kind: 'choice',
+        title: l.nativeDashboardsMapMarkers,
+        value: switch (card['marker_style']) {
+          'pin' || 'dot' => '${card['marker_style']}',
+          _ => 'picture',
+        },
+        options: [
+          ('picture', l.nativeDashboardsPicture),
+          ('pin', l.nativeDashboardsMapPin),
+          ('dot', l.nativeDashboardsMapDot),
+        ],
+        apply: (v) => set('marker_style', v == 'picture' ? null : v),
+      ),
+      toggle(
+        'show_names',
+        l.nativeDashboardsShowName,
+        on: card['show_names'] == true,
+        store: (v) => v ? true : null,
+      ),
+      toggle(
+        'show_accuracy',
+        l.nativeDashboardsMapAccuracy,
+        on: card['show_accuracy'] != false,
+        store: (v) => v ? null : false,
+      ),
+    ] else if (type == 'gauge') ...[
+      // Home Assistant's half circle, or the kiosk's ring or bar.
+      SettingRow(
+        id: 'gauge_style',
+        kind: 'choice',
+        title: l.nativeDashboardsHeadingStyle,
+        value: gaugeStyle(card['gauge_style']),
+        options: [
+          ('classic', l.nativeDashboardsGaugeClassic),
+          ('ring', l.nativeDashboardsGaugeRing),
+          ('bar', l.nativeDashboardsGaugeBar),
+        ],
+        apply: (v) => set('gauge_style', v == 'classic' ? null : v),
+      ),
+      toggle(
+        'needle',
+        l.nativeDashboardsGaugeNeedle,
+        on: card['needle'] == true,
+        store: (v) => v ? true : null,
+      ),
+      numberField('min', l.nativeDashboardsGraphMin, placeholder: '0'),
+      numberField('max', l.nativeDashboardsGraphMax, placeholder: '100'),
+      SettingRow(
+        id: 'unit',
+        kind: 'text',
+        title: l.nativeDashboardsUnit,
+        value: '${card['unit'] ?? ''}',
+        placeholder: l.nativeDashboardsFromEntity,
+        merge: true,
+        apply: (v) => set('unit', '${v ?? ''}'.trim()),
+      ),
+      // Home Assistant's segments: the gauge takes each color from its
+      // value up. An older severity turns into segments once changed here.
+      SettingRow(
+        id: 'segments',
+        kind: 'thresholds',
+        title: l.nativeDashboardsColorThresholds,
+        value: [
+          for (final seg in gaugeSegments(card))
+            {'value': seg.from, 'color': seg.color, 'label': ?seg.label},
+        ],
+        apply: (v) => withField(
+          set('segments', [
+            if (v is List)
+              for (final th in v)
+                if (th is Map)
+                  {
+                    'from': switch (th['value']) {
+                      final num n when n == n.roundToDouble() => n.round(),
+                      final num n => n,
+                      _ => 0,
+                    },
+                    'color': th['color'] is String ? th['color'] : 'primary',
+                    'label': ?th['label'],
+                  },
+          ]),
+          'severity',
+          null,
+        ),
+      ),
+    ] else if (type == 'picture-entity') ...[
       toggle(
         'camera_view',
         l.nativeDashboardsLiveVideo,
         on: card['camera_view'] == 'live',
         store: (v) => v ? 'live' : null,
+      ),
+      // Home Assistant's aspect_ratio: the card's shape, else the video's.
+      SettingRow(
+        id: 'aspect_ratio',
+        kind: 'select',
+        title: l.nativeDashboardsAspectRatio,
+        value: switch ('${card['aspect_ratio'] ?? ''}') {
+          '16:9' ||
+          '4:3' ||
+          '3:2' ||
+          '1:1' ||
+          '21:9' ||
+          '9:16' => '${card['aspect_ratio']}',
+          _ => 'auto',
+        },
+        options: [
+          ('auto', l.nativeDashboardsAuto),
+          for (final r in const ['16:9', '4:3', '3:2', '1:1', '21:9', '9:16'])
+            (r, r),
+        ],
+        apply: (v) => set('aspect_ratio', v == 'auto' ? null : v),
       ),
       SettingRow(
         id: 'fit_mode',
@@ -287,11 +1338,36 @@ List<SettingGroup> cardSettings(
         on: card['show_name'] != false,
         store: (v) => v ? null : false,
       ),
+      if (!kioskCamera)
+        toggle(
+          'show_state',
+          l.nativeDashboardsShowState,
+          on: card['show_state'] != false,
+          store: (v) => v ? null : false,
+        ),
+      // A button that opens the camera full screen, in the camera view.
       toggle(
-        'show_state',
-        l.nativeDashboardsShowState,
-        on: card['show_state'] != false,
+        'show_fullscreen',
+        l.nativeDashboardsShowFullScreenButton,
+        on: card['show_fullscreen'] != false,
         store: (v) => v ? null : false,
+      ),
+      // What the picture plays over, WebRTC or HLS, or Snapshot for the
+      // still picture, in the top right corner.
+      toggle(
+        'show_protocol',
+        l.nativeDashboardsShowProtocol,
+        on: card['show_protocol'] == true,
+        store: (v) => v ? true : null,
+      ),
+    ] else if (type == 'light') ...[
+      SettingRow(
+        id: 'icon',
+        kind: 'icon',
+        title: l.intercomCallButtonIcon,
+        value: card['icon'] as String?,
+        placeholder: l.nativeDashboardsFromEntity,
+        apply: (v) => set('icon', v),
       ),
     ] else if (const {'tile', 'button', 'cover'}.contains(type)) ...[
       SettingRow(
@@ -336,6 +1412,14 @@ List<SettingGroup> cardSettings(
           };
         },
       ),
+      // A person's photo in place of the icon, as Home Assistant's tile.
+      if (type == 'tile')
+        toggle(
+          'show_entity_picture',
+          l.nativeDashboardsShowEntityPicture,
+          on: card['show_entity_picture'] == true,
+          store: (v) => v ? true : null,
+        ),
       if (type == 'tile')
         // What shows under the name, as the tile's hide_state and
         // state_content.
@@ -385,7 +1469,74 @@ List<SettingGroup> cardSettings(
           store: (v) => v ? true : null,
         ),
     ],
+    // Any card's own background over the theme's, but a Heading's, which
+    // has none.
+    if (!const {'heading', 'separator', 'popup'}.contains(type))
+      SettingRow(
+        id: 'background_color',
+        kind: 'color',
+        title: l.nativeDashboardsCardBackground,
+        value: card['background_color'] as String?,
+        apply: (v) => set('background_color', v),
+      ),
   ];
+
+  // A Light card's buttons beside its name and its slider.
+  final lightControls = [
+    SettingRow(
+      id: 'toggle_entity',
+      kind: 'entity',
+      title: l.nativeDashboardsLightExtraButton,
+      value: card['toggle_entity'] as String?,
+      domains: const ['switch', 'input_boolean', 'light', 'fan', 'automation'],
+      placeholder: l.entityPickerChoose,
+      allowClear: true,
+      apply: (v) => set('toggle_entity', v),
+    ),
+    if (card['toggle_entity'] != null) ...[
+      SettingRow(
+        id: 'toggle_icon',
+        parent: 'toggle_entity',
+        kind: 'icon',
+        title: l.nativeDashboardsLightExtraIcon,
+        value: card['toggle_icon'] as String?,
+        placeholder: l.nativeDashboardsFromEntity,
+        apply: (v) => set('toggle_icon', v),
+      ),
+      SettingRow(
+        id: 'toggle_color',
+        parent: 'toggle_entity',
+        kind: 'color',
+        title: l.nativeDashboardsIconColor,
+        value: card['toggle_color'] as String?,
+        apply: (v) => set('toggle_color', v),
+      ),
+    ],
+    for (final (key, title) in [
+      ('show_power', l.nativeDashboardsPowerButton),
+      ('show_color_temp_control', l.nativeDashboardsColorTempButton),
+      ('show_color_control', l.nativeDashboardsColorButton),
+    ])
+      toggle(
+        key,
+        title,
+        on: card[key] != false,
+        store: (v) => v ? null : false,
+      ),
+  ];
+  final lightScenes = SettingRow(
+    id: 'scenes',
+    kind: 'entities',
+    title: l.nativeDashboardsTemplateScenes,
+    value: [
+      for (final row in (card['scenes'] as List? ?? const []))
+        if (row is Map) row.cast<String, Object?>() else {'entity': '$row'},
+    ],
+    domains: const ['scene', 'script'],
+    colors: true,
+    options: entityNames(card['scenes']),
+    apply: (v) => set('scenes', v is List && v.isNotEmpty ? v : null),
+  );
 
   final controls = [
     for (final (key, title) in [
@@ -394,6 +1545,22 @@ List<SettingGroup> cardSettings(
       ('show_tilt_position_control', l.nativeDashboardsCoverTilt),
     ])
       toggle(key, title, on: card[key] == true, store: (v) => v ? true : null),
+    // How the cover opens, which Home Assistant does not say: the more
+    // info dialog draws and drags it so, and the buttons point that way.
+    SettingRow(
+      id: 'opens',
+      kind: 'select',
+      title: l.nativeDashboardsCoverOpens,
+      value: coverOpens(card['opens']),
+      options: [
+        ('left', l.nativeDashboardsOpensLeft),
+        ('right', l.nativeDashboardsOpensRight),
+        ('both', l.nativeDashboardsOpensBoth),
+        ('up', l.nativeDashboardsOpensUp),
+        ('down', l.nativeDashboardsOpensDown),
+      ],
+      apply: (v) => set('opens', v == 'left' ? null : v),
+    ),
   ];
 
   final entities = [
@@ -405,8 +1572,110 @@ List<SettingGroup> cardSettings(
         for (final row in (card['entities'] as List? ?? const []))
           if (row is Map) row.cast<String, Object?>() else {'entity': '$row'},
       ],
-      colors: type == 'mini-graph',
+      colors: true,
+      rowIcons: type != 'mini-graph',
+      // A badge opens its own settings: what it shows, its actions and
+      // when it shows.
+      opens: type == 'badges',
+      // What a map can place: people, trackers and zones.
+      domains: type == 'map'
+          ? const ['person', 'device_tracker', 'zone']
+          : null,
+      options: entityNames(card['entities']),
       apply: (v) => set('entities', v is List && v.isNotEmpty ? v : null),
+    ),
+    // A row's own icon color shows while its entity is on. This keeps it
+    // while the entity is off too.
+    if (type != 'mini-graph' && type != 'map')
+      toggle(
+        'color_when_off',
+        l.nativeDashboardsIconColorsWhenOff,
+        on: card['color_when_off'] == true,
+        store: (v) => v ? true : null,
+      ),
+  ];
+
+  // A Pill card's sub-buttons: each an entity with its own name and
+  // icon, and whether they all show their names and states.
+  final subs = [
+    if (card['sub_button'] case final List list)
+      for (final b in list)
+        if (b is Map) b.cast<String, Object?>(),
+  ];
+  Map<String, Object?> setSubs(String key, bool on) => set('sub_button', [
+    for (final b in subs) withField(b, key, on ? true : null),
+  ]);
+  final subButtons = [
+    SettingRow(
+      id: 'sub_button',
+      kind: 'entities',
+      title: l.nativeDashboardsSubButtons,
+      value: subs,
+      options: entityNames(card['sub_button']),
+      apply: (v) => set('sub_button', v is List && v.isNotEmpty ? v : null),
+    ),
+    if (subs.isNotEmpty) ...[
+      SettingRow(
+        id: 'sub_names',
+        kind: 'switch',
+        title: l.nativeDashboardsShowName,
+        value: subs.every((b) => b['show_name'] == true),
+        apply: (v) => setSubs('show_name', v == true),
+      ),
+      SettingRow(
+        id: 'sub_states',
+        kind: 'switch',
+        title: l.nativeDashboardsShowState,
+        value: subs.every((b) => b['show_state'] == true),
+        apply: (v) => setSubs('show_state', v == true),
+      ),
+    ],
+  ];
+
+  // How a Map card fits, follows and moves.
+  final map = [
+    SettingRow(
+      id: 'default_zoom',
+      kind: 'step',
+      title: l.nativeDashboardsMapDefaultZoom,
+      value: number('default_zoom', 14),
+      min: 1,
+      max: 19,
+      apply: (v) => set('default_zoom', v == 14 ? null : v),
+    ),
+    SettingRow(
+      id: 'hours_to_show',
+      kind: 'step',
+      title: l.nativeDashboardsHoursToShow,
+      value: number('hours_to_show', 0),
+      shown: number('hours_to_show', 0) == 0 ? l.screensaverOff : null,
+      min: 0,
+      max: 168,
+      apply: (v) => set('hours_to_show', v == 0 ? null : v),
+    ),
+    toggle(
+      'auto_fit',
+      l.nativeDashboardsMapFollow,
+      on: card['auto_fit'] == true,
+      store: (v) => v ? true : null,
+    ),
+    toggle(
+      'fit_zones',
+      l.nativeDashboardsMapFitZones,
+      on: card['fit_zones'] == true,
+      store: (v) => v ? true : null,
+    ),
+    toggle(
+      'interactive',
+      l.nativeDashboardsMapPanZoom,
+      on: card['interactive'] != false,
+      store: (v) => v ? null : false,
+    ),
+    toggle(
+      'show_fullscreen',
+      l.nativeDashboardsShowFullScreenButton,
+      on: card['show_fullscreen'] != false,
+      store: (v) => v ? null : false,
     ),
   ];
 
@@ -441,6 +1710,94 @@ List<SettingGroup> cardSettings(
       max: 10,
       apply: (v) => set('line_width', v == 5 ? null : v),
     ),
+    // The first line's color when it has none of its own and no colors
+    // by value apply.
+    SettingRow(
+      id: 'line_color',
+      kind: 'color',
+      title: l.nativeDashboardsLineColor,
+      value: switch (card['line_color']) {
+        final List list when list.isNotEmpty => '${list.first}',
+        final String c => c,
+        _ => null,
+      },
+      apply: (v) => set('line_color', v),
+    ),
+    // mini-graph-card's color_thresholds: the line and its fill take each
+    // color from its value up, blending between them.
+    SettingRow(
+      id: 'color_thresholds',
+      kind: 'thresholds',
+      title: l.nativeDashboardsColorThresholds,
+      value: [
+        if (card['color_thresholds'] case final List list)
+          for (final th in list)
+            if (th is Map) th.cast<String, Object?>(),
+      ],
+      apply: (v) => set(
+        'color_thresholds',
+        v is List && v.isNotEmpty
+            ? [
+                for (final th in v)
+                  if (th is Map)
+                    {
+                      'value': th['value'] is num ? th['value'] : 0,
+                      'color': ?th['color'],
+                    },
+              ]
+            : null,
+      ),
+    ),
+    SettingRow(
+      id: 'points_per_hour',
+      kind: 'select',
+      title: l.nativeDashboardsPointsPerHour,
+      value: switch (card['points_per_hour']) {
+        final num n when n == n.roundToDouble() => '${n.round()}',
+        final num n => '$n',
+        _ => '0.5',
+      },
+      options: [
+        for (final n in const ['0.5', '1', '2', '4', '6', '12', '30', '60'])
+          (n, n),
+      ],
+      // mini-graph-card's default, one point each two hours, left out.
+      apply: (v) {
+        final n = num.tryParse('$v');
+        return set(
+          'points_per_hour',
+          n == null || n == 0.5 ? null : (n == n.round() ? n.round() : n),
+        );
+      },
+    ),
+    SettingRow(
+      id: 'aggregate_func',
+      kind: 'select',
+      title: l.nativeDashboardsPointValue,
+      value: switch (card['aggregate_func']) {
+        'max' || 'min' || 'first' || 'last' => '${card['aggregate_func']}',
+        _ => 'avg',
+      },
+      options: [
+        ('avg', l.nativeDashboardsGraphAverageShown),
+        ('max', l.nativeDashboardsPointHighest),
+        ('min', l.nativeDashboardsPointLowest),
+        ('first', l.nativeDashboardsPointFirst),
+        ('last', l.nativeDashboardsPointLast),
+      ],
+      apply: (v) => set('aggregate_func', v == 'avg' ? null : v),
+    ),
+    SettingRow(
+      id: 'font_size',
+      kind: 'step',
+      title: l.nativeDashboardsStateSize,
+      value: number('font_size', 100),
+      shown: '${number('font_size', 100)} %',
+      min: 50,
+      max: 200,
+      step: 5,
+      apply: (v) => set('font_size', v == 100 ? null : v),
+    ),
     SettingRow(
       id: 'decimals',
       kind: 'step',
@@ -467,7 +1824,10 @@ List<SettingGroup> cardSettings(
       ],
       apply: (v) => set('align_state', v == 'left' ? null : v),
     ),
-    // mini-graph-card's `show` switches.
+    // mini-graph-card's `show` switches: name to fill on unless turned
+    // off, extrema and average off unless turned on, as there. Its
+    // `labels` puts values up the graph's edge and `time_labels`, the
+    // kiosk's own, times under it.
     SettingRow(
       id: 'show',
       kind: 'chips',
@@ -475,6 +1835,8 @@ List<SettingGroup> cardSettings(
       value: [
         for (final key in const ['name', 'icon', 'state', 'legend', 'fill'])
           if (show[key] != false) key,
+        for (final key in const ['extrema', 'average', 'labels', 'time_labels'])
+          if (show[key] == true) key,
       ],
       options: [
         ('name', l.calendarEditName),
@@ -482,6 +1844,10 @@ List<SettingGroup> cardSettings(
         ('state', l.nativeDashboardsInfoState),
         ('legend', l.nativeDashboardsLegend),
         ('fill', l.nativeDashboardsFill),
+        ('extrema', l.nativeDashboardsGraphExtrema),
+        ('average', l.nativeDashboardsGraphAverageShown),
+        ('labels', l.nativeDashboardsGraphValueLabels),
+        ('time_labels', l.nativeDashboardsGraphTimeLabels),
       ],
       apply: (v) {
         final on = {if (v is List) ...v.map((e) => '$e')};
@@ -489,6 +1855,13 @@ List<SettingGroup> cardSettings(
           ...show,
           for (final key in const ['name', 'icon', 'state', 'legend', 'fill'])
             key: on.contains(key) ? null : false,
+          for (final key in const [
+            'extrema',
+            'average',
+            'labels',
+            'time_labels',
+          ])
+            key: on.contains(key) ? true : null,
         }..removeWhere((_, x) => x == null);
         return set('show', next.isEmpty ? null : next);
       },
@@ -502,15 +1875,24 @@ List<SettingGroup> cardSettings(
   ];
 
   final forecast = [
-    SettingRow(
-      id: 'forecast_rows',
-      kind: 'step',
-      title: l.nativeDashboardsForecastDays,
-      value: number('forecast_rows', 3),
-      min: 1,
-      max: 7,
-      apply: (v) => set('forecast_rows', v == 3 ? null : v),
+    // clock-weather-card's hide_forecast_section, over the days it lists.
+    toggle(
+      'hide_forecast_section',
+      l.nativeDashboardsShowForecast,
+      on: card['hide_forecast_section'] != true,
+      store: (v) => v ? null : true,
     ),
+    if (card['hide_forecast_section'] != true)
+      SettingRow(
+        id: 'forecast_rows',
+        kind: 'step',
+        title: l.nativeDashboardsForecastDays,
+        value: number('forecast_rows', 3),
+        min: 1,
+        max: 7,
+        parent: 'hide_forecast_section',
+        apply: (v) => set('forecast_rows', v == 3 ? null : v),
+      ),
     SettingRow(
       id: 'temperature_sensor',
       kind: 'entity',
@@ -527,65 +1909,255 @@ List<SettingGroup> cardSettings(
     for (final f in (card['features'] as List? ?? const []))
       if (f is Map) f['type'],
   };
+  // A feature of the card's with [key] set to [value].
+  Map<String, Object?> withFeature(String type, String key, Object? value) =>
+      set('features', [
+        for (final x in (card['features'] as List? ?? const []))
+          if (x is Map && x['type'] == type)
+            withField(x.cast<String, Object?>(), key, value)
+          else
+            x,
+      ]);
+  final attributes = switch (card['entity']) {
+    final String id => manager?.entities[id]?.attributes ?? const {},
+    _ => const <String, Object?>{},
+  };
   final features = [
-    for (final f in offeredFeatures(card))
+    for (final f in offeredFeatures(card)) ...[
       SettingRow(
         id: 'feature:$f',
         kind: 'switch',
         title: switch (f) {
           'light-brightness' => l.nativeDashboardsLightBrightness,
           'cover-open-close' => l.nativeDashboardsCoverOpenClose,
+          'select-options' => l.nativeDashboardsSelectOptions,
+          'climate-fan-modes' => l.nativeDashboardsFanModes,
+          'climate-swing-modes' => l.nativeDashboardsSwingModes,
+          'climate-swing-horizontal-modes' =>
+            l.nativeDashboardsSwingHorizontalModes,
+          'climate-preset-modes' => l.nativeDashboardsPresetModes,
           _ => l.nativeDashboardsHvacModes,
         },
         value: featureOn.contains(f),
-        apply: (v) => set('features', [
-          for (final x in (card['features'] as List? ?? const []))
-            if (!(x is Map && x['type'] == f)) x,
-          if (v == true) {'type': f},
-        ]),
+        // In the order the card offers them, whichever was turned on last.
+        apply: (v) {
+          final own = card['features'] as List? ?? const [];
+          final offered = offeredFeatures(card);
+          final byType = {
+            for (final x in own)
+              if (x is Map) x['type']: x,
+          };
+          return set('features', [
+            for (final o in offered)
+              if (o == f ? v == true : byType.containsKey(o))
+                byType[o] ?? {'type': f},
+            for (final x in own)
+              if (!(x is Map && offered.contains(x['type']))) x,
+          ]);
+        },
+      ),
+      // A climate mode feature: a dropdown or buttons, and which of the
+      // entity's modes it offers.
+      if (featureOn.contains(f) && climateModeLists.containsKey(f))
+        ...() {
+          final (list, field) = climateModeLists[f]!;
+          final feature = [
+            for (final x in (card['features'] as List? ?? const []))
+              if (x is Map && x['type'] == f) x.cast<String, Object?>(),
+          ].first;
+          final all = [
+            for (final m in (attributes[list] as List? ?? const []))
+              if (m is String) m,
+          ];
+          final own = feature[list];
+          String word(String m) => manager == null
+              ? m
+              : field == null
+              ? manager.stateWord('climate', m)
+              : manager.attributeWord('climate', field, m);
+          return [
+            SettingRow(
+              id: 'style:$f',
+              parent: 'feature:$f',
+              kind: 'choice',
+              title: l.nativeDashboardsHeadingStyle,
+              value: feature['style'] == 'icons' ? 'icons' : 'dropdown',
+              options: [
+                ('dropdown', l.nativeDashboardsDropdown),
+                ('icons', l.nativeDashboardsCoverButtons),
+              ],
+              apply: (v) =>
+                  withFeature(f, 'style', v == 'icons' ? 'icons' : null),
+            ),
+            if (all.isNotEmpty)
+              SettingRow(
+                id: 'modes:$f',
+                parent: 'feature:$f',
+                kind: 'chips',
+                title: l.nativeDashboardsModes,
+                value: own is List ? [for (final m in own) '$m'] : all,
+                options: [for (final m in all) (m, word(m))],
+                // All of them follows the entity's own list.
+                apply: (v) => withFeature(
+                  f,
+                  list,
+                  v is List && v.length < all.length ? v : null,
+                ),
+              ),
+          ];
+        }(),
+    ],
+    // Where a tile's features sit: under its name or the first beside
+    // it, as Home Assistant's features_position. A vertical tile has them
+    // under it only.
+    if (type == 'tile' && featureOn.isNotEmpty && card['vertical'] != true)
+      SettingRow(
+        id: 'features_position',
+        kind: 'choice',
+        title: l.nativeDashboardsFeaturesPosition,
+        value: card['features_position'] == 'inline' ? 'inline' : 'bottom',
+        options: [
+          ('bottom', l.nativeDashboardsMarginBottom),
+          ('inline', l.nativeDashboardsFeaturesInline),
+        ],
+        apply: (v) => set('features_position', v == 'inline' ? 'inline' : null),
       ),
   ];
 
-  SettingRow action(String key, String title) {
-    final own = card[key];
-    final current = own is Map ? '${own['action']}' : 'default';
-    const plain = {'default', 'toggle', 'more-info', 'none'};
-    final custom = !plain.contains(current);
-    return SettingRow(
-      id: key,
-      kind: 'select',
-      title: title,
-      value: custom ? 'custom' : current,
-      options: [
-        ('default', l.fleetDefault),
-        ('toggle', l.gestureToggleEntity),
-        ('more-info', l.nativeDashboardsMoreInfo),
-        ('none', l.fleetNothing),
-        // An action the editor does not build stays as it was.
-        if (custom) ('custom', l.nativeDashboardsCustomAction),
-      ],
-      apply: (v) => v == 'custom'
-          ? card
-          : set(key, v == 'default' ? null : {'action': v}),
-    );
+  List<SettingRow> action(String key, String title) => actionRows(
+    context,
+    card,
+    key,
+    title,
+    type: type,
+    views: views,
+    manager: manager,
+  );
+
+  // A plugin card's own settings, each under its key on the card.
+  final plugin = isPluginCardType(type) ? dashboardPluginCards[type] : null;
+  final pluginRows = [
+    for (final setting in plugin?.settings ?? const <PluginCardSetting>[])
+      _pluginRow(setting, card, entityNames),
+  ];
+  final hasActions =
+      isPluginCardType(type) ||
+      const {
+        'tile',
+        'button',
+        'light',
+        'sensor',
+        'thermostat',
+        'picture-entity',
+        'picture',
+        'cover',
+        'template',
+        'gauge',
+        'pill',
+        'badges',
+        'clock-weather',
+      }.contains(type);
+  final parsed = DashboardCard.fromJson(card, '');
+  final grid = parsed.grid;
+  // A card that can size itself to its content keeps doing so until Fit
+  // to content goes off, which hands the height to Rows.
+  final fits = DashboardCard.fitsContent(type);
+  final auto = parsed.autoHeight;
+  // A stack's cards, each named by its kind and what it shows. One added
+  // by its kind alone, as the remote admin adds it, starts as Add card
+  // starts it.
+  final stackCards = [
+    if (card['cards'] case final List list)
+      for (final c in list)
+        if (c is Map) c.cast<String, Object?>(),
+  ];
+  String cardLabel(Map<String, Object?> c) {
+    final kind = cardTypeName(context, '${c['type'] ?? 'tile'}');
+    final entity = c['entity'] is String ? c['entity'] as String : null;
+    final what =
+        [
+          c['name'],
+          c['heading'],
+          c['title'],
+        ].whereType<String>().where((x) => x.trim().isNotEmpty).firstOrNull ??
+        (entity == null
+            ? null
+            : manager?.entities[entity]?.friendlyName ?? entity);
+    return what == null ? kind : '$kind · $what';
   }
 
-  final hasActions = const {
-    'tile',
-    'button',
-    'light',
-    'sensor',
-    'thermostat',
-    'picture-entity',
-  }.contains(type);
-  final grid = DashboardCard.fromJson(card, '').grid;
   return [
-    SettingGroup('general', l.voiceGeneral, general),
-    if (appearance.isNotEmpty)
+    if (general.isNotEmpty) SettingGroup('general', l.voiceGeneral, general),
+    if (holds)
+      SettingGroup(
+        'cards',
+        tabs ? l.nativeDashboardsTabs : l.nativeDashboardsStackCards,
+        [
+          SettingRow(
+            id: 'cards',
+            kind: 'cards',
+            holder: type,
+            title: tabs ? l.nativeDashboardsTabs : l.nativeDashboardsStackCards,
+            value: stackCards,
+            options: [
+              for (final (i, c) in stackCards.indexed)
+                (
+                  '$i',
+                  tabs ? '${tabLabel(c, i)} · ${cardLabel(c)}' : cardLabel(c),
+                ),
+            ],
+            apply: (v) => set('cards', [
+              if (v is List)
+                for (final c in v)
+                  if (c is Map)
+                    c.length == 1 && c['type'] is String
+                        ? newCard(c['type'] as String)
+                        : c.cast<String, Object?>(),
+            ]),
+          ),
+        ],
+      ),
+    // A tab's card names its tab and gives it an icon.
+    if (holder == 'tabs')
+      SettingGroup('tab', l.nativeDashboardsTab, [
+        SettingRow(
+          id: 'tab_name',
+          kind: 'text',
+          title: l.calendarEditName,
+          value: '${card['tab_name'] ?? ''}',
+          placeholder: tabLabel({...card}..remove('tab_name'), null),
+          merge: true,
+          apply: (v) => set('tab_name', '${v ?? ''}'.trim()),
+        ),
+        SettingRow(
+          id: 'tab_icon',
+          kind: 'icon',
+          title: l.intercomCallButtonIcon,
+          value: card['tab_icon'] as String?,
+          apply: (v) => set('tab_icon', v),
+        ),
+      ]),
+    if (pluginRows.isNotEmpty) SettingGroup('plugin', plugin!.name, pluginRows),
+    if (type == 'navigation')
+      SettingGroup('buttons', l.nativeDashboardsCoverButtons, [
+        navigationButtonsRow(context, card, views),
+      ]),
+    // A stack's look is its cards' own.
+    if (appearance.isNotEmpty && !holds)
       SettingGroup('appearance', l.esphomeAppearance, appearance),
     if (type == 'cover')
       SettingGroup('controls', l.nativeDashboardsControls, controls),
-    if (type == 'entities' || type == 'mini-graph')
+    if (type == 'light') ...[
+      SettingGroup('controls', l.nativeDashboardsControls, lightControls),
+      SettingGroup('scenes', l.nativeDashboardsTemplateScenes, [lightScenes]),
+    ],
+    if (const {
+      'entities',
+      'mini-graph',
+      'glance',
+      'badges',
+      'map',
+    }.contains(type))
       SettingGroup(
         'entities',
         l.settingScreensaverGlanceEntitiesTitle,
@@ -593,40 +2165,151 @@ List<SettingGroup> cardSettings(
       ),
     if (type == 'mini-graph')
       SettingGroup('graph', l.nativeDashboardsGraph, graph),
+    if (type == 'map') SettingGroup('map', l.nativeDashboardsMap, map),
     if (type == 'clock-weather')
       SettingGroup('forecast', l.screensaverOverlayForecast, forecast),
     if (features.isNotEmpty)
       SettingGroup('features', l.groundControlFeatures, features),
+    if (type == 'pill')
+      SettingGroup('sub_buttons', l.nativeDashboardsSubButtons, subButtons),
     if (hasActions)
       SettingGroup('actions', l.pluginActions, [
-        action('tap_action', l.nativeDashboardsTap),
-        action('hold_action', l.gestureHoldPress),
+        ...action('tap_action', l.nativeDashboardsTap),
+        ...action('hold_action', l.gestureHoldPress),
       ]),
-    SettingGroup('visibility', l.screensaverOverlayVisibility, [
-      _visibility(context, card),
-    ]),
-    SettingGroup('size', l.nativeDashboardsSize, [
-      SettingRow(
-        id: 'columns',
-        kind: 'step',
-        title: l.nativeDashboardsWidth,
-        value: grid.columns,
-        shown: '${grid.columns} / 12',
-        min: 1,
-        max: 12,
-        apply: (v) => withGrid(card, v as int, grid.rows),
-      ),
-      SettingRow(
-        id: 'rows',
-        kind: 'step',
-        title: l.nativeDashboardsRows,
-        value: grid.rows,
-        min: 1,
-        max: 12,
-        apply: (v) => withGrid(card, grid.columns, v as int),
-      ),
-    ]),
+    // A popup is never drawn in its section, so it has no place to size
+    // or hide.
+    if (!popup)
+      SettingGroup('visibility', l.screensaverOverlayVisibility, [
+        _visibility(context, card),
+      ]),
+    if (!popup)
+      SettingGroup('size', l.nativeDashboardsSize, [
+        SettingRow(
+          id: 'columns',
+          kind: 'step',
+          title: l.nativeDashboardsWidth,
+          value: grid.columns,
+          shown: '${grid.columns} / 12',
+          min: 1,
+          max: 12,
+          apply: (v) => auto
+              ? withContentHeight(card, v as int)
+              : withGrid(card, v as int, grid.rows),
+        ),
+        if (fits)
+          SettingRow(
+            id: 'fit',
+            kind: 'switch',
+            title: l.nativeDashboardsFitContent,
+            value: auto,
+            apply: (v) => v == true
+                ? withContentHeight(card, grid.columns)
+                : withGrid(card, grid.columns, grid.rows),
+          ),
+        if (!fits || !auto)
+          SettingRow(
+            id: 'rows',
+            kind: 'step',
+            title: l.nativeDashboardsRows,
+            value: grid.rows,
+            min: 1,
+            max: 12,
+            parent: fits ? 'fit' : null,
+            apply: (v) => withGrid(card, grid.columns, v as int),
+          ),
+      ]),
   ];
+}
+
+/// The row the card editors draw for [setting] of a plugin card: its value
+/// is the card's, or the setting's default while the card has none.
+SettingRow _pluginRow(
+  PluginCardSetting setting,
+  Map<String, Object?> card,
+  List<(String, String)> Function(Object? rows) entityNames,
+) {
+  final key = setting.key;
+  final value = card[key] ?? setting.defaultValue;
+  Map<String, Object?> set(Object? v) => withField(card, key, v);
+  return switch (setting.type) {
+    'number' => SettingRow(
+      id: key,
+      kind: 'step',
+      title: setting.name,
+      value: value is num ? value.round() : setting.min ?? 0,
+      min: setting.min,
+      max: setting.max,
+      step: setting.step,
+      apply: (v) => set(v is num ? v.round() : null),
+    ),
+    'switch' => SettingRow(
+      id: key,
+      kind: 'switch',
+      title: setting.name,
+      value: value == true,
+      apply: (v) => set(v == true),
+    ),
+    'entity' => SettingRow(
+      id: key,
+      kind: 'entity',
+      title: setting.name,
+      value: value as String?,
+      domains: setting.domains,
+      placeholder: setting.placeholder,
+      allowClear: true,
+      apply: (v) => key == 'entity'
+          ? withCardEntity(card, v as String?)
+          : set(v is String && v.isNotEmpty ? v : null),
+    ),
+    'entities' => SettingRow(
+      id: key,
+      kind: 'entities',
+      title: setting.name,
+      value: [
+        for (final row in (value is List ? value : const []))
+          if (row is Map) row.cast<String, Object?>() else {'entity': '$row'},
+      ],
+      domains: setting.domains,
+      options: entityNames(value),
+      apply: (v) => set(v is List ? v : const []),
+    ),
+    'select' => SettingRow(
+      id: key,
+      kind: 'select',
+      title: setting.name,
+      value: value is String ? value : setting.options.firstOrNull?.$1,
+      options: setting.options,
+      apply: set,
+    ),
+    'color' || 'icon' => SettingRow(
+      id: key,
+      kind: setting.type,
+      title: setting.name,
+      value: value as String?,
+      placeholder: setting.placeholder,
+      apply: set,
+    ),
+    // Rows of the setting's own fields, kept on the card as a list of
+    // maps: a door's name, its sensor and its lock.
+    'list' when setting.list != null => SettingRow(
+      id: key,
+      kind: 'list',
+      title: setting.name,
+      value: setting.cleanRows(value) ?? const <Map<String, Object?>>[],
+      list: setting.list,
+      apply: (v) => set(setting.cleanRows(v)),
+    ),
+    _ => SettingRow(
+      id: key,
+      kind: setting.type == 'template' ? 'template' : 'text',
+      title: setting.name,
+      value: '${value ?? ''}',
+      placeholder: setting.placeholder,
+      merge: true,
+      apply: (v) => set('${v ?? ''}'.trim().isEmpty ? null : '$v'),
+    ),
+  };
 }
 
 SettingRow _visibility(BuildContext context, Map<String, Object?> part) =>
@@ -687,6 +2370,7 @@ List<SettingGroup> viewSettings(
   BuildContext context,
   DashboardView view, {
   required int Function(String side) edges,
+  List<DashboardView> views = const [],
 }) {
   final l = l10n(context);
   final raw = view.raw;
@@ -761,6 +2445,583 @@ List<SettingGroup> viewSettings(
     ]),
     SettingGroup('visibility', l.screensaverOverlayVisibility, [
       _visibility(context, raw),
+    ]),
+    // The order of the view tabs, dragged in a list, with the view whose
+    // settings these are marked.
+    if (views.length > 1)
+      SettingGroup('order', l.nativeDashboardsViewOrder, [
+        SettingRow(
+          id: 'view_order',
+          kind: 'views',
+          title: l.nativeDashboardsViewOrder,
+          value: [
+            for (final v in views)
+              {
+                'path': v.path,
+                'title': v.title,
+                'icon': v.icon ?? 'mdi:view-dashboard-outline',
+              },
+          ],
+          shown: view.path,
+          applyDoc: (doc, v) => orderViews(doc, [
+            if (v is List)
+              for (final x in v) x is Map ? '${x['path'] ?? ''}' : '$x',
+          ]),
+        ),
+      ]),
+  ];
+}
+
+/// The buttons of the Navigation card [card] as a `buttons` row: its own,
+/// or a button for each of [views] until one is changed. Each is a map of
+/// `icon`, `name`, `navigation_path` (a view's path or a link such as
+/// `ks://calendar`) and `icon_color`. The row's options are the views to
+/// go to. Clearing it goes back to the views.
+/// The popups of a dashboard with [views], for a Go to list: each by its
+/// `#` link, named "Popup · " and its name.
+List<(String, String)> popupOptions(
+  BuildContext context,
+  List<DashboardView> views,
+) {
+  final l = l10n(context);
+  return [
+    for (final v in views)
+      for (final section in [?v.header, ...v.sections, ?v.footer])
+        for (final c in section.cards)
+          if (c.isPopup && c.popupHash.isNotEmpty)
+            (
+              '#${c.popupHash}',
+              '${l.nativeDashboardsPopup} · ${c.name ?? c.popupHash}',
+            ),
+  ];
+}
+
+/// The name a Navigation button takes from what it goes to, until named:
+/// a view's title, or a popup's name without the "Popup · " before it.
+String navigationTargetName(String path, String label) {
+  if (!path.startsWith('#')) return label;
+  final dot = label.indexOf(' · ');
+  return dot < 0 ? label : label.substring(dot + 3);
+}
+
+SettingRow navigationButtonsRow(
+  BuildContext context,
+  Map<String, Object?> card,
+  List<DashboardView> views,
+) {
+  final own = card['buttons'];
+  final custom = own is List && own.isNotEmpty;
+  return SettingRow(
+    id: 'buttons',
+    kind: 'buttons',
+    title: l10n(context).nativeDashboardsCoverButtons,
+    value: custom
+        ? [
+            for (final b in own)
+              if (b is Map) b.cast<String, Object?>(),
+          ]
+        : [
+            for (final v in views)
+              {
+                'icon': v.icon ?? 'mdi:view-dashboard-outline',
+                'name': v.title,
+                'navigation_path': v.path,
+              },
+          ],
+    // Its views, and its popups, which a button opens over the view.
+    options: [
+      for (final v in views) (v.path, v.title),
+      ...popupOptions(context, views),
+    ],
+    allowClear: custom,
+    apply: (v) => withField(card, 'buttons', v is List ? v : null),
+  );
+}
+
+/// The settings of the dock [dock], as its settings panel groups them.
+List<SettingGroup> dockSettings(
+  BuildContext context,
+  Map<String, Object?> dock,
+  ScreenClass screen,
+) {
+  final l = l10n(context);
+  Map<String, Object?> set(String key, Object? value) =>
+      withField(dock, key, value);
+  final edge = switch (dock['edge']) {
+    final String e when dockEdges.contains(e) => e,
+    _ => 'left',
+  };
+  final side = edge == 'left' || edge == 'right';
+  final usual = defaultDockSize(edge, screen).round();
+  final size = switch (dock['size']) {
+    final num v when v > 0 => v.round(),
+    _ => usual,
+  };
+  return [
+    SettingGroup('general', l.voiceGeneral, [
+      SettingRow(
+        id: 'edge',
+        kind: 'select',
+        title: l.nativeDashboardsDockEdge,
+        value: edge,
+        options: [
+          ('left', l.nativeDashboardsMarginLeft),
+          ('right', l.nativeDashboardsMarginRight),
+          ('top', l.nativeDashboardsMarginTop),
+          ('bottom', l.nativeDashboardsMarginBottom),
+        ],
+        // A new edge starts at its own usual size.
+        apply: (v) => withField(set('edge', v), 'size', null),
+      ),
+      SettingRow(
+        id: 'style',
+        kind: 'choice',
+        title: l.nativeDashboardsHeadingStyle,
+        value: dock['style'] == 'flat' ? 'flat' : 'floating',
+        options: [
+          ('floating', l.nativeDashboardsDockFloating),
+          ('flat', l.nativeDashboardsDockFlat),
+        ],
+        apply: (v) => set('style', v == 'flat' ? 'flat' : null),
+      ),
+      SettingRow(
+        id: 'size',
+        kind: 'step',
+        title: side ? l.nativeDashboardsWidth : l.nativeDashboardsHeight,
+        value: size,
+        shown: '$size px',
+        // Down to a slim bar of icons.
+        min: 32,
+        max: 320,
+        step: 4,
+        apply: (v) => set('size', v == usual ? null : v),
+      ),
+      SettingRow(
+        id: 'order_note',
+        kind: 'note',
+        title: l.nativeDashboardsDockOrderHint,
+      ),
+    ]),
+    SettingGroup('visibility', l.screensaverOverlayVisibility, [
+      _visibility(context, dock),
+    ]),
+  ];
+}
+
+/// A Tap or Hold action's rows: the kind, then what it needs under it.
+/// Perform action takes Home Assistant's action, an optional entity and
+/// optional data. Navigate takes a view of the dashboard or a link. An
+/// action set here, other than Nothing, can ask before it runs, with a
+/// question of its own.
+/// [type] names what Default does, or [defaultLabel] when given, such as a
+/// badge's, which runs its Badges card's action.
+List<SettingRow> actionRows(
+  BuildContext context,
+  Map<String, Object?> card,
+  String key,
+  String title, {
+  required String type,
+  List<DashboardView> views = const [],
+  NativeDashboardManager? manager,
+  String? defaultLabel,
+}) {
+  final l = l10n(context);
+  Map<String, Object?> set(String key, Object? value) =>
+      withField(card, key, value);
+  final cardEntity = card['entity'] is String ? card['entity'] as String : null;
+  final own = card[key] is Map
+      ? (card[key] as Map).cast<String, Object?>()
+      : null;
+  final kind = switch (own?['action']) {
+    null => 'default',
+    'call-service' => 'perform-action',
+    final a => '$a',
+  };
+  const known = {
+    'default',
+    'toggle',
+    'more-info',
+    'perform-action',
+    'navigate',
+    'kiosk-action',
+    'none',
+  };
+  final custom = !known.contains(kind);
+  // One field of the action, left out when empty.
+  Map<String, Object?> part(String field, Object? value) {
+    final next = {...?own};
+    if (value == null ||
+        (value is String && value.isEmpty) ||
+        (value is Map && value.isEmpty)) {
+      next.remove(field);
+    } else {
+      next[field] = value;
+    }
+    return set(key, next);
+  }
+
+  final service = '${own?['perform_action'] ?? own?['service'] ?? ''}';
+  final target = own?['target'] is Map
+      ? (own!['target'] as Map).cast<String, Object?>()
+      : const <String, Object?>{};
+  final ids = target['entity_id'];
+  final targetEntity = ids is String
+      ? ids
+      : ids is List && ids.isNotEmpty
+      ? '${ids.first}'
+      : null;
+  // The entity domains the action acts on, once Home Assistant's list of
+  // actions has loaded: null for an action that takes none. Any entity
+  // until then.
+  final actions = PickCatalog.of('actions');
+  // Loaded here too for the remote editor, which picks in the browser.
+  if (kind == 'perform-action' && actions.value == null && manager != null) {
+    final spec = serviceSpec(context, manager.commands, all: true);
+    unawaited(PickCatalog.load(spec.key, spec.loader));
+  }
+  final listed = actions.value?.find(service);
+  final takes = listed == null
+      ? const <String>[]
+      : listed.raw['entity_domains'] is List
+      ? [for (final d in listed.raw['entity_domains'] as List) '$d']
+      : null;
+  final data = own?['data'];
+  final path = '${own?['navigation_path'] ?? ''}';
+  const link = '\u0000link';
+  // The dashboard's popups go in the list too, each by its `#` link.
+  final popups = popupOptions(context, views);
+  final isView =
+      views.any((v) => v.path == path) || popups.any((p) => p.$1 == path);
+  // Home Assistant's `confirmation`: true, or `{text: …}` for a question
+  // of the action's own.
+  final ask = own?['confirmation'];
+  final asks = ask != null && ask != false;
+  final question = ask is Map ? '${ask['text'] ?? ''}' : '';
+  return [
+    SettingRow(
+      id: key,
+      kind: 'select',
+      title: title,
+      value: custom ? 'custom' : kind,
+      options: [
+        // What Default does for this card and its entity.
+        (
+          'default',
+          defaultLabel ??
+              l.nativeDashboardsDefaultAction(switch (key == 'hold_action'
+                  ? defaultHoldKind(type, cardEntity)
+                  : defaultTapKind(type, cardEntity)) {
+                'toggle' => l.gestureToggleEntity,
+                'run' => l.nativeDashboardsActionRun,
+                'press' => l.nativeDashboardsActionPress,
+                'more-info' => l.nativeDashboardsMoreInfo,
+                'popup' => l.nativeDashboardsPopup,
+                _ => l.fleetNothing,
+              }),
+        ),
+        ('toggle', l.gestureToggleEntity),
+        ('more-info', l.nativeDashboardsMoreInfo),
+        ('perform-action', l.nativeDashboardsPerformAction),
+        ('navigate', l.nativeDashboardsNavigate),
+        ('kiosk-action', l.nativeDashboardsKioskAction),
+        ('none', l.fleetNothing),
+        // An action the editor does not build stays as it was.
+        if (custom) ('custom', l.nativeDashboardsCustomAction),
+      ],
+      apply: (v) => v == 'custom' || v == kind
+          ? card
+          : set(key, switch (v) {
+              'default' => null,
+              'navigate' => {
+                'action': 'navigate',
+                if (views.isNotEmpty) 'navigation_path': views.first.path,
+              },
+              _ => {'action': v},
+            }),
+    ),
+    if (kind == 'perform-action') ...[
+      SettingRow(
+        id: '$key:action',
+        parent: key,
+        kind: 'service',
+        title: l.gestureAction,
+        value: service,
+        placeholder: l.gestureChooseAction,
+        apply: (v) {
+          final name = '${v ?? ''}'.trim();
+          final next = {...?own, 'action': 'perform-action'}..remove('service');
+          if (name.isEmpty) {
+            next.remove('perform_action');
+          } else {
+            next['perform_action'] = name;
+          }
+          // An entity the new action cannot act on goes with the old one.
+          final picked = PickCatalog.of('actions').value?.find(name);
+          final domains = picked?.raw['entity_domains'];
+          if (targetEntity != null &&
+              picked != null &&
+              (domains is! List ||
+                  (domains.isNotEmpty &&
+                      !domains.contains(targetEntity.split('.').first)))) {
+            next.remove('target');
+          }
+          return set(key, next);
+        },
+      ),
+      if (takes != null)
+        SettingRow(
+          id: '$key:entity',
+          parent: key,
+          kind: 'entity',
+          title: l.gestureEntityOptional,
+          value: targetEntity,
+          domains: takes,
+          allowClear: true,
+          apply: (v) {
+            final id = '${v ?? ''}'.trim();
+            return part(
+              'target',
+              {...target, 'entity_id': id.isEmpty ? null : id}
+                ..removeWhere((_, x) => x == null),
+            );
+          },
+        ),
+      SettingRow(
+        id: '$key:data',
+        parent: key,
+        kind: 'json',
+        title: l.nativeDashboardsActionData,
+        value: data is Map && data.isNotEmpty ? data : null,
+        placeholder: '{"brightness_pct": 60}',
+        merge: true,
+        // The editors send an object, or null for none.
+        apply: (v) => v == null || v is Map ? part('data', v) : card,
+      ),
+    ],
+    // Any of the actions a gesture runs, from the same chooser.
+    if (kind == 'kiosk-action')
+      SettingRow(
+        id: '$key:kiosk',
+        parent: key,
+        kind: 'kioskAction',
+        title: l.gestureAction,
+        value: own?['kiosk_action'] is Map ? own!['kiosk_action'] : null,
+        apply: (v) => part('kiosk_action', v is Map && v.isNotEmpty ? v : null),
+      ),
+    if (kind == 'navigate') ...[
+      SettingRow(
+        id: '$key:goto',
+        parent: key,
+        kind: 'select',
+        title: l.nativeDashboardsGoTo,
+        value: isView ? path : link,
+        options: [
+          for (final v in views) (v.path, v.title),
+          ...popups,
+          (link, l.nativeDashboardsLink),
+        ],
+        apply: (v) => v == link
+            ? part('navigation_path', isView ? null : path)
+            : part('navigation_path', v),
+      ),
+      if (!isView)
+        SettingRow(
+          id: '$key:link',
+          parent: key,
+          kind: 'text',
+          title: l.nativeDashboardsLink,
+          value: path,
+          placeholder: 'ks://calendar',
+          merge: true,
+          apply: (v) => part('navigation_path', '${v ?? ''}'.trim()),
+        ),
+    ],
+    // Default runs what the card would with no action set, and has no
+    // action of its own to carry the question.
+    if (own != null && kind != 'none') ...[
+      SettingRow(
+        id: '$key:confirm',
+        parent: key,
+        kind: 'switch',
+        title: l.nativeDashboardsConfirmAction,
+        value: asks,
+        apply: (v) => part('confirmation', v == true ? true : null),
+      ),
+      if (asks)
+        SettingRow(
+          id: '$key:question',
+          parent: key,
+          kind: 'text',
+          title: l.nativeDashboardsConfirmQuestion,
+          value: question,
+          placeholder: l.nativeDashboardsConfirmDefault,
+          merge: true,
+          apply: (v) {
+            final text = '${v ?? ''}'.trim();
+            return part(
+              'confirmation',
+              text.isEmpty
+                  ? true
+                  : {...(ask is Map ? ask : const {}), 'text': text},
+            );
+          },
+        ),
+    ],
+  ];
+}
+
+/// The settings of the badge at [index] of the Badges card [card], one
+/// level down from the card's Entities: what it shows, what a tap and a
+/// hold run and when it shows. Each row gives the card with the badge
+/// changed. Show name, icon and state are kept on the badge only where
+/// they differ from the card's, so the badge follows the card otherwise.
+List<SettingGroup> badgeSettings(
+  BuildContext context,
+  Map<String, Object?> card,
+  int index, {
+  List<DashboardView> views = const [],
+  NativeDashboardManager? manager,
+}) {
+  final l = l10n(context);
+  final list = [
+    for (final r in (card['entities'] as List? ?? const []))
+      if (r is Map) r.cast<String, Object?>() else {'entity': '$r'},
+  ];
+  if (index < 0 || index >= list.length) {
+    throw RangeError.index(index, list, 'badge');
+  }
+  final badge = list[index];
+  final entity = badge['entity'] is String ? badge['entity'] as String : '';
+  Map<String, Object?> set(String key, Object? value) =>
+      withField(badge, key, value);
+  Map<String, Object?> put(Map<String, Object?> next) => {
+    ...card,
+    'entities': [for (final (i, r) in list.indexed) i == index ? next : r],
+  };
+  List<SettingRow> wrap(List<SettingRow> rows) => [
+    for (final r in rows)
+      r.apply == null ? r : r.withApply((v) => put(r.apply!(v))),
+  ];
+  SettingRow show(String key, String title, bool cardOn) => SettingRow(
+    id: key,
+    kind: 'switch',
+    title: title,
+    value: badge[key] is bool ? badge[key] as bool : cardOn,
+    apply: (v) => set(key, (v == true) == cardOn ? null : v == true),
+  );
+  String kindName(Object? action) =>
+      switch (action is Map ? action['action'] : null) {
+        'toggle' => l.gestureToggleEntity,
+        'more-info' => l.nativeDashboardsMoreInfo,
+        'perform-action' || 'call-service' => l.nativeDashboardsPerformAction,
+        'navigate' => l.nativeDashboardsNavigate,
+        'kiosk-action' => l.nativeDashboardsKioskAction,
+        'none' => l.fleetNothing,
+        _ => l.nativeDashboardsCustomAction,
+      };
+  // A badge with no action of its own runs its card's, else more info on
+  // a tap and nothing on a hold.
+  String defaultOf(String key) => l.nativeDashboardsDefaultAction(
+    card[key] is Map
+        ? kindName(card[key])
+        : key == 'tap_action'
+        ? l.nativeDashboardsMoreInfo
+        : l.fleetNothing,
+  );
+  return [
+    SettingGroup(
+      'general',
+      l.voiceGeneral,
+      wrap([
+        SettingRow(
+          id: 'entity',
+          kind: 'entity',
+          title: l.settingScreensaverCelestialEntityTitle,
+          value: entity,
+          placeholder: l.entityPickerChoose,
+          apply: (v) {
+            final id = '${v ?? ''}'.trim();
+            return id.isEmpty ? badge : set('entity', id);
+          },
+        ),
+        SettingRow(
+          id: 'name',
+          kind: 'text',
+          title: l.calendarEditName,
+          value: '${badge['name'] ?? ''}',
+          placeholder:
+              manager?.entities[entity]?.friendlyName ??
+              l.nativeDashboardsFromEntity,
+          merge: true,
+          apply: (v) => set('name', '${v ?? ''}'.trim()),
+        ),
+        SettingRow(
+          id: 'icon',
+          kind: 'icon',
+          title: l.intercomCallButtonIcon,
+          value: badge['icon'] as String?,
+          placeholder: l.nativeDashboardsFromEntity,
+          apply: (v) => set('icon', v),
+        ),
+        SettingRow(
+          id: 'color',
+          kind: 'color',
+          title: l.nativeDashboardsIconColor,
+          value: badge['color'] as String?,
+          apply: (v) => set('color', v),
+        ),
+        // The badge's own background over the card's.
+        SettingRow(
+          id: 'background_color',
+          kind: 'color',
+          title: l.nativeDashboardsCardBackground,
+          value: badge['background_color'] as String?,
+          apply: (v) => set('background_color', v),
+        ),
+        show(
+          'show_name',
+          l.nativeDashboardsShowName,
+          card['show_name'] == true,
+        ),
+        show(
+          'show_icon',
+          l.screensaverOverlayShowIcon,
+          card['show_icon'] != false,
+        ),
+        show(
+          'show_entity_picture',
+          l.nativeDashboardsShowEntityPicture,
+          card['show_entity_picture'] == true,
+        ),
+        show(
+          'show_state',
+          l.nativeDashboardsShowState,
+          card['show_state'] != false,
+        ),
+      ]),
+    ),
+    SettingGroup(
+      'actions',
+      l.pluginActions,
+      wrap([
+        for (final (key, title) in [
+          ('tap_action', l.nativeDashboardsTap),
+          ('hold_action', l.gestureHoldPress),
+        ])
+          ...actionRows(
+            context,
+            badge,
+            key,
+            title,
+            type: 'badges',
+            views: views,
+            manager: manager,
+            defaultLabel: defaultOf(key),
+          ),
+      ]),
+    ),
+    SettingGroup('visibility', l.screensaverOverlayVisibility, [
+      ...wrap([_visibility(context, badge)]),
     ]),
   ];
 }

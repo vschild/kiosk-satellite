@@ -1,20 +1,27 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show FramePhase, PlatformDispatcher, Size;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/command_registry.dart';
+import '../../core/events.dart';
 import '../../core/manager.dart';
+import '../fleet/fleet_dashboards.dart';
 import '../kiosk/kiosk_link.dart';
+import '../camera/kiosk_cameras.dart';
 import 'dashboard_builder.dart';
 import 'dashboard_conditions.dart';
 import 'dashboard_editing.dart';
+import 'dashboard_media.dart';
 import 'dashboard_model.dart';
 import 'dashboard_socket.dart';
 import 'entity_store.dart';
+import 'plugin_cards.dart';
 
 /// What a touch on a native dashboard gave: a press or a hold that ran
 /// something, or a drag crossing a step.
@@ -27,7 +34,7 @@ enum TouchFeedback { tap, tick }
 ///
 /// A dashboard opens over the kiosk with `ks://dashboard/<path>/<view>` or
 /// the `openNativeDashboard` command.
-class NativeDashboardManager extends Manager {
+class NativeDashboardManager extends Manager implements FleetDashboardHost {
   NativeDashboardManager(
     super.bus,
     super.commands,
@@ -37,7 +44,10 @@ class NativeDashboardManager extends Manager {
     required String Function() language,
     Future<Directory> Function()? directory,
     DashboardHaSocket? socket,
-  }) : _directory = directory ?? _defaultDirectory {
+  }) : _directory = directory ?? _defaultDirectory,
+       _baseUrl = baseUrl,
+       _token = token,
+       _language = language {
     this.socket =
         socket ??
         DashboardHaSocket(
@@ -46,18 +56,151 @@ class NativeDashboardManager extends Manager {
           log: log,
           language: language,
           onEntities: _onEntities,
-          onTranslations: (words) => this.words.value = words,
+          onTranslations: _onWords,
+          onPrecisions: _onPrecisions,
         );
+    dashboards.addListener(_countPluginCards);
+  }
+
+  /// Tells plugins where their cards are: how many each dashboard holds.
+  void _countPluginCards() {
+    final placed = <String, int>{};
+    for (final d in dashboards.value.values) {
+      PluginCardPresence.count(d.raw, placed);
+    }
+    pluginCardPresence.setPlaced(placed);
   }
 
   static Future<Directory> _defaultDirectory() async =>
       Directory('${(await getApplicationSupportDirectory()).path}/dashboards');
 
   final Future<Directory> Function() _directory;
+  final String Function() _baseUrl;
+  final String Function() _token;
+  final String Function() _language;
   late final DashboardHaSocket socket;
+
+  /// Home Assistant's words as it sent them now. The same words as the
+  /// ones kept from the last run change nothing, so no card draws again.
+  void _onWords(Map<String, String> fresh) {
+    final language = _language();
+    if (_wordsLanguage == language && mapEquals(fresh, words.value)) return;
+    _wordsLanguage = language;
+    words.value = fresh;
+    unawaited(_writeWords());
+  }
+
+  void _onPrecisions(Map<String, int> fresh) {
+    if (mapEquals(fresh, precisions.value)) return;
+    precisions.value = fresh;
+    unawaited(_writeWords());
+  }
+
+  /// The language [words] are in.
+  String? _wordsLanguage;
+
+  /// Home Assistant's words and display precisions as last fetched, kept
+  /// in `ha_words.json` so the first frame after a restart is drawn with
+  /// them. Without them a state reads "on" until Home Assistant answers.
+  /// Every card is then built again for the words and once more for the
+  /// precisions.
+  Future<void> _readWords() async {
+    final file = File('${_dir!.path}/ha_words.json');
+    if (!await file.exists()) return;
+    final raw = jsonDecode(await file.readAsString());
+    if (raw is! Map) return;
+    final kept = raw['words'];
+    if (raw['language'] == _language() && kept is Map) {
+      _wordsLanguage = _language();
+      words.value = {
+        for (final MapEntry(:key, :value) in kept.entries)
+          if (key is String && value is String) key: value,
+      };
+    }
+    final digits = raw['precisions'];
+    if (digits is Map) {
+      precisions.value = {
+        for (final MapEntry(:key, :value) in digits.entries)
+          if (key is String && value is int) key: value,
+      };
+    }
+    log.debug(
+      name,
+      'Kept from the last run: ${words.value.length} Home Assistant words '
+      'and ${precisions.value.length} display precisions',
+    );
+  }
+
+  /// One write at a time: the words and the precisions arrive together
+  /// and two writes would trip over the same temporary file.
+  bool _wordsWriting = false;
+  bool _wordsUnwritten = false;
+
+  Future<void> _writeWords() async {
+    final dir = _dir;
+    if (dir == null) return;
+    _wordsUnwritten = true;
+    if (_wordsWriting) return;
+    _wordsWriting = true;
+    try {
+      while (_wordsUnwritten) {
+        _wordsUnwritten = false;
+        final file = File('${dir.path}/ha_words.json');
+        final temp = File('${file.path}.tmp');
+        await temp.writeAsString(
+          jsonEncode({
+            'language': _wordsLanguage,
+            'words': words.value,
+            'precisions': precisions.value,
+          }),
+        );
+        await temp.rename(file.path);
+      }
+    } catch (e) {
+      log.warn(name, 'Could not save Home Assistant\'s words: $e');
+    } finally {
+      _wordsWriting = false;
+    }
+  }
+
+  /// Where a picture [src] is and what to send with it: a full URL as it
+  /// is, a path such as `/local/plan.png` or an entity's
+  /// `entity_picture` on Home Assistant, with its token. Null when there
+  /// is nothing to load.
+  ({Uri uri, Map<String, String> headers})? haImage(String? src) {
+    final raw = src?.trim() ?? '';
+    if (raw.isEmpty) return null;
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      return (uri: Uri.parse(raw), headers: const {});
+    }
+    final base = _baseUrl().replaceAll(RegExp(r'/+$'), '');
+    if (base.isEmpty) return null;
+    final token = _token();
+    return (
+      uri: Uri.parse('$base${raw.startsWith('/') ? '' : '/'}$raw'),
+      headers: {if (token.isNotEmpty) 'Authorization': 'Bearer $token'},
+    );
+  }
 
   @override
   String get name => 'dashboards';
+
+  /// Settings > Native Dashboards' UI scale and Text scale, as fractions:
+  /// everything on the dashboards, and their text alone. Set by the
+  /// container.
+  final uiScale = ValueNotifier<double>(1);
+  final textScale = ValueNotifier<double>(1);
+
+  /// The kiosk's screen in logical pixels, which a dashboard made here
+  /// records as `created_size` for the editor to open at. Set by the
+  /// kiosk screen.
+  Size? screenSize;
+
+  /// The path of the dashboard Compass holds as its view in hand, or null
+  /// when the view in hand is not a native dashboard. That dashboard drops
+  /// its close button, as a swipe leaves it. Another one opened over it,
+  /// from the remote admin or a link, keeps its close button.
+  final compassPath = ValueNotifier<String?>(null);
 
   /// Every stored dashboard, by id.
   final dashboards = ValueNotifier<Map<String, NativeDashboard>>(const {});
@@ -83,11 +226,65 @@ class NativeDashboardManager extends Manager {
   bool get homeLinked =>
       kioskLinkAction(_homeLink)?['type'] == 'native_dashboard';
 
+  /// Whether the start dashboard is drawn in the page's place, under
+  /// everything. Only in Classic with no dashboard page in use: Compass
+  /// opens it as a native dashboard view, like any other, and a page in
+  /// use (view rotation, the Home Assistant Dashboard screensaver or
+  /// Voice Satellite in the dashboard) takes that place. Set by the app.
+  bool Function() homeInPlace = () => true;
+
+  /// Whether the dashboard page, the WebView with Home Assistant's
+  /// dashboard, is in use. Set by the app.
+  bool Function() pageInUse = () => false;
+
+  /// Tells the remote admin the Home Assistant status moved, as when the
+  /// dashboard page comes or goes.
+  void statusMoved() => _statusMoved();
+
+  /// Whether the start URL names a dashboard that is not stored, where
+  /// the start dashboard would be drawn.
+  bool get homeMissing => homeLinked && homeInPlace() && home.value == null;
+
+  /// Reads [homeInPlace] again, after what it depends on changed.
+  void placeHome() => _resolveHome();
+
+  /// Moves the start URL off a native dashboard that is gone. Set by the
+  /// app, which puts it on Home Assistant's default dashboard.
+  Future<void> Function() onHomeGone = () async {};
+
+  /// The start URL links to a dashboard that is not stored, as after it
+  /// was deleted: the start URL moves to Home Assistant's default
+  /// dashboard, which the kiosk then shows in place of a blank screen.
+  Future<void> _dropMissingHome() async {
+    final link = kioskLinkAction(_homeLink);
+    if (link?['type'] != 'native_dashboard') return;
+    final path = '${link!['path']}';
+    if (byPath(path) != null) return;
+    log.info(name, 'the start dashboard $path is gone: back to Home Assistant');
+    await onHomeGone();
+  }
+
+  /// Takes the dashboards that are not stored out of what still holds
+  /// them. Set by the app, which drops them from the Compass layout.
+  Future<void> Function() onDashboardsGone = () async {};
+
+  /// What links to a dashboard that is not stored lets go of it: the start
+  /// URL first, as the Compass layout puts the start dashboard in the
+  /// center a dashboard left.
+  Future<void> _dropMissing() async {
+    await _dropMissingHome();
+    await onDashboardsGone();
+  }
+
   final entities = EntityStore();
 
   /// Home Assistant's words in the app's language: its `entity_component`
   /// state and attribute names and its `services` names.
   final words = ValueNotifier<Map<String, String>>(const {});
+
+  /// Each entity's display precision from Home Assistant, the number of
+  /// decimals its state shows with.
+  final precisions = ValueNotifier<Map<String, int>>(const {});
 
   /// The theme native dashboards wear, from Settings > Native Dashboards >
   /// Theme: `default` or `glass`. Set by the container.
@@ -98,6 +295,20 @@ class NativeDashboardManager extends Manager {
   /// container, for the Camera card.
   Future<String?> Function(String entityId)? cameraStream;
   ({Uri uri, String token})? Function(String entityId)? cameraSnapshot;
+
+  /// The kiosk's own cameras, which a Camera card plays natively. Set by
+  /// the container.
+  KioskCameras? cameras;
+
+  /// Opens the camera view with one camera alone, a kiosk camera by its id
+  /// or a Home Assistant camera entity, for a Camera card's full screen
+  /// button. Set by the container.
+  Future<CommandResult> Function({
+    String? cameraId,
+    String? entityId,
+    String? name,
+  })?
+  showCamera;
 
   /// The Ground Control people at the kiosk now, by id, for visibility
   /// conditions. Set by the container from Face Recognition's arrivals.
@@ -148,10 +359,18 @@ class NativeDashboardManager extends Manager {
   /// entities its conditions read and the kiosk inputs they use, nothing
   /// when it has no conditions.
   Listenable visibilityChanges(NativeDashboard dashboard, DashboardView view) {
-    final lists = [
+    return conditionChanges([
       for (final v in dashboard.views) v.raw['visibility'],
       ...view.visibilityLists,
-    ];
+      ...dashboard.dockVisibilityLists,
+    ]);
+  }
+
+  /// What changes whether the visibility condition [lists] are met: the
+  /// entities they read and the kiosk inputs they use, nothing when they
+  /// have no conditions.
+  Listenable conditionChanges(Iterable<Object?> conditions) {
+    final lists = conditions.toList();
     final types = {for (final l in lists) ...conditionTypes(l)};
     if (types.isEmpty) return _never;
     final ids = {for (final l in lists) ...conditionEntities(l)};
@@ -177,6 +396,49 @@ class NativeDashboardManager extends Manager {
   /// keeps the theme's. Set by the container.
   final background = ValueNotifier<({String kind, String value})?>(null);
 
+  /// Counts up each time an Image URL background is to be fetched again,
+  /// on its Refresh image interval or when its address is written. Set by
+  /// the container.
+  final backgroundFetch = ValueNotifier<int>(0);
+
+  Timer? _backgroundTimer;
+
+  /// A refresh came while nothing showed the background: it is fetched
+  /// once [backgroundShown] says something does.
+  bool _backgroundDue = false;
+  bool Function() _backgroundSeen = () => false;
+
+  /// Fetches an Image URL background again every [minutes], 0 for never.
+  /// Only while [seen] says a native dashboard is on screen, as a screen
+  /// nobody sees should download nothing. A refresh missed meanwhile runs
+  /// when a dashboard opens or [backgroundShown] is called.
+  void refreshBackgroundEvery(int minutes, {required bool Function() seen}) {
+    _backgroundTimer?.cancel();
+    _backgroundTimer = null;
+    _backgroundDue = false;
+    _backgroundSeen = seen;
+    if (minutes <= 0) return;
+    _backgroundTimer = Timer.periodic(
+      Duration(minutes: minutes),
+      (_) => _refreshBackground(),
+    );
+  }
+
+  /// Something now shows the background, such as the screensaver ending
+  /// over a dashboard.
+  void backgroundShown() {
+    if (_backgroundDue) _refreshBackground();
+  }
+
+  void _refreshBackground() {
+    if (!_backgroundSeen()) {
+      _backgroundDue = _backgroundTimer != null;
+      return;
+    }
+    _backgroundDue = false;
+    backgroundFetch.value++;
+  }
+
   /// The working copy of the dashboard on screen while it is in edit mode,
   /// or null when none is being edited.
   final editor = ValueNotifier<DashboardEditor?>(null);
@@ -189,7 +451,9 @@ class NativeDashboardManager extends Manager {
     if (d == null) return false;
     closeMoreInfo();
     editor.value?.removeListener(_follow);
+    _editBase = dashboardRev(d);
     editor.value = DashboardEditor(d.toJson())..addListener(_follow);
+    onActivity?.call('native_dashboard_edits_kiosk');
     open(path, view: view);
     return true;
   }
@@ -199,23 +463,175 @@ class NativeDashboardManager extends Manager {
   bool get editingHome => editor.value != null && current.value == null;
 
   /// Leaves edit mode, saving the working copy when it changed. The
-  /// dashboard stays open.
+  /// dashboard stays open. When the save fails, as when the fleet leader
+  /// cannot be reached, edit mode stays with the edits and the error is
+  /// thrown for the editor to show.
   Future<void> finishEditing() async {
     final e = editor.value;
     if (e == null) return;
-    e.removeListener(_follow);
-    editor.value = null;
+    // The preview goes at once, saved or not.
     preview.value = null;
     if (e.changed) {
-      final saved = await put(e.doc);
+      // Changed elsewhere meanwhile, on the remote admin or another kiosk
+      // of the fleet: saving would undo that.
+      final held = dashboards.value[e.dashboard.id];
+      if (held != null && dashboardRev(held) != _editBase) {
+        throw const DashboardFleetException(
+          'changed',
+          'the dashboard changed elsewhere while it was edited',
+        );
+      }
+      final saved = await put(e.doc, base: _editBase);
       if (current.value?.id == saved.id) current.value = saved;
       if (home.value?.id == saved.id) home.value = saved;
     }
+    _leaveEditing(e);
+  }
+
+  /// Leaves edit mode without saving.
+  void discardEditing() {
+    final e = editor.value;
+    if (e != null) _leaveEditing(e);
+  }
+
+  /// The revision the dashboard in edit mode was opened at.
+  String? _editBase;
+
+  void _leaveEditing(DashboardEditor e) {
+    e.removeListener(_follow);
+    if (editor.value == e) editor.value = null;
+    preview.value = null;
     _follow();
   }
 
   /// The entity whose more info dialog is up, or null.
   final moreInfo = ValueNotifier<String?>(null);
+
+  /// The native dashboard the Native Dashboard screensaver shows and the
+  /// path of its view, set by the screensaver while it is up. Its states
+  /// stay live meanwhile.
+  final screensaver = ValueNotifier<NativeDashboard?>(null);
+  final screensaverViewPath = ValueNotifier<String?>(null);
+
+  /// The popup open over the dashboard, or null: a Popup card's cards in a
+  /// sheet, opened by a `navigate` action to `#` and its name.
+  final popup = ValueNotifier<DashboardCard?>(null);
+
+  /// The Popup card [hash] names on the dashboard on screen, the start
+  /// one when none is opened: on the view on screen first, then on the
+  /// others. Null when there is none.
+  DashboardCard? findPopup(String hash) {
+    final want = hash.startsWith('#') ? hash.substring(1) : hash;
+    if (want.isEmpty) return null;
+    final (d, path) = current.value != null
+        ? (current.value!, viewPath.value)
+        : (home.value, homeViewPath.value);
+    if (d == null) return null;
+    DashboardCard? inView(DashboardView v) {
+      for (final section in [?v.header, ...v.sections, ?v.footer]) {
+        for (final c in section.cards) {
+          if (c.isPopup && c.popupHash == want) return c;
+        }
+      }
+      return null;
+    }
+
+    final shown = d.view(path);
+    return inView(shown) ??
+        d.views.where((v) => v != shown).map(inView).nonNulls.firstOrNull;
+  }
+
+  /// Opens the popup [hash] names. False when the dashboard has none, or
+  /// while it is being edited.
+  bool openPopup(String hash) {
+    if (editor.value != null) return false;
+    final p = findPopup(hash);
+    if (p == null) return false;
+    popup.value = p;
+    onActivity?.call('native_dashboard_popup');
+    return true;
+  }
+
+  void closePopup() => popup.value = null;
+
+  /// Opens the popup the plugin of the card with settings [config] brings
+  /// for it: its popup template in a sheet, drawn with the card's own
+  /// settings and as tall as what it draws. False when the card's plugin
+  /// brings none, while a dashboard is being edited and for the card drawn
+  /// in that popup, which has none of its own.
+  bool openCardPopup(Map<String, Object?> config) {
+    if (editor.value != null) return false;
+    final type = '${config['type'] ?? ''}';
+    final own = dashboardPluginCards[type]?.popup;
+    if (own == null || config[pluginPopupKey] == true) return false;
+    // What belongs to the card's place on its view stays there.
+    final inner = {...config}
+      ..remove('id')
+      ..remove('visibility')
+      ..remove('tap_action')
+      ..remove('hold_action')
+      ..remove('double_tap_action');
+    popup.value = DashboardCard.fromJson({
+      'type': 'popup',
+      'name': own.name,
+      'icon': ?own.icon,
+      'cards': [
+        {
+          ...inner,
+          pluginPopupKey: true,
+          'grid_options': {'columns': 12, 'rows': 'auto'},
+        },
+      ],
+    }, 'popup:$type');
+    onActivity?.call('native_dashboard_popup');
+    return true;
+  }
+
+  /// The question an action asks before it runs, or null: what
+  /// [NativeConfirmLayer] shows over the dashboard, its popup and its more
+  /// info dialog.
+  final confirmation = ValueNotifier<ActionConfirmation?>(null);
+  Timer? _confirmationTimer;
+
+  /// How long a question waits for its answer. One left on the wall goes
+  /// away, so nobody who walks up later answers it.
+  static const confirmationTimeout = Duration(seconds: 60);
+
+  /// Whether [action] asks before it runs: its `confirmation`, Home
+  /// Assistant's own key, is `true` or `{text: …}` for a question of its
+  /// own.
+  static bool _asks(Map<String, Object?> action) {
+    final ask = action['confirmation'];
+    return ask != null && ask != false;
+  }
+
+  /// What the person answers to [action]'s `confirmation`. A question
+  /// still up when another is asked counts as refused. False in edit
+  /// mode, where no dialog shows.
+  Future<bool> _confirmed(Map<String, Object?> action) {
+    final ask = action['confirmation'];
+    if (editor.value != null) return Future.value(false);
+    answerConfirmation(false);
+    final text = ask is Map ? '${ask['text'] ?? ''}'.trim() : '';
+    final question = ActionConfirmation._(text.isEmpty ? null : text);
+    confirmation.value = question;
+    _confirmationTimer = Timer(
+      confirmationTimeout,
+      () => answerConfirmation(false, question),
+    );
+    return question._answer.future;
+  }
+
+  /// Answers the question on screen, or [question] alone when given, and
+  /// takes it down. The action runs when [yes].
+  void answerConfirmation(bool yes, [ActionConfirmation? question]) {
+    final asked = confirmation.value;
+    if (asked == null || (question != null && question != asked)) return;
+    _confirmationTimer?.cancel();
+    _confirmationTimer = null;
+    confirmation.value = null;
+    asked._answer.complete(yes);
+  }
 
   /// Area names by id, and each entity's area, as Home Assistant's
   /// registries gave them this session.
@@ -226,6 +642,10 @@ class NativeDashboardManager extends Manager {
   /// Runs a `ks://` link's action the way a dashboard link does: set by
   /// the container to GesturesManager.runGestureAction.
   Future<CommandResult> Function(Map<String, Object?> action)? runKioskAction;
+
+  /// The kiosk's player, for the Mini media player card. Set by the
+  /// container.
+  DashboardMedia? media;
 
   /// Plays the feedback for a touch with the theme's [sound]: set by the
   /// container to follow Settings > Native Dashboards.
@@ -249,20 +669,83 @@ class NativeDashboardManager extends Manager {
       _dir = await _directory();
       await _dir!.create(recursive: true);
       await _load();
-      _resolveHome();
-      final cache = File('${_dir!.path}/state_cache.json');
-      if (await cache.exists()) {
-        final raw = jsonDecode(await cache.readAsString());
-        if (raw is Map) _stateCache = raw.cast<String, Object?>();
+      await _loadFleet();
+      await _dropRetiredFields();
+      // Before the start dashboard resolves: the states kept from the last
+      // run help pick the view it opens on.
+      try {
+        final cache = File('${_dir!.path}/state_cache.json');
+        if (await cache.exists()) {
+          final raw = jsonDecode(await cache.readAsString());
+          if (raw is Map) _stateCache = raw.cast<String, Object?>();
+        }
+      } catch (e) {
+        log.warn(name, 'Could not read the kept states: $e');
       }
+      _resolveHome();
+      // For a reader that listed them before they were read.
+      bus.publish(const NativeDashboardsChanged());
+      // A fleet that shares dashboards may still bring it.
+      if (_fleetToken == null) await _dropMissing();
     } catch (e) {
       log.warn(name, 'Could not read the stored dashboards: $e');
+    }
+    try {
+      await _readWords();
+    } catch (e) {
+      log.warn(name, 'Could not read Home Assistant\'s kept words: $e');
+    }
+    // A remote editor open on a dashboard follows changes made elsewhere.
+    _changes.addListener(() {
+      bus.publish(const RemoteStatusChanged('dashboards'));
+      bus.publish(const NativeDashboardsChanged());
+    });
+    // The Dashboard view select follows the native view on screen.
+    for (final n in [current, viewPath, home, homeViewPath]) {
+      n.addListener(_tellShown);
     }
     current.addListener(_follow);
     viewPath.addListener(_follow);
     home.addListener(_follow);
+    screensaver.addListener(_follow);
+    screensaverViewPath.addListener(_follow);
+    // The Overview's Home Assistant chip says how the start dashboard
+    // connects when it is a native one.
+    home.addListener(_statusMoved);
+    current.addListener(_statusMoved);
+    // A background refresh missed while no dashboard showed.
+    current.addListener(backgroundShown);
+    socket.connected.addListener(_statusMoved);
+    socket.failure.addListener(_statusMoved);
+    socket.connected.addListener(_reachMoved);
+    // Each time the pill comes up counts as one outage seen on a dashboard.
+    haUnreachable.addListener(() {
+      if (haUnreachable.value) onActivity?.call('native_dashboard_unreachable');
+    });
+    // Back on a network: Home Assistant is tried at once, not after the
+    // wait that grew while it was gone.
+    _network = bus.on<NetworkStateChanged>().listen((e) {
+      networkUp.value = e.up;
+      if (e.up) socket.retryNow();
+    });
     homeViewPath.addListener(_follow);
     moreInfo.addListener(_follow);
+    popup.addListener(_follow);
+    // A popup belongs to the view it opened over.
+    viewPath.addListener(closePopup);
+    homeViewPath.addListener(closePopup);
+    editor.addListener(() {
+      if (editor.value != null) closePopup();
+    });
+    // A question goes with what it was asked over: the view, a popup that
+    // closed and a dashboard that went into edit mode.
+    void refuse() => answerConfirmation(false);
+    viewPath.addListener(refuse);
+    homeViewPath.addListener(refuse);
+    editor.addListener(refuse);
+    popup.addListener(() {
+      if (popup.value == null) refuse();
+    });
     _follow();
   }
 
@@ -281,6 +764,25 @@ class NativeDashboardManager extends Manager {
       }
     }
     dashboards.value = Map.unmodifiable(found);
+  }
+
+  /// Saves once, without them, the dashboards whose cards still carry the
+  /// per-kiosk values of the retired "Each kiosk picks" (`per_kiosk` and
+  /// `kiosk_values`): nothing reads them, and they went to every kiosk of
+  /// a fleet. A follower leaves its copies to the leader, whose cleaned
+  /// copy reaches it with the next push.
+  Future<void> _dropRetiredFields() async {
+    for (final d in dashboards.value.values.toList()) {
+      if (fromFleet(d.id)) continue;
+      final doc = withoutRetiredFields(d.toJson());
+      if (doc == null) continue;
+      try {
+        await _store(NativeDashboard.fromJson(doc));
+        log.info(name, 'Dropped the retired per-kiosk values of ${d.path}');
+      } catch (e) {
+        log.warn(name, 'Could not drop the per-kiosk values of ${d.path}: $e');
+      }
+    }
   }
 
   NativeDashboard? byPath(String path) {
@@ -306,62 +808,254 @@ class NativeDashboardManager extends Manager {
 
   void _resolveHome() {
     final link = kioskLinkAction(_homeLink);
-    if (link?['type'] != 'native_dashboard') {
+    if (link?['type'] != 'native_dashboard' || !homeInPlace()) {
       home.value = null;
       return;
     }
     final d = byPath('${link!['path']}');
     if (d != null) {
+      // The same start dashboard stays on the view it is on.
       final keep = home.value?.id == d.id ? homeViewPath.value : null;
-      homeViewPath.value = d.view(keep ?? link['view'] as String?).path;
+      if (keep == null || !d.views.any((v) => v.path == keep)) {
+        _show(d, keep ?? link['view'] as String?, homeViewPath);
+      }
     }
     home.value = d;
   }
 
-  /// Shows [path] over the kiosk, on [view] or its first view. The start
+  /// The view [d] opens on when nothing names one: its first view whose
+  /// conditions are met, as they read now. Its first view when its
+  /// conditions hide every view.
+  DashboardView startView(NativeDashboard d) {
+    final inputs = _ownInputs(_screenWidth);
+    for (final view in d.views) {
+      if (visibilityMet(view.raw['visibility'], inputs)) return view;
+    }
+    return d.views.first;
+  }
+
+  /// The screen's width in logical pixels, for a `screen` condition read
+  /// before a dashboard is drawn.
+  double get _screenWidth {
+    if (screenSize case final size?) return size.width;
+    final view = PlatformDispatcher.instance.views.firstOrNull;
+    if (view == null) return 0;
+    return view.physicalSize.width / view.devicePixelRatio / uiScale.value;
+  }
+
+  /// The places still on the view their dashboard opened on by itself
+  /// while Home Assistant has yet to send the states its views' conditions
+  /// read: the start dashboard's view path or the opened dashboard's, with
+  /// the dashboard and the view picked.
+  final _startPicks = <ValueNotifier<String?>, ({String id, String view})>{};
+
+  /// The entities the socket was last asked to watch.
+  Set<String> _watching = const {};
+
+  /// Puts [path] on [d]'s view [named]. With no name, or a name none of
+  /// its views has, the dashboard opens on [startView].
+  void _show(NativeDashboard d, String? named, ValueNotifier<String?> path) {
+    _startPicks.remove(path);
+    if (d.views.any((v) => v.path == named)) {
+      path.value = named;
+      return;
+    }
+    // A state kept from the last run is better than none for the first
+    // frame.
+    final ids = d.viewVisibilityEntityIds;
+    entities.seed({
+      for (final id in ids)
+        if (_stateCache[id] != null) id: _stateCache[id],
+    });
+    final view = startView(d).path;
+    // States no one watched since the dashboard last closed may be old:
+    // Home Assistant's answer settles the pick.
+    final live =
+        socket.connected.value &&
+        _watching.containsAll(ids) &&
+        ids.every((id) => entities[id]?.confirmed ?? false);
+    if (ids.isNotEmpty && !live) _startPicks[path] = (id: d.id, view: view);
+    path.value = view;
+  }
+
+  /// Picks the start view again for each dashboard that opened before Home
+  /// Assistant sent the states its views' conditions read. A pick is final
+  /// once [answered] says Home Assistant sent the states asked for, or
+  /// someone went to another view.
+  void _settleStartPicks({required bool answered}) {
+    for (final MapEntry(key: path, value: pick)
+        in _startPicks.entries.toList()) {
+      final shown = identical(path, homeViewPath) ? home.value : current.value;
+      final d = dashboards.value[pick.id];
+      if (d == null ||
+          shown?.id != pick.id ||
+          path.value != pick.view ||
+          editor.value != null) {
+        _startPicks.remove(path);
+        continue;
+      }
+      final view = startView(d).path;
+      if (answered) {
+        _startPicks.remove(path);
+      } else {
+        _startPicks[path] = (id: pick.id, view: view);
+      }
+      path.value = view;
+    }
+  }
+
+  /// Shows [path] over the kiosk, on [view] or the view it starts on
+  /// ([startView]). The start
   /// dashboard is already on screen under everything: it moves to [view]
   /// and any dashboard over it closes, rather than a second copy opening.
   bool open(String path, {String? view}) {
     final d = byPath(path);
     if (d == null) return false;
+    // Opened to look at, not as the editor opens it.
+    if (editor.value == null) onActivity?.call('native_dashboard_opens');
     if (home.value?.id == d.id) {
       if (current.value != null) {
         current.value = null;
         openedAt = null;
       }
-      if (view != null) homeViewPath.value = d.view(view).path;
+      if (view != null) _show(d, view, homeViewPath);
       return true;
     }
     openedAt = Stopwatch()..start();
     _firstStateLogged = false;
-    viewPath.value = d.view(view).path;
+    _show(d, view, viewPath);
     current.value = d;
     return true;
   }
 
   void close() {
-    // Closing in edit mode keeps the edits, as Done would.
-    if (editor.value != null) unawaited(finishEditing());
+    // Closing in edit mode keeps the edits, as Done would. Edits that
+    // cannot be saved go with the dashboard.
+    final e = editor.value;
+    if (e != null) {
+      unawaited(
+        finishEditing().catchError((Object error) {
+          log.warn(name, 'Closed without saving the edits: $error');
+          _leaveEditing(e);
+        }),
+      );
+    }
     current.value = null;
-    moreInfo.value = null;
+    closeMoreInfo();
+    popup.value = null;
+    answerConfirmation(false);
     openedAt = null;
   }
 
   /// Opens the more info dialog of [entityId] over the dashboard.
-  void showMoreInfo(String entityId) => moreInfo.value = entityId;
+  /// [opens] is how a cover opens, from the card that opened the dialog
+  /// (its `opens`), for the dialog to draw it so.
+  void showMoreInfo(String entityId, {String? opens}) {
+    _moreInfoGroups.clear();
+    moreInfoOpens = opens;
+    moreInfo.value = entityId;
+  }
 
-  void closeMoreInfo() => moreInfo.value = null;
+  /// How the cover in the more info dialog opens, from the card that opened
+  /// it, or null for the dialog's own default.
+  String? moreInfoOpens;
+
+  /// The groups whose more info led to the one on screen, the last one
+  /// first to go back to.
+  final _moreInfoGroups = <String>[];
+
+  /// Whether the more info on screen was opened from a group's, which
+  /// [moreInfoBack] returns to.
+  bool get moreInfoFromGroup => _moreInfoGroups.isNotEmpty;
+
+  /// Opens the more info of [entityId], a member of the group whose more
+  /// info is on screen, in its place.
+  void showMoreInfoMember(String entityId) {
+    final group = moreInfo.value;
+    if (group == null || group == entityId) return;
+    _moreInfoGroups.add(group);
+    moreInfoOpens = null;
+    moreInfo.value = entityId;
+  }
+
+  /// Goes back from a member's more info to its group's. False when the
+  /// dialog on screen was not opened from a group.
+  bool moreInfoBack() {
+    if (_moreInfoGroups.isEmpty || moreInfo.value == null) return false;
+    moreInfoOpens = null;
+    moreInfo.value = _moreInfoGroups.removeLast();
+    return true;
+  }
+
+  void closeMoreInfo() {
+    _moreInfoGroups.clear();
+    moreInfo.value = null;
+  }
 
   /// Saves [doc], replacing the dashboard with the same id. Refuses a path
-  /// another dashboard has.
-  Future<NativeDashboard> put(Map<String, Object?> doc) async {
+  /// another dashboard has. While the fleet shares dashboards with this
+  /// kiosk the leader takes the change first, and the dashboard is kept as
+  /// the leader stored it: a [DashboardFleetException] when it could not.
+  /// [base] is the revision the change was made on, when it is older than
+  /// the stored one.
+  Future<NativeDashboard> put(Map<String, Object?> doc, {String? base}) async {
     final d = NativeDashboard.fromJson(doc);
+    final token = _fleetToken;
+    final transport = fleetTransport;
+    if (token != null && transport != null) {
+      final old = dashboards.value[d.id];
+      final saved = await transport.save(
+        token,
+        d.toJson(),
+        base ?? (old == null ? null : dashboardRev(old)),
+      );
+      final kept = await _store(NativeDashboard.fromJson(saved));
+      await _markFleet({..._fleetIds, kept.id});
+      return kept;
+    }
     final clash = byPath(d.path);
     if (clash != null && clash.id != d.id) {
       throw FormatException('another dashboard has the path ${d.path}');
     }
+    return _store(d);
+  }
+
+  /// Every dashboard as its document, entity IDs included, for a
+  /// configuration backup.
+  List<Map<String, Object?>> backup() => [
+    for (final d in dashboards.value.values) d.toJson(),
+  ];
+
+  /// Puts the dashboards of a configuration backup: each replaces the one
+  /// with its id, on the fleet leader first while the fleet shares
+  /// dashboards, as any other change does. One that does not read, or
+  /// whose path another dashboard holds, is left out and named in
+  /// `skipped`.
+  Future<({int restored, List<String> skipped})> restore(
+    List<Object?> docs,
+  ) async {
+    var restored = 0;
+    final skipped = <String>[];
+    for (final doc in docs) {
+      if (doc is! Map) continue;
+      final map = doc.cast<String, Object?>();
+      try {
+        await put(map);
+        restored++;
+      } catch (e) {
+        final what = '${map['title'] ?? map['path'] ?? map['id'] ?? '?'}';
+        skipped.add(what);
+        log.warn(name, 'Could not import the dashboard $what: $e');
+      }
+    }
+    return (restored: restored, skipped: skipped);
+  }
+
+  /// Writes [d] here, whatever the fleet holds.
+  Future<NativeDashboard> _store(NativeDashboard d) async {
     final file = File('${_dir!.path}/${_fileName(d.id)}');
-    final temp = File('${file.path}.tmp');
+    // A file of its own for each write, so two at once never share one.
+    final temp = File('${file.path}.${_writes++}.tmp');
     await temp.writeAsString(jsonEncode(d.toJson()));
     await temp.rename(file.path);
     dashboards.value = Map.unmodifiable({...dashboards.value, d.id: d});
@@ -369,21 +1063,260 @@ class NativeDashboardManager extends Manager {
     if (current.value?.id == d.id) {
       current.value = d;
       if (!d.views.any((v) => v.path == viewPath.value)) {
-        viewPath.value = d.views.first.path;
+        _show(d, null, viewPath);
       }
     }
+    _changes.value++;
     return d;
   }
 
+  /// Deletes a dashboard, on the leader first while the fleet shares
+  /// dashboards with this kiosk.
   Future<bool> delete(String id) async {
     final d = dashboards.value[id];
     if (d == null) return false;
+    final token = _fleetToken;
+    final transport = fleetTransport;
+    if (token != null && transport != null && _fleetIds.contains(id)) {
+      await transport.delete(token, id, dashboardRev(d));
+      await _markFleet({..._fleetIds}..remove(id));
+    }
+    final removed = await _remove(id);
+    await _dropMissing();
+    return removed;
+  }
+
+  Future<bool> _remove(String id) async {
+    if (!dashboards.value.containsKey(id)) return false;
     final file = File('${_dir!.path}/${_fileName(id)}');
     if (await file.exists()) await file.delete();
     dashboards.value = Map.unmodifiable({...dashboards.value}..remove(id));
     if (current.value?.id == id) close();
     _resolveHome();
+    _changes.value++;
     return true;
+  }
+
+  // ── Fleet ─────────────────────────────────────────────────────────
+
+  /// How this kiosk reaches its fleet leader's dashboard endpoints. Set by
+  /// the container.
+  DashboardFleetTransport? fleetTransport;
+
+  final _changes = ValueNotifier<int>(0);
+
+  /// The ids of the dashboards the fleet shares, and the token for the
+  /// leader that keeps them: null while the fleet shares none with this
+  /// kiosk. Kept in `fleet.json` beside the dashboards.
+  Set<String> _fleetIds = const {};
+  String? _fleetToken;
+
+  /// Whether [id] came from the fleet, for the list to say so.
+  bool fromFleet(String id) => _fleetToken != null && _fleetIds.contains(id);
+
+  /// The leader's name while the fleet shares dashboards with this kiosk.
+  String? get fleetLeader =>
+      _fleetToken == null ? null : fleetTransport?.leaderName;
+
+  @override
+  String? get fleetToken => _fleetToken;
+
+  @override
+  Listenable get fleetChanges => _changes;
+
+  @override
+  List<Map<String, Object?>> fleetDocuments() =>
+      [for (final d in dashboards.value.values) d.toJson()]
+        ..sort((a, b) => '${a['id']}'.compareTo('${b['id']}'));
+
+  int _writes = 0;
+
+  /// The members' changes, one at a time: each checks its revision against
+  /// what the one before it stored, so of two at once the second is told
+  /// the dashboard changed.
+  Future<void> _memberTurn = Future.value();
+
+  Future<T> _oneAtATime<T>(Future<T> Function() change) {
+    final turn = _memberTurn.then((_) => change());
+    _memberTurn = turn.then((_) {}, onError: (_) {});
+    return turn;
+  }
+
+  @override
+  Future<Map<String, Object?>> memberSave(
+    Map<String, Object?> doc,
+    String? base,
+  ) => _oneAtATime(() => _memberSave(doc, base));
+
+  Future<Map<String, Object?>> _memberSave(
+    Map<String, Object?> doc,
+    String? base,
+  ) async {
+    NativeDashboard d;
+    try {
+      d = NativeDashboard.fromJson(doc);
+    } catch (e) {
+      throw DashboardFleetException('invalid', 'not a dashboard: $e');
+    }
+    // A change names the revision it was made on: one deleted or changed
+    // meanwhile is refused. A new dashboard names none.
+    var old = dashboards.value[d.id];
+    if (base != null && (old == null || dashboardRev(old) != base)) {
+      throw const DashboardFleetException(
+        'changed',
+        'the dashboard changed on another kiosk',
+      );
+    }
+    if (base == null) old = null;
+    final clash = byPath(d.path);
+    if (old != null && clash != null && clash.id != d.id) {
+      throw DashboardFleetException(
+        'invalid',
+        'another dashboard has the path ${d.path}',
+      );
+    }
+    // A new dashboard, or a kiosk's own joining the fleet, whose id or path
+    // another one has here takes free ones: a dashboard's id is its first
+    // path, so two kiosks may each have made a "home".
+    if (old == null && (clash != null || dashboards.value.containsKey(d.id))) {
+      d = _moved(d, const {});
+    }
+    return (await _store(d)).toJson();
+  }
+
+  @override
+  Future<void> memberDelete(String id, String? base) =>
+      _oneAtATime(() => _memberDelete(id, base));
+
+  Future<void> _memberDelete(String id, String? base) async {
+    final old = dashboards.value[id];
+    if (old == null) return;
+    if (dashboardRev(old) != base) {
+      throw const DashboardFleetException(
+        'changed',
+        'the dashboard changed on another kiosk',
+      );
+    }
+    await _remove(id);
+    await _dropMissing();
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> applyFleet(
+    List<Map<String, Object?>> docs,
+    String token,
+  ) async {
+    final incoming = <String, NativeDashboard>{};
+    for (final raw in docs) {
+      try {
+        final d = NativeDashboard.fromJson(raw);
+        incoming[d.id] = d;
+      } catch (e) {
+        log.warn(name, 'Skipped a dashboard from the fleet: $e');
+      }
+    }
+    // What the fleet shared before and the leader no longer holds.
+    for (final id in _fleetIds) {
+      if (!incoming.containsKey(id)) await _remove(id);
+    }
+    // A dashboard of this kiosk's own whose id or path the fleet uses moves
+    // to free ones: a dashboard's id is its first path, so two kiosks may
+    // each have made a "home".
+    final taken = {
+      for (final d in incoming.values) ...{d.id, d.path},
+    };
+    for (final own in dashboards.value.values.toList()) {
+      if (_fleetIds.contains(own.id)) continue;
+      if (!taken.contains(own.id) && !taken.contains(own.path)) continue;
+      // The fleet's own dashboard as this kiosk kept it, as after its
+      // profile stopped sharing them and shares them again: the same one.
+      final same = incoming[own.id];
+      if (same != null && dashboardRev(same) == dashboardRev(own)) continue;
+      final moved = _moved(own, taken);
+      await _remove(own.id);
+      await _store(moved);
+    }
+    for (final d in incoming.values) {
+      final held = dashboards.value[d.id];
+      if (held == null || dashboardRev(held) != dashboardRev(d)) {
+        await _store(d);
+      }
+    }
+    await _markFleet(incoming.keys.toSet(), token: token);
+    await _dropMissing();
+    return [
+      for (final d in dashboards.value.values)
+        if (!incoming.containsKey(d.id)) d.toJson(),
+    ];
+  }
+
+  @override
+  Future<void> joinedFleet(Map<String, Object?> doc, String ownId) async {
+    final d = NativeDashboard.fromJson(doc);
+    // The leader may have given it a new id.
+    if (d.id != ownId) await _remove(ownId);
+    await _store(d);
+    await _markFleet({..._fleetIds, d.id});
+  }
+
+  /// [d] under an id and path of its own, free here and in [taken].
+  NativeDashboard _moved(NativeDashboard d, Set<String> taken) {
+    final slug = uniqueDashboardPath(d.path, {
+      ..._paths,
+      ...dashboards.value.keys,
+      ...taken,
+    });
+    return NativeDashboard.fromJson({...d.toJson(), 'id': slug, 'path': slug});
+  }
+
+  @override
+  Future<void> releaseFleet() async {
+    if (_fleetToken == null && _fleetIds.isEmpty) return;
+    _fleetToken = null;
+    await _markFleet(const {});
+    log.info(name, 'The fleet no longer shares dashboards, they stay here');
+  }
+
+  /// Null when this kiosk can change [id] now. While the fleet shares
+  /// dashboards that is only while the leader answers.
+  Future<DashboardFleetException?> whyReadOnly() async {
+    final token = _fleetToken;
+    final transport = fleetTransport;
+    if (token == null || transport == null) return null;
+    if (await transport.reachable(token)) return null;
+    return DashboardFleetException(
+      'unreachable',
+      '${transport.leaderName} cannot be reached',
+      leader: transport.leaderName,
+    );
+  }
+
+  Future<void> _markFleet(Set<String> ids, {String? token}) async {
+    _fleetIds = Set.unmodifiable(ids);
+    if (token != null) _fleetToken = token;
+    final file = File('${_dir!.path}/fleet.json');
+    if (_fleetToken == null && _fleetIds.isEmpty) {
+      if (await file.exists()) await file.delete();
+    } else {
+      await file.writeAsString(
+        jsonEncode({'ids': _fleetIds.toList(), 'token': _fleetToken}),
+      );
+    }
+    _changes.value++;
+  }
+
+  Future<void> _loadFleet() async {
+    final file = File('${_dir!.path}/fleet.json');
+    if (!await file.exists()) return;
+    final raw = jsonDecode(await file.readAsString());
+    if (raw is! Map) return;
+    final ids = raw['ids'];
+    _fleetIds = {
+      if (ids is List)
+        for (final id in ids) '$id',
+    };
+    final token = raw['token'];
+    _fleetToken = token is String && token.isNotEmpty ? token : null;
   }
 
   static String _fileName(String id) =>
@@ -392,28 +1325,179 @@ class NativeDashboardManager extends Manager {
   /// The entities on screen, the start dashboard's and any dashboard
   /// opened over it, painted from the cache first, then subscribed live.
   Set<String> get _visibleIds => {
-    if (current.value case final d?) ...d.view(viewPath.value).entityIds,
-    if (home.value case final d?) ...d.view(homeViewPath.value).entityIds,
+    if (current.value case final d?) ...[
+      ...d.view(viewPath.value).entityIds,
+      ...d.dockEntityIds,
+      ...d.viewVisibilityEntityIds,
+      for (final p in _keptViews[d.id] ?? const <String>{})
+        ...d.view(p).entityIds,
+    ],
+    if (home.value case final d?) ...[
+      ...d.view(homeViewPath.value).entityIds,
+      ...d.dockEntityIds,
+      ...d.viewVisibilityEntityIds,
+      for (final p in _keptViews[d.id] ?? const <String>{})
+        ...d.view(p).entityIds,
+    ],
+    // The dashboard the screensaver shows, while it shows.
+    if (screensaver.value case final d?) ...[
+      ...d.view(screensaverViewPath.value).entityIds,
+      ...d.dockEntityIds,
+    ],
     // The more info dialog's entity, which need not be on the view.
     ?moreInfo.value,
+    // The open popup's cards, from whichever view holds it.
+    ...?popup.value?.entityIds,
+    ..._previewIds,
+    // Entities a template card reads besides its own.
+    for (final held in _heldIds.values) ...held,
     // Cards added in edit mode, live before they are saved.
     if (editor.value case final e?)
       ...e.dashboard
           .view((editingHome ? homeViewPath : viewPath).value)
           .entityIds,
+    if (editor.value case final e?) ...e.dashboard.dockEntityIds,
   };
 
+  /// The views a dashboard keeps built besides the one on screen, by its
+  /// id, so a switch to one of them shows it at once with live states.
+  final _keptViews = <String, Set<String>>{};
+
+  /// How many views a dashboard keeps built, the one on screen included:
+  /// set by the container from the device's memory ([viewsToKeepFor]).
+  int viewsToKeep = 2;
+
+  /// The device's memory in GiB as Android reports it, null until known.
+  /// Set by the container.
+  double? memoryGiB;
+
+  /// A device with about 1 GB of memory, such as the Echo Show 5, or whose
+  /// memory is not known: its editor jumps where others animate, and its
+  /// remote preview pictures stay small.
+  bool get smallDevice => (memoryGiB ?? 0) < 1.5;
+
+  /// How many views to keep built on a device with [totalBytes] of RAM:
+  /// 3 on a 1 GB device such as the Echo Show 5 (its third view cost
+  /// about 16 MB with 300 MB still free), 4 on 2 GB, 6 on 3 GB and 8 from 4 GB up. Android
+  /// reports a little under the size on the box, so the steps fall between
+  /// sizes. 2 when the memory is not known.
+  static int viewsToKeepFor(Object? totalBytes) {
+    if (totalBytes is! num || totalBytes <= 0) return 2;
+    final gib = totalBytes / (1024 * 1024 * 1024);
+    if (gib < 1.5) return 3;
+    if (gib < 2.5) return 4;
+    if (gib < 3.5) return 6;
+    return 8;
+  }
+
+  /// Keeps the views at [paths] of the dashboard [id] subscribed, as its
+  /// screen keeps them built.
+  void keepViews(String id, Set<String> paths) {
+    if (setEquals(_keptViews[id], paths)) return;
+    _keptViews[id] = Set.unmodifiable(paths);
+    _follow();
+  }
+
+  /// The entities of the view the remote admin's editor draws offscreen,
+  /// subscribed while it does, since that dashboard need not be on screen.
+  Set<String> _previewIds = const {};
+
+  /// Subscribes the entities [ids] the remote editor's picture shows, or
+  /// none for an empty set.
+  void previewEntities(Set<String> ids) {
+    if (setEquals(_previewIds, ids)) return;
+    _previewIds = Set.unmodifiable(ids);
+    _follow();
+  }
+
+  /// The entities each template card reads besides its own, by the card.
+  final _heldIds = <Object, Set<String>>{};
+
+  /// Keeps the entities [ids] subscribed for [owner], a template card that
+  /// reads them, until [releaseEntities].
+  void holdEntities(Object owner, Set<String> ids) {
+    if (setEquals(_heldIds[owner], ids)) return;
+    final before = _heldIds.values.expand((s) => s).toSet();
+    if (ids.isEmpty) {
+      _heldIds.remove(owner);
+    } else {
+      _heldIds[owner] = Set.unmodifiable(ids);
+    }
+    final after = _heldIds.values.expand((s) => s).toSet();
+    if (setEquals(before, after) || _holdPending) return;
+    // Once for all the cards of a frame, and outside it, since a card lets
+    // go as it is disposed.
+    _holdPending = true;
+    scheduleMicrotask(() {
+      _holdPending = false;
+      _follow();
+    });
+  }
+
+  bool _holdPending = false;
+
+  /// Lets go of what [owner] held with [holdEntities].
+  void releaseEntities(Object owner) => holdEntities(owner, const {});
+
+  /// Stops keeping the views of the dashboard [id].
+  void forgetViews(String id) {
+    if (_keptViews.remove(id) != null) _follow();
+  }
+
+  /// The `ks://dashboard/<path>/<view>` link of the native view on screen:
+  /// a dashboard opened over the kiosk, else the start dashboard. Null
+  /// when neither shows.
+  String? get shownLink {
+    final (d, view) = current.value != null
+        ? (current.value, viewPath.value)
+        : (home.value, homeViewPath.value);
+    if (d == null || view == null) return null;
+    return 'ks://dashboard/${d.path}/$view';
+  }
+
+  String? _toldShown;
+
+  void _tellShown() {
+    final link = shownLink;
+    if (link == _toldShown) return;
+    _toldShown = link;
+    bus.publish(NativeDashboardShown(link: link));
+  }
+
   void _follow() {
+    _dropOldForecasts();
+    _dropOldTemplates();
     final ids = _visibleIds;
     entities.seed({
       for (final id in ids)
         if (_stateCache[id] != null) id: _stateCache[id],
     });
-    socket.watch(ids);
+    _watching = ids;
+    // A dashboard on screen keeps the connection open even when none of
+    // its cards shows an entity, so a button that calls a service works
+    // and the Overview sees it connected.
+    socket.watch(
+      ids,
+      keepOpen:
+          current.value != null ||
+          home.value != null ||
+          editor.value != null ||
+          screensaver.value != null,
+    );
+    // A dashboard that opens with no connection, as on a kiosk that starts
+    // offline, counts toward the pill too, not only a connection that drops.
+    _reachMoved();
   }
+
+  /// Takes a `subscribe_entities` message as the socket hands it over.
+  @visibleForTesting
+  void applyEntities(Map event) => _onEntities(event);
 
   void _onEntities(Map event) {
     entities.applyCompressed(event);
+    if (_startPicks.isNotEmpty) {
+      _settleStartPicks(answered: event['a'] is Map);
+    }
     final opened = openedAt;
     if (!_firstStateLogged && opened != null && event['a'] is Map) {
       _firstStateLogged = true;
@@ -422,20 +1506,79 @@ class NativeDashboardManager extends Manager {
         'Live states for ${(current.value ?? home.value)?.title} arrived ${opened.elapsedMilliseconds} ms after it opened',
       );
     }
-    _cacheWrite ??= Timer(const Duration(seconds: 5), _writeCache);
+    // The cache only paints the first frame after a restart. States that
+    // are new to it are saved soon. Changes to states it has can wait: a
+    // power meter reports every few seconds, which is not worth a write
+    // to the kiosk's flash each time.
+    final soon = event['a'] is Map;
+    if (soon && !_cacheWriteSoon) {
+      _cacheWrite?.cancel();
+      _cacheWrite = null;
+    }
+    if (_cacheWrite == null) {
+      _cacheWriteSoon = soon;
+      _cacheWrite = Timer(
+        soon ? const Duration(seconds: 5) : const Duration(minutes: 2),
+        _writeCache,
+      );
+    }
   }
 
+  /// Whether the pending cache write is the one due in a few seconds.
+  bool _cacheWriteSoon = false;
+
+  /// The cache as last written, so the same states are not written again.
+  String? _cacheWritten;
+
+  /// Writes the state cache now rather than when it is next due.
+  @visibleForTesting
+  Future<void> saveStateCache() => _writeCache();
+
   Future<void> _writeCache() async {
+    _cacheWrite?.cancel();
     _cacheWrite = null;
     final dir = _dir;
     final ids = _visibleIds;
-    if (dir == null || ids.isEmpty) return;
-    _stateCache = {..._stateCache, ...entities.snapshot(ids)};
+    if (dir == null) return;
+    if (ids.isNotEmpty) {
+      _stateCache = {..._stateCache, ...entities.snapshot(ids)};
+    }
+    // Only what a stored dashboard still shows stays. Entities of cards
+    // and dashboards removed since would otherwise be kept and written
+    // for good.
+    final shown = {
+      ...ids,
+      for (final d in dashboards.value.values) ...[
+        ...d.dockEntityIds,
+        ...d.viewVisibilityEntityIds,
+        for (final v in d.views) ...v.entityIds,
+      ],
+    };
+    _stateCache.removeWhere(
+      (key, _) => !key.startsWith('template:') && !shown.contains(key),
+    );
+    // Every template typed in the editor leaves a result: past 100, only
+    // the ones watched now stay.
+    final cached = [
+      for (final k in _stateCache.keys)
+        if (k.startsWith('template:')) k,
+    ];
+    if (cached.length > 100) {
+      _stateCache = {
+        for (final e in _stateCache.entries)
+          if (!e.key.startsWith('template:') ||
+              _templates.containsKey(e.key.substring(9)))
+            e.key: e.value,
+      };
+    }
     try {
+      final encoded = jsonEncode(_stateCache);
+      if (encoded == _cacheWritten) return;
       final file = File('${dir.path}/state_cache.json');
       final temp = File('${file.path}.tmp');
-      await temp.writeAsString(jsonEncode(_stateCache));
+      await temp.writeAsString(encoded);
       await temp.rename(file.path);
+      _cacheWritten = encoded;
     } catch (e) {
       log.warn(name, 'Could not save the dashboard state cache: $e');
     }
@@ -460,8 +1603,115 @@ class NativeDashboardManager extends Manager {
     }
     final data = _fetchHistory(ids, span);
     _history[key] = (at: DateTime.now(), data: data);
+    unawaited(
+      data.then((v) {
+        if (v.isNotEmpty) _historyDone[key] = (at: DateTime.now(), data: v);
+      }),
+    );
     return data;
   }
+
+  /// Every entity Home Assistant has, for Start from template, leaving out
+  /// the hidden ones, each with the name of its area (its own, or its
+  /// device's) and its category: `diagnostic` or `config` for those Home
+  /// Assistant files under diagnostics or settings. Null when Home
+  /// Assistant cannot be reached.
+  Future<
+    List<
+      ({
+        String id,
+        String state,
+        Map<String, Object?> attributes,
+        String? area,
+        String? category,
+        DateTime? changed,
+      })
+    >?
+  >
+  templateEntities() async {
+    if (!await socket.open()) {
+      socket.close();
+      return null;
+    }
+    try {
+      final states = await socket.call({'type': 'get_states'});
+      final list = states?['result'];
+      if (list is! List) return null;
+      final registry = await socket.call({
+        'type': 'config/entity_registry/list_for_display',
+      });
+      final left = <String>{
+        if (registry?['result'] case {'entities': final List rows})
+          for (final r in rows)
+            if (r is Map && r['ei'] is String && r['hb'] == true)
+              r['ei'] as String,
+      };
+      final categoryOf = <String, String>{
+        if (registry?['result'] case {'entities': final List rows})
+          for (final r in rows)
+            if (r is Map && r['ei'] is String && r['ec'] != null)
+              r['ei'] as String: r['ec'] == 1 ? 'diagnostic' : 'config',
+      };
+      // Areas by entity: the entity's own, else its device's.
+      final areas = await socket.call({'type': 'config/area_registry/list'});
+      final areaName = <String, String>{
+        if (areas?['result'] case final List rows)
+          for (final a in rows)
+            if (a is Map && a['area_id'] is String && a['name'] is String)
+              a['area_id'] as String: a['name'] as String,
+      };
+      final devices = await socket.call({
+        'type': 'config/device_registry/list',
+      });
+      final deviceArea = <String, String>{
+        if (devices?['result'] case final List rows)
+          for (final d in rows)
+            if (d is Map && d['id'] is String && d['area_id'] is String)
+              d['id'] as String: d['area_id'] as String,
+      };
+      final areaOf = <String, String>{
+        if (registry?['result'] case {'entities': final List rows})
+          for (final r in rows)
+            if (r is Map && r['ei'] is String)
+              r['ei'] as String: ?areaName[r['ai'] ?? deviceArea[r['di']]],
+      };
+      return [
+        for (final e in list)
+          if (e is Map &&
+              e['entity_id'] is String &&
+              !left.contains(e['entity_id']))
+            (
+              id: e['entity_id'] as String,
+              state: '${e['state'] ?? ''}',
+              attributes: e['attributes'] is Map
+                  ? (e['attributes'] as Map).cast<String, Object?>()
+                  : const <String, Object?>{},
+              area: areaOf[e['entity_id']],
+              category: categoryOf[e['entity_id']],
+              changed: DateTime.tryParse('${e['last_changed'] ?? ''}'),
+            ),
+      ];
+    } finally {
+      socket.close();
+    }
+  }
+
+  /// A path for a new dashboard called [title], free among the stored ones.
+  String newPath(String title) => _newPath(title);
+
+  /// What [history] last brought for [ids] over [span], while it is under
+  /// two minutes old, so a card drawn again draws its lines at once.
+  Map<String, List<HistoryPoint>>? historyNow(List<String> ids, Duration span) {
+    final kept = _historyDone['${[...ids]..sort()}|${span.inMinutes}'];
+    if (kept == null ||
+        DateTime.now().difference(kept.at) >= const Duration(minutes: 2)) {
+      return null;
+    }
+    return kept.data;
+  }
+
+  final _historyDone =
+      <String, ({DateTime at, Map<String, List<HistoryPoint>> data})>{};
 
   Future<Map<String, List<HistoryPoint>>> _fetchHistory(
     List<String> ids,
@@ -487,26 +1737,191 @@ class NativeDashboardManager extends Manager {
       for (final id in ids)
         id: [
           for (final row in (result[id] as List?) ?? const [])
-            if (row is Map &&
-                double.tryParse('${row['s']}') != null &&
-                row['lu'] is num)
-              (
-                at: DateTime.fromMillisecondsSinceEpoch(
-                  ((row['lu'] as num) * 1000).round(),
+            if (row case {'s': final Object s, 'lu': final num at})
+              if (double.tryParse('$s') case final value?)
+                (
+                  at: DateTime.fromMillisecondsSinceEpoch((at * 1000).round()),
+                  value: value,
                 ),
-                value: double.parse('${row['s']}'),
-              ),
         ],
+    };
+  }
+
+  /// Where each of [ids] was over the last [span], oldest first, from
+  /// Home Assistant's history of their `latitude` and `longitude`, for a
+  /// Map card's trails. Points in a row at the same spot are one. Empty
+  /// when Home Assistant does not answer.
+  Future<Map<String, List<({double lat, double lon})>>> locationHistory(
+    List<String> ids,
+    Duration span,
+  ) async {
+    if (ids.isEmpty) return const {};
+    final end = DateTime.now().toUtc();
+    final reply = await socket.call({
+      'type': 'history/history_during_period',
+      'start_time': end.subtract(span).toIso8601String(),
+      'end_time': end.toIso8601String(),
+      'entity_ids': ids,
+      // The positions are attributes, so the rows carry them.
+      'minimal_response': false,
+      'no_attributes': false,
+      'significant_changes_only': false,
+    }, timeout: const Duration(seconds: 20));
+    final result = reply?['result'];
+    if (result is! Map) return const {};
+    num? number(Object? v) => v is num ? v : num.tryParse('${v ?? ''}');
+    return {
+      for (final id in ids)
+        id: () {
+          final points = <({double lat, double lon})>[];
+          for (final row in (result[id] as List?) ?? const []) {
+            if (row is! Map || row['a'] is! Map) continue;
+            final a = row['a'] as Map;
+            final lat = number(a['latitude']), lon = number(a['longitude']);
+            if (lat == null || lon == null) continue;
+            final p = (lat: lat.toDouble(), lon: lon.toDouble());
+            if (points.isEmpty || points.last != p) points.add(p);
+          }
+          return points;
+        }(),
     };
   }
 
   final _forecasts =
       <String, ({ValueNotifier<List<Map>?> value, int handle, int refs})>{};
 
+  /// When each forecast no card watches any more was let go. It is kept
+  /// two minutes, so a card drawn again shows its days at once, and
+  /// dropped by [_dropOldForecasts].
+  final _forecastLetGo = <String, DateTime>{};
+
+  /// The Home Assistant templates cards watch, by [templateKey]: the last
+  /// result, the subscription and how many cards watch it.
+  final _templates =
+      <
+        String,
+        ({ValueNotifier<TemplateResult?> value, int handle, int refs})
+      >{};
+
+  /// When each template no card watches any more was let go. Kept two
+  /// minutes, as a forecast is.
+  final _templateLetGo = <String, DateTime>{};
+
+  /// The key a template is watched and cached by: the template and the
+  /// variables it renders with.
+  static String templateKey(String template, Map<String, Object?> variables) =>
+      sha1
+          .convert(utf8.encode(jsonEncode([template, variables])))
+          .toString()
+          .substring(0, 16);
+
+  /// [template] rendered by Home Assistant with [variables], as its
+  /// `render_template` sends it, kept current while watched: Home
+  /// Assistant renders it again when an entity it reads changes, or each
+  /// minute for one that reads the time. The last result shows at once
+  /// from the state cache while the first one is on its way. Each watch
+  /// is ended with [releaseTemplate] and the same key.
+  ValueListenable<TemplateResult?> watchTemplate(
+    String template,
+    Map<String, Object?> variables,
+  ) {
+    final key = templateKey(template, variables);
+    _templateLetGo.remove(key);
+    final kept = _templates[key];
+    if (kept != null) {
+      _templates[key] = (
+        value: kept.value,
+        handle: kept.handle,
+        refs: kept.refs + 1,
+      );
+      return kept.value;
+    }
+    final cached = _stateCache['template:$key'];
+    final value = ValueNotifier<TemplateResult?>(
+      cached is String ? TemplateResult(cached) : null,
+    );
+    void set(TemplateResult r) {
+      if (value.value == r) return;
+      value.value = r;
+      // Saved with the next write of the entities' states.
+      if (r.error == null) {
+        _stateCache = {..._stateCache, 'template:$key': r.text};
+      }
+    }
+
+    final handle = socket.subscribe(
+      {
+        'type': 'render_template',
+        'template': template,
+        'variables': variables,
+        'strict': false,
+        'report_errors': true,
+      },
+      (event) {
+        if (event.containsKey('result')) {
+          set(TemplateResult(templateText(event['result'])));
+        } else if (event['error'] != null &&
+            '${event['level'] ?? 'ERROR'}' == 'ERROR') {
+          set(
+            TemplateResult(value.value?.text ?? '', error: '${event['error']}'),
+          );
+        }
+      },
+      onError: (error) =>
+          set(TemplateResult(value.value?.text ?? '', error: error)),
+    );
+    _templates[key] = (value: value, handle: handle, refs: 1);
+    return value;
+  }
+
+  /// Ends one watch of the template [watchTemplate] keyed [key].
+  void releaseTemplate(String key) {
+    final kept = _templates[key];
+    if (kept == null) return;
+    if (kept.refs > 1) {
+      _templates[key] = (
+        value: kept.value,
+        handle: kept.handle,
+        refs: kept.refs - 1,
+      );
+      return;
+    }
+    // The last watch: kept two minutes, swept with the forecasts.
+    _templates[key] = (value: kept.value, handle: kept.handle, refs: 0);
+    _templateLetGo[key] = DateTime.now();
+  }
+
+  void _dropOldTemplates() {
+    final now = DateTime.now();
+    for (final MapEntry(key: key, value: at) in [..._templateLetGo.entries]) {
+      if (now.difference(at) < const Duration(minutes: 2)) continue;
+      _templateLetGo.remove(key);
+      final kept = _templates.remove(key);
+      if (kept == null) continue;
+      socket.unsubscribe(kept.handle);
+      kept.value.dispose();
+    }
+  }
+
+  void _dropOldForecasts() {
+    final now = DateTime.now();
+    for (final MapEntry(key: entity, value: at) in [
+      ..._forecastLetGo.entries,
+    ]) {
+      if (now.difference(at) < const Duration(minutes: 2)) continue;
+      _forecastLetGo.remove(entity);
+      final kept = _forecasts.remove(entity);
+      if (kept == null) continue;
+      socket.unsubscribe(kept.handle);
+      kept.value.dispose();
+    }
+  }
+
   /// The daily forecast of weather entity [entity], as Home Assistant's
   /// `weather/subscribe_forecast` sends it, kept current while watched.
   /// Each watch is ended with [releaseForecast].
   ValueListenable<List<Map>?> watchForecast(String entity) {
+    _forecastLetGo.remove(entity);
     final kept = _forecasts[entity];
     if (kept != null) {
       _forecasts[entity] = (
@@ -548,9 +1963,9 @@ class NativeDashboardManager extends Manager {
       );
       return;
     }
-    _forecasts.remove(entity);
-    socket.unsubscribe(kept.handle);
-    kept.value.dispose();
+    // The last watch: kept two minutes before it is dropped.
+    _forecasts[entity] = (value: kept.value, handle: kept.handle, refs: 0);
+    _forecastLetGo[entity] = DateTime.now();
   }
 
   /// Home Assistant's name for an entity attribute in the app's language,
@@ -583,19 +1998,52 @@ class NativeDashboardManager extends Manager {
           : 'component.$domain.services.$service.fields.$field.name'] ??
       fallback;
 
+  /// The entity registry entry of [entityId] as Home Assistant holds it
+  /// now, with its options: a light's favorite colors are among them. Null
+  /// for an entity the registry does not hold or when it cannot be read.
+  /// Callers that ask at the same moment share one request.
+  Future<Map<String, Object?>?> registryEntry(String entityId) =>
+      _entryRequests[entityId] ??= () async {
+        try {
+          final entry = await socket.call({
+            'type': 'config/entity_registry/get',
+            'entity_id': entityId,
+          });
+          final e = entry?['success'] == true ? entry!['result'] : null;
+          return e is Map ? e.cast<String, Object?>() : null;
+        } finally {
+          unawaited(_entryRequests.remove(entityId));
+        }
+      }();
+
+  final _entryRequests = <String, Future<Map<String, Object?>?>>{};
+
+  /// Which of [entityIds] are hidden in Home Assistant, by the person or
+  /// by an integration, as a group's members are when it hides them. None
+  /// when the registry cannot be read.
+  Future<Set<String>> hiddenEntities(List<String> entityIds) async {
+    if (entityIds.isEmpty) return const {};
+    final entries = await socket.call({
+      'type': 'config/entity_registry/get_entries',
+      'entity_ids': entityIds,
+    });
+    final r = entries?['success'] == true ? entries!['result'] : null;
+    return {
+      if (r is Map)
+        for (final e in r.entries)
+          if (e.value case {'hidden_by': final String _}) '${e.key}',
+    };
+  }
+
   /// The name of the area [entityId] is in, its own or its device's, from
   /// Home Assistant's registries. Null when it has none or they cannot be
   /// read. The registries are read once a session.
   Future<String?> areaName(String entityId) async {
     if (!_entityAreas.containsKey(entityId)) {
-      final entry = await socket.call({
-        'type': 'config/entity_registry/get',
-        'entity_id': entityId,
-      });
-      if (entry?['success'] != true) return null;
-      final e = entry!['result'];
-      String? area = e is Map ? e['area_id'] as String? : null;
-      final device = e is Map ? e['device_id'] as String? : null;
+      final e = await registryEntry(entityId);
+      if (e == null) return null;
+      String? area = e['area_id'] as String?;
+      final device = e['device_id'] as String?;
       if (area == null && device != null) {
         if (_deviceAreas == null) {
           final list = await socket.call({
@@ -644,6 +2092,48 @@ class NativeDashboardManager extends Manager {
     return uniqueDashboardPath(slug.isEmpty ? 'dashboard' : slug, _paths);
   }
 
+  /// The states [entityId] can have, each with its word in the app's
+  /// language, for a visibility condition to pick from: its `options` (a
+  /// select, an enum sensor), else the states Home Assistant names for its
+  /// domain and device class, with the state it has now, unavailable and
+  /// unknown. Empty for an entity whose states are free, such as a
+  /// temperature. The editors also take a state typed by hand.
+  List<(String, String)> knownStates(String entityId) {
+    final dot = entityId.indexOf('.');
+    if (dot <= 0) return const [];
+    final domain = entityId.substring(0, dot);
+    final e = entities[entityId];
+    final deviceClass = e?.attributes['device_class'] as String?;
+    final found = <String>[];
+    final options = e?.attributes['options'];
+    if (options is List && options.isNotEmpty) {
+      found.addAll([for (final o in options) '$o']);
+    } else {
+      final pattern = RegExp(
+        '^component\\.${RegExp.escape(domain)}\\.entity_component\\.'
+        '([a-z0-9_]+)\\.state\\.([a-z0-9_]+)\$',
+      );
+      for (final key in words.value.keys) {
+        final m = pattern.firstMatch(key);
+        if (m == null) continue;
+        if (m.group(1) != '_' && m.group(1) != deviceClass) continue;
+        if (!found.contains(m.group(2))) found.add(m.group(2)!);
+      }
+    }
+    if (found.isEmpty) return const [];
+    // The state it has now, which the list may not name: a template
+    // sensor's own word, say.
+    final now = e?.state;
+    if (now != null && now.isNotEmpty && !found.contains(now)) found.add(now);
+    for (final s in const ['unavailable', 'unknown']) {
+      if (!found.contains(s)) found.add(s);
+    }
+    return [
+      for (final s in found)
+        (s, stateWord(domain, s, deviceClass: deviceClass)),
+    ];
+  }
+
   /// A Home Assistant state word in the app's language: "On", "Closed".
   String stateWord(String domain, String state, {String? deviceClass}) {
     final w = words.value;
@@ -658,12 +2148,19 @@ class NativeDashboardManager extends Manager {
             : state[0].toUpperCase() + state.substring(1).replaceAll('_', ' '));
   }
 
-  /// Runs a card action: Home Assistant's `tap_action` shapes plus
-  /// `ks://` links for navigate and url.
-  Future<void> runAction(Map<String, Object?> action, {String? entity}) async {
+  /// Runs a card action: Home Assistant's `tap_action` shapes, `ks://`
+  /// links for navigate and url, and `kiosk-action`, which runs the
+  /// Kiosk Satellite action in `kiosk_action` as a gesture does.
+  /// Runs a card's [action], answering false when it was a call that did
+  /// not reach Home Assistant, so a control can put back what it showed.
+  /// An action with `confirmation` asks first and runs on Confirm. A
+  /// question refused answers false too.
+  Future<bool> runAction(Map<String, Object?> action, {String? entity}) async {
+    // An action that asks nothing starts at once, as it always did.
+    if (_asks(action) && !await _confirmed(action)) return false;
     switch (action['action']) {
       case 'toggle':
-        if (entity == null) return;
+        if (entity == null) return true;
         final domain = entity.split('.').first;
         final (d, s) = switch (domain) {
           'script' => ('script', 'turn_on'),
@@ -675,13 +2172,19 @@ class NativeDashboardManager extends Manager {
                 : ('lock', 'lock'),
           _ => ('homeassistant', 'toggle'),
         };
-        await socket.callService(d, s, target: {'entity_id': entity});
+        final ok = await socket.callService(
+          d,
+          s,
+          target: {'entity_id': entity},
+        );
+        _reached(ok);
+        return ok;
       case 'perform-action' || 'call-service':
         final name = '${action['perform_action'] ?? action['service'] ?? ''}';
         final dot = name.indexOf('.');
-        if (dot <= 0) return;
+        if (dot <= 0) return true;
         final target = action['target'];
-        await socket.callService(
+        final ok = await socket.callService(
           name.substring(0, dot),
           name.substring(dot + 1),
           data: action['data'] is Map
@@ -691,11 +2194,35 @@ class NativeDashboardManager extends Manager {
               ? target.cast<String, Object?>()
               : null,
         );
+        _reached(ok);
+        return ok;
+      // A Kiosk Satellite action, as a gesture runs it.
+      case 'kiosk-action':
+        final kiosk = action['kiosk_action'];
+        if (kiosk is Map && kiosk['type'] != null) {
+          await runKioskAction?.call(kiosk.cast<String, Object?>());
+        }
+      // The kiosk's own player, as the Mini media player card steers it.
+      case 'player':
+        await _player(action);
       case 'more-info':
         final id = action['entity'] as String? ?? entity;
-        if (id != null) showMoreInfo(id);
+        if (id != null) {
+          showMoreInfo(id, opens: action['cover_opens'] as String?);
+        }
+      // A plugin card's own popup: `card` is the card's settings, which
+      // the card's template or its default tap put there.
+      case 'popup':
+        if (action['card'] case final Map card) {
+          openCardPopup(card.cast<String, Object?>());
+        }
       case 'navigate':
         final path = '${action['navigation_path'] ?? ''}';
+        // `#` and a name opens that Popup card.
+        if (path.startsWith('#')) {
+          openPopup(path);
+          return true;
+        }
         final link = kioskLinkAction(path);
         if (link != null && link['type'] == 'native_dashboard') {
           open('${link['path']}', view: link['view'] as String?);
@@ -704,15 +2231,145 @@ class NativeDashboardManager extends Manager {
         } else if (path.isNotEmpty) {
           // A bare view path of the dashboard on screen.
           if (current.value case final d?) {
-            viewPath.value = d.view(path).path;
+            _show(d, path, viewPath);
           } else if (home.value case final d?) {
-            homeViewPath.value = d.view(path).path;
+            _show(d, path, homeViewPath);
           }
         }
       default:
-        return;
+        return true;
+    }
+    return true;
+  }
+
+  /// Steers the kiosk's player by the action's `command`: `play`,
+  /// `pause`, `play_pause`, `next`, `previous`, `mute` (mute or unmute),
+  /// `volume` to the action's `volume` from 0 to 1, `now_playing` to
+  /// open the full screen Now Playing view, or `play_item` to play the
+  /// queue's item `id`.
+  Future<void> _player(Map<String, Object?> action) async {
+    final player = media;
+    if (player == null) return;
+    switch (action['command']) {
+      case final String c
+          when const {'play', 'pause', 'next', 'previous'}.contains(c):
+        await player.control(c);
+      case 'play_pause':
+        final playing = player.nowPlaying.value?['playing'] == true;
+        await player.control(playing ? 'pause' : 'play');
+      case 'mute':
+        await player.toggleMute();
+      case 'volume':
+        final v = action['volume'];
+        final level = v is num ? v : num.tryParse('$v');
+        if (level == null || !player.volumeAvailable) return;
+        await player.setVolume((level.clamp(0, 1) * 100).round());
+      case 'now_playing':
+        await player.showNowPlaying();
+      case 'play_item':
+        final id = '${action['id'] ?? ''}';
+        if (id.isNotEmpty) await player.playQueueItem(id);
     }
   }
+
+  /// Counts what native dashboards are used for, by name, for Usage
+  /// analytics. The container points it at the usage counters.
+  void Function(String name)? onActivity;
+
+  /// When the remote admin's editor last changed each dashboard, by id.
+  final _remoteEdits = <String, DateTime>{};
+
+  /// A change from the remote admin's editor to the dashboard [id]: an
+  /// edit session begins when it had none for 30 minutes.
+  void noteRemoteEdit(String id) {
+    final now = DateTime.now();
+    final last = _remoteEdits[id];
+    _remoteEdits[id] = now;
+    if (last == null || now.difference(last) > const Duration(minutes: 30)) {
+      onActivity?.call('native_dashboard_edits_remote');
+    }
+  }
+
+  /// What Usage analytics reports of the stored dashboards: how many,
+  /// their parts and the kinds of card on them. Never a name, a path or
+  /// an entity.
+  Map<String, Object?> usage() {
+    final all = dashboards.value.values.toList();
+    var views = 0, cards = 0, docks = 0, conditions = 0;
+    final types = <String>{};
+    bool conditioned(Object? v) => v is List && v.isNotEmpty;
+    for (final d in all) {
+      views += d.views.length;
+      docks += d.docks.length;
+      for (final v in d.views) {
+        for (final section in [?v.header, ...v.sections, ?v.footer]) {
+          for (final c in section.cards) {
+            cards++;
+            types.add(c.type);
+          }
+        }
+        conditions += v.visibilityLists.where(conditioned).length;
+      }
+      for (final dock in d.docks) {
+        for (final c in dock.cards) {
+          cards++;
+          types.add(c.type);
+        }
+      }
+      conditions += d.dockVisibilityLists.where(conditioned).length;
+    }
+    return {
+      'dashboards': all.length,
+      'views': views,
+      'cards': cards,
+      'docks': docks,
+      'visibility': conditions,
+      // At most the 50 a list may hold, each short enough to send.
+      'card_types': (types.where((t) => t.length <= 64).toList()..sort())
+          .take(50)
+          .toList(),
+      'shared': fleetLeader != null,
+    };
+  }
+
+  /// Whether the dashboard on screen has lost Home Assistant: for 5
+  /// seconds, or at once when a tap could not reach it. A pill over the
+  /// dashboard says so, as Home Assistant's own dashboards do, so stale
+  /// states and dead taps have a reason.
+  final haUnreachable = ValueNotifier<bool>(false);
+
+  /// Whether the device has a network. The kiosk's own pill reports an
+  /// outage of the network, so the dashboard's stays away then.
+  final networkUp = ValueNotifier<bool>(true);
+  Timer? _unreachableGrace;
+  StreamSubscription<NetworkStateChanged>? _network;
+
+  void _reachMoved() {
+    // Connected, or with nothing on screen that wants a connection.
+    if (socket.connected.value || !socket.running) {
+      _unreachableGrace?.cancel();
+      _unreachableGrace = null;
+      haUnreachable.value = false;
+      return;
+    }
+    if (haUnreachable.value || _unreachableGrace != null) return;
+    _unreachableGrace = Timer(const Duration(seconds: 5), () {
+      _unreachableGrace = null;
+      haUnreachable.value = socket.running && !socket.connected.value;
+    });
+  }
+
+  /// A tap's call went unanswered: with no connection, say so now.
+  void _reached(bool ok) {
+    if (ok || socket.connected.value) return;
+    _unreachableGrace?.cancel();
+    _unreachableGrace = null;
+    haUnreachable.value = true;
+  }
+
+  // Frame timings while dashboardFrames collects them.
+  List<FrameTiming>? _frames;
+  void _onFrames(List<FrameTiming> timings) => _frames?.addAll(timings);
 
   void _registerCommands() {
     commands
@@ -751,10 +2408,80 @@ class NativeDashboardManager extends Manager {
             'view': 'optional: the view path',
           },
           handler: (p) async {
+            // The kiosk's own editor stays over everything until Done or
+            // Discard, so a dashboard opened under it would not be seen.
+            if (editor.value case final e?) {
+              return CommandResult.fail('kiosk_editing: ${e.dashboard.title}');
+            }
             final ok = open('${p['path'] ?? ''}', view: p['view'] as String?);
             return ok
                 ? const CommandResult.ok()
                 : const CommandResult.fail('no such dashboard');
+          },
+        ),
+      )
+      ..register(
+        Command(
+          name: 'dashboardFrames',
+          description:
+              'Collect the app\'s frame timings (start), or stop and report '
+              'them: frames, average and slowest build and raster times in '
+              'ms, and frames past 16.7 ms. For performance passes.',
+          params: const {
+            'action': 'start or stop',
+            'detail': 'optional: true to list each frame',
+          },
+          handler: (p) async {
+            if (p['action'] == 'start') {
+              _frames = [];
+              SchedulerBinding.instance.removeTimingsCallback(_onFrames);
+              SchedulerBinding.instance.addTimingsCallback(_onFrames);
+              return const CommandResult.ok();
+            }
+            SchedulerBinding.instance.removeTimingsCallback(_onFrames);
+            final frames = _frames ?? const <FrameTiming>[];
+            _frames = null;
+            double ms(Duration d) => d.inMicroseconds / 1000;
+            Map<String, Object?> of(Duration Function(FrameTiming) part) {
+              final v = [for (final f in frames) ms(part(f))]..sort();
+              if (v.isEmpty) return const {};
+              return {
+                'avg': (v.reduce((a, b) => a + b) / v.length).toStringAsFixed(
+                  1,
+                ),
+                'p90': v[(v.length * .9).floor().clamp(0, v.length - 1)]
+                    .toStringAsFixed(1),
+                'max': v.last.toStringAsFixed(1),
+              };
+            }
+
+            return CommandResult.ok({
+              'frames': frames.length,
+              'build': of((f) => f.buildDuration),
+              'raster': of((f) => f.rasterDuration),
+              'total': of((f) => f.totalSpan),
+              // Each frame's start, build and raster in ms, when asked.
+              if (p['detail'] == true && frames.isNotEmpty)
+                'list': [
+                  for (final f in frames.take(80))
+                    [
+                      (f.timestampInMicroseconds(FramePhase.vsyncStart) -
+                              frames.first.timestampInMicroseconds(
+                                FramePhase.vsyncStart,
+                              )) ~/
+                          1000,
+                      ms(f.buildDuration).round(),
+                      ms(f.rasterDuration).round(),
+                    ],
+                ],
+              'slow': frames
+                  .where(
+                    (f) =>
+                        f.buildDuration.inMicroseconds > 16700 ||
+                        f.rasterDuration.inMicroseconds > 16700,
+                  )
+                  .length,
+            });
           },
         ),
       )
@@ -770,6 +2497,16 @@ class NativeDashboardManager extends Manager {
       )
       ..register(
         Command(
+          name: 'nativeDashboardShown',
+          description:
+              'The ks://dashboard/<path>/<view> link of the native view on '
+              'screen, or null when no native dashboard shows.',
+          quiet: true,
+          handler: (_) async => CommandResult.ok({'link': shownLink}),
+        ),
+      )
+      ..register(
+        Command(
           name: 'dashboardList',
           description: 'The native dashboards on this kiosk.',
           handler: (_) async => CommandResult.ok([
@@ -781,8 +2518,26 @@ class NativeDashboardManager extends Manager {
                 'icon': ?d.icon,
                 'theme': d.theme,
                 'views': d.views.length,
+                // The fleet leader that keeps it, when the fleet shares it.
+                if (fromFleet(d.id)) 'leader': ?fleetLeader,
               },
           ]),
+        ),
+      )
+      ..register(
+        Command(
+          name: 'dashboardRev',
+          description:
+              "One native dashboard's revision, or null when it is gone: "
+              'the remote editor asks it when dashboards change, to tell a '
+              'change of its own from one made elsewhere.',
+          params: const {'id': 'the dashboard id'},
+          handler: (p) async {
+            final d = dashboards.value['${p['id']}'];
+            return CommandResult.ok({
+              'rev': d == null ? null : dashboardRev(d),
+            });
+          },
         ),
       )
       ..register(
@@ -795,6 +2550,37 @@ class NativeDashboardManager extends Manager {
             return d == null
                 ? const CommandResult.fail('no such dashboard')
                 : CommandResult.ok(d.toJson());
+          },
+        ),
+      )
+      ..register(
+        Command(
+          name: 'nativeDashboardsBackup',
+          description:
+              'Every native dashboard as its document, for a configuration '
+              'backup.',
+          quiet: true,
+          handler: (_) async => CommandResult.ok({'dashboards': backup()}),
+        ),
+      )
+      ..register(
+        Command(
+          name: 'nativeDashboardsRestore',
+          description:
+              'Put the native dashboards of a configuration backup, each in '
+              'place of the one with its id. In a fleet that shares '
+              'dashboards they are saved on the leader.',
+          params: const {'dashboards': 'the dashboard documents'},
+          handler: (p) async {
+            final docs = p['dashboards'];
+            if (docs is! List) {
+              return const CommandResult.fail('dashboards required');
+            }
+            final r = await restore(docs);
+            return CommandResult.ok({
+              'restored': r.restored,
+              'skipped': r.skipped,
+            });
           },
         ),
       )
@@ -829,6 +2615,7 @@ class NativeDashboardManager extends Manager {
                 'card.set, card.add, card.move, section.add, view.set, doc ...',
           },
           handler: (p) async {
+            if (p['id'] is String) noteRemoteEdit(p['id'] as String);
             final d = dashboards.value['${p['id']}'];
             if (d == null) return const CommandResult.fail('no such dashboard');
             final rev = dashboardRev(d);
@@ -855,6 +2642,46 @@ class NativeDashboardManager extends Manager {
       )
       ..register(
         Command(
+          name: 'dashboardPluginCards',
+          description:
+              'The native dashboard cards the enabled plugins bring, with '
+              'their names, descriptions, icons and picker groups, for the '
+              "remote editor's Add card picker.",
+          quiet: true,
+          handler: (_) async => CommandResult.ok([
+            for (final card in dashboardPluginCards.all) card.toJson(),
+          ]),
+        ),
+      )
+      ..register(
+        Command(
+          name: 'nativeDashboardStatus',
+          description:
+              "The native dashboards' Home Assistant connection while no "
+              'dashboard page is in use, as with a native start dashboard or '
+              'Compass views that are all native: the dashboard on screen, '
+              'if any, whether the connection is open and how many entities '
+              'it watches. Null while the dashboard page is in use.',
+          quiet: true,
+          handler: (_) async {
+            final d = home.value ?? current.value;
+            return CommandResult.ok({
+              'home': home.value == null && pageInUse()
+                  ? null
+                  : {
+                      'title': d?.title,
+                      'path': d?.path,
+                      'connected': socket.connected.value,
+                      'entities': _visibleIds.length,
+                      // Why it is not connected, as the error said it.
+                      'error': ?socket.failure.value,
+                    },
+            });
+          },
+        ),
+      )
+      ..register(
+        Command(
           name: 'dashboardCreate',
           description: 'Create a native dashboard with one empty view.',
           params: const {'title': 'its name'},
@@ -862,9 +2689,51 @@ class NativeDashboardManager extends Manager {
             final title = '${p['title'] ?? ''}'.trim();
             if (title.isEmpty) return const CommandResult.fail('name required');
             final d = await put(
-              blankDashboard(title: title, path: _newPath(title)),
+              createdOn(
+                blankDashboard(title: title, path: _newPath(title)),
+                screenSize,
+              ),
             );
             return CommandResult.ok({'id': d.id, 'path': d.path});
+          },
+        ),
+      )
+      ..register(
+        Command(
+          name: 'dashboardEntityStates',
+          description:
+              'The states an entity can have with their words, for a '
+              'visibility condition to pick from. Empty when they are free.',
+          quiet: true,
+          params: const {'entity': 'the entity id'},
+          handler: (p) async => CommandResult.ok([
+            for (final (state, word) in knownStates('${p['entity'] ?? ''}'))
+              [state, word],
+          ]),
+        ),
+      )
+      ..register(
+        Command(
+          name: 'nativeDashboardUsage',
+          description:
+              'What Usage analytics reports of the native dashboards: '
+              'counts and card kinds, never names, paths or entities.',
+          quiet: true,
+          handler: (_) async => CommandResult.ok(usage()),
+        ),
+      )
+      ..register(
+        Command(
+          name: 'dashboardEditable',
+          description:
+              'Whether the native dashboards can be changed now: while the '
+              'fleet shares them, only while its leader answers.',
+          quiet: true,
+          handler: (_) async {
+            final why = await whyReadOnly();
+            return why == null
+                ? CommandResult.ok({'leader': ?fleetLeader})
+                : CommandResult.fail(why.message);
           },
         ),
       )
@@ -876,10 +2745,19 @@ class NativeDashboardManager extends Manager {
             'path': 'the dashboard path',
             'view': 'optional: the view path',
           },
-          handler: (p) async =>
-              edit('${p['path'] ?? ''}', view: p['view'] as String?)
-              ? const CommandResult.ok()
-              : const CommandResult.fail('no such dashboard'),
+          handler: (p) async {
+            final path = '${p['path'] ?? ''}';
+            if (byPath(path) == null) {
+              return const CommandResult.fail('no such dashboard');
+            }
+            // The fleet's dashboards change only through a leader that
+            // answers.
+            final why = await whyReadOnly();
+            if (why != null) return CommandResult.fail(why.message);
+            return edit(path, view: p['view'] as String?)
+                ? const CommandResult.ok()
+                : const CommandResult.fail('no such dashboard');
+          },
         ),
       )
       ..register(
@@ -932,8 +2810,19 @@ class NativeDashboardManager extends Manager {
       );
   }
 
+  void _statusMoved() => bus.publish(const RemoteStatusChanged('ha'));
+
   @override
   Future<void> dispose() async {
+    _backgroundTimer?.cancel();
+    current.removeListener(backgroundShown);
+    home.removeListener(_statusMoved);
+    current.removeListener(_statusMoved);
+    socket.failure.removeListener(_statusMoved);
+    socket.connected.removeListener(_statusMoved);
+    socket.connected.removeListener(_reachMoved);
+    _unreachableGrace?.cancel();
+    await _network?.cancel();
     _cacheWrite?.cancel();
     socket.dispose();
     entities.dispose();
@@ -945,10 +2834,77 @@ class NativeDashboardManager extends Manager {
     home.dispose();
     homeViewPath.dispose();
     words.dispose();
+    precisions.dispose();
+    answerConfirmation(false);
+    confirmation.dispose();
     moreInfo.dispose();
+    popup.dispose();
     editor.value?.dispose();
     editor.dispose();
     themeId.dispose();
     background.dispose();
   }
 }
+
+/// [doc] without the per-kiosk values of the retired "Each kiosk picks"
+/// (`per_kiosk` and `kiosk_values` on its cards), or null when it has none.
+Map<String, Object?>? withoutRetiredFields(Map<String, Object?> doc) {
+  var changed = false;
+  Object? clean(Object? node) {
+    if (node is Map) {
+      final out = <String, Object?>{};
+      for (final MapEntry(:key, :value) in node.entries) {
+        if (key == 'per_kiosk' || key == 'kiosk_values') {
+          changed = true;
+          continue;
+        }
+        out['$key'] = clean(value);
+      }
+      return out;
+    }
+    if (node is List) return [for (final v in node) clean(v)];
+    return node;
+  }
+
+  final out = clean(doc) as Map<String, Object?>;
+  return changed ? out : null;
+}
+
+/// A question an action asks before it runs, as its `confirmation` sets
+/// it: [text] is the action's own question, or null for the app's.
+class ActionConfirmation {
+  ActionConfirmation._(this.text);
+
+  final String? text;
+  final _answer = Completer<bool>();
+}
+
+/// A template's result as Home Assistant rendered it, and the error it
+/// reported, if any. The last good text stays with an error.
+@immutable
+class TemplateResult {
+  const TemplateResult(this.text, {this.error});
+  final String text;
+  final String? error;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TemplateResult && other.text == text && other.error == error;
+
+  @override
+  int get hashCode => Object.hash(text, error);
+}
+
+/// A rendered result as text: Home Assistant answers a number, a boolean,
+/// a list or an object where the template's output reads as one.
+String templateText(Object? result) => switch (result) {
+  null => '',
+  String s => s,
+  num() || bool() => '$result',
+  _ => jsonEncode(result),
+};
+
+/// Whether [text] holds a Jinja template, rather than plain words that
+/// need no Home Assistant to show.
+bool isTemplate(String text) =>
+    text.contains('{{') || text.contains('{%') || text.contains('{#');

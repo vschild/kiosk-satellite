@@ -1063,6 +1063,111 @@ void main() {
     });
   });
 
+  group('Alarm actions (#1726)', () {
+    const wake = {
+      'id': 'k3v9x2qa',
+      'time': '07:00',
+      'days': [1, 2, 3, 4, 5],
+      'label': 'Wake-up',
+      'tone': '',
+      'sunrise': false,
+      'on': true,
+      'speak': false,
+      'phrase': '',
+      'next': '2026-10-05T12:00:00.000Z',
+      'skipped': '2026-10-02T12:00:00.000Z',
+    };
+    const wakeAnswer = {
+      'alarm_id': 'k3v9x2qa',
+      'label': 'Wake-up',
+      'time': '07:00',
+      'days': ['mon', 'tue', 'wed', 'thu', 'fri'],
+      'enabled': true,
+      'next_ring': '2026-10-05T12:00:00.000Z',
+      'skipped_ring': '2026-10-02T12:00:00.000Z',
+    };
+
+    Map<String, Object?> action(String name) =>
+        surface.buildServices().singleWhere((s) => s['name'] == name);
+
+    test('alarm_list answers with every alarm and its alarm_id', () async {
+      expect(action('alarm_list')['supportsResponse'], isTrue);
+      expect(action('alarm_list')['args'], isEmpty);
+      commands.register(
+        Command(
+          name: 'alarmsStatus',
+          description: 'stub',
+          handler: (_) async => CommandResult.ok({
+            'phase': 'idle',
+            'alarms': [
+              wake,
+              {
+                'id': 'once',
+                'time': '18:30',
+                'days': <int>[],
+                'label': '',
+                'on': false,
+                'next': null,
+              },
+            ],
+          }),
+        ),
+      );
+      expect(await surface.handleService('alarm_list', const {}), {
+        'alarms': [
+          wakeAnswer,
+          {
+            'alarm_id': 'once',
+            'label': '',
+            'time': '18:30',
+            'days': <String>[],
+            'enabled': false,
+            'next_ring': null,
+            'skipped_ring': null,
+          },
+        ],
+      });
+    });
+
+    test('alarm_skip skips the alarm it names and no other', () async {
+      expect(action('alarm_skip')['supportsResponse'], isTrue);
+      expect(action('alarm_skip')['args'], [
+        {'name': 'alarm_id', 'type': 'string'},
+      ]);
+      String? refuse;
+      commands.register(
+        Command(
+          name: 'alarmSkip',
+          description: 'stub',
+          handler: (p) async {
+            executed.add(('alarmSkip', Map<String, Object?>.from(p)));
+            return refuse != null
+                ? CommandResult.fail(refuse)
+                : const CommandResult.ok(wake);
+          },
+        ),
+      );
+      expect(
+        await surface.handleService('alarm_skip', {'alarm_id': ' k3v9x2qa '}),
+        wakeAnswer,
+      );
+      expect(executed.last.$1, 'alarmSkip');
+      expect(executed.last.$2, {'id': 'k3v9x2qa', 'source': 'esphome'});
+      // An empty id is an error, never the next alarm.
+      executed.clear();
+      await expectLater(
+        surface.handleService('alarm_skip', {'alarm_id': ''}),
+        throwsA(isA<StateError>()),
+      );
+      expect(executed, isEmpty);
+      refuse = 'no such alarm';
+      await expectLater(
+        surface.handleService('alarm_skip', {'alarm_id': 'nope'}),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', refuse)),
+      );
+    });
+  });
+
   test('the catalog carries the full entity set', () async {
     final catalog = await surface.build();
     final ids = [for (final d in catalog) '${d['objectId']}'];
@@ -3202,6 +3307,180 @@ void main() {
         async.flushMicrotasks();
         expect(noise().last, -38);
         surface.detach();
+      });
+    });
+  });
+
+  group('native dashboards in the dashboard selects (discussion #1729)', () {
+    var natives = <String>['wall'];
+    String? shown;
+
+    setUp(() {
+      natives = ['wall'];
+      shown = null;
+      commands
+        ..register(
+          Command(
+            name: 'dashboardList',
+            description: 'stub',
+            handler: (_) async => CommandResult.ok([
+              for (final path in natives) {'path': path, 'title': path},
+            ]),
+          ),
+        )
+        ..register(
+          Command(
+            name: 'nativeDashboardShown',
+            description: 'stub',
+            handler: (_) async => CommandResult.ok({'link': shown}),
+          ),
+        );
+      for (final name in ['openNativeDashboard', 'closeNativeDashboard']) {
+        commands.register(
+          Command(
+            name: name,
+            description: 'stub',
+            handler: (p) async {
+              executed.add((name, Map<String, Object?>.from(p)));
+              return const CommandResult.ok();
+            },
+          ),
+        );
+      }
+    });
+
+    List<Object?> optionsOf(List<Map<String, Object?>> catalog, String id) =>
+        catalog.firstWhere((d) => d['objectId'] == id)['options']! as List;
+
+    test('they lead both selects, and a re-read from the page keeps '
+        'them', () async {
+      final catalog = await surface.build();
+      const all = [
+        'ks://dashboard/wall/home',
+        'ks://dashboard/wall/cameras',
+        'lovelace/home',
+        'lovelace/cameras',
+      ];
+      expect(optionsOf(catalog, 'dashboard_view'), all);
+      expect(optionsOf(catalog, 'default_dashboard'), all);
+      await attach();
+      await surface.relearnDashboardViews();
+      expect(catalogChanges, 0);
+    });
+
+    test('they join a list kept from before they existed', () async {
+      await settings.setInternal(
+        'mqtt_dashboard_views',
+        jsonEncode(['lovelace/home']),
+      );
+      final catalog = await surface.build();
+      expect(optionsOf(catalog, 'dashboard_view'), [
+        'ks://dashboard/wall/home',
+        'ks://dashboard/wall/cameras',
+        'lovelace/home',
+      ]);
+    });
+
+    test('a native start URL reads as its option and is set from '
+        'one', () async {
+      await settings.set(defs.startUrl, 'ks://dashboard/wall');
+      await surface.build();
+      await attach();
+      expect(
+        pushed,
+        contains(('default_dashboard', 'ks://dashboard/wall/home')),
+      );
+
+      await surface.handleCommand(
+        'default_dashboard',
+        'ks://dashboard/wall/cameras',
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(settings.get(defs.startUrl), 'ks://dashboard/wall/cameras');
+      expect(
+        pushed,
+        contains(('default_dashboard', 'ks://dashboard/wall/cameras')),
+      );
+    });
+
+    test('picking one opens it over the kiosk', () async {
+      await surface.build();
+      await attach();
+      executed.clear();
+      await surface.handleCommand(
+        'dashboard_view',
+        'ks://dashboard/wall/cameras',
+      );
+      expect(executed.map((e) => e.$1), [
+        'stopScreensaver',
+        'hideCameraView',
+        'openNativeDashboard',
+      ]);
+      expect(executed.last.$2, {'path': 'wall', 'view': 'cameras'});
+    });
+
+    test('the view select follows the native view on screen, and the page '
+        'once it closes', () async {
+      shown = 'ks://dashboard/wall/cameras';
+      await surface.build();
+      await attach();
+      // On screen at server start, over the page.
+      expect(
+        pushed,
+        contains(('dashboard_view', 'ks://dashboard/wall/cameras')),
+      );
+      expect(pushed, isNot(contains(('dashboard_view', 'lovelace/home'))));
+
+      pushed.clear();
+      // The page moving under a native dashboard leaves the select on it.
+      bus.publish(const UrlChanged(url: 'https://ha.local/lovelace/cameras'));
+      await pumpEventQueue();
+      expect(pushed, isNot(contains(('dashboard_view', 'lovelace/cameras'))));
+
+      bus.publish(const NativeDashboardShown(link: 'ks://dashboard/wall/home'));
+      await pumpEventQueue();
+      expect(pushed, contains(('dashboard_view', 'ks://dashboard/wall/home')));
+
+      bus.publish(const NativeDashboardShown(link: null));
+      await pumpEventQueue();
+      expect(pushed.last, ('dashboard_view', 'lovelace/cameras'));
+    });
+
+    test('a dashboard added or removed re-lists the catalog, and an edit '
+        'that keeps the views does not', () {
+      fakeAsync((async) {
+        surface.build();
+        async.flushMicrotasks();
+        surface.attach(
+          (objectId, value) async => pushed.add((objectId, value)),
+          (objectId, jpeg) async => images.add((objectId, jpeg)),
+        );
+        async.elapse(const Duration(milliseconds: 100));
+
+        bus.publish(const NativeDashboardsChanged());
+        async.elapse(const Duration(seconds: 2));
+        expect(catalogChanges, 0);
+
+        natives = ['wall', 'den'];
+        // A save fires once per dashboard: one re-read.
+        bus.publish(const NativeDashboardsChanged());
+        bus.publish(const NativeDashboardsChanged());
+        async.elapse(const Duration(seconds: 2));
+        expect(catalogChanges, 1);
+
+        natives = ['den'];
+        bus.publish(const NativeDashboardsChanged());
+        async.elapse(const Duration(seconds: 2));
+        expect(catalogChanges, 2);
+        surface.detach();
+      });
+      return surface.build().then((catalog) {
+        expect(optionsOf(catalog, 'dashboard_view'), [
+          'ks://dashboard/den/home',
+          'ks://dashboard/den/cameras',
+          'lovelace/home',
+          'lovelace/cameras',
+        ]);
       });
     });
   });

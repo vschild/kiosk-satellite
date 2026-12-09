@@ -26,6 +26,7 @@ const compassSideLimit = 2;
 /// them.
 const compassViewKinds = [
   'dashboard',
+  'native_dashboard',
   'menu',
   'music_library',
   'calendar',
@@ -45,8 +46,8 @@ enum CompassArm { center, up, right, down, left }
 enum CompassMove { up, right, down, left }
 
 /// One view of the layout. [path] is the navigation path of a dashboard
-/// view ("dashboard/view", or "" for the dashboard the kiosk starts on),
-/// [id] the camera view of a camera.
+/// view ("dashboard/view", or "" for the dashboard the kiosk starts on) or
+/// the path of a native dashboard, [id] the camera view of a camera.
 class CompassView {
   const CompassView(this.kind, {this.path = '', this.id = ''});
 
@@ -60,10 +61,15 @@ class CompassView {
   bool get isMenu => kind == 'menu';
   bool get isDashboard => kind == 'dashboard';
 
+  /// A native dashboard, drawn by the app with no WebView: light enough
+  /// that a layout holds as many as it has room for.
+  bool get isNative => kind == 'native_dashboard';
+
   /// What makes two views the same view. A dashboard view is its path:
-  /// they all show in the one WebView, so a layout holds several. Every
-  /// other kind goes in once, so the kind alone tells them apart.
-  String get key => isDashboard ? 'dashboard:$path' : kind;
+  /// they all show in the one WebView, so a layout holds several, and so
+  /// does a native dashboard. Every other kind goes in once, so the kind
+  /// alone tells them apart.
+  String get key => isDashboard || isNative ? '$kind:$path' : kind;
 
   static CompassView? fromJson(Object? json) {
     if (json is! Map) return null;
@@ -72,16 +78,23 @@ class CompassView {
     final path = json['path'];
     final id = json['id'];
     if (kind == 'camera' && (id is! String || id.isEmpty)) return null;
+    if (kind == 'native_dashboard' &&
+        (path is! String || path.trim().isEmpty)) {
+      return null;
+    }
     return CompassView(
       kind,
-      path: kind == 'dashboard' && path is String ? path.trim() : '',
+      path:
+          (kind == 'dashboard' || kind == 'native_dashboard') && path is String
+          ? path.trim()
+          : '',
       id: kind == 'camera' && id is String ? id : '',
     );
   }
 
   Map<String, Object?> toJson() => {
     'kind': kind,
-    if (kind == 'dashboard') 'path': path,
+    if (kind == 'dashboard' || kind == 'native_dashboard') 'path': path,
     if (kind == 'camera') 'id': id,
   };
 
@@ -235,6 +248,55 @@ class CompassLayout {
       center.key == view.key ||
       [...up, ...right, ...down, ...left].any((v) => v.key == view.key);
 
+  /// The layout with the start dashboard's view ([CompassView.home]) as
+  /// the native dashboard at [path], for a kiosk whose start URL is a
+  /// `ks://dashboard` link: that dashboard is drawn by the app, not loaded
+  /// in the dashboard page. A view of the same dashboard placed elsewhere
+  /// too goes, as a layout holds each view once.
+  CompassLayout withNativeHome(String? path) {
+    if (path == null || path.isEmpty || !holds(CompassView.home)) return this;
+    final native = CompassView('native_dashboard', path: path);
+    CompassView swap(CompassView view) =>
+        view == CompassView.home ? native : view;
+    final middle = swap(center);
+    final seen = {middle.key};
+    List<CompassView> side(List<CompassView> views) => [
+      for (final view in views.map(swap))
+        if (seen.add(view.key)) view,
+    ];
+    return CompassLayout(
+      center: middle,
+      up: side(up),
+      right: side(right),
+      down: side(down),
+      left: side(left),
+    );
+  }
+
+  /// The layout without the native dashboards that are not among [paths],
+  /// the paths of the ones the kiosk has: such a view has nothing to draw
+  /// (issue #1785). One in the center gives way to the dashboard the kiosk
+  /// starts on and one on a side goes. Unchanged, the same object, when
+  /// every native dashboard placed is there.
+  CompassLayout withNativesAmong(Set<String> paths) {
+    bool gone(CompassView view) => view.isNative && !paths.contains(view.path);
+    if (!slots.any((slot) => gone(viewAt(slot)!))) return this;
+    final middle = gone(center) ? CompassView.home : center;
+    // The start dashboard placed on a side too goes, as a layout holds
+    // each view once.
+    List<CompassView> side(List<CompassView> views) => [
+      for (final view in views)
+        if (!gone(view) && view != middle) view,
+    ];
+    return CompassLayout(
+      center: middle,
+      up: side(up),
+      right: side(right),
+      down: side(down),
+      left: side(left),
+    );
+  }
+
   /// Every dashboard view placed, the center first.
   List<CompassView> get dashboards => [
     for (final slot in slots)
@@ -321,6 +383,40 @@ class CompassLayout {
     down: down ?? this.down,
     left: left ?? this.left,
   );
+
+  /// The layout with the native dashboard at [path] as its dashboard, for
+  /// Set as default: in place of the first native dashboard view, else of
+  /// the first Home Assistant dashboard view, else at the end of the first
+  /// side with room, right, left, down then up. Unchanged when it holds
+  /// that dashboard already, and null when there is nowhere to put it.
+  CompassLayout? withDefaultNative(String path) {
+    final view = CompassView('native_dashboard', path: path);
+    if (slotOf(view) != null) return this;
+    final placed = slots.map((s) => (s, viewAt(s)!)).toList();
+    final at =
+        placed.where((p) => p.$2.isNative).firstOrNull?.$1 ??
+        placed.where((p) => p.$2.isDashboard).firstOrNull?.$1;
+    if (at != null) return withViewAt(at, view);
+    for (final arm in const [
+      CompassArm.right,
+      CompassArm.left,
+      CompassArm.down,
+      CompassArm.up,
+    ]) {
+      if (side(arm).length < compassSideLimit) {
+        return withSide(arm, [...side(arm), view]);
+      }
+    }
+    return null;
+  }
+
+  /// The layout with [view] at [slot] in place of what was there.
+  CompassLayout withViewAt(CompassSlot slot, CompassView view) {
+    if (slot.isCenter) return copyWith(center: view);
+    final views = [...side(slot.arm)];
+    views[slot.index] = view;
+    return withSide(slot.arm, views);
+  }
 
   /// The layout with [arm]'s views replaced by [views].
   CompassLayout withSide(CompassArm arm, List<CompassView> views) =>

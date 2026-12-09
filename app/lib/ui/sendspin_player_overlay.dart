@@ -265,6 +265,9 @@ class _SendspinFullscreenViewState extends State<SendspinFullscreenView> {
     // whole layout, not just the row, so the view rebuilds with it.
     c.glance.entities.addListener(_onLayoutChanged);
     c.compassCenter.addListener(_onLayoutChanged);
+    // The close and library buttons come and go with the lock, which a
+    // chosen person opens while the view is up.
+    c.screensaver.faceLocked.addListener(_onLayoutChanged);
     _onNowPlaying();
   }
 
@@ -275,6 +278,7 @@ class _SendspinFullscreenViewState extends State<SendspinFullscreenView> {
     c.sendspin.lyricsPending.removeListener(_onLayoutChanged);
     c.glance.entities.removeListener(_onLayoutChanged);
     c.compassCenter.removeListener(_onLayoutChanged);
+    c.screensaver.faceLocked.removeListener(_onLayoutChanged);
     _settingsSub?.cancel();
     super.dispose();
   }
@@ -2999,6 +3003,18 @@ class _NowPlayingControlsState extends State<_NowPlayingControls> {
           size: size,
           label: _transportLabel(context, command),
         );
+    // A source that skips only one way, such as a station that takes next
+    // but not previous, shows the other dimmed so the row stays balanced.
+    final skips = has('previous') || has('next');
+    Widget skip(IconData icon, String command) => has(command)
+        ? transport(icon, command, size: 44)
+        : btn(
+            icon,
+            null,
+            size: 44,
+            label: _transportLabel(context, command),
+            color: Colors.white24,
+          );
     // The six toggles, three a side: lit when on, dimmed when off. A
     // missing one leaves its width behind so the transport stays
     // centered under the cover either way.
@@ -3155,8 +3171,7 @@ class _NowPlayingControlsState extends State<_NowPlayingControls> {
     );
     final compact = maxWidth < rowWidth;
     final transportButtons = <Widget>[
-      if (has('previous'))
-        transport(Icons.skip_previous_rounded, 'previous', size: 44),
+      if (skips) skip(Icons.skip_previous_rounded, 'previous'),
       SizedBox(width: 16 * scale),
       if (has(playing ? 'pause' : 'play'))
         btn(
@@ -3169,7 +3184,7 @@ class _NowPlayingControlsState extends State<_NowPlayingControls> {
           focusNode: _playFocus,
         ),
       SizedBox(width: 16 * scale),
-      if (has('next')) transport(Icons.skip_next_rounded, 'next', size: 44),
+      if (skips) skip(Icons.skip_next_rounded, 'next'),
     ];
     final width = max(widget.width, rowWidth).clamp(0.0, maxWidth);
     final secondaryButtons = [
@@ -3822,19 +3837,22 @@ class _SendspinPlayerOverlayState extends State<SendspinPlayerOverlay> {
       tooltip: _transportLabel(context, command),
       color: scheme.onSurface,
       visualDensity: VisualDensity.compact,
-      onPressed: () => c.sendspin.control(command),
+      // A source that skips only one way shows the other one disabled,
+      // so play stays between the two.
+      onPressed: has(command) ? () => c.sendspin.control(command) : null,
     );
+    final skips = has('previous') || has('next');
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        if (has('previous')) btn(Icons.skip_previous, 'previous'),
+        if (skips) btn(Icons.skip_previous, 'previous'),
         if (has(playing ? 'pause' : 'play'))
           btn(
             playing ? Icons.pause_circle_filled : Icons.play_circle_filled,
             playing ? 'pause' : 'play',
             size: 36,
           ),
-        if (has('next')) btn(Icons.skip_next, 'next'),
+        if (skips) btn(Icons.skip_next, 'next'),
       ],
     );
   }

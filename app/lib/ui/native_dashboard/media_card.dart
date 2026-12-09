@@ -1,0 +1,653 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+
+import '../compass/compass_touch_claims.dart';
+import '../../l10n/messages.dart';
+import '../../managers/native_dashboards/dashboard_media.dart';
+import '../../managers/native_dashboards/dashboard_model.dart';
+import 'dashboard_cards.dart';
+import 'dashboard_theme.dart';
+import '../resized_image.dart';
+
+/// A Mini media player card's measures, which it draws by and the layout
+/// sizes it with: the artwork beside the track, the progress under them
+/// and a row of controls.
+class MiniPlayerSizes {
+  const MiniPlayerSizes(this.m);
+
+  final DashboardMetrics m;
+
+  double get pad => m.inset;
+  double get art => (m.rowHeight * 1.3).roundToDouble();
+
+  /// The progress bar along the bottom edge, in the bottom padding.
+  double get bar => 3;
+
+  /// The round previous, play, next and library buttons, a bit smaller
+  /// than a control on other cards.
+  double get controls => (m.featureHeight * .8).roundToDouble();
+
+  /// The room between the track and the controls under it.
+  double get controlsGap => (m.gap * 1.75).roundToDouble();
+
+  double get height => 2 * pad + art + controlsGap + controls;
+}
+
+/// The height a Mini media player card takes sized to its content.
+double miniPlayerHeight(DashboardCard card, DashboardMetrics m) =>
+    MiniPlayerSizes(m).height;
+
+/// The kiosk's own player as a card, as the floating player shows it: the
+/// square artwork beside the title, the artist and the speaker it plays
+/// on, and with mini-media-player's `artwork: cover` the artwork over the
+/// whole card behind them as well, the progress along its bottom edge,
+/// previous, play or pause and next, the volume with a mute button where
+/// the player takes one (`show_volume`) and a button into the Music
+/// Library (`show_library`). A tap on the artwork or the title opens the
+/// full screen Now Playing view. With nothing playing it says so and
+/// keeps the way into the library.
+class MiniMediaPlayerCard extends StatefulWidget {
+  const MiniMediaPlayerCard({
+    super.key,
+    required this.card,
+    required this.scope,
+  });
+
+  final DashboardCard card;
+  final CardScope scope;
+
+  @override
+  State<MiniMediaPlayerCard> createState() => _MiniMediaPlayerCardState();
+}
+
+class _MiniMediaPlayerCardState extends State<MiniMediaPlayerCard> {
+  DashboardMedia? get _media => widget.scope.manager.media;
+
+  Uint8List? _art;
+  String _artUrl = '';
+
+  /// The artwork behind the card, small and blurred once for each track
+  /// (see [blurredArtwork]), and the artwork it was made from.
+  ui.Image? _backdrop;
+  Uint8List? _backdropOf;
+  Timer? _tick;
+  bool _shown = true;
+
+  /// The volume while a finger sets it, and a little after, until the
+  /// player reports it back.
+  double? _volume;
+  Timer? _volumeSettle;
+  DateTime _volumeSent = DateTime(0);
+
+  @override
+  void initState() {
+    super.initState();
+    _media?.nowPlaying.addListener(_follow);
+    _follow();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _shown = TickerMode.valuesOf(context).enabled;
+    _follow();
+  }
+
+  @override
+  void dispose() {
+    _media?.nowPlaying.removeListener(_follow);
+    _tick?.cancel();
+    _volumeSettle?.cancel();
+    _backdrop?.dispose();
+    super.dispose();
+  }
+
+  /// Blurs [art] for the background, once. The last backdrop stays until
+  /// the new one is ready, so a track change never flashes.
+  void _blurBackdrop(Uint8List art) {
+    _backdropOf = art;
+    unawaited(
+      blurredArtwork(art).then((image) {
+        if (!mounted || _backdropOf != art) {
+          image?.dispose();
+          return;
+        }
+        setState(() {
+          _backdrop?.dispose();
+          _backdrop = image;
+        });
+      }),
+    );
+  }
+
+  /// Fetches new artwork and moves the progress each second while it
+  /// plays and shows.
+  void _follow() {
+    final now = _media?.nowPlaying.value;
+    final url = '${now?['artworkUrl'] ?? ''}';
+    if (url != _artUrl) {
+      _artUrl = url;
+      _art = null;
+      if (url.isNotEmpty) {
+        unawaited(
+          _media!.artwork(url).then((bytes) {
+            if (mounted && _artUrl == url) setState(() => _art = bytes);
+          }),
+        );
+      }
+    }
+    final ticking =
+        _shown &&
+        now?['playing'] == true &&
+        ((now?['durationMs'] as num?)?.toInt() ?? 0) > 0;
+    if (ticking && _tick == null) {
+      _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    } else if (!ticking) {
+      _tick?.cancel();
+      _tick = null;
+    }
+    if (mounted) setState(() {});
+  }
+
+  /// How far the track has played, 0 to 1, moved on from the last report
+  /// while it plays.
+  double _progress(Map<String, Object?> now) {
+    final duration = (now['durationMs'] as num?)?.toInt() ?? 0;
+    if (duration <= 0) return 0;
+    var position = (now['positionMs'] as num?)?.toInt() ?? 0;
+    final at = (now['receivedAt'] as num?)?.toInt();
+    if (now['playing'] == true && at != null) {
+      position += DateTime.now().millisecondsSinceEpoch - at;
+    }
+    return (position / duration).clamp(0.0, 1.0);
+  }
+
+  /// Sends the volume at most every 150 ms while it moves, and the last.
+  void _setVolume(double v, {bool last = false}) {
+    setState(() => _volume = v);
+    final now = DateTime.now();
+    if (last || now.difference(_volumeSent).inMilliseconds >= 150) {
+      _volumeSent = now;
+      unawaited(_media?.setVolume(v.round()));
+    }
+    _volumeSettle?.cancel();
+    if (last) {
+      _volumeSettle = Timer(const Duration(seconds: 2), () {
+        if (mounted) setState(() => _volume = null);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = widget.scope, t = scope.theme, m = scope.metrics;
+    final l = l10n(context);
+    final z = MiniPlayerSizes(m);
+    final media = _media;
+    final now = media?.nowPlaying.value;
+    final playing = now?['playing'] == true;
+    final config = widget.card.config;
+    final supported =
+        (now?['supportedCommands'] as List?)?.map((e) => '$e').toSet() ??
+        const <String>{};
+    bool has(String command) =>
+        now != null && (supported.isEmpty || supported.contains(command));
+    final title = '${now?['title'] ?? ''}';
+    final artist = [
+      now?['artist'],
+      now?['album'],
+    ].where((v) => v != null && '$v'.isNotEmpty).join(' · ');
+    final player = now == null ? '' : media?.playerName ?? '';
+    final library =
+        config['show_library'] != false && (media?.libraryAvailable ?? false);
+    final volume =
+        config['show_volume'] != false &&
+        now != null &&
+        (media?.volumeAvailable ?? false);
+    final ctl = t.controls;
+    final art = _art;
+    // mini-media-player's artwork: cover lays it over the whole card as
+    // well, blurred under a shade the words and controls read on in white.
+    final behind = config['artwork'] == 'cover' && art != null && now != null;
+    if (behind && !identical(_backdropOf, art)) _blurBackdrop(art);
+    final backdrop = _backdrop;
+    final text = behind ? Colors.white : t.text;
+    final muted = behind ? Colors.white.withValues(alpha: .75) : t.muted;
+    final buttonFill = behind ? Colors.white.withValues(alpha: .16) : ctl.fill;
+    final icon = behind ? Colors.white : ctl.icon;
+    final track = behind ? Colors.white.withValues(alpha: .28) : ctl.track;
+    // On the Default theme's light cards Home Assistant's full blue is
+    // loud for a volume and a track position, so they take it half
+    // blended into the card, the knob a little stronger to stay found.
+    final quiet = t.id == 'default' && t.haColors && !t.dark;
+    final fill = behind
+        ? Colors.white
+        : quiet
+        ? Color.lerp(t.card, t.primary, .5)!
+        : ctl.sliderFill(t.primary);
+    final knob = quiet ? Color.lerp(t.card, t.primary, .7)! : fill;
+    // The artwork and the track open the full screen player.
+    final open = now == null
+        ? null
+        : scope.tapped(() => unawaited(media!.showNowPlaying()));
+    final cache = (z.art * MediaQuery.devicePixelRatioOf(context)).round();
+
+    // The theme's rim, on a round button.
+    final rim = ctl.shape(Size.square(z.controls)).side;
+
+    Widget button(IconData glyph, String label, VoidCallback? onTap) {
+      final size = Size.square(z.controls);
+      return Semantics(
+        button: true,
+        label: label,
+        child: SizedBox.fromSize(
+          size: size,
+          child: Material(
+            color: buttonFill,
+            shape: CircleBorder(side: behind ? BorderSide.none : rim),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap == null ? null : scope.tapped(onTap),
+              child: Icon(
+                glyph,
+                size: z.controls * .6,
+                color: onTap == null ? icon.withValues(alpha: .35) : icon,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final content = Padding(
+      padding: EdgeInsets.all(z.pad),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: z.art,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: open,
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(
+                      (m.radius * .6).clamp(4, 14),
+                    ),
+                    child: SizedBox.square(
+                      dimension: z.art,
+                      child: art != null
+                          ? Image(
+                              image: resizedMemoryImage(art, width: cache),
+                              fit: BoxFit.cover,
+                              gaplessPlayback: true,
+                            )
+                          : ColoredBox(
+                              color: t.box,
+                              child: Icon(
+                                Icons.music_note,
+                                size: z.art * .45,
+                                color: t.muted,
+                              ),
+                            ),
+                    ),
+                  ),
+                  SizedBox(width: m.inset),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          now == null ? l.libraryNothingPlaying : title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: now == null
+                              ? scope.bodyText.copyWith(color: muted)
+                              : scope.titleText.copyWith(color: text),
+                        ),
+                        if (artist.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: scope.secondaryText.copyWith(color: muted),
+                          ),
+                        ],
+                        if (player.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.speaker_outlined,
+                                size: m.state + 2,
+                                color: muted,
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  player,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: scope.secondaryText.copyWith(
+                                    color: muted,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SizedBox(height: z.controlsGap),
+          SizedBox(
+            height: z.controls,
+            child: Row(
+              children: [
+                button(
+                  Icons.skip_previous,
+                  l.mediaPreviousTrack,
+                  has('previous')
+                      ? () => unawaited(media!.control('previous'))
+                      : null,
+                ),
+                SizedBox(width: m.gap),
+                button(
+                  playing ? Icons.pause : Icons.play_arrow,
+                  playing ? l.mediaPause : l.mediaPlay,
+                  has(playing ? 'pause' : 'play')
+                      ? () => unawaited(
+                          media!.control(playing ? 'pause' : 'play'),
+                        )
+                      : null,
+                ),
+                SizedBox(width: m.gap),
+                button(
+                  Icons.skip_next,
+                  l.mediaNextTrack,
+                  has('next') ? () => unawaited(media!.control('next')) : null,
+                ),
+                SizedBox(width: volume ? m.gap : m.inset),
+                // The speaker mutes and unmutes, as the one beside the
+                // Now Playing view's volume.
+                if (volume)
+                  Semantics(
+                    button: true,
+                    label: media!.muted ? l.mediaUnmute : l.mediaMute,
+                    child: InkResponse(
+                      onTap: scope.tapped(
+                        () => unawaited(
+                          media.toggleMute().then((_) {
+                            if (mounted) setState(() {});
+                          }),
+                        ),
+                      ),
+                      radius: z.controls * .55,
+                      child: SizedBox.square(
+                        dimension: z.controls,
+                        child: Icon(
+                          media.muted
+                              ? Icons.volume_off_rounded
+                              : Icons.volume_up_rounded,
+                          size: z.controls * .6,
+                          color: muted,
+                        ),
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: volume
+                      ? _VolumeSlider(
+                          value:
+                              _volume ??
+                              (media!.volumeLevel ?? 0).toDouble().clamp(
+                                0,
+                                100,
+                              ),
+                          track: track,
+                          fill: fill,
+                          knob: knob,
+                          label: l.mediaVolume,
+                          onChanged: _setVolume,
+                          onEnd: (v) => _setVolume(v, last: true),
+                        )
+                      : const SizedBox(),
+                ),
+                if (library) ...[
+                  SizedBox(width: m.inset),
+                  button(
+                    Icons.library_music_outlined,
+                    l.libraryTitle,
+                    () => unawaited(
+                      scope.manager.runAction(const {
+                        'action': 'navigate',
+                        'navigation_path': 'ks://music-library',
+                      }),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return CardShell(
+      scope: scope,
+      child: Stack(
+        children: [
+          if (behind) ...[
+            // The small blurred picture stretched across the card: a plain
+            // picture to draw, with no filter run per frame.
+            if (backdrop != null)
+              Positioned.fill(
+                child: RepaintBoundary(
+                  child: RawImage(
+                    image: backdrop,
+                    fit: BoxFit.cover,
+                    filterQuality: FilterQuality.medium,
+                  ),
+                ),
+              ),
+            // Darker where the words are.
+            const Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [Color(0xC8000000), Color(0x73000000)],
+                  ),
+                ),
+              ),
+            ),
+          ],
+          content,
+          // The track's progress along the card's bottom edge, as
+          // mini-media-player draws it.
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: z.bar,
+            child: CustomPaint(
+              painter: _ProgressBar(
+                value: now == null ? 0 : _progress(now),
+                track: now == null ? const Color(0x00000000) : track,
+                fill: fill,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// [art] as a Mini media player's background: decoded about 96 pixels wide and
+/// blurred once into a picture of that size, which the card stretches
+/// across itself. The stretch softens it further, and drawing it costs
+/// no more than any picture, where a blur filter on the card would run
+/// again with every frame it draws. Null when the artwork does not decode.
+Future<ui.Image?> blurredArtwork(Uint8List art) async {
+  try {
+    final codec = await instantiateResizedCodec(art, targetWidth: 96);
+    final frame = await codec.getNextFrame();
+    codec.dispose();
+    final source = frame.image;
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawImage(
+      source,
+      Offset.zero,
+      Paint()
+        ..imageFilter = ui.ImageFilter.blur(
+          sigmaX: 2.5,
+          sigmaY: 2.5,
+          tileMode: TileMode.clamp,
+        ),
+    );
+    final picture = recorder.endRecording();
+    final blurred = await picture.toImage(source.width, source.height);
+    picture.dispose();
+    source.dispose();
+    return blurred;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// The track's progress: a thin track filled to where it has played.
+class _ProgressBar extends CustomPainter {
+  const _ProgressBar({
+    required this.value,
+    required this.track,
+    required this.fill,
+  });
+
+  final double value;
+  final Color track;
+  final Color fill;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = track);
+    if (value <= 0) return;
+    canvas.drawRect(
+      Offset.zero & Size(size.width * value, size.height),
+      Paint()..color = fill,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ProgressBar old) =>
+      old.value != value || old.track != track || old.fill != fill;
+}
+
+/// The player's volume, 0 to 100: a slim track filled to the level with a
+/// knob, set by a tap or a drag along it.
+class _VolumeSlider extends StatelessWidget {
+  const _VolumeSlider({
+    required this.value,
+    required this.track,
+    required this.fill,
+    required this.knob,
+    required this.label,
+    required this.onChanged,
+    required this.onEnd,
+  });
+
+  final double value;
+  final Color track;
+  final Color fill;
+  final Color knob;
+  final String label;
+  final ValueChanged<double> onChanged;
+  final ValueChanged<double> onEnd;
+
+  @override
+  // A drag on the slider moves it, never a Compass swipe.
+  Widget build(BuildContext context) => CompassClaimTouches(
+    child: LayoutBuilder(
+      builder: (context, box) {
+        double at(double x) => (x / box.maxWidth * 100).clamp(0, 100);
+        var last = value;
+        return Semantics(
+          slider: true,
+          label: label,
+          value: '${value.round()}%',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (d) => onEnd(at(d.localPosition.dx)),
+            onHorizontalDragUpdate: (d) =>
+                onChanged(last = at(d.localPosition.dx)),
+            onHorizontalDragEnd: (_) => onEnd(last),
+            child: CustomPaint(
+              size: Size(box.maxWidth, box.maxHeight),
+              // The knob in the fill's color or a stronger one: a white
+              // one was lost on a light card.
+              painter: _VolumePainter(
+                value: value / 100,
+                track: track,
+                fill: fill,
+                knob: knob,
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
+
+class _VolumePainter extends CustomPainter {
+  const _VolumePainter({
+    required this.value,
+    required this.track,
+    required this.fill,
+    required this.knob,
+  });
+
+  final double value;
+  final Color track;
+  final Color fill;
+  final Color knob;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const h = 6.0, k = 8.0;
+    final y = size.height / 2;
+    final left = k, right = size.width - k;
+    final x = left + (right - left) * value;
+    final r = const Radius.circular(h / 2);
+    canvas
+      ..drawRRect(
+        RRect.fromLTRBR(left, y - h / 2, right, y + h / 2, r),
+        Paint()..color = track,
+      )
+      ..drawRRect(
+        RRect.fromLTRBR(left, y - h / 2, x, y + h / 2, r),
+        Paint()..color = fill,
+      )
+      ..drawCircle(Offset(x, y), k, Paint()..color = knob);
+  }
+
+  @override
+  bool shouldRepaint(_VolumePainter old) =>
+      old.value != value ||
+      old.track != track ||
+      old.fill != fill ||
+      old.knob != knob;
+}

@@ -220,6 +220,14 @@ async function loadCameraViews() {
   };
 }
 
+// The entity domains a plugin's entity setting or list field offers: its
+// `domains`, or the `domain` older manifests name, one or a list. Empty
+// for every domain.
+export function entityDomains(field) {
+  const domains = field.domains ?? field.domain;
+  return Array.isArray(domains) ? domains.map(String) : (domains ? [String(domains)] : []);
+}
+
 // The kiosk's camera views for camera view settings.
 export function cameraViewSpec() {
   return {
@@ -362,7 +370,7 @@ export function actionField({ value = {}, required = false, toggle = false, onPi
   return { el: wrap };
 }
 
-export function iconField({ value = '', title, onPick }) {
+export function iconField({ value = '', title, placeholder = null, onPick }) {
   const box = el('button', 'dp-field');
   box.type = 'button';
   let current = value;
@@ -374,7 +382,7 @@ export function iconField({ value = '', title, onPick }) {
     if (!current) {
       lead.appendChild(svgPath(PLACEHOLDER, 20));
       text.classList.add('placeholder');
-      text.textContent = pluginText('Choose an icon');
+      text.textContent = placeholder || pluginText('Choose an icon');
     } else {
       const [path] = await iconPaths([current]);
       lead.appendChild(svgPath(path || PLACEHOLDER, 20));
@@ -760,9 +768,8 @@ function fieldControl(field, values, fields, { refresh, rerender, openEntry, plu
       break;
     }
     case 'entity': case 'cameraView': {
-      const domains = Array.isArray(field.domain) ? field.domain.map(String) : (field.domain ? [String(field.domain)] : []);
       const spec = field.type === 'entity'
-        ? entitySpec({ domains, includeHidden: field.includeHidden === true }) : cameraViewSpec();
+        ? entitySpec({ domains: entityDomains(field), includeHidden: field.includeHidden === true }) : cameraViewSpec();
       const picker = pickField({
         spec, value,
         placeholder: field.type === 'cameraView' ? pluginText('Choose a camera view') : null,
