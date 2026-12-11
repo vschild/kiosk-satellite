@@ -254,13 +254,13 @@ const _updateDocsUrl =
 // The icon is a Material [IconData], or the path of an SVG asset for a
 // category named after a product with a mark of its own.
 const _categories = <(String, String, Object, String)>[
-  // Dashboards the kiosk draws itself: for now, how their buttons and
-  // sliders answer a touch.
+  // Dashboards the kiosk draws itself: the list of them and how they
+  // look and answer a touch.
   (
     'Native Dashboards',
     'Native Dashboards',
     Icons.space_dashboard_outlined,
-    'Skin, haptics and tap sounds',
+    'Dashboards and user interface',
   ),
   // How the kiosk is moved around: the drawer menu or Compass.
   ('Navigation', 'Navigation', Icons.explore_outlined, 'Classic or Compass'),
@@ -2574,15 +2574,14 @@ class _CategoryContentState extends State<_CategoryContent> {
             ],
           ),
         ] else if (widget.category == 'Timers') ...[
-          // The timers themselves (the full screen view, opened from
-          // here), then the definitions, then Voice timers. Mirrored on the
-          // remote's Timers page (timers.js).
-          // The untitled card first, as on the Alarms page.
+          // The untitled card, then the timers themselves (the full screen
+          // view, opened from here), then the pages one after another and
+          // Voice timers. Mirrored on the remote's Timers page (timers.js).
           ..._sectionedCards(
             container,
             [
               for (final def in _inlineDefsFor('Timers'))
-                if (def.section == null) def,
+                if (def.subpage == null) def,
             ],
             () => setState(() {}),
             replace: _rowReplacements(container),
@@ -2600,7 +2599,7 @@ class _CategoryContentState extends State<_CategoryContent> {
               container,
               [
                 for (final def in _inlineDefsFor('Timers'))
-                  if (def.section != null) def,
+                  if (def.subpage != null) def,
               ],
               () => setState(() {}),
               replace: _rowReplacements(container),

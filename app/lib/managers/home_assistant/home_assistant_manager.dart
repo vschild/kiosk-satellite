@@ -18,10 +18,12 @@ import '../browser/rotation_fade_script.dart';
 import '../settings/definitions.dart' as defs;
 import '../settings/settings_manager.dart';
 import 'camera_signaling.dart';
+import 'custom_icons.dart';
 import 'custom_pages.dart';
 import 'dashboard_list.dart';
 import 'entity_list.dart';
 import 'entity_list_script.dart';
+import 'forecast.dart';
 import 'plugin_entities.dart';
 import 'package:kiosk_satellite/core/lifecycle.dart';
 
@@ -45,6 +47,14 @@ class HomeAssistantManager extends Manager {
           ? const RemoteStatusChanged('voice')
           : PluginHaStateChanged(owner, id, state),
     ),
+  );
+
+  /// The icon sets Home Assistant's frontend loads beside Material Design
+  /// Icons, for an icon such as "phu:nanoleaf" (custom_icons.dart).
+  late final iconSets = CustomIconSets.http(
+    origin: () => configured ? baseUrl : '',
+    listResources: () => _wsCommand({'type': 'lovelace/resources'}),
+    log: log,
   );
 
   /// One "minute" of the hold auto-release clock; injectable so tests can
@@ -126,6 +136,7 @@ class HomeAssistantManager extends Manager {
     connectionOk.addListener(() {
       bus.publish(const RemoteStatusChanged('ha'));
       if (connectionOk.value) unawaited(_leaveDashboardRuntime());
+      if (connectionOk.value) iconSets.homeAssistantBack();
     });
     commands.register(
       Command(
@@ -1933,7 +1944,9 @@ class HomeAssistantManager extends Manager {
   ///
   /// [onForecast] receives [forecastEntity]'s daily forecast, as the raw
   /// list `weather/subscribe_forecast` sends, each time it changes. An
-  /// integration without a daily forecast never calls it.
+  /// integration with no daily forecast gives its `twice_daily` one as
+  /// days through [foldTwiceDaily] (issue #1823), or else its `hourly` one
+  /// through [foldHourly], and one with none of them never calls it.
   Future<GlanceSubscription?> subscribeEntities(
     List<String> entityIds,
     void Function(String entityId, Map<String, Object?> state) onState, {
@@ -1948,6 +1961,13 @@ class HomeAssistantManager extends Manager {
     final wsBase = baseUrl
         .replaceFirst('https://', 'wss://')
         .replaceFirst('http://', 'ws://');
+    // Which forecast to ask for is settled before the socket opens. Home
+    // Assistant refuses a type the entity lacks, and the ids here are fixed
+    // and must rise, so a second forecast command after a refusal has no
+    // id to go out with.
+    final forecastType = forecastEntity != null && onForecast != null
+        ? await _daysForecastType(forecastEntity)
+        : 'daily';
     try {
       final channel = WebSocketChannel.connect(
         Uri.parse('$wsBase/api/websocket'),
@@ -2076,7 +2096,7 @@ class HomeAssistantManager extends Manager {
                       'id': 2,
                       'type': 'weather/subscribe_forecast',
                       'entity_id': forecastEntity,
-                      'forecast_type': 'daily',
+                      'forecast_type': forecastType,
                     }),
                   );
                 }
@@ -2177,7 +2197,8 @@ class HomeAssistantManager extends Manager {
                 subscription._pong();
               case 'event' when msg['id'] == 2:
                 final event = msg['event'];
-                onForecast!(event is Map ? event['forecast'] : null);
+                final forecast = event is Map ? event['forecast'] : null;
+                onForecast!(forecastDays(forecastType, forecast));
               case 'event':
                 _handleEntityEvent(msg['event'], onState);
             }
@@ -2581,6 +2602,30 @@ class HomeAssistantManager extends Manager {
     } catch (e) {
       log.warn(name, 'entity fetch failed: $e');
       return null;
+    }
+  }
+
+  /// The forecast that gives weather entity [entity]'s days, read from its
+  /// `supported_features` (issue #1823): `daily`, or `twice_daily` for an
+  /// integration with no daily forecast, as the National Weather Service's,
+  /// or `hourly` for one with neither, as OpenWeatherMap's free forecast.
+  /// `daily` as before when the entity cannot be read.
+  Future<String> _daysForecastType(String entity) async {
+    try {
+      final response = await http
+          .get(
+            Uri.parse('$baseUrl/api/states/$entity'),
+            headers: {'Authorization': 'Bearer ${_settings.get(defs.haToken)}'},
+          )
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode != 200) return 'daily';
+      final decoded = jsonDecode(response.body);
+      final attributes = decoded is Map ? decoded['attributes'] : null;
+      return daysForecastType(
+        attributes is Map ? attributes['supported_features'] : null,
+      );
+    } catch (_) {
+      return 'daily';
     }
   }
 
@@ -3492,6 +3537,7 @@ class HomeAssistantManager extends Manager {
     _returnHomeTimer?.cancel();
     _holdReleaseTimer?.cancel();
     _cameraSignaling.close();
+    await iconSets.dispose();
     WidgetsBinding.instance.removeObserver(_brightnessWatch);
   }
 }

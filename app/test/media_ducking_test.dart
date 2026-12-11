@@ -119,6 +119,7 @@ void main() {
           required log,
           String label = 'remote player',
           bool showInputs = false,
+          bool showBluetooth = true,
         }) => create(playerId, onSnapshot);
     manager.haRemoteFactory =
         ({
@@ -127,6 +128,8 @@ void main() {
           required entityId,
           required onSnapshot,
           required log,
+          bool showInputs = false,
+          bool showBluetooth = true,
         }) => create(entityId, onSnapshot);
     manager.sonosRemoteFactory =
         ({
@@ -136,6 +139,7 @@ void main() {
           required log,
           bool groupVolume = true,
           bool showInputs = false,
+          bool showBluetooth = true,
         }) => create(uuid, onSnapshot);
     await manager.init();
     await pumpEventQueue();
@@ -172,6 +176,65 @@ void main() {
       },
     );
   }
+
+  for (final source in ['ma', 'ha', 'sonos']) {
+    test('$source names the speaker a voice turn lowers', () async {
+      await boot(source);
+      expect(manager.duckTargets, ['$source:p1']);
+      // A player that takes no volume is not lowered.
+      remotes.single.emit(supported: false);
+      await pumpEventQueue();
+      expect(manager.duckTargets, isEmpty);
+    });
+
+    test('a companion screen leaves the $source speaker the kiosk it shows '
+        'lowers (issue #1835)', () async {
+      await boot(source);
+      final remote = remotes.single;
+      manager.companionDucks = () => {'$source:p1'};
+      await voice(true, VoiceInteractionChanged.companionReason);
+      // Later snapshots do not lower it either.
+      remote.emit(volume: 4);
+      await pumpEventQueue();
+      await voice(false, VoiceInteractionChanged.companionReason);
+      expect(remote.writes, isEmpty);
+      // A turn of its own lowers the speaker as before.
+      remote.emit();
+      await voice(true);
+      await voice(false);
+      expect(remote.writes, [4, 40]);
+    });
+  }
+
+  test('this device\'s own players are no speaker of another kiosk', () async {
+    await boot('');
+    expect(manager.duckTargets, isEmpty);
+  });
+
+  test('a companion screen lowers a speaker of its own', () async {
+    await boot('ma');
+    final remote = remotes.single;
+    manager.companionDucks = () => {'ma:kitchen', 'sonos:p1'};
+    await voice(true, VoiceInteractionChanged.companionReason);
+    expect(remote.writes, [4]);
+    await voice(false, VoiceInteractionChanged.companionReason);
+    expect(remote.writes, [4, 40]);
+  });
+
+  test('a timer ringing on the companion screen lowers the speaker left to '
+      'the kiosk', () async {
+    await boot('ma');
+    final remote = remotes.single;
+    manager.companionDucks = () => {'ma:p1'};
+    await voice(true, VoiceInteractionChanged.companionReason);
+    expect(remote.writes, isEmpty);
+    await voice(true, 'timer');
+    expect(remote.writes, [4]);
+    await voice(false, VoiceInteractionChanged.companionReason);
+    expect(remote.writes, [4]);
+    await voice(false, 'timer');
+    expect(remote.writes, [4, 40]);
+  });
 
   test('the music an alarm rings with is not ducked under it', () async {
     await boot('');

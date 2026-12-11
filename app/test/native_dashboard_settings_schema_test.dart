@@ -33,6 +33,7 @@ void main() {
       'appearance',
       'features',
       'actions',
+      'colors',
       'visibility',
       'size',
     ]);
@@ -142,22 +143,35 @@ void main() {
       row(viewGroups, 'column_widths').apply!(<int>[])['column_widths'],
       isNull,
     );
-    // One view has no order to set. Beside others, View order lists them
-    // with this one marked, and sets their order in the dashboard.
+    // The order of the views is the dashboard's own setting, not a view's.
     expect(viewGroups.any((g) => g.key == 'order'), isFalse);
-    final views = [
-      view,
-      DashboardView.fromJson({'path': 'lights', 'title': 'Lights'}, 1),
-      DashboardView.fromJson({'path': 'climate', 'title': 'Climate'}, 2),
-    ];
-    final ordered = viewSettings(
+    NativeDashboard dashboard(List<String> paths) => NativeDashboard.fromJson({
+      'schema': 1,
+      'id': 'd',
+      'path': 'd',
+      'views': [
+        for (final p in paths) {'path': p, 'title': p, 'sections': <Object?>[]},
+      ],
+    });
+    // One view has no order to set. Beside others, View order lists them
+    // and sets their order in the dashboard.
+    expect(dashboardSettings(context, dashboard(['home'])).map((g) => g.key), [
+      'idle_return',
+      'close_button',
+      'popup',
+    ]);
+    final views = dashboard(['home', 'lights', 'climate']).views;
+    final ordered = dashboardSettings(
       context,
-      views[1],
-      edges: (_) => 16,
-      views: views,
+      dashboard(['home', 'lights', 'climate']),
     );
+    expect(ordered.map((g) => g.key), [
+      'order',
+      'idle_return',
+      'close_button',
+      'popup',
+    ]);
     final order = row(ordered, 'view_order');
-    expect(order.shown, 'lights');
     expect(
       [for (final v in order.value as List) (v as Map)['path']],
       ['home', 'lights', 'climate'],
@@ -204,6 +218,286 @@ void main() {
       ],
       ['climate', 'ks://calendar', 'home', 'lights'],
     );
+  });
+
+  testWidgets('Dashboard settings turn a dashboard\'s close button off and '
+      'back on', (tester) async {
+    final context = await contextOf(tester);
+    Map<String, Object?> doc([Object? close]) => {
+      'schema': 1,
+      'id': 'd',
+      'path': 'd',
+      'views': [
+        {'path': 'home', 'title': 'Home', 'sections': <Object?>[]},
+      ],
+      'close_button': ?close,
+    };
+    List<SettingGroup> of(Map<String, Object?> d) =>
+        dashboardSettings(context, NativeDashboard.fromJson(d));
+
+    // A dashboard that never set it shows its button, and the switch is on.
+    expect(NativeDashboard.fromJson(doc()).closeButton, isTrue);
+    final group = of(doc()).singleWhere((g) => g.key == 'close_button');
+    expect(group.title, 'Close button');
+    expect(
+      [for (final r in group.rows) r.id],
+      ['close_button', 'close_button_note'],
+    );
+    final shown = row(of(doc()), 'close_button');
+    expect(shown.kind, 'switch');
+    expect(shown.title, 'Show close button');
+    expect(shown.value, isTrue);
+
+    // Off is the only value written.
+    final off = shown.applyDoc!(doc(), false);
+    expect(off['close_button'], isFalse);
+    expect(NativeDashboard.fromJson(off).closeButton, isFalse);
+    expect(row(of(off), 'close_button').value, isFalse);
+    // On again leaves the document as it was before.
+    expect(row(of(off), 'close_button').applyDoc!(off, true), doc());
+    // Turning on a button that is on writes nothing.
+    expect(shown.applyDoc!(doc(), true), doc());
+    // Anything but false in a file changed by hand keeps the button.
+    expect(NativeDashboard.fromJson(doc('no')).closeButton, isTrue);
+    expect(NativeDashboard.fromJson(doc(true)).closeButton, isTrue);
+  });
+
+  testWidgets('a cover\'s Open and Close buttons each have a switch to ask '
+      'first, on a Cover card and on a Tile\'s feature', (tester) async {
+    final context = await contextOf(tester);
+    List<String> ids(Map<String, Object?> card) => [
+      for (final g in cardSettings(context, card, h24: false))
+        for (final r in g.rows) r.id,
+    ];
+    SettingRow of(Map<String, Object?> card, String id) =>
+        row(cardSettings(context, card, h24: false), id);
+
+    // What the buttons read: which of them asks, and with what.
+    expect(coverConfirmation(null, 'open_cover'), isNull);
+    expect(coverConfirmation({'open': true}, 'open_cover'), isTrue);
+    expect(coverConfirmation({'open': true}, 'close_cover'), isNull);
+    expect(
+      coverConfirmation({'close': true, 'text': ' Sure? '}, 'close_cover'),
+      {'text': 'Sure?'},
+    );
+    // Stop and a slider never ask, and a value of the wrong kind asks
+    // nothing.
+    final all = {'open': true, 'close': true, 'text': 'Sure?'};
+    expect(coverConfirmation(all, 'stop_cover'), isNull);
+    expect(coverConfirmation(all, 'set_cover_position'), isNull);
+    expect(coverConfirmation(true, 'open_cover'), isNull);
+    expect(coverConfirmation({'open': 'yes'}, 'open_cover'), isNull);
+    expect(coverConfirmation({'open': true, 'text': 7}, 'open_cover'), {
+      'text': '7',
+    });
+
+    // A Cover card: the switches show with its buttons, under them.
+    final cover = <String, Object?>{'type': 'cover', 'entity': 'cover.garage'};
+    expect(ids(cover), isNot(contains('confirm_open')));
+    final buttons = {...cover, 'show_buttons_control': true};
+    expect(ids(buttons), containsAll(['confirm_open', 'confirm_close']));
+    expect(ids(buttons), isNot(contains('confirm_text')));
+    final open = of(buttons, 'confirm_open');
+    expect(
+      (open.kind, open.title, open.value, open.parent),
+      ('switch', 'Ask before opening', false, 'show_buttons_control'),
+    );
+    expect(of(buttons, 'confirm_close').title, 'Ask before closing');
+    // One on: only that button, and the question shows.
+    var asks = open.apply!(true);
+    expect(asks['confirmation'], {'open': true});
+    expect(of(asks, 'confirm_open').value, isTrue);
+    expect(of(asks, 'confirm_close').value, isFalse);
+    final question = of(asks, 'confirm_text');
+    expect(
+      (question.kind, question.title, question.value),
+      ('text', 'Question', ''),
+    );
+    expect(question.placeholder, 'Are you sure?');
+    asks = question.apply!(' Open the garage? ');
+    expect(asks['confirmation'], {'open': true, 'text': 'Open the garage?'});
+    expect(of(asks, 'confirm_text').value, 'Open the garage?');
+    asks = of(asks, 'confirm_close').apply!(true);
+    expect(asks['confirmation'], {
+      'open': true,
+      'text': 'Open the garage?',
+      'close': true,
+    });
+    // An emptied question asks the usual one again.
+    expect(of(asks, 'confirm_text').apply!('')['confirmation'], {
+      'open': true,
+      'close': true,
+    });
+    // One off keeps the other and the question. Both off leave nothing.
+    asks = of(asks, 'confirm_open').apply!(false);
+    expect(asks['confirmation'], {'text': 'Open the garage?', 'close': true});
+    expect(of(asks, 'confirm_close').apply!(false), buttons);
+
+    // A Tile: the same rows under its Cover open and close feature, kept
+    // on the feature.
+    const f = 'cover-open-close';
+    final tile = <String, Object?>{'type': 'tile', 'entity': 'cover.garage'};
+    expect(ids(tile), isNot(contains('confirm_open:$f')));
+    final feature = of(tile, 'feature:$f').apply!(true);
+    expect(feature['features'], [
+      {'type': f},
+    ]);
+    expect(ids(feature), containsAll(['confirm_open:$f', 'confirm_close:$f']));
+    expect(of(feature, 'confirm_open:$f').parent, 'feature:$f');
+    var tileAsks = of(feature, 'confirm_close:$f').apply!(true);
+    expect(tileAsks['features'], [
+      {
+        'type': f,
+        'confirmation': {'close': true},
+      },
+    ]);
+    tileAsks = of(tileAsks, 'confirm_text:$f').apply!('Close it?');
+    expect(tileAsks['features'], [
+      {
+        'type': f,
+        'confirmation': {'close': true, 'text': 'Close it?'},
+      },
+    ]);
+    // Another feature beside it stays as it is.
+    final two = of(tileAsks, 'feature:cover-position').apply!(true);
+    expect(of(two, 'confirm_open:$f').apply!(true)['features'], [
+      {
+        'type': f,
+        'confirmation': {'close': true, 'text': 'Close it?', 'open': true},
+      },
+      {'type': 'cover-position'},
+    ]);
+    expect(of(tileAsks, 'confirm_close:$f').apply!(false), feature);
+  });
+
+  testWidgets('Dashboard settings put a dashboard\'s popups at the bottom or '
+      'in the center', (tester) async {
+    final context = await contextOf(tester);
+    Map<String, Object?> doc([Object? position]) => {
+      'schema': 1,
+      'id': 'd',
+      'path': 'd',
+      'views': [
+        {'path': 'home', 'title': 'Home', 'sections': <Object?>[]},
+      ],
+      'popup_position': ?position,
+    };
+    List<SettingGroup> of(Map<String, Object?> d) =>
+        dashboardSettings(context, NativeDashboard.fromJson(d));
+
+    // A dashboard that never set it opens its popups at the bottom.
+    expect(NativeDashboard.fromJson(doc()).popupsCentered, isFalse);
+    final group = of(doc()).singleWhere((g) => g.key == 'popup');
+    expect(group.title, 'Popup');
+    expect([for (final r in group.rows) r.id], ['popup_position']);
+    final bottom = row(of(doc()), 'popup_position');
+    expect(bottom.kind, 'choice');
+    expect(bottom.title, 'Position');
+    expect(bottom.value, 'bottom');
+    expect(bottom.options, [('bottom', 'Bottom'), ('center', 'Center')]);
+
+    // Center is the only value written.
+    final center = bottom.applyDoc!(doc(), 'center');
+    expect(center['popup_position'], 'center');
+    expect(NativeDashboard.fromJson(center).popupsCentered, isTrue);
+    expect(row(of(center), 'popup_position').value, 'center');
+    // Bottom again leaves the document as it was before.
+    expect(
+      row(of(center), 'popup_position').applyDoc!(center, 'bottom'),
+      doc(),
+    );
+    // Picking the bottom for popups already there writes nothing.
+    expect(bottom.applyDoc!(doc(), 'bottom'), doc());
+    // Bottom typed in the dashboard's code reads as the bottom, and so
+    // does anything else in a file changed by hand.
+    expect(NativeDashboard.fromJson(doc('bottom')).popupsCentered, isFalse);
+    expect(row(of(doc('bottom')), 'popup_position').value, 'bottom');
+    expect(NativeDashboard.fromJson(doc('top')).popupsCentered, isFalse);
+    expect(NativeDashboard.fromJson(doc(true)).popupsCentered, isFalse);
+  });
+
+  testWidgets('Dashboard settings pick the view a dashboard goes back to '
+      'when idle and how long it waits', (tester) async {
+    final context = await contextOf(tester);
+    Map<String, Object?> doc([Map<String, Object?>? back]) => {
+      'schema': 1,
+      'id': 'd',
+      'path': 'd',
+      'views': [
+        for (final p in ['home', 'lights', 'energy'])
+          {'path': p, 'title': p.toUpperCase(), 'sections': <Object?>[]},
+      ],
+      'idle_return': ?back,
+    };
+    List<SettingGroup> of(Map<String, Object?> d) =>
+        dashboardSettings(context, NativeDashboard.fromJson(d));
+
+    // Off until asked: the switch and its hint alone.
+    final off = of(doc());
+    expect(row(off, 'idle_return').value, isFalse);
+    expect(off.expand((g) => g.rows).map((r) => r.id), [
+      'view_order',
+      'idle_return',
+      'idle_return_note',
+      'close_button',
+      'close_button_note',
+      'popup_position',
+    ]);
+    // On starts with the first view and two minutes.
+    final on = row(off, 'idle_return').applyDoc!(doc(), true);
+    expect(on['idle_return'], {'view': 'home', 'seconds': 120});
+
+    final groups = of(on);
+    expect(row(groups, 'idle_return').value, isTrue);
+    final view = row(groups, 'idle_return_view');
+    expect(view.kind, 'select');
+    expect(view.parent, 'idle_return');
+    expect(view.value, 'home');
+    expect(view.options, [
+      ('home', 'HOME'),
+      ('lights', 'LIGHTS'),
+      ('energy', 'ENERGY'),
+    ]);
+    // Another view keeps the time, and another time keeps the view.
+    final lights = view.applyDoc!(on, 'lights');
+    expect(lights['idle_return'], {'view': 'lights', 'seconds': 120});
+    final seconds = row(of(lights), 'idle_return_seconds');
+    expect(seconds.value, 120);
+    expect(seconds.shown, '120 s');
+    expect((seconds.least, seconds.most, seconds.step), (10, 86400, 10));
+    expect(seconds.applyDoc!(lights, seconds.cleaned(300))['idle_return'], {
+      'view': 'lights',
+      'seconds': 300,
+    });
+    // A number typed under the least becomes the least.
+    expect(seconds.cleaned(3), 10);
+    // Off again leaves nothing behind.
+    expect(
+      row(of(lights), 'idle_return').applyDoc!(lights, false),
+      isNot(contains('idle_return')),
+    );
+
+    // The view is kept by its path: the views changing places keeps it.
+    final moved = orderViews(lights, ['energy', 'lights', 'home']);
+    expect(NativeDashboard.fromJson(moved).idleReturn?.view, 'lights');
+    // Removing another view keeps it, and removing the view itself turns
+    // the return off rather than picking another.
+    final without = removeView(moved, 0)!;
+    expect(NativeDashboard.fromJson(without).idleReturn?.view, 'lights');
+    expect(removeView(without, 0), isNot(contains('idle_return')));
+    // A view that is not there, as in a file changed by hand, is no view to
+    // go back to.
+    expect(
+      NativeDashboard.fromJson(doc({'view': 'gone', 'seconds': 60})).idleReturn,
+      isNull,
+    );
+    // No time, or one out of range, reads as the usual and the bounds.
+    final none = NativeDashboard.fromJson(doc({'view': 'home'})).idleReturn;
+    expect(none?.seconds, 120);
+    final short = NativeDashboard.fromJson(
+      doc({'view': 'home', 'seconds': 1}),
+    ).idleReturn;
+    expect(short?.seconds, 10);
   });
 
   testWidgets('a Mini graph turns min, max and average on under Show', (
@@ -329,6 +623,7 @@ void main() {
     expect(groups.map((g) => g.key), [
       'general',
       'cards',
+      'colors',
       'visibility',
       'size',
     ]);
@@ -470,6 +765,38 @@ void main() {
     expect(
       row(groups, 'auto_close').apply!(0).containsKey('auto_close'),
       isFalse,
+    );
+    // Its own position: the dashboard's until it has one, and the
+    // dashboard's again leaves nothing behind.
+    final position = row(groups, 'position');
+    expect(position.kind, 'select');
+    expect(position.title, 'Position');
+    expect(position.value, 'default');
+    expect(position.options, [
+      ('default', 'Dashboard default'),
+      ('bottom', 'Bottom'),
+      ('center', 'Center'),
+    ]);
+    expect(DashboardCard.fromJson(popup, 'p').popupCentered, isNull);
+    for (final (value, centered) in [('center', true), ('bottom', false)]) {
+      final own = position.apply!(value);
+      expect(own['position'], value);
+      expect(DashboardCard.fromJson(own, 'p').popupCentered, centered);
+      final again = row(cardSettings(context, own, h24: false), 'position');
+      expect(again.value, value);
+      expect(again.apply!('default'), popup);
+    }
+    // Anything else in a file changed by hand is no position of its own.
+    expect(
+      DashboardCard.fromJson({...popup, 'position': 'top'}, 'p').popupCentered,
+      isNull,
+    );
+    expect(
+      row(
+        cardSettings(context, {...popup, 'position': 7}, h24: false),
+        'position',
+      ).value,
+      'default',
     );
 
     // A navigate action can go to the dashboard's popups by their links.
@@ -651,6 +978,41 @@ void main() {
     );
   });
 
+  testWidgets('a Timers card picks its quick timers', (tester) async {
+    final context = await contextOf(tester);
+    final groups = cardSettings(context, {'type': 'timers'}, h24: false);
+    // A bar in rows with buttons to set a new timer, until picked, and
+    // only what differs is stored.
+    final style = row(groups, 'style');
+    expect(style.value, 'bar');
+    expect(style.options.map((o) => o.$1), ['bar', 'fill', 'ring', 'flip']);
+    expect(style.apply!('flip')['style'], 'flip');
+    expect(style.apply!('bar').containsKey('style'), isFalse);
+    final layout = row(groups, 'layout');
+    expect(layout.value, 'horizontal');
+    expect(layout.apply!('vertical')['layout'], 'vertical');
+    expect(layout.apply!('horizontal').containsKey('layout'), isFalse);
+    final input = row(groups, 'timer_input');
+    expect(input.value, 'buttons');
+    expect(input.apply!('keypad')['timer_input'], 'keypad');
+    expect(input.apply!('buttons').containsKey('timer_input'), isFalse);
+    final quick = row(groups, 'quick_timers');
+    // 1, 5, 10 and 15 minutes until set, picked from a fixed list.
+    expect(quick.value, ['1', '5', '10', '15']);
+    expect(quick.options.map((o) => o.$2), contains('1 h'));
+    expect(quick.apply!(['60', '3'])['quick_timers'], [3, 60]);
+    expect(quick.apply!(<String>[])['quick_timers'], isFalse);
+    // Back to the four it starts with, nothing is stored.
+    expect(
+      quick.apply!(['15', '1', '10', '5']).containsKey('quick_timers'),
+      isFalse,
+    );
+    // A title of its own, and no entity or name to pick.
+    final ids = groups.expand((g) => g.rows).map((r) => r.id).toSet();
+    expect(ids, contains('title'));
+    expect(ids.intersection({'entity', 'name'}), isEmpty);
+  });
+
   testWidgets('a card never offers two settings with the same id', (
     tester,
   ) async {
@@ -754,6 +1116,29 @@ void main() {
     // A new edge starts at its own usual size.
     final bottom = row(groups, 'edge').apply!('bottom');
     expect(bottom, {'edge': 'bottom'});
+    // Where its cards stand when they leave room: down a rail, or along
+    // a bar.
+    expect(row(groups, 'alignment').title, 'Alignment');
+    expect(row(groups, 'alignment').value, 'start');
+    expect(row(groups, 'alignment').options.map((o) => o.$2), [
+      'Top',
+      'Center',
+      'Bottom',
+    ]);
+    final along = dockSettings(context, bottom, ScreenClass.regular);
+    expect(row(along, 'alignment').options.map((o) => o.$2), [
+      'Left',
+      'Center',
+      'Right',
+    ]);
+    final centered = row(along, 'alignment').apply!('center');
+    expect(centered, {'edge': 'bottom', 'alignment': 'center'});
+    final back = row(
+      dockSettings(context, centered, ScreenClass.regular),
+      'alignment',
+    );
+    expect(back.value, 'center');
+    expect(back.apply!('start'), {'edge': 'bottom'});
     final d = NativeDashboard.fromJson({
       'schema': 1,
       'id': 'home',
@@ -853,6 +1238,67 @@ void main() {
       'tap_action': {'action': 'url', 'url_path': 'https://example.com'},
     }, h24: false);
     expect(row(groups, 'tap_action').value, 'custom');
+  });
+
+  testWidgets('Show name on a Badges card reads what its badges draw', (
+    tester,
+  ) async {
+    final context = await contextOf(tester);
+    final rows = [
+      {'entity': 'person.ana'},
+      {'entity': 'person.ben'},
+    ];
+    Map<String, Object?> badges([Map<String, Object?> more = const {}]) => {
+      'type': 'badges',
+      'entities': rows,
+      ...more,
+    };
+    bool card(Map<String, Object?> c) =>
+        row(cardSettings(context, c, h24: false), 'show_name').value as bool;
+    bool badge(Map<String, Object?> c, int i) =>
+        row(badgeSettings(context, c, i), 'show_name').value as bool;
+
+    // Off beside the state. With the state hidden and no name setting
+    // saved the badges draw the name, so the switch is on.
+    expect(card(badges()), isFalse);
+    expect(card(badges({'show_state': false})), isTrue);
+    expect(badge(badges({'show_state': false}), 0), isTrue);
+    // Off is kept, so the name stays off with the state off too.
+    var next = row(
+      cardSettings(context, badges({'show_state': false}), h24: false),
+      'show_name',
+    ).apply!(false);
+    expect(next['show_name'], isFalse);
+    expect(card(next), isFalse);
+    expect(badge(next, 0), isFalse);
+    next = row(cardSettings(context, next, h24: false), 'show_name').apply!(
+      true,
+    );
+    expect(next['show_name'], isTrue);
+
+    // A badge that hides its own state reads on, and off is kept on it.
+    final one = badges({
+      'entities': [
+        {'entity': 'person.ana', 'show_state': false},
+        {'entity': 'person.ben'},
+      ],
+    });
+    expect(badge(one, 0), isTrue);
+    expect(badge(one, 1), isFalse);
+    next = row(badgeSettings(context, one, 0), 'show_name').apply!(false);
+    expect((next['entities'] as List)[0], {
+      'entity': 'person.ana',
+      'show_state': false,
+      'show_name': false,
+    });
+    expect(next.containsKey('show_name'), isFalse);
+    expect(badge(next, 0), isFalse);
+    // A badge still turns its name on over a card that turned it off.
+    final off = badges({'show_state': false, 'show_name': false});
+    next = row(badgeSettings(context, off, 1), 'show_name').apply!(true);
+    expect(((next['entities'] as List)[1] as Map)['show_name'], isTrue);
+    expect(badge(next, 1), isTrue);
+    expect(badge(next, 0), isFalse);
   });
 
   testWidgets('a badge opens settings of its own', (tester) async {
@@ -963,6 +1409,96 @@ void main() {
     expect(feature.apply!(true)['features'], [
       {'type': 'select-options'},
     ]);
+
+    groups = cardSettings(context, {
+      'type': 'tile',
+      'entity': 'fan.bedroom',
+    }, h24: false);
+    final speed = row(groups, 'feature:fan-speed');
+    expect(speed.title, 'Fan speed');
+    expect(speed.value, isFalse);
+    expect(speed.apply!(true)['features'], [
+      {'type': 'fan-speed'},
+    ]);
+  });
+
+  testWidgets('a tile offers the features of its entity', (tester) async {
+    final context = await contextOf(tester);
+    var groups = cardSettings(context, {
+      'type': 'tile',
+      'entity': 'climate.hall',
+      'features': [
+        {'type': 'target-temperature'},
+      ],
+    }, h24: false);
+    expect(row(groups, 'feature:climate-hvac-modes').title, 'HVAC modes');
+    final target = row(groups, 'feature:target-temperature');
+    expect(target.title, 'Target temperature');
+    expect(target.value, isTrue);
+    // In the order the tile offers them, whichever was turned on last.
+    final both = row(groups, 'feature:climate-hvac-modes').apply!(true);
+    expect(both['features'], [
+      {'type': 'climate-hvac-modes'},
+      {'type': 'target-temperature'},
+    ]);
+    // The modes feature picks a dropdown or buttons, as the Thermostat
+    // card's does.
+    groups = cardSettings(context, both, h24: false);
+    expect(
+      row(groups, 'style:climate-hvac-modes').apply!('icons')['features'],
+      [
+        {'type': 'climate-hvac-modes', 'style': 'icons'},
+        {'type': 'target-temperature'},
+      ],
+    );
+
+    final titles = {
+      'light.a': {
+        'light-brightness': 'Light brightness',
+        'light-color-temp': 'Light color temperature',
+        'toggle': 'Toggle',
+      },
+      'cover.a': {
+        'cover-open-close': 'Cover open and close',
+        'cover-position': 'Cover position',
+      },
+      'lock.a': {'lock-commands': 'Lock commands'},
+      'alarm_control_panel.a': {'alarm-modes': 'Alarm modes'},
+      'media_player.a': {
+        'media-player-volume-slider': 'Media player volume slider',
+      },
+      'input_number.a': {'numeric-input': 'Numeric input'},
+    };
+    for (final MapEntry(key: entity, value: features) in titles.entries) {
+      final groups = cardSettings(context, {
+        'type': 'tile',
+        'entity': entity,
+      }, h24: false);
+      for (final MapEntry(key: type, value: title) in features.entries) {
+        expect(row(groups, 'feature:$type').title, title, reason: entity);
+      }
+    }
+
+    // Numeric input: buttons unless it is set to a slider.
+    final number = {
+      'type': 'tile',
+      'entity': 'input_number.a',
+      'features': [
+        {'type': 'numeric-input'},
+      ],
+    };
+    groups = cardSettings(context, number, h24: false);
+    final style = row(groups, 'style:numeric-input');
+    expect(style.value, 'buttons');
+    final slider = style.apply!('slider');
+    expect(slider['features'], [
+      {'type': 'numeric-input', 'style': 'slider'},
+    ]);
+    groups = cardSettings(context, slider, h24: false);
+    expect(row(groups, 'style:numeric-input').value, 'slider');
+    expect(row(groups, 'style:numeric-input').apply!('buttons')['features'], [
+      {'type': 'numeric-input'},
+    ]);
   });
 
   testWidgets('a person shows their photo where asked', (tester) async {
@@ -991,5 +1527,95 @@ void main() {
       row(groups, 'show_entity_picture').apply!(true)['show_entity_picture'],
       isTrue,
     );
+  });
+
+  testWidgets('Colors by state offers the colors a card has and keeps what a '
+      'rule needs', (tester) async {
+    final context = await contextOf(tester);
+    SettingRow rules(Map<String, Object?> card) =>
+        row(cardSettings(context, card, h24: false), 'color_rules');
+    List<String> colors(Map<String, Object?> card) => [
+      for (final (key, _) in rules(card).options) key,
+    ];
+    final tile = {'type': 'tile', 'entity': 'binary_sensor.window'};
+    final groups = cardSettings(context, tile, h24: false);
+    expect(
+      groups.firstWhere((g) => g.key == 'colors').title,
+      'Colors by state',
+    );
+    final r = rules(tile);
+    expect(r.kind, 'color_rules');
+    expect(r.value, isEmpty);
+    expect(r.options, [
+      ('color', 'Icon color'),
+      ('background_color', 'Background color'),
+    ]);
+    // A condition that names no entity is about the card's, and its field
+    // says so.
+    expect(r.shown, 'binary_sensor.window');
+    expect(r.placeholder, "The card's entity");
+    // A card with an icon to color and one with only a background.
+    for (final type in ['button', 'cover', 'pill']) {
+      expect(colors({'type': type}), [
+        'color',
+        'background_color',
+      ], reason: type);
+    }
+    for (final type in ['sensor', 'gauge', 'light', 'markdown', 'template']) {
+      expect(colors({'type': type}), ['background_color'], reason: type);
+    }
+    // A card with no entity names one in each condition.
+    final clock = rules({'type': 'clock'});
+    expect(clock.shown, isNull);
+    expect(clock.placeholder, isNull);
+    // A card of rows: the rules are about each entity of its list, and
+    // only a badge has a background of its own.
+    final rows = [
+      'binary_sensor.window',
+      {'entity': 'binary_sensor.door'},
+    ];
+    final badges = rules({'type': 'badges', 'entities': rows});
+    expect(badges.options.map((o) => o.$1), ['color', 'background_color']);
+    expect(badges.shown, 'binary_sensor.window');
+    expect(badges.placeholder, "Each of the card's entities");
+    expect(colors({'type': 'entities', 'entities': rows}), ['color']);
+    expect(colors({'type': 'glance', 'entities': rows}), ['color']);
+    // Cards with nothing to color have no such group.
+    for (final type in ['heading', 'separator', 'popup']) {
+      expect(
+        cardSettings(context, {'type': type}, h24: false).map((g) => g.key),
+        isNot(contains('colors')),
+        reason: type,
+      );
+    }
+
+    // What is stored: the conditions and the colors given, nothing else,
+    // and no list once the last rule went.
+    final stored = r.apply!([
+      {
+        'conditions': [
+          {'condition': 'state', 'state': 'off'},
+        ],
+        'color': '',
+        'background_color': '#00ff00',
+        'junk': 1,
+      },
+      {'conditions': <Object?>[], 'color': 'red'},
+      'junk',
+    ]);
+    expect(stored['color_rules'], [
+      {
+        'conditions': [
+          {'condition': 'state', 'state': 'off'},
+        ],
+        'background_color': '#00ff00',
+      },
+      {'color': 'red'},
+    ]);
+    expect(r.apply!(const <Object?>[]).containsKey('color_rules'), isFalse);
+    // The browser gets the RGB of a color a rule names.
+    final json = rules(stored).toJson();
+    expect(json['shown'], 'binary_sensor.window');
+    expect(json['rgbs'], {'red': '244,67,54'});
   });
 }

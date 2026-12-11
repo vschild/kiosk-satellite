@@ -10,6 +10,7 @@ import 'dashboard_cards.dart';
 import 'dashboard_theme.dart';
 import 'settings_schema.dart';
 import 'card_picture.dart';
+import 'wood_material.dart';
 
 /// Home Assistant's Glance, Picture and entity badge cards.
 
@@ -68,16 +69,24 @@ double glanceItemHeight(DashboardCard card, DashboardMetrics m) {
 /// The icon color of an entity row of an Entities, Glance or Badges
 /// [card]: the row's own color while the entity is on, else the state's.
 /// While it is off the icon is muted, unless the card's
-/// `color_when_off` keeps the row's own color then too.
+/// `color_when_off` keeps the row's own color then too. A lock and a
+/// battery are never muted: they wear their state's color off as well
+/// (see [wearsStateColor]). [ruled] is the color the card's color rules
+/// give the row, which shows whatever the state.
 Color rowIconColor(
   DashboardTheme t,
   Map<String, Object?> card,
   Map<String, Object?> row,
-  EntityState? s,
-) {
+  EntityState? s, {
+  String? ruled,
+}) {
+  final held = settingColor(ruled);
+  if (held != null) return held;
   final own = settingColor(row['color']);
   if (entityIsActive(s)) return own ?? t.domainColor(s);
-  return own != null && card['color_when_off'] == true ? own : t.muted;
+  if (own != null && card['color_when_off'] == true) return own;
+  // A locked lock and a battery wear their state's color, on or not.
+  return wearsStateColor(s) ? t.domainColor(s) : t.muted;
 }
 
 /// Several entities at a glance, as Home Assistant's Glance card: a grid
@@ -141,7 +150,7 @@ class GlanceCard extends StatelessWidget {
                             child: i >= rows.length
                                 ? const SizedBox.shrink()
                                 : _GlanceItem(
-                                    card: card.config,
+                                    card: card,
                                     row: rows[i],
                                     scope: scope,
                                     names: names,
@@ -171,7 +180,7 @@ class _GlanceItem extends StatelessWidget {
     required this.states,
   });
 
-  final Map<String, Object?> card;
+  final DashboardCard card;
   final Map<String, Object?> row;
   final CardScope scope;
   final bool names;
@@ -203,7 +212,7 @@ class _GlanceItem extends StatelessWidget {
                 for (final (i, part) in [
                   if (names)
                     Text(
-                      row['name'] as String? ?? s?.friendlyName ?? id,
+                      textOf(row['name']) ?? s?.friendlyName ?? id,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
@@ -224,16 +233,27 @@ class _GlanceItem extends StatelessWidget {
                         fallback: MdiIcon(
                           name: s?.icon ?? domainIcon(s),
                           size: 24,
-                          color: rowIconColor(scope.theme, card, row, s),
+                          color: rowIconColor(
+                            scope.theme,
+                            card.config,
+                            row,
+                            s,
+                            ruled: scope.rowColors(context, card, id).color,
+                          ),
                           fallback: Icons.circle_outlined,
                         ),
                       )
                     else
                       MdiIcon(
-                        name:
-                            row['icon'] as String? ?? s?.icon ?? domainIcon(s),
+                        name: textOf(row['icon']) ?? s?.icon ?? domainIcon(s),
                         size: 24,
-                        color: rowIconColor(scope.theme, card, row, s),
+                        color: rowIconColor(
+                          scope.theme,
+                          card.config,
+                          row,
+                          s,
+                          ruled: scope.rowColors(context, card, id).color,
+                        ),
                         fallback: Icons.circle_outlined,
                       ),
                   if (states)
@@ -272,7 +292,7 @@ class PictureCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = scope.theme;
-    final entity = card.config['image_entity'] as String?;
+    final entity = textOf(card.config['image_entity']);
     Widget picture(String? src) {
       final at = scope.manager.haImage(src);
       if (at == null) {
@@ -315,12 +335,12 @@ class PictureCard extends StatelessWidget {
           ),
           child: SizedBox.expand(
             child: entity == null
-                ? picture(card.config['image'] as String?)
+                ? picture(textOf(card.config['image']))
                 : ValueListenableBuilder<EntityState?>(
                     valueListenable: scope.manager.entities.watch(entity),
                     builder: (context, s, _) => picture(
                       s?.attributes['entity_picture'] as String? ??
-                          card.config['image'] as String?,
+                          textOf(card.config['image']),
                     ),
                   ),
           ),
@@ -338,9 +358,20 @@ double badgesHeight(
   DashboardMetrics m, {
   bool Function(Object? visibility)? shows,
 }) {
-  final count = card.shownBadges(shows).length;
-  final perLine = math.max(1, (width / (badgeWidth(m) + 8)).floor());
-  final lines = math.max(1, (count / perLine).ceil());
+  // A badge with no name and no state is a circle around its icon, and
+  // many more of those fit on a line.
+  var lines = 1;
+  var used = 0.0;
+  for (final row in card.shownBadges(shows)) {
+    final text =
+        badgeShowsName(card.config, row) || badgeShowsState(card.config, row);
+    final slot = (text ? badgeWidth(m) : badgeHeight(m)) + 8;
+    if (used > 0 && used + slot > width) {
+      lines++;
+      used = 0;
+    }
+    used += slot;
+  }
   return lines * badgeHeight(m) + (lines - 1) * 8 + 4;
 }
 
@@ -349,7 +380,8 @@ double badgeWidth(DashboardMetrics m) => m.rowHeight < 56 ? 140 : 170;
 
 /// A row of Home Assistant's entity badges: chips with an entity's icon
 /// and its state (and name when asked), wrapping onto more lines when they
-/// do not fit, left, centered or right. Made for a view's header. Each
+/// do not fit, left, centered or right. A badge with no name and no state
+/// is a circle around its icon or picture. Made for a view's header. Each
 /// badge can set what it shows, its own tap and hold actions and its own
 /// visibility conditions, else it takes the card's. A badge can have a
 /// background color of its own too, over the card's. A tap opens more info
@@ -441,9 +473,22 @@ class _Badge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The badge's own background color over the card's, with text and an
-    // icon that read on it.
-    final fill = plain.namedColor(row['background_color']);
+    // The card's color rules give the badge its colors by its entity.
+    if (card.colorRules.isEmpty) {
+      return _draw(context, const (color: null, background: null));
+    }
+    final id = row['entity'] as String;
+    return ValueListenableBuilder<EntityState?>(
+      valueListenable: scope.manager.entities.watch(id),
+      builder: (context, _, _) =>
+          _draw(context, scope.rowColors(context, card, id)),
+    );
+  }
+
+  Widget _draw(BuildContext context, RuledColors ruled) {
+    // The badge's own background color over the card's, or the one a color
+    // rule gives it, with text and an icon that read on it.
+    final fill = plain.namedColor(ruled.background ?? row['background_color']);
     final scope = fill == null
         ? this.scope
         : this.scope.withTheme(plain.onCard(fill));
@@ -452,9 +497,10 @@ class _Badge extends StatelessWidget {
     // The badge's own, else the card's.
     bool own(String key, bool card) =>
         row[key] is bool ? row[key] as bool : card;
-    final names = own('show_name', card.config['show_name'] == true);
-    final states = own('show_state', card.config['show_state'] != false);
-    final icons = own('show_icon', card.config['show_icon'] != false);
+    final names = badgeShowsName(card.config, row);
+    final states = badgeShowsState(card.config, row);
+    final icons = badgeShowsIcon(card.config, row);
+    final text = names || states;
     // Show entity picture: a person's photo in place of the icon, unless
     // the badge has an icon of its own.
     final pictures = own(
@@ -470,17 +516,28 @@ class _Badge extends StatelessWidget {
     return ValueListenableBuilder<EntityState?>(
       valueListenable: scope.manager.entities.watch(id),
       builder: (context, s, _) {
-        final name = row['name'] as String? ?? s?.friendlyName ?? id;
+        final name = textOf(row['name']) ?? s?.friendlyName ?? id;
         final state = stateText(scope, s);
+        final glyphSize = m.rowHeight < 56 ? 20.0 : 22.0;
+        final pictureSize = m.rowHeight < 56 ? 26.0 : 30.0;
         final glyph = MdiIcon(
-          name: row['icon'] as String? ?? s?.icon ?? domainIcon(s),
-          size: m.rowHeight < 56 ? 20 : 22,
-          color: rowIconColor(scope.theme, card.config, row, s),
+          name: textOf(row['icon']) ?? s?.icon ?? domainIcon(s),
+          size: glyphSize,
+          color: rowIconColor(
+            scope.theme,
+            card.config,
+            row,
+            s,
+            ruled: ruled.color,
+          ),
           fallback: Icons.circle_outlined,
         );
         final picture = pictures && row['icon'] == null
             ? entityPictureOf(s)
             : null;
+        // With no name and no state the chip is a circle around its icon
+        // or picture.
+        final around = (h - (picture != null ? pictureSize : glyphSize)) / 2;
         final chip = DecoratedBox(
           decoration: t.cardDecoration(h / 2),
           child: Material(
@@ -492,10 +549,14 @@ class _Badge extends StatelessWidget {
               child: SizedBox(
                 height: h,
                 child: Padding(
-                  padding: EdgeInsets.only(
-                    left: picture != null && icons ? 6 : (icons ? 12 : 16),
-                    right: 16,
-                  ),
+                  padding: icons && !text
+                      ? EdgeInsets.symmetric(horizontal: around)
+                      : EdgeInsets.only(
+                          left: picture != null && icons
+                              ? 6
+                              : (icons ? 12 : 16),
+                          right: 16,
+                        ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -504,42 +565,42 @@ class _Badge extends StatelessWidget {
                           EntityPicture(
                             scope: scope,
                             picture: picture,
-                            size: m.rowHeight < 56 ? 26 : 30,
+                            size: pictureSize,
                             fallback: glyph,
                           )
                         else
                           glyph,
-                        const SizedBox(width: 8),
+                        if (text) const SizedBox(width: 8),
                       ],
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 220),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // The name over the state, or alone in the
-                            // state's place when the state is hidden.
-                            if (names && states)
+                      if (text)
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 220),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // The name over the state, or either alone.
+                              if (names && states)
+                                Text(
+                                  name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: scope.secondaryText.copyWith(
+                                    height: 1.15,
+                                  ),
+                                ),
                               Text(
-                                name,
+                                states ? state : name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: scope.secondaryText.copyWith(
-                                  height: 1.15,
+                                style: scope.bodyText.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  height: 1.2,
                                 ),
                               ),
-                            Text(
-                              states ? state : name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: scope.bodyText.copyWith(
-                                fontWeight: FontWeight.w600,
-                                height: 1.2,
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -547,6 +608,16 @@ class _Badge extends StatelessWidget {
             ),
           ),
         );
+        // On Wood a badge of a color is a small panel stained with it, as
+        // a card of a color is. One with no color lies on the page.
+        if (t.wood && t.ownFill != null) {
+          return WoodBody(
+            dark: !t.daylight,
+            radius: BorderRadius.circular(h / 2),
+            stain: t.ownFill,
+            child: chip,
+          );
+        }
         // On Notebook the chip is an ink outline, and a color of its own
         // is marker inside it, as a card's is.
         return t.sketch

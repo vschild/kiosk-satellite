@@ -10712,6 +10712,13 @@ class UiStringsIt extends UiStrings {
       'Il lettore di quella sorgente da mostrare e controllare.';
 
   @override
+  String get settingSendspinShowBluetoothTitle => 'Mostra Bluetooth';
+
+  @override
+  String get settingSendspinShowBluetoothDescription =>
+      'Mostra l\'attività nel lettore multimediale quando l\'ingresso Bluetooth è attivo.';
+
+  @override
   String get settingSendspinDuckPercentTitle =>
       'Abbassa il volume durante le interazioni vocali';
 
@@ -11818,6 +11825,9 @@ class UiStringsIt extends UiStrings {
   String get nativeDashboardsThemeNotebook => 'Quaderno';
 
   @override
+  String get nativeDashboardsThemeWood => 'Legno';
+
+  @override
   String get nativeDashboardsRedo => 'Ripeti';
 
   @override
@@ -11874,6 +11884,19 @@ class UiStringsIt extends UiStrings {
 
   @override
   String get nativeDashboardsAddColor => 'Aggiungi colore';
+
+  @override
+  String get nativeDashboardsColorRules => 'Colori per stato';
+
+  @override
+  String get nativeDashboardsColorRulesHint =>
+      'Viene mostrato il primo colore le cui condizioni sono soddisfatte.';
+
+  @override
+  String get nativeDashboardsCardEntity => 'L\'entità della scheda';
+
+  @override
+  String get nativeDashboardsEachEntity => 'Ogni entità della scheda';
 
   @override
   String get nativeDashboardsPointsPerHour => 'Punti all\'ora';
@@ -12454,6 +12477,39 @@ class UiStringsIt extends UiStrings {
   String get nativeDashboardsSelectOptions => 'Opzioni di selezione';
 
   @override
+  String get nativeDashboardsFanSpeed => 'Velocità del ventilatore';
+
+  @override
+  String get nativeDashboardsFeatureLightColorTemp =>
+      'Temperatura di colore della luce';
+
+  @override
+  String get nativeDashboardsFeatureCoverPosition => 'Posizione tapparella';
+
+  @override
+  String get nativeDashboardsFeatureToggle => 'Attiva/disattiva';
+
+  @override
+  String get nativeDashboardsFeatureTargetTemperature =>
+      'Temperatura desiderata';
+
+  @override
+  String get nativeDashboardsFeatureLockCommands => 'Comandi serratura';
+
+  @override
+  String get nativeDashboardsFeatureAlarmModes => 'Modalità allarme';
+
+  @override
+  String get nativeDashboardsFeatureNumericInput => 'Input numerico';
+
+  @override
+  String get nativeDashboardsFeatureVolumeSlider =>
+      'Cursore del volume del lettore multimediale';
+
+  @override
+  String get nativeDashboardsEnterCode => 'Inserisci il codice';
+
+  @override
   String get nativeDashboardsHvacModes => 'Modalità HVAC';
 
   @override
@@ -12631,6 +12687,29 @@ class UiStringsIt extends UiStrings {
       'Ciò che riproduce questo kiosk, con i suoi controlli';
 
   @override
+  String get nativeDashboardsTimersHint =>
+      'I timer di questo kiosk, con avvio rapido';
+
+  @override
+  String get nativeDashboardsQuickTimers => 'Timer rapidi';
+
+  @override
+  String get nativeDashboardsTimerInput => 'Inserimento timer';
+
+  @override
+  String get nativeDashboardsTimerKeypad => 'Tastierino numerico';
+
+  @override
+  String nativeDashboardsTimerMinutes(String count) {
+    return '$count min';
+  }
+
+  @override
+  String nativeDashboardsTimerHours(String count) {
+    return '$count h';
+  }
+
+  @override
   String get nativeDashboardsLibraryButton =>
       'Pulsante della libreria musicale';
 
@@ -12651,6 +12730,12 @@ class UiStringsIt extends UiStrings {
 
   @override
   String get nativeDashboardsConfirmQuestion => 'Domanda';
+
+  @override
+  String get nativeDashboardsConfirmOpen => 'Chiedi prima di aprire';
+
+  @override
+  String get nativeDashboardsConfirmClose => 'Chiedi prima di chiudere';
 
   @override
   String get nativeDashboardsConfirmDefault => 'Vuoi continuare?';
@@ -12786,8 +12871,8 @@ class UiStringsIt extends UiStrings {
   String get nativeDashboardsSkin => 'Stile';
 
   @override
-  String get settingsMenuNativeDashboardsSkinSummary =>
-      'Stile, vibrazione e suoni al tocco';
+  String get settingsMenuNativeDashboardsSummary =>
+      'Plance e interfaccia utente';
 
   @override
   String get nativeDashboardsUserInterfaceSkinHint =>
@@ -12985,6 +13070,308 @@ class UiStringsIt extends UiStrings {
   @override
   String get nativeDashboardsImportFileHint =>
       'Carica una plancia esportata in precedenza.';
+
+  @override
+  String get nativeDashboardsDashboardSettings => 'Impostazioni della plancia';
+
+  @override
+  String get nativeDashboardsReturnToView => 'Torna a una vista';
+
+  @override
+  String get nativeDashboardsReturnWhenIdle => 'Torna dopo l\'inattività';
+
+  @override
+  String get nativeDashboardsReturnWhenIdleHint =>
+      'Torna alla vista scelta dopo un periodo di inattività.';
+
+  @override
+  String get nativeDashboardsReturnAfter => 'Torna dopo';
+
+  @override
+  String get nativeDashboardsCloseButton => 'Pulsante di chiusura';
+
+  @override
+  String get nativeDashboardsShowCloseButton =>
+      'Mostra il pulsante di chiusura';
+
+  @override
+  String get nativeDashboardsShowCloseButtonHint =>
+      'La X di una plancia aperta sopra un\'altra pagina. Senza di essa, chiudi la plancia con il tasto Indietro.';
+
+  @override
+  String get nativeDashboardsPopupPosition => 'Posizione';
+
+  @override
+  String get nativeDashboardsPopupPositionDashboard => 'Come la plancia';
+
+  @override
+  String get nativeDashboardsEditCode => 'Modifica come codice';
+
+  @override
+  String get nativeDashboardsCodeDashboard => 'Codice della plancia';
+
+  @override
+  String get nativeDashboardsCodeView => 'Codice della vista';
+
+  @override
+  String get nativeDashboardsCodeCard => 'Codice della scheda';
+
+  @override
+  String get nativeDashboardsCodeNote =>
+      'Le chiavi possono cambiare tra una versione e l\'altra. Le plance salvate vengono aggiornate automaticamente.';
+
+  @override
+  String get nativeDashboardsCodePreview => 'Anteprima';
+
+  @override
+  String get nativeDashboardsCodeNoProblems => 'Nessun problema trovato.';
+
+  @override
+  String nativeDashboardsCodeLine(String line) {
+    return 'Riga $line';
+  }
+
+  @override
+  String get nativeDashboardsCodeDraft =>
+      'Anteprima di codice non ancora salvato.';
+
+  @override
+  String get nativeDashboardsCodeSaved => 'Codice salvato';
+
+  @override
+  String get nativeDashboardsCodeChanged =>
+      'La plancia è stata modificata altrove. Ricarica il codice per continuare a modificare.';
+
+  @override
+  String get nativeDashboardsCodeReload => 'Ricarica';
+
+  @override
+  String get nativeDashboardsCodeDiscardTitle =>
+      'Scartare le modifiche al codice?';
+
+  @override
+  String get nativeDashboardsCodeDiscardMessage =>
+      'Il codice che hai scritto non è salvato.';
+
+  @override
+  String get nativeDashboardsCodeTooLarge => 'Il codice è troppo grande.';
+
+  @override
+  String get nativeDashboardsCodeTooDeep => 'Troppi livelli di annidamento.';
+
+  @override
+  String get nativeDashboardsCodeAlias =>
+      'Ancore e alias (& e *) non sono supportati. Scrivi la parte per intero dove viene usata.';
+
+  @override
+  String get nativeDashboardsCodeKeyNotText =>
+      'Una chiave deve essere testo. Mettila tra virgolette.';
+
+  @override
+  String get nativeDashboardsCodeBadNumber => 'Questo numero non è supportato.';
+
+  @override
+  String nativeDashboardsCodeUnknownKey(String key) {
+    return 'Chiave sconosciuta \"$key\".';
+  }
+
+  @override
+  String nativeDashboardsCodeUnknownKeySuggest(String key, String suggestion) {
+    return 'Chiave sconosciuta \"$key\". Intendevi \"$suggestion\"?';
+  }
+
+  @override
+  String nativeDashboardsCodeUnknownCardType(String type) {
+    return 'Non esiste una scheda di tipo \"$type\".';
+  }
+
+  @override
+  String nativeDashboardsCodeCannotHold(String holder, String type) {
+    return 'Una scheda $holder non può contenere una scheda $type.';
+  }
+
+  @override
+  String nativeDashboardsCodeExpectText(String key) {
+    return '\"$key\" deve essere testo.';
+  }
+
+  @override
+  String nativeDashboardsCodeExpectNumber(String key) {
+    return '\"$key\" deve essere un numero.';
+  }
+
+  @override
+  String nativeDashboardsCodeExpectWhole(String key) {
+    return '\"$key\" deve essere un numero intero.';
+  }
+
+  @override
+  String nativeDashboardsCodeExpectFlag(String key) {
+    return '\"$key\" deve essere true o false.';
+  }
+
+  @override
+  String nativeDashboardsCodeExpectList(String key) {
+    return '\"$key\" deve essere un elenco.';
+  }
+
+  @override
+  String nativeDashboardsCodeExpectMap(String key) {
+    return '\"$key\" deve essere composto da righe chiave: valore.';
+  }
+
+  @override
+  String nativeDashboardsCodeWrongValue(String key) {
+    return '\"$key\" ha un valore del tipo sbagliato.';
+  }
+
+  @override
+  String nativeDashboardsCodeUnknownValue(
+    String key,
+    String value,
+    String values,
+  ) {
+    return '\"$key\" non accetta \"$value\". Accetta $values.';
+  }
+
+  @override
+  String get nativeDashboardsCodeRootNotMap =>
+      'Questo deve essere composto da righe chiave: valore.';
+
+  @override
+  String nativeDashboardsCodeEntryNotMap(String key) {
+    return 'Ogni elemento di \"$key\" deve essere composto da righe chiave: valore.';
+  }
+
+  @override
+  String nativeDashboardsCodeReadOnlyKey(String key) {
+    return '\"$key\" è impostato dall\'app. Rimuovilo.';
+  }
+
+  @override
+  String nativeDashboardsCodeBadPath(String key) {
+    return '\"$key\" accetta lettere minuscole, cifre e trattini.';
+  }
+
+  @override
+  String nativeDashboardsCodeRepeatedViewPath(String path) {
+    return 'Un\'altra vista ha il percorso \"$path\".';
+  }
+
+  @override
+  String nativeDashboardsCodeRetiredKey(String key) {
+    return '\"$key\" non è più usato e viene omesso.';
+  }
+
+  @override
+  String nativeDashboardsCodeDrawFailed(String detail) {
+    return 'Il kiosk non è riuscito a disegnare questo: $detail';
+  }
+
+  @override
+  String nativeDashboardsCodeDrawFailedCard(String type, String detail) {
+    return 'Il kiosk non è riuscito a disegnare la scheda $type: $detail';
+  }
+
+  @override
+  String nativeDashboardsCodeUnused(String count) {
+    return 'Righe non usate in questa plancia: $count';
+  }
+
+  @override
+  String nativeDashboardsCodeEmptyValue(String key) {
+    return '\"$key\" non ha un valore. Inseriscine uno o rimuovi la riga.';
+  }
+
+  @override
+  String nativeDashboardsCodeEmptyEntry(String key) {
+    return '\"$key\" ha un elemento senza valore.';
+  }
+
+  @override
+  String nativeDashboardsCodeOutOfRange(String key, String min, String max) {
+    return '\"$key\" accetta valori da $min a $max.';
+  }
+
+  @override
+  String nativeDashboardsCodeTooSmall(String key, String min) {
+    return '\"$key\" deve essere almeno $min.';
+  }
+
+  @override
+  String nativeDashboardsCodeMissingKey(String keys) {
+    return 'Qui manca $keys.';
+  }
+
+  @override
+  String nativeDashboardsCodeBadEntity(String value) {
+    return '\"$value\" non è un ID entità. Un ID entità ha la forma light.kitchen.';
+  }
+
+  @override
+  String nativeDashboardsCodeUnknownEntity(String value) {
+    return 'Home Assistant non ha alcuna entità \"$value\".';
+  }
+
+  @override
+  String nativeDashboardsCodeWrongDomain(String type, String domains) {
+    return 'Una scheda $type accetta un\'entità di $domains.';
+  }
+
+  @override
+  String nativeDashboardsCodeBadService(String value) {
+    return '\"$value\" non è un\'azione di Home Assistant. Un\'azione ha la forma light.turn_on.';
+  }
+
+  @override
+  String nativeDashboardsCodeBadTime(String key) {
+    return '\"$key\" deve essere un orario come 08:30.';
+  }
+
+  @override
+  String nativeDashboardsCodeUnknownColor(String value) {
+    return '\"$value\" non è un colore noto all\'app.';
+  }
+
+  @override
+  String nativeDashboardsCodeBadIcon(String value) {
+    return '\"$value\" non è il nome di un\'icona. Un\'icona ha la forma mdi:home.';
+  }
+
+  @override
+  String nativeDashboardsCodeBadMediaQuery(String key) {
+    return '\"$key\" richiede una parte come (min-width: 768px).';
+  }
+
+  @override
+  String nativeDashboardsCodeUnknownView(String path) {
+    return 'Nessuna vista ha il percorso \"$path\".';
+  }
+
+  @override
+  String nativeDashboardsCodeUnknownPopup(String hash) {
+    return 'Nessun popup si apre con \"$hash\".';
+  }
+
+  @override
+  String nativeDashboardsCodeStillUsed(String target) {
+    return 'Altre parti della plancia portano a \"$target\", che questa modifica elimina. Modificale prima nel codice della plancia.';
+  }
+
+  @override
+  String nativeDashboardsCodeLinksStop(String path) {
+    return 'I link alla vista \"$path\" smettono di funzionare.';
+  }
+
+  @override
+  String nativeDashboardsCodeDuplicateId(String id) {
+    return 'Un\'altra parte della plancia ha l\'id \"$id\".';
+  }
+
+  @override
+  String nativeDashboardsCodeEarlier(String count) {
+    return 'Problemi già presenti in questa plancia: $count';
+  }
 
   @override
   String get settingAdaptiveBrightnessTitle => 'Luminosità adattiva';
@@ -17963,12 +18350,33 @@ class UiStringsIt extends UiStrings {
   String get voiceTesterPlayRecent => 'Riproduci gli ultimi 10 secondi';
 
   @override
-  String get settingVoiceTimerPillsViewTitle =>
-      'Mostra i timer come indicatori';
+  String get settingTimersDisplayTitle => 'Mostra i timer come';
 
   @override
-  String get settingVoiceTimerPillsViewDescription =>
-      'I timer fluttuano sopra lo schermo invece di aprire la vista a schermo intero.';
+  String get settingTimersDisplayDescription =>
+      'Come vengono mostrati i timer sullo schermo. Con Solo audio, suonano e non viene mostrato nulla.';
+
+  @override
+  String get timersDisplayFullScreen => 'Vista a schermo intero';
+
+  @override
+  String get timersDisplayAudioOnly => 'Solo audio';
+
+  @override
+  String get timersPageFullScreenHint =>
+      'Quando si apre la vista Timer, salvaschermo';
+
+  @override
+  String get timersPagePillsHint =>
+      'Nome del timer, dimensione, timer terminati';
+
+  @override
+  String get timersPageSharedHint =>
+      'Timer su altri kiosk, timer condivisi da loro';
+
+  @override
+  String get timersPageEndsHint =>
+      'Suono, silenzia e chiudi, frase pronunciata';
 
   @override
   String get settingVoiceTimerNameInPillTitle => 'Mostra il nome del timer';
@@ -18697,6 +19105,13 @@ class UiStringsIt extends UiStrings {
   @override
   String get settingPullToRefreshClearCacheDescription =>
       'Il trascinamento svuota anche la cache web e i modelli della parola di attivazione prima di ricaricare, così tutto torna aggiornato. L\'accesso e i dati salvati delle pagine vengono conservati.';
+
+  @override
+  String get settingBrowserRenderScaleTitle => 'Scala di rendering';
+
+  @override
+  String get settingBrowserRenderScaleDescription =>
+      'Disegna plance e pagine web a una risoluzione più bassa e le ingrandisce fino a riempire lo schermo. Valori più bassi riducono il carico della GPU e il calore sugli schermi ad alta risoluzione e rendono il testo meno nitido. La modifica ricarica la pagina.';
 
   @override
   String get settingBrowserZoomTitle => 'Livello di zoom';

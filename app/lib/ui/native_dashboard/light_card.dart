@@ -217,8 +217,12 @@ class _LightCardState extends State<LightCard> {
             child: SizedBox.square(
               dimension: d,
               child: Material(
+                // On Wood a lit button is an inlay in the light's color:
+                // a pale light's own color does not read on pale wood.
                 color: lit
-                    ? accent.withValues(alpha: t.dark ? .28 : .22)
+                    ? t.wood
+                          ? ctl.onFill(accent)
+                          : accent.withValues(alpha: t.dark ? .28 : .22)
                     : t.box,
                 shape: circle
                     ? CircleBorder(
@@ -234,7 +238,11 @@ class _LightCardState extends State<LightCard> {
                     child: MdiIcon(
                       name: icon,
                       size: header * .46,
-                      color: lit ? accent : ctl.mutedIcon,
+                      color: lit
+                          ? t.wood
+                                ? ctl.onIcon(accent)
+                                : accent
+                          : ctl.mutedIcon,
                       fallback: Icons.circle_outlined,
                     ),
                   ),
@@ -244,7 +252,7 @@ class _LightCardState extends State<LightCard> {
           );
         }
 
-        final extra = card.config['toggle_entity'] as String?;
+        final extra = textOf(card.config['toggle_entity']);
         return Opacity(
           opacity: unavailable ? .5 : 1,
           child: CardShell(
@@ -310,7 +318,7 @@ class _LightCardState extends State<LightCard> {
                             ),
                             builder: (context, x, _) => roundButton(
                               icon:
-                                  card.config['toggle_icon'] as String? ??
+                                  textOf(card.config['toggle_icon']) ??
                                   x?.icon ??
                                   domainIcon(x),
                               lit: entityIsActive(x),
@@ -691,14 +699,14 @@ class _SceneChip extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   MdiIcon(
-                    name: row['icon'] as String? ?? s?.icon ?? 'mdi:palette',
+                    name: textOf(row['icon']) ?? s?.icon ?? 'mdi:palette',
                     size: h * .5,
                     color: color,
                     fallback: Icons.palette_outlined,
                   ),
                   SizedBox(width: h * .18),
                   Text(
-                    row['name'] as String? ?? s?.friendlyName ?? id,
+                    textOf(row['name']) ?? s?.friendlyName ?? id,
                     maxLines: 1,
                     style: scope.captionText,
                   ),

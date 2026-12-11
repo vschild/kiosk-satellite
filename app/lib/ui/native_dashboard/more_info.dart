@@ -15,6 +15,7 @@ import 'dashboard_cards.dart';
 import 'dashboard_theme.dart';
 import 'dial_cards.dart';
 import 'glass_material.dart';
+import 'wood_material.dart';
 import 'light_more_info.dart';
 
 export 'light_more_info.dart' show kelvinColor;
@@ -187,13 +188,18 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
             final phone = screen == ScreenClass.phone;
             final content = _content(context, scope, s, size, screen);
             // A notebook dialog is a sheet of paper, nearly square.
-            final round = t.sketch ? 6.0 : 28.0;
+            final round = t.sketch
+                ? 6.0
+                : t.wood
+                ? 20.0
+                : 28.0;
             final radius = phone
                 ? BorderRadius.vertical(top: Radius.circular(round))
                 : BorderRadius.circular(round);
             Widget panel = Material(
               // On glass the pane under it carries the color and the rim.
-              color: t.glass ? Colors.transparent : panelColor,
+              // On wood the panel under it is the surface.
+              color: t.glass || t.wood ? Colors.transparent : panelColor,
               shape: RoundedRectangleBorder(borderRadius: radius),
               textStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 color: t.text,
@@ -261,6 +267,16 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
                   color: t.cardBorder,
                   width: 1.8,
                 ),
+                child: panel,
+              );
+            }
+            // A Wood dialog is a panel of the cards' wood, higher above
+            // the page than they are.
+            if (t.wood) {
+              panel = WoodBody(
+                dark: !t.daylight,
+                radius: radius,
+                raised: 2,
                 child: panel,
               );
             }
@@ -613,6 +629,28 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
             ),
           ),
         );
+      // A fan that takes a speed: a bar across its speeds, off at the
+      // start. One that takes none keeps the big toggle.
+      case 'fan' when fanHasSpeed(s):
+        final count = fanSpeedCount(s);
+        int speed(double v) => fanSpeeds(count)[fanSpeedIndex(v * 100, count)];
+        return _BigSlider(
+          key: const ValueKey('fan-speed'),
+          feel: scope.feedback,
+          theme: t,
+          color: color,
+          height: height,
+          across: across,
+          value: (fanPercentage(s) ?? 0) / 100,
+          // On with no speed reported, as in a preset mode such as auto.
+          unset: fanPercentage(s) == null,
+          label: m.attributeName('fan', 'percentage', 'Speed'),
+          enabled: !off,
+          snap: (v) => speed(v) / 100,
+          onDone: (v) => unawaited(m.runAction(fanSpeedAction(id, speed(v)))),
+          shown: (v) =>
+              speed(v) > 0 ? '${speed(v)}%' : m.stateWord('fan', 'off'),
+        );
       case 'climate':
         return _Thermostat(manager: m, theme: t, state: s, color: color);
       case 'scene' || 'script' || 'button' || 'input_button':
@@ -786,6 +824,33 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
           if (members.isNotEmpty)
             LightGroupMembers(scope: scope, members: members),
         ];
+      // The power button under a fan's speed bar, as under a light's
+      // brightness.
+      case 'fan' when fanHasSpeed(s):
+        final on = s?.state == 'on';
+        return [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _CtrlButton(
+                feel: scope.feedback,
+                theme: t,
+                icon: 'mdi:power',
+                label: m.serviceName(
+                  'fan',
+                  on ? 'turn_off' : 'turn_on',
+                  on ? 'Turn off' : 'Turn on',
+                ),
+                fill: on ? t.controls.onFill(color) : null,
+                onTap: off
+                    ? null
+                    : () => unawaited(
+                        m.runAction(call(on ? 'fan.turn_off' : 'fan.turn_on')),
+                      ),
+              ),
+            ],
+          ),
+        ];
       case 'cover':
         Widget button(String icon, String service, String fallback) =>
             _CtrlButton(
@@ -827,6 +892,30 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
                 ChoiceChip(
                   label: Text(m.stateWord('climate', mode)),
                   selected: s?.state == mode,
+                  // On Wood a chip is a well cut into the panel, and the
+                  // mode that is on an inlay in the thermostat's color.
+                  // The well is mixed with the panel's color here: a chip
+                  // is drawn over the app's canvas color, which a
+                  // see-through well would show.
+                  color: t.wood
+                      ? WidgetStateProperty.resolveWith(
+                          (states) => states.contains(WidgetState.selected)
+                              ? t.controls.onFill(color)
+                              : Color.alphaBlend(t.controls.fill, t.card),
+                        )
+                      : null,
+                  checkmarkColor: t.wood ? t.controls.onIcon(color) : null,
+                  side: t.wood
+                      ? BorderSide(color: t.controls.rim ?? t.cardBorder)
+                      : null,
+                  labelStyle: t.wood
+                      ? TextStyle(
+                          color: s?.state == mode
+                              ? t.controls.onIcon(color)
+                              : t.text,
+                          shadows: const [],
+                        )
+                      : null,
                   onSelected: off
                       ? null
                       : (_) {
@@ -938,6 +1027,7 @@ class _BigSlider extends StatefulWidget {
     required this.enabled,
     required this.onDone,
     required this.shown,
+    this.snap,
   });
 
   /// Plays the haptics and the theme's sound for a touch.
@@ -951,6 +1041,10 @@ class _BigSlider extends StatefulWidget {
   final bool enabled;
   final ValueChanged<double> onDone;
   final String Function(double value) shown;
+
+  /// Where a pick at a value comes to rest, for a bar with fixed stops
+  /// such as a fan's speeds: the bar settles there when the finger lifts.
+  final double Function(double value)? snap;
 
   /// Lies across, full width, on a short screen.
   final bool across;
@@ -983,10 +1077,13 @@ class _BigSliderState extends State<_BigSlider> {
     if (old.value != widget.value && _drag == null) _sent = null;
   }
 
-  void _done(double v) {
+  void _done(double picked) {
+    final snap = widget.snap;
+    final v = snap?.call(picked) ?? picked;
     setState(() {
       _drag = null;
-      _sent = v;
+      // A stop the bar is already at changes no state to wait for.
+      _sent = snap != null && (widget.value - v).abs() < .02 ? null : v;
     });
     widget.onDone(v);
   }

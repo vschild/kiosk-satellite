@@ -2,6 +2,7 @@ import { haText, t } from './localization.js';
 import { cmd } from './core.js';
 import { messageBox, modalShell, showToast } from './widgets.js';
 import { settingsPanel } from './native_dashboard_settings.js';
+import { codePanel } from './native_dashboard_code.js';
 import { iconPaths } from './plugin_lists.js';
 import { watchUpdates } from './live.js';
 
@@ -12,7 +13,9 @@ import { watchUpdates } from './live.js';
    landed. This page lays its clicks and drags over that picture and
    changes the dashboard through dashboardEdit, the same edits the kiosk's
    own editor makes. Each edit is saved at once and shows on the kiosk too.
-   Undo and Redo walk the edits made on this page. */
+   Undo and Redo walk the edits made on this page. The dashboard, a view
+   or a card also opens as code (native_dashboard_code.js), which is saved
+   only when asked and once the kiosk has checked and drawn it. */
 
 const SVG = 'http://www.w3.org/2000/svg';
 const ICONS = {
@@ -30,12 +33,18 @@ const ICONS = {
   plus: 'M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z',
   chevron: 'M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z',
   dock: 'M19,3H5C3.89,3 3,3.89 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5C21,3.89 20.1,3 19,3M19,19H9V5H19V19M7,19H5V5H7V19Z',
+  cog: 'M12,8A4,4 0 0,1 16,12A4,4 0 0,1 12,16A4,4 0 0,1 8,12A4,4 0 0,1 12,8M12,10A2,2 0 0,0 10,12A2,2 0 0,0 12,14A2,2 0 0,0 14,12A2,2 0 0,0 12,10M10,22C9.75,22 9.54,21.82 9.5,21.58L9.13,18.93C8.5,18.68 7.96,18.34 7.44,17.94L4.95,18.95C4.73,19.03 4.46,18.95 4.34,18.73L2.34,15.27C2.21,15.05 2.27,14.78 2.46,14.63L4.57,12.97L4.5,12L4.57,11L2.46,9.37C2.27,9.22 2.21,8.95 2.34,8.73L4.34,5.27C4.46,5.05 4.73,4.96 4.95,5.05L7.44,6.05C7.96,5.66 8.5,5.32 9.13,5.07L9.5,2.42C9.54,2.18 9.75,2 10,2H14C14.25,2 14.46,2.18 14.5,2.42L14.87,5.07C15.5,5.32 16.04,5.66 16.56,6.05L19.05,5.05C19.27,4.96 19.54,5.05 19.66,5.27L21.66,8.73C21.79,8.95 21.73,9.22 21.54,9.37L19.43,11L19.5,12L19.43,13L21.54,14.63C21.73,14.78 21.79,15.05 21.66,15.27L19.66,18.73C19.54,18.95 19.27,19.04 19.05,18.95L16.56,17.95C16.04,18.34 15.5,18.68 14.87,18.93L14.5,21.58C14.46,21.82 14.25,22 14,22H10M11.25,4L10.88,6.61C9.68,6.86 8.62,7.5 7.85,8.39L5.44,7.35L4.69,8.65L6.8,10.2C6.4,11.37 6.4,12.64 6.8,13.8L4.68,15.36L5.43,16.66L7.86,15.62C8.63,16.5 9.68,17.14 10.87,17.38L11.24,20H12.76L13.13,17.39C14.32,17.14 15.37,16.5 16.14,15.62L18.57,16.66L19.32,15.36L17.2,13.81C17.6,12.64 17.6,11.37 17.2,10.2L19.31,8.65L18.56,7.35L16.15,8.39C15.38,7.5 14.32,6.86 13.12,6.62L12.75,4H11.25Z',
+  devices: 'M3 6H21V4H3C1.9 4 1 4.9 1 6V18C1 19.1 1.9 20 3 20H7V18H3V6M13 12H9V13.78C8.39 14.33 8 15.11 8 16C8 16.89 8.39 17.67 9 18.22V20H13V18.22C13.61 17.67 14 16.88 14 16S13.61 14.33 13 13.78V12M11 17.5C10.17 17.5 9.5 16.83 9.5 16S10.17 14.5 11 14.5 12.5 15.17 12.5 16 11.83 17.5 11 17.5M22 8H16C15.5 8 15 8.5 15 9V19C15 19.5 15.5 20 16 20H22C22.5 20 23 19.5 23 19V9C23 8.5 22.5 8 22 8M21 18H17V10H21V18Z',
+  check: 'M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z',
+  themeAuto: 'M14.3,16L13.6,14H10.4L9.7,16H7.8L11,7H13L16.2,16H14.3M20,8.69V4H15.31L12,0.69L8.69,4H4V8.69L0.69,12L4,15.31V20H8.69L12,23.31L15.31,20H20V15.31L23.31,12L20,8.69M10.85,12.65H13.15L12,9L10.85,12.65Z',
+  themeLight: 'M3.55 19.09L4.96 20.5L6.76 18.71L5.34 17.29M12 6C8.69 6 6 8.69 6 12S8.69 18 12 18 18 15.31 18 12C18 8.68 15.31 6 12 6M20 13H23V11H20M17.24 18.71L19.04 20.5L20.45 19.09L18.66 17.29M20.45 5L19.04 3.6L17.24 5.39L18.66 6.81M13 1H11V4H13M6.76 5.39L4.96 3.6L3.55 5L5.34 6.81L6.76 5.39M1 13H4V11H1M13 20H11V23H13',
+  themeDark: 'M17.75,4.09L15.22,6.03L16.13,9.09L13.5,7.28L10.87,9.09L11.78,6.03L9.25,4.09L12.44,4L13.5,1L14.56,4L17.75,4.09M21.25,11L19.61,12.25L20.2,14.23L18.5,13.06L16.8,14.23L17.39,12.25L15.75,11L17.81,10.95L18.5,9L19.19,10.95L21.25,11M18.97,15.95C19.8,15.87 20.69,17.05 20.16,17.8C19.84,18.25 19.5,18.67 19.08,19.07C15.17,23 8.84,23 4.94,19.07C1.03,15.17 1.03,8.83 4.94,4.93C5.34,4.53 5.76,4.17 6.21,3.85C6.96,3.32 8.14,4.21 8.06,5.04C7.79,7.9 8.75,10.87 10.95,13.06C13.14,15.26 16.1,16.22 18.97,15.95M17.33,17.97C14.5,17.81 11.7,16.64 9.53,14.5C7.36,12.31 6.2,9.5 6.04,6.68C3.23,9.82 3.34,14.64 6.35,17.66C9.37,20.67 14.19,20.78 17.33,17.97Z',
 };
 
 // The card types by kind, as the kiosk's Add card picker groups them, with
 // their names, what they show and their icons.
 const CARD_GROUPS = [
-  ['controls', 'nativeDashboardsControls', ['tile', 'pill', 'light', 'thermostat', 'cover', 'button', 'mini-media-player']],
+  ['controls', 'nativeDashboardsControls', ['tile', 'pill', 'light', 'thermostat', 'cover', 'button', 'mini-media-player', 'timers']],
   ['information', 'nativeDashboardsInformation', ['sensor', 'gauge', 'entities', 'mini-graph', 'clock-weather', 'clock', 'picture-entity', 'glance', 'badges', 'map', 'template']],
   ['layout', 'nativeDashboardsLayout', ['heading', 'separator', 'navigation', 'picture', 'markdown', 'vertical-stack', 'swipe', 'tabs', 'popup']],
 ];
@@ -59,6 +68,7 @@ const CARD_TEXT = {
   'clock-weather': ['nativeDashboardsClockWeather', 'nativeDashboardsClockWeatherHint'],
   clock: ['nativeDashboardsDigitalClock', 'nativeDashboardsDigitalClockHint'],
   'mini-media-player': ['nativeDashboardsMiniMediaPlayer', 'nativeDashboardsMiniMediaPlayerHint'],
+  timers: ['voiceTimers', 'nativeDashboardsTimersHint'],
   'picture-entity': ['nativeDashboardsCamera', 'nativeDashboardsCameraHint'],
   heading: ['nativeDashboardsHeading', 'nativeDashboardsHeadingHint'],
   navigation: ['settingsMenuNavigation', 'nativeDashboardsNavigationHint'],
@@ -87,6 +97,7 @@ const CARD_ICONS = {
   'mini-graph': 'M4 19V20H22V22H2V2H4V17C7 17 10 15 12.1 11.4C15.1 6.4 18.4 4 22 4V6C19.2 6 16.5 8.1 13.9 12.5C11.3 16.6 7.7 19 4 19Z',
   clock: 'M2,6A2,2 0 0,0 0,8V16A2,2 0 0,0 2,18H22A2,2 0 0,0 24,16V8A2,2 0 0,0 22,6M2,8H22V16H2M3,9V10.5H6.25L3,15H4.75L8,10.5V9M9.25,9V10.5H10.75V9M12,9V10.5H13.5V15H15V9M17,9A1,1 0 0,0 16,10V14A1,1 0 0,0 17,15H20A1,1 0 0,0 21,14V10A1,1 0 0,0 20,9M17.5,10.5H19.5V13.5H17.5M9.25,13.5V15H10.75V13.5',
   'mini-media-player': 'M16,9H13V14.5A2.5,2.5 0 0,1 10.5,17A2.5,2.5 0 0,1 8,14.5A2.5,2.5 0 0,1 10.5,12C11.07,12 11.58,12.19 12,12.5V7H16V9M19,3A2,2 0 0,1 21,5V19A2,2 0 0,1 19,21H5A2,2 0 0,1 3,19V5A2,2 0 0,1 5,3H19M5,5V19H19V5H5Z',
+  timers: 'M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M19.03,7.39L20.45,5.97C20,5.46 19.55,5 19.04,4.56L17.62,6C16.07,4.74 14.12,4 12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22C17,22 21,17.97 21,13C21,10.88 20.26,8.93 19.03,7.39M11,14H13V8H11M15,1H9V3H15V1Z',
   'clock-weather': 'M12.74,5.47C15.1,6.5 16.35,9.03 15.92,11.46C17.19,12.56 18,14.19 18,16V16.17C18.31,16.06 18.65,16 19,16A3,3 0 0,1 22,19A3,3 0 0,1 19,22H6A4,4 0 0,1 2,18A4,4 0 0,1 6,14H6.27C5,12.45 4.6,10.24 5.5,8.26C6.72,5.5 9.97,4.24 12.74,5.47M11.93,7.3C10.16,6.5 8.09,7.31 7.31,9.07C6.85,10.09 6.93,11.22 7.41,12.13C8.5,10.83 10.16,10 12,10C12.7,10 13.38,10.12 14,10.34C13.94,9.06 13.18,7.86 11.93,7.3M13.55,3.64C13,3.4 12.45,3.23 11.88,3.12L14.37,1.82L15.27,4.71C14.76,4.29 14.19,3.93 13.55,3.64M6.09,4.44C5.6,4.79 5.17,5.19 4.8,5.63L4.91,2.82L7.87,3.5C7.25,3.71 6.65,4.03 6.09,4.44M18,9.71C17.91,9.12 17.78,8.55 17.59,8L19.97,9.5L17.92,11.73C18.03,11.08 18.05,10.4 18,9.71M3.04,11.3C3.11,11.9 3.24,12.47 3.43,13L1.06,11.5L3.1,9.28C3,9.93 2.97,10.61 3.04,11.3M19,18H16V16A4,4 0 0,0 12,12A4,4 0 0,0 8,16H6A2,2 0 0,0 4,18A2,2 0 0,0 6,20H19A1,1 0 0,0 20,19A1,1 0 0,0 19,18Z',
   'picture-entity': 'M6.03 12.03L8.03 15.5L5.5 18.68L2 12.62L6.03 12.03M17 18V15.29C17.88 14.9 18.5 14.03 18.5 13C18.5 12.43 18.3 11.9 17.97 11.5L19.94 10.35C20.95 9.76 21.3 8.47 20.71 7.46L19.33 5.06C18.74 4.05 17.45 3.7 16.44 4.28L8.31 9C7.36 9.53 7.03 10.75 7.58 11.71L9.08 14.31C9.63 15.26 10.86 15.59 11.81 15.04L13.69 13.96C13.94 14.55 14.41 15.03 15 15.29V18C15 19.1 15.9 20 17 20H22V18H17Z',
   'cover': 'M3 4H21V8H19V20H17V8H7V20H5V8H3V4M8 9H16V11H8V9M8 12H16V14H8V12M8 15H16V17H8V15M8 18H16V20H8V18Z',
@@ -108,6 +119,7 @@ const DEVICES = [
   ['echo-show-8', 'Echo Show 8', 961, 600],
   ['fire-hd-10', 'Fire HD 10', 1280, 800],
   ['portal', 'Portal', 1280, 800],
+  ['portal-go', 'Portal Go', 1280, 800],
   ['fire-hd-8', 'Fire HD 8', 961, 600],
   ['galaxy-tab-a11-plus', 'Galaxy Tab A11+', 1280, 800],
   ['galaxy-tab-a9-plus', 'Galaxy Tab A9+', 1280, 800],
@@ -115,11 +127,12 @@ const DEVICES = [
   ['portal-plus', 'Portal+', 1920, 1080],
   ['lenovo-starview', 'Lenovo StarView', 787, 492],
 ];
+// Each with its name and its logical size: the Viewport button shows the
+// name alone and its list the size beside it.
 const SIZES = [
   ['kiosk', () => t('voiceThisKiosk'), null],
-  ...DEVICES.map(([k, name, w, h]) => [k, () => `${name} · ${w} × ${h}`, [w, h]]),
-  ['tablet', () => `${t('nativeDashboardsScreenTablet')} · 1280 × 800`, [1280, 800]],
-  ['phone', () => `${t('nativeDashboardsScreenMobile')} · 390 × 844`, [390, 844]],
+  ...DEVICES.map(([k, name, w, h]) => [k, () => name, [w, h]]),
+  ['phone', () => t('nativeDashboardsScreenMobile'), [390, 844]],
   ['custom', () => t('calendarColorCustom'), 'custom'],
 ];
 
@@ -164,19 +177,12 @@ function textButton(path, label, onClick, cls = 'btn-text nde-text-btn') {
 }
 
 // A dropdown with its name before it, such as Viewport: This kiosk.
-function labeled(name, control) {
-  const box = el('label', 'nde-labeled');
-  box.append(el('span', 'nde-labeled-name', name), control);
-  return box;
-}
-
-// A button that opens a menu of [icon, label, action] items under it,
-// closed by a pick, a click anywhere else or Escape.
-function menuButton(path, label, items) {
-  const b = el('button', 'btn-text nde-text-btn nde-menu-btn');
-  b.type = 'button';
+// Opens a menu under the button [b] on a click, filled by [fill], and
+// closes it on a pick, a click anywhere else or Escape. The menu lines up
+// with the button's left edge, or with its right one when [right], and
+// scrolls where the window is too short for it.
+function attachMenu(b, fill, { right = false, width = 220 } = {}) {
   b.setAttribute('aria-haspopup', 'menu');
-  b.append(icon(path), el('span', null, label), icon(ICONS.chevron));
   let menu = null;
   const shut = () => {
     menu?.remove();
@@ -192,6 +198,27 @@ function menuButton(path, label, items) {
     if (menu) { shut(); return; }
     menu = el('div', 'nd-menu nde-menu');
     menu.setAttribute('role', 'menu');
+    fill(menu, shut);
+    const r = b.getBoundingClientRect();
+    const left = right ? r.right - width : r.left;
+    menu.style.position = 'fixed';
+    menu.style.width = `${width}px`;
+    menu.style.top = `${r.bottom + 6}px`;
+    menu.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`;
+    menu.style.maxHeight = `${Math.max(132, window.innerHeight - r.bottom - 14)}px`;
+    document.body.appendChild(menu);
+    b.setAttribute('aria-expanded', 'true');
+    document.addEventListener('click', away, true);
+    document.addEventListener('keydown', esc, true);
+  });
+}
+
+// A button that opens a menu of [icon, label, action] items under it.
+function menuButton(path, label, items) {
+  const b = el('button', 'btn-text nde-text-btn nde-menu-btn');
+  b.type = 'button';
+  b.append(icon(path), el('span', null, label), icon(ICONS.chevron));
+  attachMenu(b, (menu, shut) => {
     items.forEach(([p, text, action]) => {
       const item = el('button', 'nd-menu-item nde-menu-item');
       item.type = 'button';
@@ -200,17 +227,37 @@ function menuButton(path, label, items) {
       item.addEventListener('click', (ev) => { ev.stopPropagation(); shut(); action(); });
       menu.appendChild(item);
     });
-    const r = b.getBoundingClientRect();
-    menu.style.position = 'fixed';
-    menu.style.top = `${r.bottom + 6}px`;
-    menu.style.left = `${Math.max(8, r.right - 220)}px`;
-    document.body.appendChild(menu);
-    b.setAttribute('aria-expanded', 'true');
-    document.addEventListener('click', away, true);
-    document.addEventListener('keydown', esc, true);
-  });
+  }, { right: true });
   return b;
 }
+
+// A button that opens a list of [value, name, detail] choices under it,
+// the picked one checked and a choice's detail, such as a screen's size,
+// at its end. With [text] the button reads its icon and that text, else
+// its icon alone with [label] and the pick as its tooltip.
+function pickButton({ path, label, text, said, choices, value, onPick, width = 220 }) {
+  const b = el('button', text == null ? 'icon-btn nde-icon-btn' : 'nde-chip');
+  b.type = 'button';
+  const name = `${label}: ${said ?? text}`;
+  b.title = name;
+  b.setAttribute('aria-label', name);
+  b.appendChild(icon(path));
+  if (text != null) b.append(el('span', null, text), icon(ICONS.chevron));
+  attachMenu(b, (menu, shut) => {
+    choices.forEach(([v, choice, detail]) => {
+      const item = el('button', 'nd-menu-item nde-menu-item nde-pick' + (v === value ? ' picked' : ''));
+      item.type = 'button';
+      item.setAttribute('role', 'menuitemradio');
+      item.setAttribute('aria-checked', v === value ? 'true' : 'false');
+      item.append(icon(ICONS.check), el('span', null, choice));
+      if (detail) item.appendChild(el('span', 'nde-pick-detail', detail));
+      item.addEventListener('click', (ev) => { ev.stopPropagation(); shut(); onPick(v); });
+      menu.appendChild(item);
+    });
+  }, { width });
+  return b;
+}
+
 
 function select(options, value, onChange, label) {
   const s = el('select', 'field nde-select');
@@ -481,6 +528,13 @@ export async function openDashboardEditor(d, { onClose } = {}) {
   let closing = false;
   async function close({ fromHistory = false } = {}) {
     if (closing) return;
+    // Code typed and not saved is asked about first. Back had already
+    // left the editor's place in the history, so staying takes it again.
+    if (s.panel?.code && !(await s.panel.leave())) {
+      if (fromHistory) history.pushState({ nde: marker }, '', location.href);
+      return;
+    }
+    if (closing) return;
     closing = true;
     window.removeEventListener('popstate', onPop);
     // What is still being typed or saved reaches the kiosk first.
@@ -507,6 +561,7 @@ export async function openDashboardEditor(d, { onClose } = {}) {
     if (document.querySelector('.modal-back')) return;
     if (typing(e.target)) return;
     if (e.key === 'Escape') { if (s.selected) { s.selected = null; paintLayer(); } else close(); }
+    if (s.panel?.code) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   };
   window.addEventListener('keydown', onKey);
@@ -525,10 +580,9 @@ export async function openDashboardEditor(d, { onClose } = {}) {
   // The sizes the menu offers: the one it was made on first, when known.
   const sizes = () => {
     const made = createdSize();
-    return made
-      ? [['created', () => `${t('nativeDashboardsCreatedOn')} · ${made[0]} × ${made[1]}`, made], ...SIZES]
-      : SIZES;
+    return made ? [['created', () => t('nativeDashboardsCreatedOn'), made], ...SIZES] : SIZES;
   };
+  const sized = (size) => `${size[0]} × ${size[1]}`;
 
   // The size asked of the kiosk, or null for its own.
   const sizeAsked = () => {
@@ -550,31 +604,65 @@ export async function openDashboardEditor(d, { onClose } = {}) {
         s.view = v; s.selected = null;
         // The view's settings follow to the new view. A card's or a
         // section's belong to the view left behind and close. A dock's
-        // stay, as docks are on every view.
+        // and the dashboard's stay, as they are the same on every view.
         if (s.panel?.kind === 'view') openPanel({ kind: 'view' });
-        else if (s.panel && s.panel.kind !== 'dock') closePanel();
+        else if (s.panel && s.panel.kind !== 'dock' && s.panel.kind !== 'dashboard') closePanel();
         render();
       }, t('libraryView'));
     [...viewSel.options].find((o) => o.value === '\u0000rule').disabled = true;
     const viewSettings = iconButton(ICONS.tune, t('nativeDashboardsViewSettings'), () => openPanel({ kind: 'view' }));
-    const sizeSel = select(sizes().map(([k, label]) => [k, label()]), s.size, async (v) => {
-      if (v === 'custom') {
-        const picked = await askSize(...s.custom);
-        if (!picked) { sizeSel.value = s.size; return; }
-        s.custom = picked;
-      }
-      s.size = v;
-      render();
-    }, t('nativeDashboardsSize'));
-    const themeSel = select([
-      ['', t('haThemeAuto')],
-      ['light', t('deviceThemeLight')],
-      ['dark', t('deviceThemeDark')],
-    ], s.dark, (v) => { s.dark = v; render(); }, t('settingsMenuTheme'));
+    // The dashboard's own settings, right after its name.
+    const dashboardSettings = iconButton(ICONS.cog, t('nativeDashboardsDashboardSettings'),
+      () => openPanel({ kind: 'dashboard' }));
+    // The size the picture is drawn at: the button names it and the list
+    // has each size beside its name. The size it was made on and a custom
+    // one have no name of their own, so the button reads their size.
+    const sizeNow = sizes().find(([k]) => k === s.size);
+    const sizeBtn = pickButton({
+      path: ICONS.devices,
+      label: t('nativeDashboardsViewport'),
+      text: s.size === 'custom' ? sized(s.custom)
+        : s.size === 'created' && createdSize() ? sized(createdSize())
+          : sizeNow?.[1]() ?? t('voiceThisKiosk'),
+      choices: sizes().map(([k, name, size]) => [k, name(),
+        Array.isArray(size) ? sized(size) : k === 'custom' && s.size === 'custom' ? sized(s.custom) : '']),
+      value: s.size,
+      width: 300,
+      onPick: async (v) => {
+        if (v === 'custom') {
+          const picked = await askSize(...s.custom);
+          if (!picked) return;
+          s.custom = picked;
+        }
+        s.size = v;
+        render();
+      },
+    });
+    // Light or dark, or as the kiosk is: the icon says which.
+    const themes = [
+      ['', t('haThemeAuto'), ICONS.themeAuto],
+      ['light', t('deviceThemeLight'), ICONS.themeLight],
+      ['dark', t('deviceThemeDark'), ICONS.themeDark],
+    ];
+    const themeNow = themes.find(([k]) => k === (s.dark || '')) || themes[0];
+    const themeBtn = pickButton({
+      path: themeNow[2],
+      label: t('settingsMenuTheme'),
+      said: themeNow[1],
+      choices: themes.map(([k, name]) => [k, name]),
+      value: themeNow[0],
+      onPick: (v) => { s.dark = v; render(); },
+    });
+    // While code is open the picture is only looked at: an edit under it
+    // would leave the code about a dashboard that has moved on.
+    const coding = !!s.panel?.code;
+    viewSel.disabled = coding && s.panel.kind !== 'dashboard';
+    viewSettings.disabled = coding;
+    dashboardSettings.disabled = coding;
     const undoBtn = iconButton(ICONS.undo, t('gestureUndo'), undo);
-    undoBtn.disabled = !s.undo.length;
+    undoBtn.disabled = coding || !s.undo.length;
     const redoBtn = iconButton(ICONS.redo, t('nativeDashboardsRedo'), redo);
-    redoBtn.disabled = !s.redo.length;
+    redoBtn.disabled = coding || !s.redo.length;
     // Every Add in one menu.
     const addBtn = menuButton(ICONS.plus, t('commonAdd'), [
       [ICONS.addCard, t('nativeDashboardsAddCard'), () => addCard()],
@@ -583,16 +671,17 @@ export async function openDashboardEditor(d, { onClose } = {}) {
     ]);
     // Every change is saved as it is made: Discard changes puts the
     // dashboard back as it was when the editor opened.
+    addBtn.disabled = coding;
     const discardBtn = el('button', 'btn-text nde-discard', t('nativeDashboardsDiscard'));
     discardBtn.type = 'button';
-    discardBtn.disabled = !s.start || (!s.foreign && JSON.stringify(s.doc) === JSON.stringify(s.start));
+    discardBtn.disabled = coding || !s.start || (!s.foreign && JSON.stringify(s.doc) === JSON.stringify(s.start));
     discardBtn.addEventListener('click', () => discard());
     const done = el('button', 'btn-primary nde-done', t('dashboardPickerDone'));
     done.type = 'button';
     done.addEventListener('click', () => close());
     const left = el('div', 'nde-bar-group');
-    left.append(closeBtn, title, viewSel, viewSettings, el('span', 'nde-rule'),
-      labeled(t('nativeDashboardsViewport'), sizeSel), labeled(t('settingsMenuTheme'), themeSel), el('span', 'nde-spinner'));
+    left.append(closeBtn, title, dashboardSettings, el('span', 'nde-rule'), viewSel, viewSettings,
+      el('span', 'nde-rule'), sizeBtn, themeBtn, el('span', 'nde-spinner'));
     const right = el('div', 'nde-bar-group');
     right.append(undoBtn, redoBtn, el('span', 'nde-rule'), addBtn, el('span', 'nde-rule'), discardBtn, done);
     bar.replaceChildren(left, right);
@@ -628,6 +717,15 @@ export async function openDashboardEditor(d, { onClose } = {}) {
     const k = fit();
     const v = viewIndex();
     const parts = [];
+    // With code open the picture takes no clicks, and the card the code
+    // is about keeps its ring while the picture is the stored one.
+    if (s.panel?.code) {
+      const at = s.panel.kind === 'card' && !p.draft ? s.panel.at : null;
+      const c = at && (p.cards || []).find((o) => sameAt({ view: o.view, section: o.section, card: o.card }, at));
+      if (c) { const ring = el('div', 'nde-ring'); place(ring, c, k); parts.push(ring); }
+      layer.replaceChildren(...parts);
+      return;
+    }
     for (const slot of p.addCard || []) {
       const b = el('button', 'nde-slot');
       b.type = 'button';
@@ -1064,13 +1162,14 @@ export async function openDashboardEditor(d, { onClose } = {}) {
       };
     }
     if (p.kind === 'section') return { target: 'section', view: p.view, section: p.section };
+    if (p.kind === 'dashboard') return { target: 'dashboard' };
     const size = sizeAsked();
     if (p.kind === 'dock') return { target: 'dock', dock: p.dock, ...(size ? { width: size[0], height: size[1] } : {}) };
     return { target: 'view', view: viewIndex(), ...(size ? { width: size[0], height: size[1] } : {}) };
   }
 
-  // Opens the settings of a card, a section or the view on screen beside
-  // the picture, in place of any other.
+  // Opens the settings of a card, a section, a dock, the view on screen or
+  // the dashboard itself beside the picture, in place of any other.
   function openPanel(p) {
     s.panel?.root.remove();
     const panel = settingsPanel({
@@ -1093,16 +1192,99 @@ export async function openDashboardEditor(d, { onClose } = {}) {
           : null,
       pickCard: (holder) => pickCardType({ inside: holder }),
       open: p.open ?? null,
+      // The dashboard, a view or a card as code. A badge and a section
+      // are edited in the code of the card and the view they are part of.
+      onCode: ['dashboard', 'view', 'card'].includes(p.kind) && p.badge == null ? () => openCode(p) : null,
     });
     s.panel = { ...p, root: panel.root, refresh: panel.refresh, flush: panel.flush };
     side.replaceChildren(panel.root);
     root.classList.add('with-panel');
+    root.classList.remove('coding');
+    paintBar();
+    paintLayer();
   }
 
   function closePanel() {
+    const coded = s.panel?.code;
     s.panel = null;
     side.replaceChildren();
-    root.classList.remove('with-panel');
+    root.classList.remove('with-panel', 'coding');
+    // A picture of code that was not saved gives way to the stored one.
+    if (coded && s.preview?.draft) render();
+    else { paintBar(); paintLayer(); }
+  }
+
+  // What the code editor's commands are about: the dashboard, the view on
+  // screen or a card, as the kiosk names them.
+  function codeTarget(p) {
+    if (p.kind === 'card') return { scope: 'card', at: p.at, ...(p.child != null ? { child: p.child } : {}) };
+    if (p.kind === 'view') return { scope: 'view', view: p.view };
+    return { scope: 'dashboard' };
+  }
+
+  // Opens the part a settings panel is about as code, in its place. What
+  // is typed stays in the panel until Save: the kiosk checks it, draws it
+  // off screen and only then stores it, as one step for Undo.
+  async function openCode(from) {
+    await s.panel?.flush?.();
+    await Promise.allSettled([...saving]);
+    // A view is held by its place, so the code stays about the same view
+    // when its path is typed anew.
+    const p = from.kind === 'view' ? { kind: 'view', view: viewIndex() } : { ...from, open: null };
+    const target = codeTarget(p);
+    s.panel?.root.remove();
+    const panel = codePanel({
+      title: t(p.kind === 'card' ? 'nativeDashboardsCodeCard'
+        : p.kind === 'view' ? 'nativeDashboardsCodeView' : 'nativeDashboardsCodeDashboard'),
+      load: async () => {
+        const r = await cmd('dashboardCode', { id: s.id, ...target });
+        if (!r?.ok) { say(r); return null; }
+        return r.data;
+      },
+      check: async (yaml) => {
+        const r = await cmd('dashboardCodeCheck', { id: s.id, ...target, yaml });
+        return r?.ok ? r.data : null;
+      },
+      preview: (yaml) => renderDraft(target, yaml),
+      save: (yaml) => saveCode(target, yaml),
+      onBack: () => openPanel(from.kind === 'view' ? { kind: 'view' } : from),
+      onClose: closePanel,
+    });
+    s.panel = { ...p, code: true, root: panel.root, refresh: panel.refresh, flush: panel.flush, leave: panel.leave };
+    s.selected = null;
+    side.replaceChildren(panel.root);
+    root.classList.add('with-panel', 'coding');
+    paintBar();
+    paintLayer();
+  }
+
+  // Saves typed code on the kiosk. What it refuses comes back as errors,
+  // and a dashboard changed elsewhere meanwhile as stale.
+  async function saveCode(target, yaml) {
+    if (s.busy) return null;
+    s.busy = true;
+    const before = s.doc;
+    try {
+      const r = await track(cmd('dashboardCodeSave', { id: s.id, rev: s.rev, ...target, yaml }));
+      if (!r?.ok) {
+        if (changedElsewhere(r)) { if (fleetChanged(r)) say(r); return { stale: true }; }
+        say(r);
+        return null;
+      }
+      if (!r.data.saved) return r.data;
+      s.undo.push(before);
+      s.redo = [];
+      s.doc = r.data.doc;
+      s.rev = r.data.rev;
+      s.mine.add(s.rev);
+      if (target.scope === 'view' && r.data.view != null) s.view = r.data.view;
+      showToast({ title: t('nativeDashboardsCodeSaved') });
+      // Not awaited: the panel has its answer, and the picture follows.
+      render();
+      return r.data;
+    } finally {
+      s.busy = false;
+    }
   }
 
   // After an edit elsewhere, the panel reads its part again, or closes
@@ -1110,6 +1292,8 @@ export async function openDashboardEditor(d, { onClose } = {}) {
   function afterEdit() {
     const p = s.panel;
     if (!p) return;
+    // The dashboard is never gone while its editor is open.
+    if (p.kind === 'dashboard') { p.refresh(); return; }
     const view = s.doc?.views?.[p.kind === 'view' || p.kind === 'dock' ? viewIndex() : p.view ?? p.at?.view];
     const docks = s.doc?.docks || [];
     const cardOf = (at) => {
@@ -1220,15 +1404,47 @@ export async function openDashboardEditor(d, { onClose } = {}) {
 
   // Asks the kiosk for the picture, sharp for this screen. Only the newest
   // of overlapping asks is drawn.
+  // What a picture is asked with: the view, the size and the theme.
+  function pictureParams() {
+    const size = sizeAsked();
+    const params = { id: s.id, view: s.view || undefined, ratio: Math.min(2, Math.max(1, window.devicePixelRatio || 1)) };
+    if (size) { params.width = size[0]; params.height = size[1]; }
+    if (s.dark) params.dark = s.dark === 'dark';
+    return params;
+  }
+
+  // Draws typed code without saving it: the picture shows it, marked as
+  // not saved, and takes no clicks. Answers with what the kiosk could not
+  // draw.
+  async function renderDraft(target, yaml) {
+    const ticket = ++s.asked;
+    status.textContent = '';
+    root.classList.add('loading');
+    const r = await cmd('dashboardPreview', { ...pictureParams(), ...target, yaml }).catch(() => null);
+    if (ticket !== s.asked) return null;
+    root.classList.remove('loading');
+    if (!r?.ok) {
+      if (r?.error !== 'superseded') status.textContent = t('nativeDashboardsPreviewFailed');
+      return null;
+    }
+    const next = new Image();
+    next.src = `data:image/${r.data.format || 'png'};base64,${r.data.image}`;
+    try { await next.decode(); } catch (_) {}
+    if (ticket !== s.asked) return null;
+    s.preview = r.data;
+    img.src = next.src;
+    stage.classList.remove('waiting');
+    status.textContent = t('nativeDashboardsCodeDraft');
+    paintLayer();
+    return { ok: true, failures: r.data.failures || [] };
+  }
+
   async function render() {
     paintBar();
     const ticket = ++s.asked;
     status.textContent = '';
     root.classList.add('loading');
-    const size = sizeAsked();
-    const params = { id: s.id, view: s.view || undefined, ratio: Math.min(2, Math.max(1, window.devicePixelRatio || 1)) };
-    if (size) { params.width = size[0]; params.height = size[1]; }
-    if (s.dark) params.dark = s.dark === 'dark';
+    const params = pictureParams();
     // A picture that fails is asked for twice more before the page says
     // so: a busy kiosk can miss one, and the editor is empty without it.
     let r = null;
@@ -1331,6 +1547,8 @@ export async function openDashboardEditor(d, { onClose } = {}) {
     // elsewhere is taken with it.
     await render();
     if (closing || s.doc === before) return;
+    // Code open on the dashboard follows, or says it changed.
+    if (s.panel?.code) { afterEdit(); return; }
     // The pick stays while the card in its place is the same card, of the
     // same type for the same entity, as when only its settings changed.
     // The open panel reads its part again, or closes when the part is gone.

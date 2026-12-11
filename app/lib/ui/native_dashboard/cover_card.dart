@@ -125,6 +125,11 @@ class _CoverCardState extends State<CoverCard> {
         'perform_action': 'cover.$service',
         'target': {'entity_id': id},
         'data': ?data,
+        // Open and Close ask first when the card says so.
+        'confirmation': ?coverConfirmation(
+          card.config['confirmation'],
+          service,
+        ),
       }),
     );
   }
@@ -159,7 +164,8 @@ class _CoverCardState extends State<CoverCard> {
       scope: scope,
       icon: card.icon ?? s?.icon ?? domainIcon(s, fallbackDomain: 'cover'),
       color: color,
-      active: active,
+      // A color rule's color shows whatever the state.
+      active: active || card.holdsColor,
     );
     final name = Text(
       card.name ?? s?.friendlyName ?? id ?? '',
