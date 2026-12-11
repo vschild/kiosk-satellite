@@ -3133,6 +3133,10 @@ final _messages = <String, String Function(UiStrings)>{
       s.settingSendspinPlayerSourceDescription,
   'settingSendspinPlayerTitle': (s) => s.settingSendspinPlayerTitle,
   'settingSendspinPlayerDescription': (s) => s.settingSendspinPlayerDescription,
+  'settingSendspinShowBluetoothTitle': (s) =>
+      s.settingSendspinShowBluetoothTitle,
+  'settingSendspinShowBluetoothDescription': (s) =>
+      s.settingSendspinShowBluetoothDescription,
   'settingSendspinDuckPercentTitle': (s) => s.settingSendspinDuckPercentTitle,
   'settingSendspinDuckPercentDescription': (s) =>
       s.settingSendspinDuckPercentDescription,
@@ -3519,6 +3523,7 @@ final _messages = <String, String Function(UiStrings)>{
   'nativeDashboardsReplaced': (s) => s.nativeDashboardsReplaced,
   'nativeDashboardsDeleteText': (s) => s.nativeDashboardsDeleteText,
   'nativeDashboardsThemeNotebook': (s) => s.nativeDashboardsThemeNotebook,
+  'nativeDashboardsThemeWood': (s) => s.nativeDashboardsThemeWood,
   'nativeDashboardsRedo': (s) => s.nativeDashboardsRedo,
   'nativeDashboardsAddCard': (s) => s.nativeDashboardsAddCard,
   'nativeDashboardsCover': (s) => s.nativeDashboardsCover,
@@ -3539,6 +3544,10 @@ final _messages = <String, String Function(UiStrings)>{
   'nativeDashboardsLineColor': (s) => s.nativeDashboardsLineColor,
   'nativeDashboardsColorThresholds': (s) => s.nativeDashboardsColorThresholds,
   'nativeDashboardsAddColor': (s) => s.nativeDashboardsAddColor,
+  'nativeDashboardsColorRules': (s) => s.nativeDashboardsColorRules,
+  'nativeDashboardsColorRulesHint': (s) => s.nativeDashboardsColorRulesHint,
+  'nativeDashboardsCardEntity': (s) => s.nativeDashboardsCardEntity,
+  'nativeDashboardsEachEntity': (s) => s.nativeDashboardsEachEntity,
   'nativeDashboardsPointsPerHour': (s) => s.nativeDashboardsPointsPerHour,
   'nativeDashboardsPointValue': (s) => s.nativeDashboardsPointValue,
   'nativeDashboardsPointHighest': (s) => s.nativeDashboardsPointHighest,
@@ -3733,6 +3742,23 @@ final _messages = <String, String Function(UiStrings)>{
   'nativeDashboardsLightBrightness': (s) => s.nativeDashboardsLightBrightness,
   'nativeDashboardsCoverOpenClose': (s) => s.nativeDashboardsCoverOpenClose,
   'nativeDashboardsSelectOptions': (s) => s.nativeDashboardsSelectOptions,
+  'nativeDashboardsFanSpeed': (s) => s.nativeDashboardsFanSpeed,
+  'nativeDashboardsFeatureLightColorTemp': (s) =>
+      s.nativeDashboardsFeatureLightColorTemp,
+  'nativeDashboardsFeatureCoverPosition': (s) =>
+      s.nativeDashboardsFeatureCoverPosition,
+  'nativeDashboardsFeatureToggle': (s) => s.nativeDashboardsFeatureToggle,
+  'nativeDashboardsFeatureTargetTemperature': (s) =>
+      s.nativeDashboardsFeatureTargetTemperature,
+  'nativeDashboardsFeatureLockCommands': (s) =>
+      s.nativeDashboardsFeatureLockCommands,
+  'nativeDashboardsFeatureAlarmModes': (s) =>
+      s.nativeDashboardsFeatureAlarmModes,
+  'nativeDashboardsFeatureNumericInput': (s) =>
+      s.nativeDashboardsFeatureNumericInput,
+  'nativeDashboardsFeatureVolumeSlider': (s) =>
+      s.nativeDashboardsFeatureVolumeSlider,
+  'nativeDashboardsEnterCode': (s) => s.nativeDashboardsEnterCode,
   'nativeDashboardsHvacModes': (s) => s.nativeDashboardsHvacModes,
   'nativeDashboardsEmptyView': (s) => s.nativeDashboardsEmptyView,
   'nativeDashboardsAddDock': (s) => s.nativeDashboardsAddDock,
@@ -3792,6 +3818,10 @@ final _messages = <String, String Function(UiStrings)>{
   'nativeDashboardsMiniMediaPlayer': (s) => s.nativeDashboardsMiniMediaPlayer,
   'nativeDashboardsMiniMediaPlayerHint': (s) =>
       s.nativeDashboardsMiniMediaPlayerHint,
+  'nativeDashboardsTimersHint': (s) => s.nativeDashboardsTimersHint,
+  'nativeDashboardsQuickTimers': (s) => s.nativeDashboardsQuickTimers,
+  'nativeDashboardsTimerInput': (s) => s.nativeDashboardsTimerInput,
+  'nativeDashboardsTimerKeypad': (s) => s.nativeDashboardsTimerKeypad,
   'nativeDashboardsLibraryButton': (s) => s.nativeDashboardsLibraryButton,
   'nativeDashboardsFitContent': (s) => s.nativeDashboardsFitContent,
   'nativeDashboardsPerformAction': (s) => s.nativeDashboardsPerformAction,
@@ -3799,6 +3829,8 @@ final _messages = <String, String Function(UiStrings)>{
   'nativeDashboardsActionData': (s) => s.nativeDashboardsActionData,
   'nativeDashboardsConfirmAction': (s) => s.nativeDashboardsConfirmAction,
   'nativeDashboardsConfirmQuestion': (s) => s.nativeDashboardsConfirmQuestion,
+  'nativeDashboardsConfirmOpen': (s) => s.nativeDashboardsConfirmOpen,
+  'nativeDashboardsConfirmClose': (s) => s.nativeDashboardsConfirmClose,
   'nativeDashboardsConfirmDefault': (s) => s.nativeDashboardsConfirmDefault,
   'nativeDashboardsActionDataInvalid': (s) =>
       s.nativeDashboardsActionDataInvalid,
@@ -3841,8 +3873,8 @@ final _messages = <String, String Function(UiStrings)>{
   'nativeDashboardsShowArtworkBackground': (s) =>
       s.nativeDashboardsShowArtworkBackground,
   'nativeDashboardsSkin': (s) => s.nativeDashboardsSkin,
-  'settingsMenuNativeDashboardsSkinSummary': (s) =>
-      s.settingsMenuNativeDashboardsSkinSummary,
+  'settingsMenuNativeDashboardsSummary': (s) =>
+      s.settingsMenuNativeDashboardsSummary,
   'nativeDashboardsUserInterfaceSkinHint': (s) =>
       s.nativeDashboardsUserInterfaceSkinHint,
   'settingNativeDashboardsTapSoundSkinDescription': (s) =>
@@ -3902,6 +3934,40 @@ final _messages = <String, String Function(UiStrings)>{
   'nativeDashboardsFromTemplateEntitiesHint': (s) =>
       s.nativeDashboardsFromTemplateEntitiesHint,
   'nativeDashboardsImportFileHint': (s) => s.nativeDashboardsImportFileHint,
+  'nativeDashboardsDashboardSettings': (s) =>
+      s.nativeDashboardsDashboardSettings,
+  'nativeDashboardsReturnToView': (s) => s.nativeDashboardsReturnToView,
+  'nativeDashboardsReturnWhenIdle': (s) => s.nativeDashboardsReturnWhenIdle,
+  'nativeDashboardsReturnWhenIdleHint': (s) =>
+      s.nativeDashboardsReturnWhenIdleHint,
+  'nativeDashboardsReturnAfter': (s) => s.nativeDashboardsReturnAfter,
+  'nativeDashboardsCloseButton': (s) => s.nativeDashboardsCloseButton,
+  'nativeDashboardsShowCloseButton': (s) => s.nativeDashboardsShowCloseButton,
+  'nativeDashboardsShowCloseButtonHint': (s) =>
+      s.nativeDashboardsShowCloseButtonHint,
+  'nativeDashboardsPopupPosition': (s) => s.nativeDashboardsPopupPosition,
+  'nativeDashboardsPopupPositionDashboard': (s) =>
+      s.nativeDashboardsPopupPositionDashboard,
+  'nativeDashboardsEditCode': (s) => s.nativeDashboardsEditCode,
+  'nativeDashboardsCodeDashboard': (s) => s.nativeDashboardsCodeDashboard,
+  'nativeDashboardsCodeView': (s) => s.nativeDashboardsCodeView,
+  'nativeDashboardsCodeCard': (s) => s.nativeDashboardsCodeCard,
+  'nativeDashboardsCodeNote': (s) => s.nativeDashboardsCodeNote,
+  'nativeDashboardsCodePreview': (s) => s.nativeDashboardsCodePreview,
+  'nativeDashboardsCodeNoProblems': (s) => s.nativeDashboardsCodeNoProblems,
+  'nativeDashboardsCodeDraft': (s) => s.nativeDashboardsCodeDraft,
+  'nativeDashboardsCodeSaved': (s) => s.nativeDashboardsCodeSaved,
+  'nativeDashboardsCodeChanged': (s) => s.nativeDashboardsCodeChanged,
+  'nativeDashboardsCodeReload': (s) => s.nativeDashboardsCodeReload,
+  'nativeDashboardsCodeDiscardTitle': (s) => s.nativeDashboardsCodeDiscardTitle,
+  'nativeDashboardsCodeDiscardMessage': (s) =>
+      s.nativeDashboardsCodeDiscardMessage,
+  'nativeDashboardsCodeTooLarge': (s) => s.nativeDashboardsCodeTooLarge,
+  'nativeDashboardsCodeTooDeep': (s) => s.nativeDashboardsCodeTooDeep,
+  'nativeDashboardsCodeAlias': (s) => s.nativeDashboardsCodeAlias,
+  'nativeDashboardsCodeKeyNotText': (s) => s.nativeDashboardsCodeKeyNotText,
+  'nativeDashboardsCodeBadNumber': (s) => s.nativeDashboardsCodeBadNumber,
+  'nativeDashboardsCodeRootNotMap': (s) => s.nativeDashboardsCodeRootNotMap,
   'settingAdaptiveBrightnessTitle': (s) => s.settingAdaptiveBrightnessTitle,
   'settingAdaptiveBrightnessDescription': (s) =>
       s.settingAdaptiveBrightnessDescription,
@@ -5823,9 +5889,14 @@ final _messages = <String, String Function(UiStrings)>{
   'voiceLogDistance': (s) => s.voiceLogDistance,
   'voiceLogConfidence': (s) => s.voiceLogConfidence,
   'voiceTesterPlayRecent': (s) => s.voiceTesterPlayRecent,
-  'settingVoiceTimerPillsViewTitle': (s) => s.settingVoiceTimerPillsViewTitle,
-  'settingVoiceTimerPillsViewDescription': (s) =>
-      s.settingVoiceTimerPillsViewDescription,
+  'settingTimersDisplayTitle': (s) => s.settingTimersDisplayTitle,
+  'settingTimersDisplayDescription': (s) => s.settingTimersDisplayDescription,
+  'timersDisplayFullScreen': (s) => s.timersDisplayFullScreen,
+  'timersDisplayAudioOnly': (s) => s.timersDisplayAudioOnly,
+  'timersPageFullScreenHint': (s) => s.timersPageFullScreenHint,
+  'timersPagePillsHint': (s) => s.timersPagePillsHint,
+  'timersPageSharedHint': (s) => s.timersPageSharedHint,
+  'timersPageEndsHint': (s) => s.timersPageEndsHint,
   'settingVoiceTimerNameInPillTitle': (s) => s.settingVoiceTimerNameInPillTitle,
   'settingVoiceTimerNameInPillDescription': (s) =>
       s.settingVoiceTimerNameInPillDescription,
@@ -6066,6 +6137,9 @@ final _messages = <String, String Function(UiStrings)>{
       s.settingPullToRefreshClearCacheTitle,
   'settingPullToRefreshClearCacheDescription': (s) =>
       s.settingPullToRefreshClearCacheDescription,
+  'settingBrowserRenderScaleTitle': (s) => s.settingBrowserRenderScaleTitle,
+  'settingBrowserRenderScaleDescription': (s) =>
+      s.settingBrowserRenderScaleDescription,
   'settingBrowserZoomTitle': (s) => s.settingBrowserZoomTitle,
   'settingBrowserZoomDescription': (s) => s.settingBrowserZoomDescription,
   'settingPinchToZoomTitle': (s) => s.settingPinchToZoomTitle,

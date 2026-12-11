@@ -19,6 +19,7 @@ import 'graph_cards.dart';
 import 'holder_cards.dart';
 import 'separator_card.dart';
 import 'template_cards.dart';
+import 'timers_card.dart';
 
 /// Where one card sits, in its view's coordinates.
 class CardPlacement {
@@ -259,6 +260,7 @@ double cardAutoHeight(
   'entities' => entitiesHeight(card, m),
   'clock' => clockHeight(card, m),
   'mini-media-player' => miniPlayerHeight(card, m),
+  'timers' => timersCardHeight(card, width, m),
   'badges' => badgesHeight(card, width, m, shows: shows),
   'markdown' => markdownCardHeight(card, width, m),
   // A plugin's card sized to its content: what its template measured
@@ -587,7 +589,8 @@ List<double> dockCardLengths(
 /// fit, and a later one that would pass the cap folds into a More button
 /// at the end of the last dock. A dock or card [shows] hides is left out. In edit mode ([endSlot]
 /// above zero) every dock keeps room at its end for its buttons, and its
-/// hidden cards stay.
+/// hidden cards stay. Cards that do not fill their dock stand where its
+/// `alignment` says.
 DocksLayout layoutDocks(
   List<DashboardDock> docks,
   Size size,
@@ -679,7 +682,18 @@ DocksLayout layoutDocks(
       m: m,
     );
     final cards = <({int card, Rect rect})>[];
-    var from = 0.0;
+    // Cards that leave room stand at the start of the dock, in its middle
+    // or at its end. The middle is that of the whole dock, so a bar that
+    // runs the width of the screen centers its cards on the screen, as
+    // near to it as More and the edit buttons allow.
+    final taken =
+        lengths.fold(0.0, (a, b) => a + b) + p * math.max(0, shown.length - 1);
+    final spare = math.max(0.0, room - taken);
+    var from = switch (dock.alignment) {
+      'center' => ((length - taken) / 2).clamp(0.0, spare),
+      'end' => spare,
+      _ => 0.0,
+    };
     for (final (j, c) in shown.indexed) {
       final each = lengths[j];
       cards.add((

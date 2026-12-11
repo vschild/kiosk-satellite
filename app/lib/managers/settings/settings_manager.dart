@@ -755,6 +755,27 @@ class SettingsManager extends Manager {
       await _prefs.setString('${_prefix}sendspin.player_source', source);
       log.info(name, 'migrated sendspin.player_source = $source');
     }
+    // Show TV and line-in was a switch on the Sonos page and one on the
+    // Music Assistant page, and is one setting for every source now. A
+    // kiosk keeps what the switch of the source it follows said.
+    final retiredInputs = {
+      for (final key in sendspinRetiredInputs.values)
+        key: _prefs.get(_prefix + key),
+    };
+    if (retiredInputs.values.any((value) => value != null)) {
+      final shown = sendspinInputsFromRetired(
+        _prefs.getString('${_prefix}sendspin.player_source') ?? '',
+        retiredInputs,
+      );
+      if (shown != null &&
+          _prefs.get(_prefix + sendspinShowInputs.key) == null) {
+        await _prefs.setBool(_prefix + sendspinShowInputs.key, shown);
+      }
+      for (final key in retiredInputs.keys) {
+        await _prefs.remove(_prefix + key);
+      }
+      log.info(name, 'migrated ${sendspinShowInputs.key} ($shown)');
+    }
     // The wake word master switch is retired (hidden, forced on): with the
     // switch gone from the UI, a stored false would strand detection off
     // with no way back, so it is rewritten once.
@@ -862,11 +883,30 @@ class SettingsManager extends Manager {
     // dropped once, so every install starts on the full screen view.
     const timerPillsMigration = 'voice.timer_pills_off.migrated';
     if (internal(timerPillsMigration).isEmpty) {
-      if (_prefs.get(_prefix + voiceTimerPills.key) != null) {
-        await _prefs.remove(_prefix + voiceTimerPills.key);
+      if (_prefs.get(_prefix + timersRetiredPillsKey) != null) {
+        await _prefs.remove(_prefix + timersRetiredPillsKey);
         log.info(name, 'moved timers to the full screen view on upgrade');
       }
       await setInternal(timerPillsMigration, '1');
+    }
+    // Show timers as pills was a switch and is now Show timers as, a pick
+    // of the full screen view, the pills or nothing (issue #1808). A kiosk
+    // with the pills on keeps them. It runs after the drop above, which
+    // takes a switch stored before the pills became opt in.
+    final pillsKey = _prefix + timersRetiredPillsKey;
+    final pills = _prefs.get(pillsKey);
+    if (pills is bool) {
+      if (_prefs.get(_prefix + timersDisplay.key) == null) {
+        await _prefs.setString(
+          _prefix + timersDisplay.key,
+          timersDisplayFromSwitch(pills),
+        );
+      }
+      await _prefs.remove(pillsKey);
+      log.info(
+        name,
+        'migrated $timersRetiredPillsKey -> ${timersDisplay.key} ($pills)',
+      );
     }
   }
 
@@ -880,6 +920,13 @@ class SettingsManager extends Manager {
   /// screens.
   bool get companionScreen =>
       !Headless.active && get(voiceEnabled) && get(voiceCompanionMode);
+
+  /// Something can start the wake word engine: the native satellite while
+  /// it is on, or the integration's engine on a dashboard runtime. With
+  /// Voice Satellite off or on a companion screen nothing listens.
+  bool get wakeWordInUse =>
+      get(wakeWordEnabled) &&
+      (get(voiceRuntime) == 'dashboard' || voiceSatelliteOn);
 
   T get<T>(SettingDef<T> def) {
     final raw = _prefs.get(_prefix + def.key);
@@ -1015,6 +1062,14 @@ class SettingsManager extends Manager {
       key = sendspinFullscreenLayout.key;
       value = sendspinLayoutFromSwitch(value);
     }
+    // A backup, a fleet leader or an API caller from before Show timers as
+    // replaced Show timers as pills still sends the switch. A batch that
+    // carries the pick itself already says it all.
+    if (key == timersRetiredPillsKey && value is bool) {
+      if (batch[timersDisplay.key] is String) return true;
+      key = timersDisplay.key;
+      value = timersDisplayFromSwitch(value);
+    }
     // A backup, a fleet leader or an API caller from before Prefer MSE over
     // WebRTC merged into Prefer HLS over WebRTC still sends it. On, it puts
     // HLS first, as the stored setting's migration does. Off says nothing
@@ -1028,6 +1083,20 @@ class SettingsManager extends Manager {
         value == false &&
         batch['camera.prefer_mse'] == true) {
       return true;
+    }
+    // A backup, a fleet leader or an API caller from before Show TV and
+    // line-in became one setting still sends the Sonos page's switch and
+    // the Music Assistant page's. The one of the source this device
+    // follows sets it, as the stored setting's migration does.
+    if (sendspinRetiredInputs.containsValue(key) && value is bool) {
+      final following = batch[sendspinPlayerSource.key];
+      final shown = sendspinInputsFromRetired(
+        following is String ? following : get(sendspinPlayerSource),
+        {key: value},
+      );
+      if (shown == null) return true;
+      key = sendspinShowInputs.key;
+      value = shown;
     }
     // A backup, a fleet leader or an API caller from before Full screen
     // became a switch per bar still sends it; it sets both.

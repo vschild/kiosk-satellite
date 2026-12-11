@@ -39866,6 +39866,32 @@
       ]
     }
   },
+  "settingSendspinShowBluetoothTitle": "Показывать Bluetooth",
+  "@settingSendspinShowBluetoothTitle": {
+    "context": "Settings > Media Player",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player"
+      ],
+      "remoteAdmin": [
+        "Media Player"
+      ]
+    }
+  },
+  "settingSendspinShowBluetoothDescription": "Показывать активность в медиаплеере, когда активен вход Bluetooth.",
+  "@settingSendspinShowBluetoothDescription": {
+    "context": "Settings > Media Player",
+    "description": "Help below this setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player"
+      ],
+      "remoteAdmin": [
+        "Media Player"
+      ]
+    }
+  },
   "settingSendspinDuckPercentTitle": "Приглушать при голосовом взаимодействии",
   "@settingSendspinDuckPercentTitle": {
     "context": "Settings > Media Player",
@@ -44063,6 +44089,19 @@
       ]
     }
   },
+  "nativeDashboardsThemeWood": "Дерево",
+  "@nativeDashboardsThemeWood": {
+    "context": "Settings:Native Dashboards:Theme",
+    "description": "The name of the Wood skin of native dashboards: cards cut from a sheet of wood, lying on a wooden page. The material, not a forest. A skin name, so in the gender of the word for skin.",
+    "x-locations": {
+      "device": [
+        "Settings > Native Dashboards > Theme"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards > Theme"
+      ]
+    }
+  },
   "nativeDashboardsRedo": "Повторить",
   "@nativeDashboardsRedo": {
     "context": "Native Dashboards:Editor",
@@ -44269,6 +44308,50 @@
   "@nativeDashboardsAddColor": {
     "context": "Native Dashboards:Editor",
     "description": "Button under Colors by value in Mini graph card settings that adds another color and the value it starts at.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": []
+    }
+  },
+  "nativeDashboardsColorRules": "Цвета по состоянию",
+  "@nativeDashboardsColorRules": {
+    "context": "Native Dashboards:Editor",
+    "description": "Group in a native dashboard card's settings: a list of colors, each with conditions such as an entity's state. The card wears a color while its conditions are met, for example a window's card that is green while closed and amber while open.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": []
+    }
+  },
+  "nativeDashboardsColorRulesHint": "Показывается первый цвет, условия которого выполнены.",
+  "@nativeDashboardsColorRulesHint": {
+    "context": "Native Dashboards:Editor",
+    "description": "Hint at the top of Colors by state in a native dashboard card's settings. The colors are checked in order and the first one whose conditions are met is the one the card wears.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": []
+    }
+  },
+  "nativeDashboardsCardEntity": "Сущность карточки",
+  "@nativeDashboardsCardEntity": {
+    "context": "Native Dashboards:Editor",
+    "description": "Placeholder in the Entity field of a condition under Colors by state in a native dashboard card's settings, shown while no entity is picked: the condition is then about the entity the card itself shows.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": []
+    }
+  },
+  "nativeDashboardsEachEntity": "Каждая сущность карточки",
+  "@nativeDashboardsEachEntity": {
+    "context": "Native Dashboards:Editor",
+    "description": "Placeholder in the Entity field of a condition under Colors by state in the settings of a native dashboard card that lists several entities, such as a Badges card, shown while no entity is picked: the condition is then checked for each entity of the card's list on its own.",
     "x-locations": {
       "device": [
         "Native dashboard in edit mode"
@@ -46426,6 +46509,134 @@
       ]
     }
   },
+  "nativeDashboardsFanSpeed": "Скорость вентилятора",
+  "@nativeDashboardsFanSpeed": {
+    "context": "Native Dashboards:Editor",
+    "description": "Tile feature: buttons or a bar that set a fan's speed, as Home Assistant calls it.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsFeatureLightColorTemp": "Цветовая температура света",
+  "@nativeDashboardsFeatureLightColorTemp": {
+    "context": "Native Dashboards:Editor",
+    "description": "Tile feature: a bar from warm white to cool white, as Home Assistant calls it.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsFeatureCoverPosition": "Положение штор",
+  "@nativeDashboardsFeatureCoverPosition": {
+    "context": "Native Dashboards:Editor",
+    "description": "Tile feature: a bar that sets how far a cover is open, as Home Assistant calls it.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsFeatureToggle": "Переключить",
+  "@nativeDashboardsFeatureToggle": {
+    "context": "Native Dashboards:Editor",
+    "description": "Tile feature: an off button and an on button, as Home Assistant calls it.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsFeatureTargetTemperature": "Целевая температура",
+  "@nativeDashboardsFeatureTargetTemperature": {
+    "context": "Native Dashboards:Editor",
+    "description": "Tile feature: a thermostat's target temperature with a step down and a step up, as Home Assistant calls it.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsFeatureLockCommands": "Команды замка",
+  "@nativeDashboardsFeatureLockCommands": {
+    "context": "Native Dashboards:Editor",
+    "description": "Tile feature: a lock button and an unlock button, as Home Assistant calls it.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsFeatureAlarmModes": "Режимы сигнализации",
+  "@nativeDashboardsFeatureAlarmModes": {
+    "context": "Native Dashboards:Editor",
+    "description": "Tile feature: a button for each mode an alarm arms in and one to disarm it, as Home Assistant calls it.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsFeatureNumericInput": "Числовой ввод",
+  "@nativeDashboardsFeatureNumericInput": {
+    "context": "Native Dashboards:Editor",
+    "description": "Tile feature: a number's value with a step down and a step up or a slider, as Home Assistant calls it.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsFeatureVolumeSlider": "Ползунок громкости медиаплеера",
+  "@nativeDashboardsFeatureVolumeSlider": {
+    "context": "Native Dashboards:Editor",
+    "description": "Tile feature: a bar that sets a media player's volume, as Home Assistant calls it.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsEnterCode": "Введите код",
+  "@nativeDashboardsEnterCode": {
+    "context": "Native Dashboards:Dashboards",
+    "description": "Title of the dialog with a keypad that asks for the code of an alarm or a lock before it arms, disarms, locks or unlocks, when Home Assistant has no name for what is done.",
+    "x-locations": {
+      "device": [
+        "Native dashboard > Action confirmation dialog"
+      ],
+      "remoteAdmin": []
+    }
+  },
   "nativeDashboardsHvacModes": "Режимы климата",
   "@nativeDashboardsHvacModes": {
     "context": "Native Dashboards:Editor",
@@ -47066,6 +47277,96 @@
       ]
     }
   },
+  "nativeDashboardsTimersHint": "Таймеры этого киоска, с быстрым запуском",
+  "@nativeDashboardsTimersHint": {
+    "context": "Native Dashboards:Editor",
+    "description": "What the Timers card shows, under its name in the Add card picker: the kiosk's timers with buttons that start a timer of a set length.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsQuickTimers": "Быстрые таймеры",
+  "@nativeDashboardsQuickTimers": {
+    "context": "Native Dashboards:Editor",
+    "description": "Timers card setting: the lengths offered as buttons under the timers, each starting a timer of that length with one tap.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsTimerInput": "Ввод таймера",
+  "@nativeDashboardsTimerInput": {
+    "context": "Native Dashboards:Editor",
+    "description": "Timers card setting: how a new timer's length is set on the card after tapping its plus, with buttons that add time or with a number keypad. Options are Buttons and Keypad.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsTimerKeypad": "Цифровая клавиатура",
+  "@nativeDashboardsTimerKeypad": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Timers card's Timer input setting: a new timer's length is typed on a number keypad on the card, as on a microwave.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsTimerMinutes": "{count} мин",
+  "@nativeDashboardsTimerMinutes": {
+    "context": "Native Dashboards:Editor",
+    "description": "A timer length in minutes, short, on a Timers card's quick timer button such as 5 min, and in its Quick timers setting.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "count": {
+        "type": "String",
+        "example": "5"
+      }
+    }
+  },
+  "nativeDashboardsTimerHours": "{count} ч",
+  "@nativeDashboardsTimerHours": {
+    "context": "Native Dashboards:Editor",
+    "description": "A timer length in whole hours, short, on a Timers card's quick timer button such as 1 h, and in its Quick timers setting.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "count": {
+        "type": "String",
+        "example": "5"
+      }
+    }
+  },
   "nativeDashboardsLibraryButton": "Кнопка музыкальной библиотеки",
   "@nativeDashboardsLibraryButton": {
     "context": "Native Dashboards:Editor",
@@ -47154,6 +47455,32 @@
       ],
       "remoteAdmin": [
         "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsConfirmOpen": "Спрашивать перед открытием",
+  "@nativeDashboardsConfirmOpen": {
+    "context": "Native Dashboards:Editor",
+    "description": "Switch in a Cover card's settings and under a Tile card's Cover open and close feature: the cover's Open button asks to confirm before it opens the cover, such as a garage door.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsConfirmClose": "Спрашивать перед закрытием",
+  "@nativeDashboardsConfirmClose": {
+    "context": "Native Dashboards:Editor",
+    "description": "Switch in a Cover card's settings and under a Tile card's Cover open and close feature: the cover's Close button asks to confirm before it closes the cover, such as a garage door.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
       ]
     }
   },
@@ -47673,10 +48000,10 @@
       ]
     }
   },
-  "settingsMenuNativeDashboardsSkinSummary": "Облик, виброотклик и звук касаний",
-  "@settingsMenuNativeDashboardsSkinSummary": {
+  "settingsMenuNativeDashboardsSummary": "Панели и интерфейс",
+  "@settingsMenuNativeDashboardsSummary": {
     "context": "Settings:Native Dashboards",
-    "description": "Second line of the Native Dashboards entry in the settings list. Skin is the look of native dashboards (Default, Glass or Notebook), the same word as for Voice Satellite skins.",
+    "description": "Second line of the Native Dashboards entry in the settings list. The page holds the list of native dashboards and their User Interface settings.",
     "x-locations": {
       "device": [
         "Settings > Native Dashboards"
@@ -48409,6 +48736,1012 @@
       "remoteAdmin": [
         "Native Dashboards"
       ]
+    }
+  },
+  "nativeDashboardsDashboardSettings": "Настройки панели",
+  "@nativeDashboardsDashboardSettings": {
+    "context": "Native Dashboards:Editor",
+    "description": "Editor button, item in the edit bar view menu on narrow screens and the title of the panel it opens: the settings of the whole dashboard, next to View settings for one view.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsReturnToView": "Возврат к виду",
+  "@nativeDashboardsReturnToView": {
+    "context": "Native Dashboards:Editor",
+    "description": "Dashboard settings group: the dashboard goes back to one of its views after nobody has used it for a while.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsReturnWhenIdle": "Возвращаться при бездействии",
+  "@nativeDashboardsReturnWhenIdle": {
+    "context": "Native Dashboards:Editor",
+    "description": "Dashboard settings switch: after a period with no touch, the dashboard goes back to the view picked under it.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsReturnWhenIdleHint": "Возвращаться к выбранному виду после периода бездействия.",
+  "@nativeDashboardsReturnWhenIdleHint": {
+    "context": "Native Dashboards:Editor",
+    "description": "Hint under the Return when idle switch in Dashboard settings.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsReturnAfter": "Возврат через",
+  "@nativeDashboardsReturnAfter": {
+    "context": "Native Dashboards:Editor",
+    "description": "Dashboard settings stepper under Return when idle: how long nobody uses the dashboard before it goes back to the picked view. Its value is shown in seconds, as 120 s.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCloseButton": "Кнопка закрытия",
+  "@nativeDashboardsCloseButton": {
+    "context": "Native Dashboards:Editor",
+    "description": "Group of Dashboard settings for the close button, the X in the corner of a dashboard opened over another page.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsShowCloseButton": "Показывать кнопку закрытия",
+  "@nativeDashboardsShowCloseButton": {
+    "context": "Native Dashboards:Editor",
+    "description": "Dashboard settings switch: draw the X in the corner of this dashboard when it is opened over another page. On by default.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsShowCloseButtonHint": "Крестик панели, открытой поверх другой страницы. Без него панель закрывается кнопкой «Назад».",
+  "@nativeDashboardsShowCloseButtonHint": {
+    "context": "Native Dashboards:Editor",
+    "description": "Hint under the Show close button switch in Dashboard settings. Back is the device's back button or gesture.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsPopupPosition": "Расположение",
+  "@nativeDashboardsPopupPosition": {
+    "context": "Native Dashboards:Editor",
+    "description": "Row in the Popup group of Dashboard settings and in a Popup card's settings: where on the screen popups open. Its choices are Bottom and Center.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsPopupPositionDashboard": "Как у панели",
+  "@nativeDashboardsPopupPositionDashboard": {
+    "context": "Native Dashboards:Editor",
+    "description": "First choice of the Position list in a Popup card's settings, before Bottom and Center: this popup opens where the Position row of Dashboard settings puts the dashboard's popups. It is not about the kiosk's default dashboard.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEditCode": "Редактировать как код",
+  "@nativeDashboardsEditCode": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Button at the top of a settings panel of the remote dashboard editor: opens the dashboard, the view or the card as YAML code.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodeDashboard": "Код панели",
+  "@nativeDashboardsCodeDashboard": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Title of the code editor of the remote dashboard editor when it is open on the whole dashboard.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodeView": "Код вида",
+  "@nativeDashboardsCodeView": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Title of the code editor of the remote dashboard editor when it is open on one view.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodeCard": "Код карточки",
+  "@nativeDashboardsCodeCard": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Title of the code editor of the remote dashboard editor when it is open on one card.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodeNote": "Ключи могут меняться от версии к версии. Сохранённые панели обновляются автоматически.",
+  "@nativeDashboardsCodeNote": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Note under the code editor of the remote dashboard editor. Keys are the names in key: value lines of the YAML code.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodePreview": "Предпросмотр",
+  "@nativeDashboardsCodePreview": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Button of the code editor: draws the typed code in the picture beside it without saving it.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodeNoProblems": "Проблем не найдено.",
+  "@nativeDashboardsCodeNoProblems": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Shown under the code editor when the kiosk checked the typed code and found nothing wrong.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodeLine": "Строка {line}",
+  "@nativeDashboardsCodeLine": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Before each problem listed under the code editor: the line of the code it is on. {line} is the line number.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "line": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeDraft": "Предпросмотр кода, который ещё не сохранён.",
+  "@nativeDashboardsCodeDraft": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Shown under the picture of the remote dashboard editor while it shows typed code that was not saved.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodeSaved": "Код сохранён",
+  "@nativeDashboardsCodeSaved": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Toast after the code editor saved the typed code.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodeChanged": "Панель изменили в другом месте. Перезагрузите код, чтобы продолжить редактирование.",
+  "@nativeDashboardsCodeChanged": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Banner in the code editor when the dashboard was changed on a kiosk or in another browser while code was being typed.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodeReload": "Перезагрузить",
+  "@nativeDashboardsCodeReload": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Button of the banner in the code editor: reads the code again from the kiosk.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodeDiscardTitle": "Сбросить изменения в коде?",
+  "@nativeDashboardsCodeDiscardTitle": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Title of the question asked when the code editor is left with code that was not saved.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodeDiscardMessage": "Введённый код не сохранён.",
+  "@nativeDashboardsCodeDiscardMessage": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Message of the question asked when the code editor is left with code that was not saved.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodeTooLarge": "Код слишком большой.",
+  "@nativeDashboardsCodeTooLarge": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: it is longer or holds more cards than the editor takes.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodeTooDeep": "Слишком много уровней вложенности.",
+  "@nativeDashboardsCodeTooDeep": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: lists and objects are inside one another too many times.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodeAlias": "Якоря и псевдонимы (& и *) не поддерживаются. Напишите эту часть полностью там, где она используется.",
+  "@nativeDashboardsCodeAlias": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: it uses a YAML anchor and alias to repeat a part.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodeKeyNotText": "Ключ должен быть текстом. Заключите его в кавычки.",
+  "@nativeDashboardsCodeKeyNotText": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: a key of a key: value line is a number or true or false.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodeBadNumber": "Это число не поддерживается.",
+  "@nativeDashboardsCodeBadNumber": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: a number such as infinity.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodeUnknownKey": "Неизвестный ключ «{key}».",
+  "@nativeDashboardsCodeUnknownKey": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: a key the app does not read. {key} is the key as typed.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeUnknownKeySuggest": "Неизвестный ключ «{key}». Возможно, вы имели в виду «{suggestion}»?",
+  "@nativeDashboardsCodeUnknownKeySuggest": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: a key the app does not read, with the key it resembles. {key} is the key as typed. {suggestion} is the key the app knows.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      },
+      "suggestion": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeUnknownCardType": "Нет карточки типа «{type}».",
+  "@nativeDashboardsCodeUnknownCardType": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: a card type the app does not have. {type} is the type as typed.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "type": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeCannotHold": "Карточка {holder} не может содержать карточку {type}.",
+  "@nativeDashboardsCodeCannotHold": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: a card inside a card that cannot hold it. {holder} and {type} are card types as written in code, such as vertical-stack and tabs.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "holder": {
+        "type": "String"
+      },
+      "type": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeExpectText": "«{key}» должен быть текстом.",
+  "@nativeDashboardsCodeExpectText": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: the value of a key is not text. {key} is the key as typed.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeExpectNumber": "«{key}» должен быть числом.",
+  "@nativeDashboardsCodeExpectNumber": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: the value of a key is not a number. {key} is the key as typed.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeExpectWhole": "«{key}» должен быть целым числом.",
+  "@nativeDashboardsCodeExpectWhole": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: the value of a key is not a whole number. {key} is the key as typed.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeExpectFlag": "«{key}» должен быть true или false.",
+  "@nativeDashboardsCodeExpectFlag": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: the value of a key is not true or false. true and false are written as they are in code. {key} is the key as typed.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeExpectList": "«{key}» должен быть списком.",
+  "@nativeDashboardsCodeExpectList": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: the value of a key is not a list. {key} is the key as typed.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeExpectMap": "«{key}» должен состоять из строк вида «ключ: значение».",
+  "@nativeDashboardsCodeExpectMap": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: the value of a key is not an object of key: value lines. {key} is the key as typed.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeWrongValue": "У «{key}» значение не того типа.",
+  "@nativeDashboardsCodeWrongValue": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: the value of a key is of a kind the key does not take. {key} is the key as typed.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeUnknownValue": "«{key}» не принимает «{value}». Допустимые значения: {values}.",
+  "@nativeDashboardsCodeUnknownValue": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Warning about typed dashboard code: a key holds a text it does not know. {key} is the key as typed. {value} is the text typed and {values} the texts the key takes, separated by commas.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      },
+      "values": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeRootNotMap": "Здесь должны быть строки вида «ключ: значение».",
+  "@nativeDashboardsCodeRootNotMap": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: the dashboard, the view or the card is not an object of key: value lines.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCodeEntryNotMap": "Каждый элемент «{key}» должен состоять из строк вида «ключ: значение».",
+  "@nativeDashboardsCodeEntryNotMap": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: an entry of a list such as cards or views is not an object of key: value lines. {key} is the list key.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeReadOnlyKey": "«{key}» задаёт приложение. Удалите этот ключ.",
+  "@nativeDashboardsCodeReadOnlyKey": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: a key the app sets itself, such as id. {key} is the key as typed.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeBadPath": "«{key}» принимает строчные буквы, цифры и дефисы.",
+  "@nativeDashboardsCodeBadPath": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: the path of a dashboard or a view has other characters. {key} is the key, path.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeRepeatedViewPath": "У другого вида уже есть путь «{path}».",
+  "@nativeDashboardsCodeRepeatedViewPath": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: two views of the dashboard have the same path. {path} is the path.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeRetiredKey": "«{key}» больше не используется и пропускается.",
+  "@nativeDashboardsCodeRetiredKey": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Warning about typed dashboard code: a key an older version of the app read. {key} is the key as typed.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeDrawFailed": "Киоску не удалось это нарисовать: {detail}",
+  "@nativeDashboardsCodeDrawFailed": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found when the kiosk drew typed dashboard code before saving it. {detail} is the error in English.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeDrawFailedCard": "Киоску не удалось нарисовать карточку {type}: {detail}",
+  "@nativeDashboardsCodeDrawFailedCard": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found when the kiosk drew typed dashboard code before saving it. {type} is the card type as written in code and {detail} the error in English.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "type": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeUnused": "Неиспользуемые строки этой панели: {count}",
+  "@nativeDashboardsCodeUnused": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Line under the code editor that opens a list of the lines the dashboard already held before anything was typed and that do nothing, such as keys the app does not read. {count} is how many there are.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeEmptyValue": "У «{key}» нет значения. Укажите его или удалите строку.",
+  "@nativeDashboardsCodeEmptyValue": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: a key with nothing after its colon. {key} is the key as typed.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeEmptyEntry": "В «{key}» есть элемент без значения.",
+  "@nativeDashboardsCodeEmptyEntry": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: a list has a dash with nothing after it. {key} is the key of the list.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeOutOfRange": "«{key}» принимает от {min} до {max}.",
+  "@nativeDashboardsCodeOutOfRange": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: a number is outside what the key takes. {key} is the key as typed, {min} and {max} the least and the most.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      },
+      "min": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeTooSmall": "«{key}» должен быть не меньше {min}.",
+  "@nativeDashboardsCodeTooSmall": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: a number is under the least the key takes. {key} is the key as typed and {min} the least.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      },
+      "min": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeMissingKey": "Здесь не хватает {keys}.",
+  "@nativeDashboardsCodeMissingKey": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: a card, a condition, an action or an entry of a list lacks a key it cannot do without. {keys} is the key, or the keys of which one is enough, separated by slashes.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "keys": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeBadEntity": "«{value}» не является идентификатором сущности. Идентификатор сущности выглядит как light.kitchen.",
+  "@nativeDashboardsCodeBadEntity": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: a key that takes a Home Assistant entity holds other text. {value} is the text typed. light.kitchen is an example and stays as it is.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeUnknownEntity": "В Home Assistant нет сущности «{value}».",
+  "@nativeDashboardsCodeUnknownEntity": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Warning about typed dashboard code: the entity named does not exist in Home Assistant. {value} is the entity ID typed.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeWrongDomain": "Карточка {type} принимает сущность из {domains}.",
+  "@nativeDashboardsCodeWrongDomain": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Warning about typed dashboard code: the entity of a card is of a kind the card does not show. {type} is the card type as written in code, {domains} the Home Assistant domains it takes, such as climate, separated by commas.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "type": {
+        "type": "String"
+      },
+      "domains": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeBadService": "«{value}» не является действием Home Assistant. Действие выглядит как light.turn_on.",
+  "@nativeDashboardsCodeBadService": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: perform_action holds text that is no Home Assistant action. {value} is the text typed. light.turn_on is an example and stays as it is.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeBadTime": "«{key}» должен быть временем, например 08:30.",
+  "@nativeDashboardsCodeBadTime": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: the after or before of a time condition is no time of day. {key} is the key.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeUnknownColor": "«{value}» не является цветом, известным приложению.",
+  "@nativeDashboardsCodeUnknownColor": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Warning about typed dashboard code: a color is neither a name the app knows nor a hex color. {value} is the text typed.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeBadIcon": "«{value}» не является названием значка. Значок выглядит как mdi:home.",
+  "@nativeDashboardsCodeBadIcon": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Warning about typed dashboard code: an icon key holds text that is no icon name. {value} is the text typed. mdi:home is an example and stays as it is.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeBadMediaQuery": "«{key}» требует части вида (min-width: 768px).",
+  "@nativeDashboardsCodeBadMediaQuery": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: the media_query of a screen condition has no width part. {key} is the key. (min-width: 768px) is an example and stays as it is.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeUnknownView": "Ни один вид не имеет пути «{path}».",
+  "@nativeDashboardsCodeUnknownView": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: a button or the return when idle goes to a view the dashboard does not have. {path} is the path typed.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeUnknownPopup": "Ни одно всплывающее окно не открывается через «{hash}».",
+  "@nativeDashboardsCodeUnknownPopup": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: a button opens a popup the dashboard does not have. {hash} is what was typed, starting with #.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "hash": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeStillUsed": "Другие части панели ведут к «{target}», а это изменение его убирает. Сначала измените их в коде панели.",
+  "@nativeDashboardsCodeStillUsed": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed code of a view or a card: its path or popup hash was changed while buttons elsewhere in the dashboard still go to the old one. {target} is the old view path or the old popup hash.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeLinksStop": "Ссылки на вид «{path}» перестанут работать.",
+  "@nativeDashboardsCodeLinksStop": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Warning about typed dashboard code: a view was removed or its path changed, so links to it from outside the dashboard no longer open it. {path} is the old path.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeDuplicateId": "У другой части панели уже есть id «{id}».",
+  "@nativeDashboardsCodeDuplicateId": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: two cards, two sections or two docks have the same id. {id} is the id.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeEarlier": "Проблемы, которые уже были в этой панели: {count}",
+  "@nativeDashboardsCodeEarlier": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Line under the code editor that opens a list of the issues the dashboard already had before anything was typed, such as a card with no entity. {count} is how many there are.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
     }
   },
   "settingAdaptiveBrightnessTitle": "Адаптивная яркость",
@@ -65095,15 +66428,109 @@
       "remoteAdmin": []
     }
   },
-  "settingVoiceTimerPillsViewTitle": "Показывать таймеры плашками",
-  "@settingVoiceTimerPillsViewTitle": {
-    "context": "Settings > Voice Satellite > Timers",
-    "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged."
+  "settingTimersDisplayTitle": "Показывать таймеры как",
+  "@settingTimersDisplayTitle": {
+    "context": "Settings > Timers",
+    "description": "Label of a pick with three choices: Full screen view, Pills and Audio only. It decides how running and finished timers show on the kiosk's screen.",
+    "x-locations": {
+      "device": [
+        "Settings > Timers"
+      ],
+      "remoteAdmin": [
+        "Timers"
+      ]
+    }
   },
-  "settingVoiceTimerPillsViewDescription": "Таймеры плавают по экрану вместо открытия полноэкранного вида.",
-  "@settingVoiceTimerPillsViewDescription": {
-    "context": "Settings > Voice Satellite > Timers",
-    "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged."
+  "settingTimersDisplayDescription": "Как таймеры показываются на экране. С вариантом «Только звук» они звонят и ничего не показывается.",
+  "@settingTimersDisplayDescription": {
+    "context": "Settings > Timers",
+    "description": "Help under Show timers as. Audio only is the third choice of the pick and must read as that choice does. With it, no timer is drawn on the screen and a finished timer still sounds its alert.",
+    "x-locations": {
+      "device": [
+        "Settings > Timers"
+      ],
+      "remoteAdmin": [
+        "Timers"
+      ]
+    }
+  },
+  "timersDisplayFullScreen": "Полноэкранный вид",
+  "@timersDisplayFullScreen": {
+    "context": "Settings > Timers",
+    "description": "Option of Show timers as: timers open the Timers view, which fills the screen. Also the name of the settings page that shows with that option.",
+    "x-locations": {
+      "device": [
+        "Settings > Timers"
+      ],
+      "remoteAdmin": [
+        "Timers"
+      ]
+    }
+  },
+  "timersDisplayAudioOnly": "Только звук",
+  "@timersDisplayAudioOnly": {
+    "context": "Settings > Timers",
+    "description": "Option of Show timers as: no timer is drawn on the screen. A finished timer still sounds its alert.",
+    "x-locations": {
+      "device": [
+        "Settings > Timers"
+      ],
+      "remoteAdmin": [
+        "Timers"
+      ]
+    }
+  },
+  "timersPageFullScreenHint": "Когда открывается вид таймеров, заставка",
+  "@timersPageFullScreenHint": {
+    "context": "Settings > Timers",
+    "description": "Short summary under the Full screen view page's row on the Timers page: a list of what the page holds. It sets when the Timers view opens by itself and whether the screensaver waits while a timer runs.",
+    "x-locations": {
+      "device": [
+        "Settings > Timers"
+      ],
+      "remoteAdmin": [
+        "Timers"
+      ]
+    }
+  },
+  "timersPagePillsHint": "Название таймера, размер, завершённые таймеры",
+  "@timersPagePillsHint": {
+    "context": "Settings > Timers",
+    "description": "Short summary under the Pills page's row on the Timers page: a list of what the page holds. It sets whether a pill shows the timer's name, the size of the pills and whether finished timers show a pill.",
+    "x-locations": {
+      "device": [
+        "Settings > Timers"
+      ],
+      "remoteAdmin": [
+        "Timers"
+      ]
+    }
+  },
+  "timersPageSharedHint": "Таймеры на других киосках, таймеры от них",
+  "@timersPageSharedHint": {
+    "context": "Settings > Timers",
+    "description": "Short summary under the Shared timers page's row on the Timers page: a list of what the page holds. It sets whether this kiosk's timers also run on other kiosks, on which ones, and whether the timers other kiosks share show here.",
+    "x-locations": {
+      "device": [
+        "Settings > Timers"
+      ],
+      "remoteAdmin": [
+        "Timers"
+      ]
+    }
+  },
+  "timersPageEndsHint": "Звук, замолкание и скрытие, фраза",
+  "@timersPageEndsHint": {
+    "context": "Settings > Timers",
+    "description": "Short summary under the When a timer ends page's row on the Timers page: a list of what the page holds. It sets the alert sound, when the alert goes quiet or is dismissed by itself and the phrase spoken with it.",
+    "x-locations": {
+      "device": [
+        "Settings > Timers"
+      ],
+      "remoteAdmin": [
+        "Timers"
+      ]
+    }
   },
   "settingVoiceTimerNameInPillTitle": "Показывать название таймера",
   "@settingVoiceTimerNameInPillTitle": {
@@ -67149,6 +68576,32 @@
       ],
       "remoteAdmin": [
         "Web Browsing > Clear cache when pulling to refresh"
+      ]
+    }
+  },
+  "settingBrowserRenderScaleTitle": "Масштаб рендеринга",
+  "@settingBrowserRenderScaleTitle": {
+    "context": "Settings > Web Browsing > Render scale",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Web Browsing > Render scale"
+      ],
+      "remoteAdmin": [
+        "Web Browsing > Render scale"
+      ]
+    }
+  },
+  "settingBrowserRenderScaleDescription": "Рисует панели и веб-страницы в более низком разрешении и растягивает их на весь экран. Низкие значения снижают нагрузку на графический процессор и нагрев на экранах высокого разрешения, а текст становится менее чётким. При изменении страница перезагружается.",
+  "@settingBrowserRenderScaleDescription": {
+    "context": "Settings > Web Browsing > Render scale",
+    "description": "Help below this setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Web Browsing > Render scale"
+      ],
+      "remoteAdmin": [
+        "Web Browsing > Render scale"
       ]
     }
   },

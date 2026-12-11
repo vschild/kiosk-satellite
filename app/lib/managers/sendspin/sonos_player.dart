@@ -29,6 +29,7 @@ class SonosPlayer implements RemotePlayer {
     required this.log,
     this.groupVolume = true,
     this.showInputs = false,
+    this.showBluetooth = true,
     this.clientFactory = SonosClient.new,
   });
 
@@ -39,6 +40,11 @@ class SonosPlayer implements RemotePlayer {
   /// Whether a TV or line-in input shows as a card named after it, or
   /// the room reads as idle while one plays.
   final bool showInputs;
+
+  /// Whether the room's Bluetooth input shows (issue #1807). Off, the
+  /// room reads as idle while it plays, so a kiosk paired with the
+  /// speaker it follows does not bring the player up with its own sounds.
+  final bool showBluetooth;
 
   static const _name = 'sendspin';
 
@@ -173,6 +179,7 @@ class SonosPlayer implements RemotePlayer {
           final currentUri = (media['CurrentURI'] ?? '').trim();
           _inQueue = currentUri.startsWith('x-rincon-queue:');
           _appSession = appSession(currentUri);
+          _onBluetooth = bluetooth(currentUri);
           // The station is read whatever the track carries: its logo
           // yields to the track's own art, its name stands in for a
           // track named after the stream file (issue #560).
@@ -330,9 +337,11 @@ class SonosPlayer implements RemotePlayer {
       station: _station,
       inQueue: _inQueue,
       appSession: _appSession,
+      onBluetooth: _onBluetooth,
       transportActions: _actions,
       favorite: _item == null ? null : _favoriteId != null,
       showInputs: showInputs,
+      showBluetooth: showBluetooth,
     );
     _playing = snap?['playing'] == true;
     if (_playing) _sawPlayback = true;
@@ -355,6 +364,9 @@ class SonosPlayer implements RemotePlayer {
   SonosStation? _station;
   bool _inQueue = true;
   bool _appSession = false;
+
+  /// Whether the media the speaker was given is its Bluetooth input.
+  bool _onBluetooth = false;
   String _mediaFor = '';
   _FavoriteItem? _item;
 
@@ -447,13 +459,20 @@ class SonosPlayer implements RemotePlayer {
 
   /// The input a Sonos resource URI stands for, when it is one: the home
   /// theater input of a soundbar (HDMI ARC, optical), or a line-in. Null
-  /// for anything that is music.
-  @visibleForTesting
+  /// for anything that is music. Home Assistant passes the same URI on as
+  /// a Sonos entity's media_content_id.
   static String? inputOf(String uri) {
     if (uri.startsWith('x-sonos-htastream:')) return 'TV';
     if (uri.startsWith('x-rincon-stream:')) return 'Line-in';
     return null;
   }
+
+  /// Whether a Sonos resource URI is the speaker's Bluetooth input, as in
+  /// `x-sonos-vli:RINCON_1:3,bluetooth:...`. It is a virtual line-in like
+  /// an app's session, named for what feeds it after the comma.
+  static bool bluetooth(String uri) => _bluetoothUri.hasMatch(uri);
+
+  static final _bluetoothUri = RegExp(r'^x-sonos-vli:[^,]*,bluetooth(:|$)');
 
   /// Whether a Sonos resource URI is an app's session on the speaker:
   /// Spotify Connect or AirPlay, which the speaker plays as a virtual
@@ -675,9 +694,11 @@ class SonosPlayer implements RemotePlayer {
     SonosStation? station,
     bool inQueue = true,
     bool appSession = false,
+    bool onBluetooth = false,
     Set<String>? transportActions,
     bool? favorite,
     bool showInputs = false,
+    bool showBluetooth = true,
   }) {
     final state = transport['CurrentTransportState'] ?? '';
     final playing = state == 'PLAYING' || state == 'TRANSITIONING';
@@ -703,6 +724,12 @@ class SonosPlayer implements RemotePlayer {
         'volume': ?volume,
         'muted': ?muted,
       };
+    }
+    // The Bluetooth input, when it is not to show: idle like an input.
+    // Named by the media the speaker was given or by the track itself.
+    if (!showBluetooth &&
+        (onBluetooth || bluetooth((position['TrackURI'] ?? '').trim()))) {
+      return null;
     }
     final items = SonosClient.parseDidlItems(position['TrackMetaData'] ?? '');
     final item = items.isEmpty ? const <String, String>{} : items.first;
@@ -896,15 +923,32 @@ class SonosPlayer implements RemotePlayer {
     }
   }
 
+  /// The rooms a voice turn lowers, id to host, as of the last topology
+  /// read: the whole group with [groupVolume] on, this room otherwise.
+  Map<String, String> get _duckingRooms => _grouped && groupVolume
+      ? {for (final member in _group!.members) member.uuid: member.host}
+      : {uuid: host};
+
+  /// The ids of the rooms a voice turn lowers.
+  Set<String> get duckingRooms => _duckingRooms.keys.toSet();
+
   /// Capture each affected room before ducking. Restoring a group slider
   /// after rounding its rooms down to zero would lose their balance.
   /// Each room can be asked for its level again: the volume here is
   /// polled too seldom to show one set during a voice turn.
-  Future<List<DuckingVolume>?> captureDuckingVolumes() async {
+  ///
+  /// The rooms in [skip], by id, are left out: another kiosk lowers them
+  /// for the same voice turn, and a level read here would be the lowered
+  /// one (issue #1835).
+  Future<List<DuckingVolume>?> captureDuckingVolumes({
+    Set<String> skip = const {},
+  }) async {
     if (groupVolume) await _refreshTopology();
-    final hosts = _grouped && groupVolume
-        ? _group!.members.map((member) => member.host).toSet()
-        : {host};
+    final rooms = _duckingRooms;
+    final hosts = {
+      for (final room in rooms.entries)
+        if (!skip.contains(room.key)) room.value,
+    };
     return Future.wait([
       for (final address in hosts)
         () async {

@@ -10672,6 +10672,13 @@ class UiStringsNl extends UiStrings {
       'De speler van die bron die moet worden getoond en bediend.';
 
   @override
+  String get settingSendspinShowBluetoothTitle => 'Bluetooth tonen';
+
+  @override
+  String get settingSendspinShowBluetoothDescription =>
+      'Toon activiteit in de mediaspeler wanneer de Bluetooth-ingang actief is.';
+
+  @override
   String get settingSendspinDuckPercentTitle =>
       'Volume verlagen tijdens spraakinteracties';
 
@@ -11772,6 +11779,9 @@ class UiStringsNl extends UiStrings {
   String get nativeDashboardsThemeNotebook => 'Notitieboek';
 
   @override
+  String get nativeDashboardsThemeWood => 'Hout';
+
+  @override
   String get nativeDashboardsRedo => 'Opnieuw';
 
   @override
@@ -11828,6 +11838,19 @@ class UiStringsNl extends UiStrings {
 
   @override
   String get nativeDashboardsAddColor => 'Kleur toevoegen';
+
+  @override
+  String get nativeDashboardsColorRules => 'Kleuren per status';
+
+  @override
+  String get nativeDashboardsColorRulesHint =>
+      'De eerste kleur waarvan aan de voorwaarden is voldaan, wordt getoond.';
+
+  @override
+  String get nativeDashboardsCardEntity => 'De entiteit van de kaart';
+
+  @override
+  String get nativeDashboardsEachEntity => 'Elke entiteit van de kaart';
 
   @override
   String get nativeDashboardsPointsPerHour => 'Punten per uur';
@@ -12407,6 +12430,39 @@ class UiStringsNl extends UiStrings {
   String get nativeDashboardsSelectOptions => 'Selectieopties';
 
   @override
+  String get nativeDashboardsFanSpeed => 'Ventilatorsnelheid';
+
+  @override
+  String get nativeDashboardsFeatureLightColorTemp =>
+      'Kleurtemperatuur van het licht';
+
+  @override
+  String get nativeDashboardsFeatureCoverPosition =>
+      'Positie van raambekleding';
+
+  @override
+  String get nativeDashboardsFeatureToggle => 'Schakelen';
+
+  @override
+  String get nativeDashboardsFeatureTargetTemperature => 'Doeltemperatuur';
+
+  @override
+  String get nativeDashboardsFeatureLockCommands => 'Slotopdrachten';
+
+  @override
+  String get nativeDashboardsFeatureAlarmModes => 'Alarmmodi';
+
+  @override
+  String get nativeDashboardsFeatureNumericInput => 'Numerieke invoer';
+
+  @override
+  String get nativeDashboardsFeatureVolumeSlider =>
+      'Volumeschuifregelaar van mediaspeler';
+
+  @override
+  String get nativeDashboardsEnterCode => 'Code invoeren';
+
+  @override
   String get nativeDashboardsHvacModes => 'HVAC-modi';
 
   @override
@@ -12585,6 +12641,29 @@ class UiStringsNl extends UiStrings {
       'Wat deze kiosk afspeelt, met bediening';
 
   @override
+  String get nativeDashboardsTimersHint =>
+      'De timers van deze kiosk, met snelle timers om te starten';
+
+  @override
+  String get nativeDashboardsQuickTimers => 'Snelle timers';
+
+  @override
+  String get nativeDashboardsTimerInput => 'Timerinvoer';
+
+  @override
+  String get nativeDashboardsTimerKeypad => 'Numeriek toetsenblok';
+
+  @override
+  String nativeDashboardsTimerMinutes(String count) {
+    return '$count min';
+  }
+
+  @override
+  String nativeDashboardsTimerHours(String count) {
+    return '$count u';
+  }
+
+  @override
   String get nativeDashboardsLibraryButton => 'Knop voor muziekbibliotheek';
 
   @override
@@ -12604,6 +12683,12 @@ class UiStringsNl extends UiStrings {
 
   @override
   String get nativeDashboardsConfirmQuestion => 'Vraag';
+
+  @override
+  String get nativeDashboardsConfirmOpen => 'Vragen voor het openen';
+
+  @override
+  String get nativeDashboardsConfirmClose => 'Vragen voor het sluiten';
 
   @override
   String get nativeDashboardsConfirmDefault => 'Weet je het zeker?';
@@ -12739,8 +12824,8 @@ class UiStringsNl extends UiStrings {
   String get nativeDashboardsSkin => 'Vormgeving';
 
   @override
-  String get settingsMenuNativeDashboardsSkinSummary =>
-      'Vormgeving, haptische feedback en tikgeluiden';
+  String get settingsMenuNativeDashboardsSummary =>
+      'Dashboards en gebruikersinterface';
 
   @override
   String get nativeDashboardsUserInterfaceSkinHint =>
@@ -12937,6 +13022,307 @@ class UiStringsNl extends UiStrings {
   @override
   String get nativeDashboardsImportFileHint =>
       'Upload een eerder geëxporteerd dashboard.';
+
+  @override
+  String get nativeDashboardsDashboardSettings => 'Dashboardinstellingen';
+
+  @override
+  String get nativeDashboardsReturnToView => 'Terugkeren naar een weergave';
+
+  @override
+  String get nativeDashboardsReturnWhenIdle => 'Terugkeren bij inactiviteit';
+
+  @override
+  String get nativeDashboardsReturnWhenIdleHint =>
+      'Keer na een periode van inactiviteit terug naar de gekozen weergave.';
+
+  @override
+  String get nativeDashboardsReturnAfter => 'Terugkeren na';
+
+  @override
+  String get nativeDashboardsCloseButton => 'Sluitknop';
+
+  @override
+  String get nativeDashboardsShowCloseButton => 'Sluitknop tonen';
+
+  @override
+  String get nativeDashboardsShowCloseButtonHint =>
+      'De X van een dashboard dat over een andere pagina is geopend. Zonder deze knop sluit je het dashboard met de terugknop.';
+
+  @override
+  String get nativeDashboardsPopupPosition => 'Positie';
+
+  @override
+  String get nativeDashboardsPopupPositionDashboard => 'Zoals het dashboard';
+
+  @override
+  String get nativeDashboardsEditCode => 'Bewerken als code';
+
+  @override
+  String get nativeDashboardsCodeDashboard => 'Dashboardcode';
+
+  @override
+  String get nativeDashboardsCodeView => 'Weergavecode';
+
+  @override
+  String get nativeDashboardsCodeCard => 'Kaartcode';
+
+  @override
+  String get nativeDashboardsCodeNote =>
+      'Sleutels kunnen tussen versies veranderen. Opgeslagen dashboards worden automatisch bijgewerkt.';
+
+  @override
+  String get nativeDashboardsCodePreview => 'Voorbeeld';
+
+  @override
+  String get nativeDashboardsCodeNoProblems => 'Geen problemen gevonden.';
+
+  @override
+  String nativeDashboardsCodeLine(String line) {
+    return 'Regel $line';
+  }
+
+  @override
+  String get nativeDashboardsCodeDraft =>
+      'Voorbeeld van code die nog niet is opgeslagen.';
+
+  @override
+  String get nativeDashboardsCodeSaved => 'Code opgeslagen';
+
+  @override
+  String get nativeDashboardsCodeChanged =>
+      'Het dashboard is elders gewijzigd. Laad de code opnieuw om verder te bewerken.';
+
+  @override
+  String get nativeDashboardsCodeReload => 'Opnieuw laden';
+
+  @override
+  String get nativeDashboardsCodeDiscardTitle => 'Codewijzigingen negeren?';
+
+  @override
+  String get nativeDashboardsCodeDiscardMessage =>
+      'De code die je hebt getypt, is niet opgeslagen.';
+
+  @override
+  String get nativeDashboardsCodeTooLarge => 'De code is te groot.';
+
+  @override
+  String get nativeDashboardsCodeTooDeep => 'Dit is te diep genest.';
+
+  @override
+  String get nativeDashboardsCodeAlias =>
+      'Ankers en aliassen (& en *) worden niet ondersteund. Schrijf het deel uit op de plek waar het wordt gebruikt.';
+
+  @override
+  String get nativeDashboardsCodeKeyNotText =>
+      'Een sleutel moet tekst zijn. Zet de sleutel tussen aanhalingstekens.';
+
+  @override
+  String get nativeDashboardsCodeBadNumber =>
+      'Dit getal wordt niet ondersteund.';
+
+  @override
+  String nativeDashboardsCodeUnknownKey(String key) {
+    return 'Onbekende sleutel \"$key\".';
+  }
+
+  @override
+  String nativeDashboardsCodeUnknownKeySuggest(String key, String suggestion) {
+    return 'Onbekende sleutel \"$key\". Bedoelde je \"$suggestion\"?';
+  }
+
+  @override
+  String nativeDashboardsCodeUnknownCardType(String type) {
+    return 'Er is geen kaart van het type \"$type\".';
+  }
+
+  @override
+  String nativeDashboardsCodeCannotHold(String holder, String type) {
+    return 'Een $holder-kaart kan geen $type-kaart bevatten.';
+  }
+
+  @override
+  String nativeDashboardsCodeExpectText(String key) {
+    return '\"$key\" moet tekst zijn.';
+  }
+
+  @override
+  String nativeDashboardsCodeExpectNumber(String key) {
+    return '\"$key\" moet een getal zijn.';
+  }
+
+  @override
+  String nativeDashboardsCodeExpectWhole(String key) {
+    return '\"$key\" moet een geheel getal zijn.';
+  }
+
+  @override
+  String nativeDashboardsCodeExpectFlag(String key) {
+    return '\"$key\" moet true of false zijn.';
+  }
+
+  @override
+  String nativeDashboardsCodeExpectList(String key) {
+    return '\"$key\" moet een lijst zijn.';
+  }
+
+  @override
+  String nativeDashboardsCodeExpectMap(String key) {
+    return '\"$key\" moet bestaan uit regels sleutel: waarde.';
+  }
+
+  @override
+  String nativeDashboardsCodeWrongValue(String key) {
+    return '\"$key\" heeft een waarde van het verkeerde soort.';
+  }
+
+  @override
+  String nativeDashboardsCodeUnknownValue(
+    String key,
+    String value,
+    String values,
+  ) {
+    return '\"$key\" accepteert \"$value\" niet. Mogelijk zijn $values.';
+  }
+
+  @override
+  String get nativeDashboardsCodeRootNotMap =>
+      'Dit moet bestaan uit regels sleutel: waarde.';
+
+  @override
+  String nativeDashboardsCodeEntryNotMap(String key) {
+    return 'Elk item van \"$key\" moet bestaan uit regels sleutel: waarde.';
+  }
+
+  @override
+  String nativeDashboardsCodeReadOnlyKey(String key) {
+    return '\"$key\" wordt door de app ingesteld. Verwijder de sleutel.';
+  }
+
+  @override
+  String nativeDashboardsCodeBadPath(String key) {
+    return '\"$key\" accepteert kleine letters, cijfers en koppeltekens.';
+  }
+
+  @override
+  String nativeDashboardsCodeRepeatedViewPath(String path) {
+    return 'Een andere weergave heeft het pad \"$path\".';
+  }
+
+  @override
+  String nativeDashboardsCodeRetiredKey(String key) {
+    return '\"$key\" wordt niet meer gebruikt en wordt weggelaten.';
+  }
+
+  @override
+  String nativeDashboardsCodeDrawFailed(String detail) {
+    return 'De kiosk kon dit niet tekenen: $detail';
+  }
+
+  @override
+  String nativeDashboardsCodeDrawFailedCard(String type, String detail) {
+    return 'De kiosk kon de $type-kaart niet tekenen: $detail';
+  }
+
+  @override
+  String nativeDashboardsCodeUnused(String count) {
+    return 'Ongebruikte regels in dit dashboard: $count';
+  }
+
+  @override
+  String nativeDashboardsCodeEmptyValue(String key) {
+    return '\"$key\" heeft geen waarde. Geef een waarde op of verwijder de regel.';
+  }
+
+  @override
+  String nativeDashboardsCodeEmptyEntry(String key) {
+    return '\"$key\" heeft een item zonder waarde.';
+  }
+
+  @override
+  String nativeDashboardsCodeOutOfRange(String key, String min, String max) {
+    return '\"$key\" accepteert $min tot $max.';
+  }
+
+  @override
+  String nativeDashboardsCodeTooSmall(String key, String min) {
+    return '\"$key\" moet minstens $min zijn.';
+  }
+
+  @override
+  String nativeDashboardsCodeMissingKey(String keys) {
+    return 'Hier ontbreekt $keys.';
+  }
+
+  @override
+  String nativeDashboardsCodeBadEntity(String value) {
+    return '\"$value\" is geen entiteits-ID. Een entiteits-ID ziet eruit als light.kitchen.';
+  }
+
+  @override
+  String nativeDashboardsCodeUnknownEntity(String value) {
+    return 'Home Assistant heeft geen entiteit \"$value\".';
+  }
+
+  @override
+  String nativeDashboardsCodeWrongDomain(String type, String domains) {
+    return 'Een $type-kaart accepteert een entiteit van $domains.';
+  }
+
+  @override
+  String nativeDashboardsCodeBadService(String value) {
+    return '\"$value\" is geen actie van Home Assistant. Een actie ziet eruit als light.turn_on.';
+  }
+
+  @override
+  String nativeDashboardsCodeBadTime(String key) {
+    return '\"$key\" moet een tijd zijn zoals 08:30.';
+  }
+
+  @override
+  String nativeDashboardsCodeUnknownColor(String value) {
+    return '\"$value\" is geen kleur die de app kent.';
+  }
+
+  @override
+  String nativeDashboardsCodeBadIcon(String value) {
+    return '\"$value\" is geen pictogramnaam. Een pictogram ziet eruit als mdi:home.';
+  }
+
+  @override
+  String nativeDashboardsCodeBadMediaQuery(String key) {
+    return '\"$key\" heeft een deel nodig zoals (min-width: 768px).';
+  }
+
+  @override
+  String nativeDashboardsCodeUnknownView(String path) {
+    return 'Geen weergave heeft het pad \"$path\".';
+  }
+
+  @override
+  String nativeDashboardsCodeUnknownPopup(String hash) {
+    return 'Geen pop-up opent met \"$hash\".';
+  }
+
+  @override
+  String nativeDashboardsCodeStillUsed(String target) {
+    return 'Andere delen van het dashboard gaan naar \"$target\", dat door deze wijziging verdwijnt. Wijzig ze eerst in de dashboardcode.';
+  }
+
+  @override
+  String nativeDashboardsCodeLinksStop(String path) {
+    return 'Links naar de weergave \"$path\" werken niet meer.';
+  }
+
+  @override
+  String nativeDashboardsCodeDuplicateId(String id) {
+    return 'Een ander deel van het dashboard heeft de id \"$id\".';
+  }
+
+  @override
+  String nativeDashboardsCodeEarlier(String count) {
+    return 'Problemen die dit dashboard al had: $count';
+  }
 
   @override
   String get settingAdaptiveBrightnessTitle => 'Adaptieve helderheid';
@@ -17873,11 +18259,32 @@ class UiStringsNl extends UiStrings {
   String get voiceTesterPlayRecent => 'Laatste 10 seconden afspelen';
 
   @override
-  String get settingVoiceTimerPillsViewTitle => 'Timers als labels tonen';
+  String get settingTimersDisplayTitle => 'Timers tonen als';
 
   @override
-  String get settingVoiceTimerPillsViewDescription =>
-      'Timers verschijnen als labels op het scherm in plaats van de schermvullende weergave te openen.';
+  String get settingTimersDisplayDescription =>
+      'Hoe timers op het scherm verschijnen. Met Alleen audio gaan ze af en wordt er niets getoond.';
+
+  @override
+  String get timersDisplayFullScreen => 'Schermvullende weergave';
+
+  @override
+  String get timersDisplayAudioOnly => 'Alleen audio';
+
+  @override
+  String get timersPageFullScreenHint =>
+      'Wanneer de timerweergave opent, schermbeveiliging';
+
+  @override
+  String get timersPagePillsHint => 'Timernaam, grootte, afgelopen timers';
+
+  @override
+  String get timersPageSharedHint =>
+      'Timers op andere kiosken, timers die zij delen';
+
+  @override
+  String get timersPageEndsHint =>
+      'Geluid, dempen en sluiten, uitgesproken zin';
 
   @override
   String get settingVoiceTimerNameInPillTitle => 'De timernaam tonen';
@@ -18598,6 +19005,13 @@ class UiStringsNl extends UiStrings {
   @override
   String get settingPullToRefreshClearCacheDescription =>
       'Het trekgebaar wist ook de webcache en opgeslagen wekwoordmodellen voordat de pagina opnieuw wordt geladen. Aanmeldgegevens en opgeslagen paginagegevens blijven behouden.';
+
+  @override
+  String get settingBrowserRenderScaleTitle => 'Renderschaal';
+
+  @override
+  String get settingBrowserRenderScaleDescription =>
+      'Tekent dashboards en webpagina\'s op een lagere resolutie en schaalt ze op tot het hele scherm. Lagere waarden verminderen de GPU-belasting en warmte op schermen met hoge resolutie en maken tekst zachter. Bij een wijziging wordt de pagina opnieuw geladen.';
 
   @override
   String get settingBrowserZoomTitle => 'Zoomniveau';

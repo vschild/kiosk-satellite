@@ -61,6 +61,7 @@ String cardTypeName(BuildContext context, String type) {
     'badges' => l.nativeDashboardsBadges,
     'clock' => l.nativeDashboardsDigitalClock,
     'mini-media-player' => l.nativeDashboardsMiniMediaPlayer,
+    'timers' => l.voiceTimers,
     'markdown' => l.nativeDashboardsMarkdown,
     'template' => l.nativeDashboardsTemplateCard,
     // A plugin's card by the name it gives.
@@ -96,6 +97,7 @@ String _cardTypeHint(BuildContext context, String type) {
     'badges' => l.nativeDashboardsBadgesHint,
     'clock' => l.nativeDashboardsDigitalClockHint,
     'mini-media-player' => l.nativeDashboardsMiniMediaPlayerHint,
+    'timers' => l.nativeDashboardsTimersHint,
     'markdown' => l.nativeDashboardsMarkdownHint,
     'template' => l.nativeDashboardsTemplateCardHint,
     _ => dashboardPluginCards[type]?.description ?? '',
@@ -135,6 +137,7 @@ const _cardTypeIcons = {
   'badges': 'mdi:tag-multiple-outline',
   'clock': 'mdi:clock-digital',
   'mini-media-player': 'mdi:music-box-outline',
+  'timers': 'mdi:timer-outline',
   'markdown': 'mdi:language-markdown-outline',
   'template': 'mdi:code-braces',
 };
@@ -149,6 +152,7 @@ const cardTypeGroups = {
     'cover',
     'button',
     'mini-media-player',
+    'timers',
   ],
   'information': [
     'sensor',
@@ -450,10 +454,11 @@ class _CardTypeTile extends StatelessWidget {
 }
 
 /// The bar that floats at the bottom of a dashboard in edit mode, so the
-/// top of the dashboard stays the user's: the view on screen when there are
-/// several with its settings and Add view, Undo and Redo, one Add menu
+/// top of the dashboard stays the user's: Dashboard settings, the view on
+/// screen with its settings and Add view, Undo and Redo, one Add menu
 /// (card, section, dock), and Done. On a narrow screen Add keeps only its
-/// icon.
+/// icon, and where the bar would shrink to fit Dashboard settings is in
+/// the view menu instead.
 class DashboardEditBar extends StatelessWidget {
   const DashboardEditBar({
     super.key,
@@ -466,6 +471,8 @@ class DashboardEditBar extends StatelessWidget {
     required this.onAddSection,
     required this.onViewSettings,
     required this.onAddView,
+    required this.onDashboardSettings,
+    this.dashboardSettingsInMenu = false,
     this.onAddDock,
   });
 
@@ -478,6 +485,11 @@ class DashboardEditBar extends StatelessWidget {
   final VoidCallback onAddSection;
   final VoidCallback onViewSettings;
   final VoidCallback onAddView;
+  final VoidCallback onDashboardSettings;
+
+  /// Whether Dashboard settings is an item of the view menu rather than a
+  /// button of its own, where the bar has no room for one more.
+  final bool dashboardSettingsInMenu;
   final VoidCallback? onAddDock;
 
   /// Saves and leaves edit mode. A save that fails, such as while the
@@ -549,6 +561,15 @@ class DashboardEditBar extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // The dashboard's own settings, before the view's.
+              if (!dashboardSettingsInMenu) ...[
+                IconButton(
+                  tooltip: l.nativeDashboardsDashboardSettings,
+                  onPressed: onDashboardSettings,
+                  icon: const Icon(Icons.settings_outlined),
+                ),
+                rule(),
+              ],
               // The view on screen: the other views to switch to, its
               // settings and Add view.
               ...[
@@ -560,6 +581,8 @@ class DashboardEditBar extends StatelessWidget {
                         onViewSettings();
                       case '\u0000add':
                         onAddView();
+                      case '\u0000dashboard':
+                        onDashboardSettings();
                       default:
                         editor.select(null);
                         viewPath.value = value;
@@ -589,6 +612,17 @@ class DashboardEditBar extends StatelessWidget {
                         title: Text(l.compassAddView),
                       ),
                     ),
+                    if (dashboardSettingsInMenu) ...[
+                      const PopupMenuDivider(),
+                      PopupMenuItem(
+                        value: '\u0000dashboard',
+                        child: ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.settings_outlined),
+                          title: Text(l.nativeDashboardsDashboardSettings),
+                        ),
+                      ),
+                    ],
                   ],
                   child: Padding(
                     padding: const EdgeInsets.only(left: 10, right: 2),
@@ -778,6 +812,9 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
   /// Whether the settings panel of the view on screen is open.
   bool _viewSettings = false;
 
+  /// Whether the settings panel of the dashboard itself is open.
+  bool _dashboardSettings = false;
+
   /// Whether the next frame scrolls the picked card or section into view,
   /// after an add or a copy that may land out of sight.
   bool _reveal = false;
@@ -861,7 +898,19 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
   /// Opens the settings of the view on screen.
   void openViewSettings() {
     editor.select(null);
-    setState(() => _viewSettings = true);
+    setState(() {
+      _viewSettings = true;
+      _dashboardSettings = false;
+    });
+  }
+
+  /// Opens the settings of the dashboard itself.
+  void openDashboardSettings() {
+    editor.select(null);
+    setState(() {
+      _dashboardSettings = true;
+      _viewSettings = false;
+    });
   }
 
   /// Adds a view after the others, shows it and opens its settings to
@@ -1333,13 +1382,12 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
     final pickedSection = editor.selectedSection;
     final pickedDock = editor.selectedDock;
     // A picked card, section or dock takes the panel from the view's
-    // settings.
-    final viewPanel =
-        _viewSettings &&
-        !pickedCard &&
-        pickedSection == null &&
-        pickedDock == null;
+    // settings and the dashboard's.
+    final unpicked = !pickedCard && pickedSection == null && pickedDock == null;
+    final dashboardPanel = _dashboardSettings && unpicked;
+    final viewPanel = _viewSettings && unpicked && !dashboardPanel;
     final open =
+        dashboardPanel ||
         viewPanel ||
         (_settings &&
             (pickedCard || pickedSection != null || pickedDock != null));
@@ -1635,7 +1683,10 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
                 behavior: HitTestBehavior.translucent,
                 onTap: () {
                   editor.select(null);
-                  setState(() => _settings = _viewSettings = false);
+                  setState(
+                    () =>
+                        _settings = _viewSettings = _dashboardSettings = false,
+                  );
                 },
                 child: view.sections.isEmpty
                     ? Center(
@@ -1998,6 +2049,10 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
                         onAddSection: addEmptySection,
                         onViewSettings: openViewSettings,
                         onAddView: addNewView,
+                        onDashboardSettings: openDashboardSettings,
+                        // Under this width the bar already draws smaller
+                        // than it is.
+                        dashboardSettingsInMenu: viewWidth < 640,
                         onAddDock: addNewDock,
                       ),
                     ),
@@ -2010,7 +2065,15 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
                 top: 0,
                 bottom: 0,
                 width: panelWidth,
-                child: viewPanel
+                child: dashboardPanel
+                    ? DashboardSettingsPanel(
+                        key: const ValueKey('dashboard'),
+                        editor: editor,
+                        onClose: () =>
+                            setState(() => _dashboardSettings = false),
+                        manager: widget.manager,
+                      )
+                    : viewPanel
                     ? ViewSettingsPanel(
                         key: ValueKey(('view', widget.view.path)),
                         editor: editor,
@@ -3434,6 +3497,12 @@ class _SchemaRowState extends State<_SchemaRow> {
           onChanged: (list, {merge}) =>
               widget.onChanged(list, merge: merge != null),
         );
+      case 'color_rules':
+        return _ColorRules(
+          row: row,
+          manager: widget.manager,
+          onChanged: widget.onChanged,
+        );
       case 'columns':
         final pct = [for (final v in row.value as List) (v as num).toInt()];
         return Column(
@@ -4064,10 +4133,57 @@ class _SectionSettingsPanelState extends State<SectionSettingsPanel> {
   }
 }
 
+/// The settings of the dashboard itself: the order of its views and the
+/// view it goes back to when no one uses it. Each change goes to the
+/// working copy at once.
+class DashboardSettingsPanel extends StatefulWidget {
+  const DashboardSettingsPanel({
+    super.key,
+    required this.editor,
+    required this.onClose,
+    required this.manager,
+  });
+
+  final DashboardEditor editor;
+  final VoidCallback onClose;
+  final NativeDashboardManager manager;
+
+  @override
+  State<DashboardSettingsPanel> createState() => _DashboardSettingsPanelState();
+}
+
+class _DashboardSettingsPanelState extends State<DashboardSettingsPanel> {
+  DashboardEditor get editor => widget.editor;
+
+  /// The open group: the first one the dashboard has.
+  late String _open = editor.dashboard.views.length > 1
+      ? 'order'
+      : 'idle_return';
+
+  @override
+  Widget build(BuildContext context) => _PanelShell(
+    title: l10n(context).nativeDashboardsDashboardSettings,
+    onClose: widget.onClose,
+    child: ListenableBuilder(
+      listenable: editor,
+      builder: (context, _) => _SchemaGroups(
+        groups: dashboardSettings(context, editor.dashboard),
+        open: _open,
+        onToggle: (key) => setState(() => _open = _open == key ? '' : key),
+        manager: widget.manager,
+        onChanged: (row, value, merge) => editor.apply(
+          row.applyDoc!(editor.doc, value),
+          merge: merge ? 'dashboard:${row.id}' : null,
+        ),
+      ),
+    ),
+  );
+}
+
 /// The settings of the view at [view]: its name, icon and how many
-/// sections it lays side by side at most, its column widths, the order of
-/// the view tabs, and
-/// Remove at the end when there are other views. Each change goes to the working copy at once.
+/// sections it lays side by side at most, its column widths, and Remove at
+/// the end when there are other views. Each change goes to the working
+/// copy at once.
 class ViewSettingsPanel extends StatefulWidget {
   const ViewSettingsPanel({
     super.key,
@@ -4113,15 +4229,12 @@ class _ViewSettingsPanelState extends State<ViewSettingsPanel> {
               context,
               view,
               edges: (side) => m.edge(view, side).round(),
-              views: views,
             ),
             open: _open,
             onToggle: (key) => setState(() => _open = _open == key ? '' : key),
             manager: widget.manager,
             onChanged: (row, value, merge) => editor.apply(
-              row.applyDoc != null
-                  ? row.applyDoc!(editor.doc, value)
-                  : replaceView(editor.doc, widget.view, row.apply!(value)),
+              replaceView(editor.doc, widget.view, row.apply!(value)),
               merge: merge ? 'view${widget.view}:${row.id}' : null,
             ),
             trailing: [
@@ -4350,6 +4463,119 @@ class _Thresholds extends StatelessWidget {
                 {'value': list.isEmpty ? 0 : top + 1, 'color': '#3498db'},
               ]);
             },
+            icon: const Icon(Icons.add),
+            label: Text(l.nativeDashboardsAddColor),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// A card's colors by state: each a box with the colors it gives, of the
+/// row's [SettingRow.options], over the conditions it shows under, then
+/// Add color. The first whose conditions are met gives the card each
+/// color.
+class _ColorRules extends StatelessWidget {
+  const _ColorRules({
+    required this.row,
+    required this.manager,
+    required this.onChanged,
+  });
+
+  final SettingRow row;
+  final NativeDashboardManager manager;
+  final void Function(Object? value, {bool merge}) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = l10n(context);
+    final scheme = Theme.of(context).colorScheme;
+    final rules = [
+      for (final r in row.value as List? ?? const [])
+        (r as Map).cast<String, Object?>(),
+    ];
+    void write(int i, Map<String, Object?> rule, {bool merge = false}) =>
+        onChanged([
+          for (final (j, x) in rules.indexed) j == i ? rule : x,
+        ], merge: merge);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+            l.nativeDashboardsColorRulesHint,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              fontSize: 12.5,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        for (final (i, rule) in rules.indexed)
+          Container(
+            // New boxes when a rule comes or goes, so the fields of the
+            // ones after it start from their own conditions.
+            key: ValueKey((rules.length, i)),
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+            decoration: BoxDecoration(
+              border: Border.all(color: scheme.outlineVariant),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: IconButton(
+                    tooltip: l.commonRemove,
+                    icon: const Icon(Icons.delete_outline, size: 20),
+                    onPressed: () => onChanged([...rules]..removeAt(i)),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (key, title) in row.options)
+                        IconColorField(
+                          value: rule[key] as String?,
+                          title: title,
+                          onChanged: (c) => write(i, withField(rule, key, c)),
+                        ),
+                      VisibilityRows(
+                        conditions: rule['conditions'],
+                        manager: manager,
+                        hint: false,
+                        // The entity they are about where they name none.
+                        subject: row.shown,
+                        ownEntity: row.placeholder,
+                        onChanged: (list, {merge}) => write(
+                          i,
+                          withField(rule, 'conditions', list),
+                          merge: merge != null,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            // The schema starts it under the state the entity has now.
+            onPressed: () => onChanged([
+              ...rules,
+              {
+                'conditions': [
+                  {'condition': 'state'},
+                ],
+              },
+            ]),
             icon: const Icon(Icons.add),
             label: Text(l.nativeDashboardsAddColor),
           ),
@@ -5044,9 +5270,22 @@ class VisibilityRows extends StatelessWidget {
     required this.onChanged,
     required this.manager,
     this.depth = 0,
+    this.hint = true,
+    this.subject,
+    this.ownEntity,
   });
 
   final Object? conditions;
+
+  /// Whether the line that says when the part shows stands over them. The
+  /// conditions of a color rule have their own.
+  final bool hint;
+
+  /// The entity a condition that names none is about, as a color rule's
+  /// are about the card's own, and what its Entity field says then. With
+  /// no [ownEntity] every condition names its entity.
+  final String? subject;
+  final String? ownEntity;
 
   /// The new list, empty when the last condition went.
   final void Function(List<Map<String, Object?>> list, {String? merge})
@@ -5068,7 +5307,7 @@ class VisibilityRows extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (depth == 0)
+        if (depth == 0 && hint)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
@@ -5086,6 +5325,8 @@ class VisibilityRows extends StatelessWidget {
             condition: c,
             manager: manager,
             depth: depth,
+            subject: subject,
+            ownEntity: ownEntity,
             onChanged: (next, {merge}) => onChanged(
               [...list]..[i] = next,
               merge: merge == null ? null : '$i:$merge',
@@ -5188,11 +5429,15 @@ class _ConditionBox extends StatefulWidget {
     required this.depth,
     required this.onChanged,
     required this.onRemove,
+    this.subject,
+    this.ownEntity,
   });
 
   final Map<String, Object?> condition;
   final NativeDashboardManager manager;
   final int depth;
+  final String? subject;
+  final String? ownEntity;
   final void Function(Map<String, Object?> next, {String? merge}) onChanged;
   final VoidCallback onRemove;
 
@@ -5241,9 +5486,12 @@ class _ConditionBoxState extends State<_ConditionBox> {
       title: l.screensaverOverlayEntity,
       spec: entitySpec(context, widget.manager.commands),
       selected: c['entity'] as String?,
+      // Cleared, the condition is about the card's own entity again.
+      allowClear: widget.ownEntity != null && c['entity'] != null,
     );
-    final id = picked?.id;
-    if (id == null || !mounted) return;
+    if (picked == null || !mounted) return;
+    final id = picked.id;
+    if (id == null && widget.ownEntity == null) return;
     // Another entity has its own states to pick from.
     if (id != c['entity']) setState(() => _other = false);
     _set('entity', id);
@@ -5325,7 +5573,7 @@ class _ConditionBoxState extends State<_ConditionBox> {
       child: PickFieldBox(
         spec: entitySpec(context, widget.manager.commands),
         value: c['entity'] as String? ?? '',
-        placeholder: l.entityPickerChoose,
+        placeholder: widget.ownEntity ?? l.entityPickerChoose,
         onTap: () => unawaited(_pickEntity()),
       ),
     );
@@ -5337,8 +5585,9 @@ class _ConditionBoxState extends State<_ConditionBox> {
     switch (c['condition']) {
       case 'state':
         final not = c.containsKey('state_not');
-        final current = widget.manager.entities['${c['entity']}']?.state;
-        final states = widget.manager.knownStates('${c['entity'] ?? ''}');
+        final entity = '${c['entity'] ?? widget.subject ?? ''}';
+        final current = widget.manager.entities[entity]?.state;
+        final states = widget.manager.knownStates(entity);
         final picked = '${c[not ? 'state_not' : 'state'] ?? ''}';
         // A state the list does not name, typed or picked as Other state.
         final typed =
@@ -5518,6 +5767,8 @@ class _ConditionBoxState extends State<_ConditionBox> {
             conditions: c['conditions'],
             manager: widget.manager,
             depth: widget.depth + 1,
+            subject: widget.subject,
+            ownEntity: widget.ownEntity,
             onChanged: (list, {merge}) =>
                 _set('conditions', list, merge: merge),
           ),

@@ -5,6 +5,7 @@ import { groundControlTag } from './ground_control.js';
 import { actionField, iconField, iconPaths, listSetting } from './plugin_lists.js';
 import { orderable } from './orderable.js';
 import { modalShell, pickColor, timeBox } from './widgets.js';
+import { CODE_ICON } from './native_dashboard_code.js';
 
 /* The settings panels of the remote dashboard editor. The kiosk describes
    a card's, section's or view's settings (dashboardSettings): groups of
@@ -252,10 +253,12 @@ const withKey = (c, key, value) => {
 };
 
 // The visibility conditions of a part: a box per condition, Add condition
-// below. [depth] counts the All of and Any of groups it sits in.
+// below. [depth] counts the All of and Any of groups it sits in. The
+// conditions of a color rule (extras.ownEntity) have their own hint, and
+// one that names no entity is about extras.subject.
 function conditionsEditor(list, extras, onChange, depth = 0) {
   const wrap = el('div', 'nds-conditions');
-  if (depth === 0) wrap.appendChild(el('div', 'nds-note', t('nativeDashboardsVisibilityHint')));
+  if (depth === 0 && !extras.rule) wrap.appendChild(el('div', 'nds-note', t('nativeDashboardsVisibilityHint')));
   list.forEach((c, i) => {
     const set = (next) => onChange(list.map((x, j) => (j === i ? next : x)));
     const box = el('div', 'nds-condition');
@@ -300,8 +303,12 @@ function conditionRows(c, set, extras, depth) {
     });
     return rowShell(title, { child: input });
   };
+  // Cleared, a color rule's condition is about the card's own entity again.
   const entity = () => rowShell(t('screensaverOverlayEntity'), {
-    child: entityField({ value: c.entity, title: t('screensaverOverlayEntity'), onPick: (id) => set(withKey(c, 'entity', id)) }),
+    child: entityField({
+      value: c.entity, title: t('screensaverOverlayEntity'), placeholder: extras.ownEntity || undefined,
+      allowClear: !!extras.ownEntity && !!c.entity, onPick: (id) => set(withKey(c, 'entity', id)),
+    }),
   });
   switch (c.condition) {
     case 'state': {
@@ -329,8 +336,9 @@ function conditionRows(c, set, extras, depth) {
         return input;
       };
       slot.replaceChildren(field(picked));
-      if (c.entity) {
-        cmd('dashboardEntityStates', { entity: c.entity }).then((r) => {
+      const about = c.entity || extras.subject;
+      if (about) {
+        cmd('dashboardEntityStates', { entity: about }).then((r) => {
           const states = r?.ok && Array.isArray(r.data) ? r.data : [];
           if (!states.length) return;
           const OTHER = '\u0000other';
@@ -425,17 +433,19 @@ function conditionRows(c, set, extras, depth) {
 // [onOpenCard] opens one of a stack's cards by its place, [onOpenRow] the
 // settings of one entity of a list whose entities have their own, as a
 // Badges card's badges, [onBack] goes back from one to its card,
-// [pickCard] picks a card to add to a stack, and [open] is the group to
-// open first.
+// [pickCard] picks a card to add to a stack, [open] is the group to open
+// first, and [onCode] opens the part in the code editor.
 export function settingsPanel({
   load, change, onClose, actions = [], onOpenCard = null, onOpenRow = null, onBack = null, pickCard = null,
-  open = null,
+  open = null, onCode = null,
 }) {
   const root = el('aside', 'nds');
   const head = el('div', 'nds-head');
   const title = el('div', 'nds-title');
   if (onBack) head.append(iconButton(BACK, t('commonBack'), () => onBack()));
-  head.append(title, iconButton(CLOSE, t('commonClose'), () => onClose()));
+  head.append(title);
+  if (onCode) head.append(iconButton(CODE_ICON, t('nativeDashboardsEditCode'), () => onCode()));
+  head.append(iconButton(CLOSE, t('commonClose'), () => onClose()));
   const body = el('div', 'nds-body');
   root.append(head, body);
   const st = { data: null, open };
@@ -742,6 +752,8 @@ export function settingsPanel({
         return stackCards(row, send, onOpenCard, pickCard);
       case 'visibility':
         return conditionsEditor(row.value || [], data, send);
+      case 'color_rules':
+        return colorRules(row, data, send);
       case 'columns':
         return columnsEditor(row.value, held.get(row.id)?.value, (v) => hold(row, v), () => send([]));
       case 'note':
@@ -898,6 +910,41 @@ function thresholds(row, send) {
     send([...list, { value: list.length ? top + 1 : 0, color: '#3498db' }]);
   });
   wrap.appendChild(add);
+  return wrap;
+}
+
+// A card's colors by state, as the kiosk's panel lists them: each a box
+// with the colors it gives, of the row's options, over the conditions it
+// shows under, then Add color. The kiosk starts a new one under the state
+// the card's entity has now.
+function colorRules(row, data, send) {
+  const rules = row.value || [];
+  const extras = { ...data, rule: true, subject: row.shown || null, ownEntity: row.placeholder || null };
+  const wrap = el('div', 'nds-conditions');
+  wrap.appendChild(el('div', 'nds-note', t('nativeDashboardsColorRulesHint')));
+  rules.forEach((rule, i) => {
+    const set = (next) => send(rules.map((x, j) => (j === i ? next : x)));
+    const box = el('div', 'nds-condition nds-color-rule');
+    const head = el('div', 'nds-row-head');
+    head.append(el('span', 'nds-condition-title'),
+      iconButton(DELETE, t('commonRemove'), () => send(rules.filter((_, j) => j !== i))));
+    box.appendChild(head);
+    (row.options || []).forEach(([key, title]) => {
+      const value = rule[key] || null;
+      box.appendChild(rowShell(title, {
+        trailing: colorField({ value, title, rgb: row.rgbs?.[value] }, (c) => set(withKey(rule, key, c))),
+      }));
+    });
+    box.appendChild(conditionsEditor(rule.conditions || [], extras, (list) => set(withKey(rule, 'conditions', list))));
+    wrap.appendChild(box);
+  });
+  const add = el('button', 'btn-text nds-add-btn');
+  add.type = 'button';
+  add.append(icon(PLUS), el('span', null, t('nativeDashboardsAddColor')));
+  add.addEventListener('click', () => send([...rules, { conditions: [{ condition: 'state' }] }]));
+  const adder = el('div', 'nds-add');
+  adder.appendChild(add);
+  wrap.appendChild(adder);
   return wrap;
 }
 

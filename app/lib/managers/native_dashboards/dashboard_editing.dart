@@ -519,10 +519,95 @@ Map<String, Object?> replaceView(
 }
 
 /// [doc] without the view at [view], or null for a dashboard's only view.
+/// A dashboard that went back to that view when idle no longer goes back
+/// anywhere, rather than to a view nobody picked.
 Map<String, Object?>? removeView(Map<String, Object?> doc, int view) {
   if (_views(doc).length <= 1) return null;
   final next = copyDashboardDoc(doc);
   _views(next).removeAt(view);
+  return withoutLostIdleReturn(next);
+}
+
+/// [doc] without an `idle_return` that names a view the dashboard does not
+/// have, as after that view was removed or the views were replaced from a
+/// file. Return when idle is then off and starts from the first view when
+/// turned on again. [doc] itself when there is nothing to drop.
+Map<String, Object?> withoutLostIdleReturn(Map<String, Object?> doc) {
+  final back = doc['idle_return'];
+  if (back == null) return doc;
+  final views = doc['views'];
+  final there =
+      back is Map &&
+      views is List &&
+      views.indexed.any(
+        (v) =>
+            v.$2 is Map && '${(v.$2 as Map)['path'] ?? v.$1}' == back['view'],
+      );
+  return there ? doc : ({...doc}..remove('idle_return'));
+}
+
+/// [doc] going back to the view at [path] after [seconds] with no one
+/// using it (`idle_return`), or staying where it is when [path] is null.
+Map<String, Object?> withIdleReturn(
+  Map<String, Object?> doc,
+  String? path, {
+  int seconds = idleReturnSeconds,
+}) {
+  final next = copyDashboardDoc(doc);
+  if (path == null) {
+    next.remove('idle_return');
+  } else {
+    next['idle_return'] = {
+      'view': path,
+      'seconds': seconds.clamp(idleReturnLeast, idleReturnMost),
+    };
+  }
+  return next;
+}
+
+/// [doc] with its close button shown or not when it is opened over the
+/// kiosk. Only a hidden one is written (`close_button: false`), so a
+/// dashboard that never changed it keeps its document.
+Map<String, Object?> withCloseButton(Map<String, Object?> doc, bool shown) {
+  final next = copyDashboardDoc(doc);
+  if (shown) {
+    next.remove('close_button');
+  } else {
+    next['close_button'] = false;
+  }
+  return next;
+}
+
+/// The `confirmation` of a cover's own buttons ([raw], see
+/// [coverConfirmation]) with its `open`, `close` or `text` ([key]) set to
+/// [value]. Null once neither button asks, so a cover that asks nothing
+/// keeps no question either.
+Map<String, Object?>? withCoverConfirmation(
+  Object? raw,
+  String key,
+  Object? value,
+) {
+  final next = withField(
+    raw is Map ? raw.cast<String, Object?>() : const {},
+    key,
+    value == false ? null : value,
+  );
+  return next['open'] == true || next['close'] == true ? next : null;
+}
+
+/// [doc] with its popups in the middle of the screen or against the bottom
+/// edge. Only the middle is written (`popup_position: center`), so a
+/// dashboard that never changed it keeps its document.
+Map<String, Object?> withPopupPosition(
+  Map<String, Object?> doc, {
+  required bool centered,
+}) {
+  final next = copyDashboardDoc(doc);
+  if (centered) {
+    next['popup_position'] = 'center';
+  } else {
+    next.remove('popup_position');
+  }
   return next;
 }
 
@@ -616,6 +701,7 @@ const editableCardTypes = [
   'clock-weather',
   'clock',
   'mini-media-player',
+  'timers',
   'picture-entity',
   'heading',
   'navigation',
@@ -698,14 +784,46 @@ Map<String, Object?>? _pluginCard(String type) {
   return withGrid({'type': type}, card.columns ?? 12, card.rows ?? 2);
 }
 
-/// The feature types a tile of [entity] offers in its settings.
-List<String> tileFeaturesFor(String? entity) =>
-    switch (entity?.split('.').first) {
-      'light' => const ['light-brightness'],
-      'cover' => const ['cover-open-close'],
-      'input_select' || 'select' => const ['select-options'],
-      _ => const [],
-    };
+/// The feature types a tile of [entity] offers in its settings, in the
+/// order the tile draws them. With the entity's [attributes], a feature
+/// the entity cannot do is left out: a color temperature for a light with
+/// none, a position for a cover that only opens and closes.
+List<String> tileFeaturesFor(
+  String? entity, [
+  Map<String, Object?>? attributes,
+]) {
+  final supported = switch (attributes?['supported_features']) {
+    final int f => f,
+    _ => null,
+  };
+  final colorModes = attributes?['supported_color_modes'];
+  return switch (entity?.split('.').first) {
+    'light' => [
+      'light-brightness',
+      if (colorModes is! List || colorModes.contains('color_temp'))
+        'light-color-temp',
+      'toggle',
+    ],
+    'cover' => [
+      'cover-open-close',
+      // Home Assistant's SET_POSITION.
+      if (supported == null || supported & 4 != 0) 'cover-position',
+    ],
+    'fan' => const ['fan-speed', 'toggle'],
+    'input_select' || 'select' => const ['select-options'],
+    'climate' => const ['climate-hvac-modes', 'target-temperature'],
+    'lock' => const ['lock-commands'],
+    'alarm_control_panel' => const ['alarm-modes'],
+    'number' || 'input_number' => const ['numeric-input'],
+    'media_player' => const ['media-player-volume-slider'],
+    'switch' ||
+    'input_boolean' ||
+    'humidifier' ||
+    'siren' ||
+    'automation' => const ['toggle'],
+    _ => const [],
+  };
+}
 
 /// [card] with its size on the section's 12 column grid.
 Map<String, Object?> withGrid(
