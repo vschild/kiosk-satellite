@@ -413,6 +413,8 @@ const settingOptionMessageIds = <String, Map<String, String>>{
     "30": "alarmsOption30Minutes"
   },
   "alarms.sunrise_minutes": {
+    "1": "calendarIdle1Minute",
+    "5": "alarmsOption5Minutes",
     "10": "alarmsOption10Minutes",
     "15": "alarmsOption15Minutes",
     "20": "alarmsOption20Minutes",
@@ -620,6 +622,10 @@ const settingOptionMessageIds = <String, Map<String, String>>{
   "library.source": {
     "": "screenAudioAutomatic"
   },
+  "library.playlist_order": {
+    "playlist": "libraryPlaylistOrderPlaylist",
+    "newest": "libraryPlaylistOrderNewest"
+  },
   "library.grid_density": {
     "comfortable": "libraryDensityComfortable",
     "standard": "libraryDensityStandard",
@@ -672,6 +678,10 @@ const settingOptionMessageIds = <String, Map<String, String>>{
     "top_right": "screensaverMediaTopRight",
     "bottom_left": "screensaverMediaBottomLeft",
     "bottom_right": "screensaverMediaBottomRight"
+  },
+  "screensaver.face_light_source": {
+    "screen": "screensaverFaceLightScreen",
+    "flashlight": "cameraFlashlightHeading"
   },
   "gestures.face_who": {
     "anyone": "gesturesFaceWhoOptionAnyone",

@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'ground_control_socket.dart';
+
 /// Vision Match on Kiosk Satellite Ground Control: the camera's face and
 /// hand looks, done on Ground Control instead of the models on the device.
 ///
@@ -26,6 +28,11 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 /// (Face Recognition), through [onPerson]: the person at the kiosk (id,
 /// name, color and score) when it names someone, null when nobody known is
 /// in view, and everyone it names in view, the person at the kiosk first.
+///
+/// With [light] (Face light), a face look's answer also says when a light
+/// on the face would help name it, through [onLight]: a face looking at
+/// the kiosk, close, dark and partly matching someone enrolled that still
+/// has no name. A Ground Control from before the face light never says so.
 class VisionMatchSocket {
   VisionMatchSocket._(
     this._onReady,
@@ -33,7 +40,12 @@ class VisionMatchSocket {
     this._onLost,
     this._log,
     this._onPerson,
+    this._light,
+    this._onLight,
   );
+
+  final bool _light;
+  final void Function()? _onLight;
 
   final void Function(double? face, double? hands) _onReady;
   final void Function(
@@ -78,6 +90,8 @@ class VisionMatchSocket {
       List<Map<String, Object?>> people,
     )?
     onPerson,
+    bool light = false,
+    void Function()? onLight,
   }) {
     final socket = VisionMatchSocket._(
       onReady,
@@ -85,6 +99,8 @@ class VisionMatchSocket {
       onLost,
       log,
       onPerson,
+      recognize && light,
+      onLight,
     );
     final base = Uri.parse(baseUrl);
     final uri = base.replace(
@@ -100,6 +116,7 @@ class VisionMatchSocket {
         'device_name': deviceName,
         'want': want,
         if (recognize) 'recognize': true,
+        if (recognize && light) 'light': true,
       }),
     );
     return socket;
@@ -107,8 +124,10 @@ class VisionMatchSocket {
 
   Future<void> _connect(Uri uri, Map<String, Object?> start) async {
     try {
-      final socket = WebSocketChannel.connect(uri);
-      await socket.ready.timeout(const Duration(seconds: 3));
+      final socket = await openGroundControlSocket(
+        uri,
+        timeout: const Duration(seconds: 3),
+      );
       if (_closed) {
         await socket.sink.close();
         return;
@@ -190,6 +209,12 @@ class VisionMatchSocket {
     switch (e['type']) {
       case 'ready':
         _ready = true;
+        if (_light && e['light'] != true) {
+          _log?.call(
+            'this Ground Control has no face light: update it to use '
+            'Face light',
+          );
+        }
         final looks = e['max_looks'];
         _onReady(
           looks is Map ? (looks['face'] as num?)?.toDouble() : null,
@@ -203,6 +228,7 @@ class VisionMatchSocket {
           _onResult(e);
         }
         if (e.containsKey('person')) _person(e['person'], e['people']);
+        if (_light && e['light'] == true) _onLight?.call();
       case 'person':
         _person(e['person'], e['people']);
       case 'dropped':

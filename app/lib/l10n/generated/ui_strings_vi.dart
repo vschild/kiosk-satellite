@@ -246,6 +246,10 @@ class UiStringsVi extends UiStrings {
   }
 
   @override
+  String get alarmsSunriseHintOneMinute =>
+      'Màn hình sáng dần trong 1 phút trước khi reo.';
+
+  @override
   String get alarmsDeleteFailed => 'Không thể xóa báo thức.';
 
   @override
@@ -3297,6 +3301,20 @@ class UiStringsVi extends UiStrings {
       'Kích thước các ô trong thư viện. Chế độ Thu gọn hiển thị được nhiều ô hơn trên một hàng.';
 
   @override
+  String get settingLibraryPlaylistOrderTitle =>
+      'Thứ tự bài hát trong danh sách phát';
+
+  @override
+  String get settingLibraryPlaylistOrderDescription =>
+      'Thứ tự các bài hát trong danh sách phát của Music Assistant, trong danh sách và khi phát.';
+
+  @override
+  String get libraryPlaylistOrderPlaylist => 'Thứ tự danh sách phát';
+
+  @override
+  String get libraryPlaylistOrderNewest => 'Mới nhất trước';
+
+  @override
   String get settingLibrarySourcePickerTitle => 'Hiển thị lựa chọn nguồn';
 
   @override
@@ -3508,6 +3526,26 @@ class UiStringsVi extends UiStrings {
   @override
   String get libraryGroupHint =>
       'Các loa được nhóm sẽ phát cùng một bản nhạc đồng bộ với nhau.';
+
+  @override
+  String get libraryMove => 'Chuyển';
+
+  @override
+  String get libraryMoveTo => 'Chuyển nhạc đến';
+
+  @override
+  String get libraryMoveHint => 'Hàng đợi sẽ tiếp tục phát trên loa bạn chọn.';
+
+  @override
+  String get libraryMoveFailed => 'Nhạc chưa được chuyển.';
+
+  @override
+  String get libraryMoved => 'Đã chuyển nhạc';
+
+  @override
+  String libraryMovedTo(String speaker) {
+    return 'Đang phát trên $speaker';
+  }
 
   @override
   String libraryGroupName(String speaker, String count) {
@@ -5289,6 +5327,13 @@ class UiStringsVi extends UiStrings {
   @override
   String get settingAlarmsSilenceAfterMinutesDescription =>
       'Báo thức không có ai tắt sẽ tự im lặng sau khoảng thời gian này.';
+
+  @override
+  String get settingAlarmsSunriseOnNewTitle => 'Bình minh cho báo thức mới';
+
+  @override
+  String get settingAlarmsSunriseOnNewDescription =>
+      'Bật bình minh cho mọi báo thức mới, kể cả báo thức đặt bằng giọng nói.';
 
   @override
   String get settingAlarmsSunriseMinutesTitle => 'Thời lượng bình minh';
@@ -11743,6 +11788,9 @@ class UiStringsVi extends UiStrings {
   String get nativeDashboardsCoverPosition => 'Thanh trượt vị trí';
 
   @override
+  String get nativeDashboardsCoverInvertPosition => 'Đảo ngược thanh trượt';
+
+  @override
   String get nativeDashboardsCoverTilt => 'Thanh trượt độ nghiêng';
 
   @override
@@ -12583,6 +12631,27 @@ class UiStringsVi extends UiStrings {
       'Các bộ hẹn giờ của kiosk này, kèm nút bắt đầu nhanh';
 
   @override
+  String get nativeDashboardsCalendarHint =>
+      'Các sự kiện sắp tới từ lịch của bạn';
+
+  @override
+  String get nativeDashboardsCalendarAgenda => 'Danh sách sự kiện';
+
+  @override
+  String get nativeDashboardsCalendarWeekStrip => 'Dải tuần';
+
+  @override
+  String get nativeDashboardsCalendarDays => 'Số ngày hiển thị';
+
+  @override
+  String get nativeDashboardsCalendarEvents => 'Số sự kiện hiển thị';
+
+  @override
+  String nativeDashboardsCalendarTimeLeft(String duration) {
+    return 'còn $duration';
+  }
+
+  @override
   String get nativeDashboardsQuickTimers => 'Hẹn giờ nhanh';
 
   @override
@@ -12987,6 +13056,22 @@ class UiStringsVi extends UiStrings {
       'Dấu X của bảng điều khiển được mở đè lên một trang khác. Khi ẩn nút này, hãy đóng bảng điều khiển bằng nút quay lại.';
 
   @override
+  String get nativeDashboardsEntityNames => 'Tên thực thể';
+
+  @override
+  String get nativeDashboardsShortNames => 'Tên thực thể ngắn';
+
+  @override
+  String get nativeDashboardsShortNamesHint =>
+      'Tên riêng của từng thực thể, không kèm tên thiết bị, ví dụ Công suất thay cho Tủ đông Công suất. Thẻ đã có tên riêng vẫn giữ tên đó.';
+
+  @override
+  String get nativeDashboardsSkinSameAsSettings => 'Giống trong Cài đặt';
+
+  @override
+  String get nativeDashboardsVisibility => 'Khả năng hiển thị';
+
+  @override
   String get nativeDashboardsPopupPosition => 'Vị trí';
 
   @override
@@ -13258,6 +13343,56 @@ class UiStringsVi extends UiStrings {
   String nativeDashboardsCodeEarlier(String count) {
     return 'Vấn đề đã có sẵn trong bảng điều khiển này: $count';
   }
+
+  @override
+  String get nativeDashboardsImageEntity => 'Thực thể hình ảnh';
+
+  @override
+  String get nativeDashboardsStatistic => 'Thống kê';
+
+  @override
+  String get nativeDashboardsStatisticHint =>
+      'Giá trị trung bình, thấp nhất, cao nhất hoặc mức thay đổi của một thực thể trong một khoảng thời gian.';
+
+  @override
+  String get nativeDashboardsStatisticChange => 'Thay đổi';
+
+  @override
+  String get nativeDashboardsStatisticPeriod => 'Khoảng thời gian';
+
+  @override
+  String get nativeDashboardsPeriodYesterday => 'Hôm qua';
+
+  @override
+  String get nativeDashboardsPeriodThisWeek => 'Tuần này';
+
+  @override
+  String get nativeDashboardsPeriodLastWeek => 'Tuần trước';
+
+  @override
+  String get nativeDashboardsPeriodThisMonth => 'Tháng này';
+
+  @override
+  String get nativeDashboardsPeriodLastMonth => 'Tháng trước';
+
+  @override
+  String get nativeDashboardsPeriodThisYear => 'Năm nay';
+
+  @override
+  String get nativeDashboardsPeriodLastYear => 'Năm ngoái';
+
+  @override
+  String get nativeDashboardsGrid => 'Lưới';
+
+  @override
+  String get nativeDashboardsGridHint =>
+      'Các thẻ xếp thành hàng với các cột bằng nhau, gộp lại thành một thẻ.';
+
+  @override
+  String get nativeDashboardsBadgeEntity => 'Thực thể của huy hiệu';
+
+  @override
+  String get nativeDashboardsGridSquare => 'Ô vuông';
 
   @override
   String get settingAdaptiveBrightnessTitle => 'Độ sáng thích ứng';
@@ -14640,6 +14775,47 @@ class UiStringsVi extends UiStrings {
   @override
   String get settingScreensaverFaceLockDescription =>
       'Thao tác chạm, nút bấm, chuyển động, cảm biến và cử chỉ từ người khác sẽ không còn tắt được trình bảo vệ màn hình. Kiosk Satellite và Home Assistant vẫn có thể tắt.';
+
+  @override
+  String get settingScreensaverFaceDarkLooksTitle =>
+      'Tìm khuôn mặt trong bóng tối';
+
+  @override
+  String get settingScreensaverFaceDarkLooksDescription =>
+      'Kiểm tra khuôn mặt mỗi giây khi phòng tối, ngay cả khi không có gì chuyển động.';
+
+  @override
+  String get settingScreensaverFaceLightTitle => 'Đèn chiếu khuôn mặt';
+
+  @override
+  String get settingScreensaverFaceLightDescription =>
+      'Bật đèn khi khuôn mặt đang nhìn vào kiosk quá tối để nhận diện.';
+
+  @override
+  String get settingScreensaverFaceLightSourceTitle => 'Đèn';
+
+  @override
+  String get settingScreensaverFaceLightSourceDescription =>
+      'Đèn màn hình hiển thị phía trên trình bảo vệ màn hình. Đèn pin là đèn flash camera.';
+
+  @override
+  String get screensaverFaceLightScreen => 'Đèn màn hình';
+
+  @override
+  String get settingScreensaverFaceLightBrightnessTitle =>
+      'Độ sáng đèn màn hình';
+
+  @override
+  String get settingScreensaverFaceLightBrightnessDescription =>
+      'Độ sáng cao nhất mà đèn màn hình đạt tới.';
+
+  @override
+  String get settingScreensaverFaceLightFadeTitle =>
+      'Thời gian sáng dần của đèn màn hình';
+
+  @override
+  String get settingScreensaverFaceLightFadeDescription =>
+      'Thời gian để đèn màn hình đạt tới độ sáng đã đặt.';
 
   @override
   String get settingFacePreviewTitle => 'Hiển thị bản xem trước camera';
@@ -17092,6 +17268,13 @@ class UiStringsVi extends UiStrings {
       'Thông báo cho phép loa tạm dừng nhạc và tiếp tục phát lại sau đó. Phát bình thường sẽ bắt đầu phát lại nhạc sau khi kết thúc, dành cho các loa bỏ qua thông báo.';
 
   @override
+  String get settingVoiceTtsOutputVolumeTitle => 'Âm lượng thông báo';
+
+  @override
+  String get settingVoiceTtsOutputVolumeDescription =>
+      'Loa Sonos và Music Assistant phát âm thanh ở mức âm lượng này rồi trở về âm lượng của chúng. Đặt 0 để giữ âm lượng của loa.';
+
+  @override
   String get voiceOptionAnnouncement => 'Thông báo';
 
   @override
@@ -17281,6 +17464,9 @@ class UiStringsVi extends UiStrings {
 
   @override
   String get voiceCompanionNotPaired => 'Chưa ghép đôi';
+
+  @override
+  String get voiceCompanionScreen => 'Màn hình phụ trợ';
 
   @override
   String get voiceCompanionErrorVoiceOff =>

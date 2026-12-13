@@ -37,6 +37,7 @@ const nativeCardTypes = {
   'clock',
   'mini-media-player',
   'timers',
+  'calendar',
   'markdown',
   'template',
   'gauge',
@@ -46,7 +47,63 @@ const nativeCardTypes = {
   'swipe',
   'tabs',
   'map',
+  'statistic',
+  'grid',
 };
+
+/// What a Statistic card can show of its entity over its period, as Home
+/// Assistant's statistic card names them.
+const statisticTypes = ['mean', 'min', 'max', 'change'];
+
+/// The periods a Statistic card offers, as Home Assistant's own editor
+/// does: each a calendar period with its offset, 0 for the one now and -1
+/// for the one before.
+const statisticPeriods = <String, ({String period, int offset})>{
+  'today': (period: 'day', offset: 0),
+  'yesterday': (period: 'day', offset: -1),
+  'this_week': (period: 'week', offset: 0),
+  'last_week': (period: 'week', offset: -1),
+  'this_month': (period: 'month', offset: 0),
+  'last_month': (period: 'month', offset: -1),
+  'this_year': (period: 'year', offset: 0),
+  'last_year': (period: 'year', offset: -1),
+};
+
+/// A Statistic card's `period` for one of [statisticPeriods], as Home
+/// Assistant writes it: `calendar` with its `period` and, for the one
+/// before, an `offset` of -1.
+Map<String, Object?> statisticPeriodOf(String name) {
+  final p = statisticPeriods[name] ?? statisticPeriods['today']!;
+  return {
+    'calendar': {'period': p.period, if (p.offset != 0) 'offset': p.offset},
+  };
+}
+
+/// Which of [statisticPeriods] a Statistic card's `period` ([raw]) is:
+/// `today` with none, and null for one the list does not have, such as a
+/// rolling window written by hand.
+String? statisticPeriodName(Object? raw) {
+  if (raw == null) return 'today';
+  if (raw is! Map || raw.length != 1 || raw['calendar'] is! Map) return null;
+  final calendar = raw['calendar'] as Map;
+  final offset = calendar['offset'] ?? 0;
+  for (final e in statisticPeriods.entries) {
+    if (e.value.period == calendar['period'] && e.value.offset == offset) {
+      return e.key;
+    }
+  }
+  return null;
+}
+
+/// What a Statistic card shows: its `stat_type`, else the change of an
+/// entity that counts up, such as an energy meter ([stateClass] `total` or
+/// `total_increasing`), and the average of any other.
+String statisticTypeOf(Object? raw, {Object? stateClass}) =>
+    statisticTypes.contains(raw)
+    ? raw as String
+    : stateClass == 'total' || stateClass == 'total_increasing'
+    ? 'change'
+    : 'mean';
 
 final dashboardPathPattern = RegExp(r'^[a-z0-9][a-z0-9-]{0,63}$');
 
@@ -212,14 +269,79 @@ class NativeDashboard {
   /// it.
   bool get closeButton => raw['close_button'] != false;
 
+  /// Whether a card with no name of its own shows its entity's own name
+  /// in place of Home Assistant's full one, from the dashboard's
+  /// `short_names`: "Power" for the entity Home Assistant calls "Freezer
+  /// Power". Only `true` does that, so a dashboard keeps the full names
+  /// until it asks for the short ones.
+  bool get shortNames => raw['short_names'] == true;
+
+  /// The skin the dashboard wears in place of the one under Settings >
+  /// Native Dashboards, from its `skin`: `default`, `glass`, `notebook`,
+  /// `wood` or a plugin's skin as the Skin setting stores it. Null takes
+  /// the one of Settings.
+  String? get skin => switch (raw['skin']) {
+    final String s when s.trim().isNotEmpty => s.trim(),
+    _ => null,
+  };
+
   /// Whether the dashboard's popups open in the middle of the screen, from
   /// its `popup_position`. Only `center` does that. With `bottom` or no
   /// value a popup is a sheet against the bottom edge. A popup with a
   /// `position` of its own opens there ([DashboardCard.popupCentered]).
   bool get popupsCentered => raw['popup_position'] == 'center';
 
+  /// The background of this dashboard alone, from its `background`, in
+  /// place of the one under Settings > Native Dashboards. A view's own
+  /// goes over it ([DashboardView.background]). Null takes the one of
+  /// Settings.
+  ({String kind, String value})? get background =>
+      ownBackground(raw['background']);
+
   Map<String, Object?> toJson() => raw;
 }
+
+/// What a dashboard's or a view's `background` ([raw]) draws behind the
+/// cards: `skin` for the skin's own background, `color` with its `color`,
+/// or `image` with the address in its `image`, a full URL or a path on
+/// Home Assistant such as `/local/wall.jpg`. Null when there is none, or
+/// when it names a color or an image and gives none, and the background
+/// is then the one it would have without it.
+({String kind, String value})? ownBackground(Object? raw) {
+  if (raw is! Map) return null;
+  String? text(String key) => switch (raw[key]) {
+    final String t when t.trim().isNotEmpty => t.trim(),
+    _ => null,
+  };
+  return switch (raw['type']) {
+    'skin' => (kind: 'skin', value: ''),
+    'color' => switch (text('color')) {
+      final String c => (kind: 'color', value: c),
+      _ => null,
+    },
+    'image' => switch (text('image')) {
+      final String i => (kind: 'image', value: i),
+      _ => null,
+    },
+    _ => null,
+  };
+}
+
+/// The kinds of background a dashboard or a view can have of its own.
+const ownBackgroundKinds = ['skin', 'color', 'image'];
+
+/// The least and the most a view's own `ui_scale` and `text_scale` and a
+/// card's own `text_scale` can be, in percent: the range of the two
+/// settings under Settings > Native Dashboards.
+const ownScaleLeast = 50;
+const ownScaleMost = 200;
+
+/// A view's own `ui_scale` or `text_scale`, or a card's own `text_scale`
+/// ([raw]), as a whole percent from [ownScaleLeast] to [ownScaleMost], or
+/// null when it has none.
+int? ownScalePercent(Object? raw) => raw is num && raw.isFinite
+    ? raw.round().clamp(ownScaleLeast, ownScaleMost)
+    : null;
 
 class DashboardView {
   DashboardView._(this.raw, this.path, this.sections, this.header, this.footer);
@@ -270,6 +392,24 @@ class DashboardView {
 
   String get title => _string(raw['title']) ?? path;
   String? get icon => _string(raw['icon']);
+
+  /// The background of this view alone, from its `background`, in place
+  /// of its dashboard's. Null takes the dashboard's.
+  ({String kind, String value})? get background =>
+      ownBackground(raw['background']);
+
+  /// The UI scale and the Text scale of this view alone as fractions, from
+  /// its `ui_scale` and `text_scale` in percent, in place of the ones
+  /// under Settings > Native Dashboards while the view is on screen. Null
+  /// takes the one of Settings.
+  double? get uiScale => switch (ownScalePercent(raw['ui_scale'])) {
+    final int percent => percent / 100,
+    null => null,
+  };
+  double? get textScale => switch (ownScalePercent(raw['text_scale'])) {
+    final int percent => percent / 100,
+    null => null,
+  };
 
   /// The room the view keeps from the screen's edge on [side] (`top`,
   /// `left`, `bottom` or `right`) in logical pixels, from its `margins`.
@@ -527,8 +667,30 @@ class DashboardCard {
   /// A stack drawn as one card, its cards inside one frame with no gaps
   /// between them.
   bool get framed => isStack && config['frame'] == true;
+
+  /// Whether a Grid card's cells are as tall as they are wide, from its
+  /// `square`. Only `true` makes them so. Home Assistant's own grid card
+  /// is square unless it says otherwise, and a grid here is not, since
+  /// most cards are made wider than tall.
+  bool get gridSquare => type == 'grid' && config['square'] == true;
+
+  /// How many cards a Grid card puts side by side, from its `columns`.
+  int get gridColumns => switch (config['columns']) {
+    final int n when n >= 1 && n <= gridColumnsMost => n,
+    _ => gridColumnsDefault,
+  };
   String? get entity => _string(config['entity']);
   String? get name => _string(config['name'])?.trim();
+
+  /// The Text scale of this card alone as a fraction, from its
+  /// `text_scale` in percent, in place of its view's and of the one under
+  /// Settings > Native Dashboards. The cards a stack, a Swipe or a Tabs
+  /// card holds take it too, unless they have their own. Null takes the
+  /// scale of what the card is in.
+  double? get textScale => switch (ownScalePercent(config['text_scale'])) {
+    final int percent => percent / 100,
+    null => null,
+  };
   String? get icon => _string(config['icon']);
 
   /// The card's features, as Home Assistant's `features` list of
@@ -575,6 +737,7 @@ class DashboardCard {
     'tabs',
     'vertical-stack',
     'horizontal-stack',
+    'grid',
     'button',
     'mini-graph',
     'clock-weather',
@@ -588,6 +751,7 @@ class DashboardCard {
     'clock',
     'mini-media-player',
     'timers',
+    'calendar',
     'markdown',
   };
 
@@ -608,9 +772,9 @@ class DashboardCard {
   (int, int) get _defaultGrid => switch (type) {
     'heading' => (12, 1),
     // A stack across the section, as tall as its cards.
-    'vertical-stack' || 'horizontal-stack' => (12, 2),
+    'vertical-stack' || 'horizontal-stack' || 'grid' => (12, 2),
     'button' => (3, 2),
-    'sensor' => (6, 2),
+    'sensor' || 'statistic' => (6, 2),
     // A line across the section, as tall as it draws.
     'separator' => (12, 1),
     // A pill, one row.
@@ -644,6 +808,9 @@ class DashboardCard {
     // The kiosk's timers across the section, as tall as the timers it
     // lists.
     'timers' => (12, 2),
+    // The kiosk's calendars across the section, as tall as the events
+    // they list, or one row for the next event alone.
+    'calendar' => (12, config['layout'] == 'compact' ? 1 : 3),
     // A picture across the section, as Home Assistant's.
     'picture-entity' => (12, 4),
     'cover' => (6, 2),
@@ -745,6 +912,11 @@ class DashboardCard {
         if (b is Map && b['entity'] is String) b['entity'] as String,
     // What its color rules read besides its own entity.
     for (final rule in colorRules) ...conditionEntities(rule['conditions']),
+    // And a badge's own color rules.
+    if (type == 'badges')
+      for (final row in _entityRows)
+        for (final rule in colorRulesOf(row['color_rules']))
+          ...conditionEntities(rule['conditions']),
   };
 }
 
@@ -793,6 +965,17 @@ bool badgeShowsName(
   _ => !badgeShowsState(card, badge),
 };
 
+/// Whether a Tile card, a Light card or a row of an Entities card shows
+/// its name: not with `show_name` off, and not with a `name` of no text,
+/// which Home Assistant's cards draw as no name where they have no such
+/// switch.
+bool showsOwnName(Map<String, Object?> config) =>
+    config['show_name'] != false &&
+    switch (config['name']) {
+      final String name => name.trim().isNotEmpty,
+      _ => true,
+    };
+
 /// Whether a badge of a Badges card shows its icon or picture: its own
 /// `show_icon`, else the card's, on unless turned off.
 bool badgeShowsIcon(
@@ -810,31 +993,45 @@ const rowRuledCardTypes = {'entities', 'glance', 'badges'};
 const holderCardTypes = {
   'vertical-stack',
   'horizontal-stack',
+  'grid',
   'popup',
   'swipe',
   'tabs',
 };
 
+/// The columns a Grid card has with no `columns` of its own, as Home
+/// Assistant's grid card, and the most it takes.
+const gridColumnsDefault = 3;
+const gridColumnsMost = 6;
+
 /// Whether a card of [type] may go inside a card of [holder]. A stack
 /// holds plain cards only, as its cards stand side by side or one under
-/// the other. A popup, a Swipe or a Tabs card holds any card but a popup,
-/// so a tab or a page can be a stack of several.
+/// the other, and so does a grid, whose cards stand in rows. A popup, a
+/// Swipe or a Tabs card holds any card but a popup, so a tab or a page
+/// can be a stack or a grid of several.
 bool fitsInside(String holder, String type) => switch (holder) {
-  'vertical-stack' || 'horizontal-stack' => !holderCardTypes.contains(type),
+  'vertical-stack' ||
+  'horizontal-stack' ||
+  'grid' => !holderCardTypes.contains(type),
   _ => type != 'popup',
 };
 
 /// What a tap on a card runs when it sets no `tap_action`: `toggle`, `run`
-/// (a script or scene), `press` (a button), `more-info`, or null for
-/// nothing. Light and Thermostat cards open more info, as their controls
+/// (a script or scene), `press` (a button), `more-info`, `calendar` (the
+/// Calendar view), or null for nothing. Light and Thermostat cards open more info, as their controls
 /// are on the card. The cards run it and the editor names it, so the two
 /// never part.
 String? defaultTapKind(String type, String? entity) {
   // A badge opens its entity's more info, as in Home Assistant.
   if (type == 'badges') return 'more-info';
+  // A Calendar card opens the Calendar view.
+  if (type == 'calendar') return 'calendar';
   // A plugin's card with a popup of its own opens it.
   if (dashboardPluginCards[type]?.popup != null) return 'popup';
-  if (type == 'picture' || entity == null || entity.isEmpty) return null;
+  if (entity == null || entity.isEmpty) return null;
+  // A picture with an entity opens its more info, as Home Assistant's
+  // Picture entity card.
+  if (type == 'picture') return 'more-info';
   if (type == 'markdown') return null;
   if (type == 'template') return 'more-info';
   // A Cover card's own buttons move it: a tap opens its more info.
@@ -863,6 +1060,4 @@ String? defaultTapKind(String type, String? entity) {
 /// What a hold on a card runs when it sets no `hold_action`: more info, as
 /// in Home Assistant, or null for nothing, as on a badge.
 String? defaultHoldKind(String type, String? entity) =>
-    type == 'picture' || type == 'badges' || entity == null || entity.isEmpty
-    ? null
-    : 'more-info';
+    type == 'badges' || entity == null || entity.isEmpty ? null : 'more-info';

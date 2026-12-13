@@ -45,17 +45,19 @@ const ICONS = {
 // their names, what they show and their icons.
 const CARD_GROUPS = [
   ['controls', 'nativeDashboardsControls', ['tile', 'pill', 'light', 'thermostat', 'cover', 'button', 'mini-media-player', 'timers']],
-  ['information', 'nativeDashboardsInformation', ['sensor', 'gauge', 'entities', 'mini-graph', 'clock-weather', 'clock', 'picture-entity', 'glance', 'badges', 'map', 'template']],
-  ['layout', 'nativeDashboardsLayout', ['heading', 'separator', 'navigation', 'picture', 'markdown', 'vertical-stack', 'swipe', 'tabs', 'popup']],
+  ['information', 'nativeDashboardsInformation', ['sensor', 'statistic', 'gauge', 'entities', 'mini-graph', 'clock-weather', 'clock', 'calendar', 'picture-entity', 'glance', 'badges', 'map', 'template']],
+  ['layout', 'nativeDashboardsLayout', ['heading', 'separator', 'navigation', 'picture', 'markdown', 'vertical-stack', 'grid', 'swipe', 'tabs', 'popup']],
 ];
 const CARD_TEXT = {
   'vertical-stack': ['nativeDashboardsStack', 'nativeDashboardsStackHint'],
+  grid: ['nativeDashboardsGrid', 'nativeDashboardsGridHint'],
   tile: ['nativeDashboardsTile', 'nativeDashboardsTileHint'],
   light: ['nativeDashboardsLightCard', 'nativeDashboardsLightHint'],
   thermostat: ['nativeDashboardsThermostat', 'nativeDashboardsThermostatHint'],
   cover: ['nativeDashboardsCover', 'nativeDashboardsCoverHint'],
   button: ['gestureButton', 'nativeDashboardsButtonHint'],
   sensor: ['esphomeTypeSensorGroup', 'nativeDashboardsSensorHint'],
+  statistic: ['nativeDashboardsStatistic', 'nativeDashboardsStatisticHint'],
   gauge: ['nativeDashboardsGauge', 'nativeDashboardsGaugeHint'],
   map: ['nativeDashboardsMap', 'nativeDashboardsMapHint'],
   separator: ['nativeDashboardsSeparator', 'nativeDashboardsSeparatorHint'],
@@ -69,6 +71,7 @@ const CARD_TEXT = {
   clock: ['nativeDashboardsDigitalClock', 'nativeDashboardsDigitalClockHint'],
   'mini-media-player': ['nativeDashboardsMiniMediaPlayer', 'nativeDashboardsMiniMediaPlayerHint'],
   timers: ['voiceTimers', 'nativeDashboardsTimersHint'],
+  calendar: ['calendarTitle', 'nativeDashboardsCalendarHint'],
   'picture-entity': ['nativeDashboardsCamera', 'nativeDashboardsCameraHint'],
   heading: ['nativeDashboardsHeading', 'nativeDashboardsHeadingHint'],
   navigation: ['settingsMenuNavigation', 'nativeDashboardsNavigationHint'],
@@ -79,6 +82,8 @@ const CARD_TEXT = {
   template: ['nativeDashboardsTemplateCard', 'nativeDashboardsTemplateCardHint'],
 };
 const CARD_ICONS = {
+  grid: 'M4,2H20A2,2 0 0,1 22,4V20A2,2 0 0,1 20,22H4C2.92,22 2,21.1 2,20V4A2,2 0 0,1 4,2M4,4V11H11V4H4M4,20H11V13H4V20M20,20V13H13V20H20M20,4H13V11H20V4Z',
+  statistic: 'M9 17H7V10H9V17M13 17H11V7H13V17M17 17H15V13H17V17M19 19H5V5H19V19.1M19 3H5C3.9 3 3 3.9 3 5V19C3 20.1 3.9 21 5 21H19C20.1 21 21 20.1 21 19V5C21 3.9 20.1 3 19 3Z',
   map: 'M20.5,3L20.34,3.03L15,5.1L9,3L3.36,4.9C3.15,4.97 3,5.15 3,5.38V20.5A0.5,0.5 0 0,0 3.5,21L3.66,20.97L9,18.9L15,21L20.64,19.1C20.85,19.03 21,18.85 21,18.62V3.5A0.5,0.5 0 0,0 20.5,3M10,5.47L14,6.87V18.53L10,17.13V5.47M5,6.46L8,5.45V17.15L5,18.31V6.46M19,17.54L16,18.55V6.86L19,5.7V17.54Z',
   separator: 'M19,13H5V11H19V13Z',
   pill: 'M4.22,11.29L11.29,4.22C13.64,1.88 17.43,1.88 19.78,4.22C22.12,6.56 22.12,10.36 19.78,12.71L12.71,19.78C10.36,22.12 6.56,22.12 4.22,19.78C1.88,17.43 1.88,13.64 4.22,11.29M5.64,12.71C4.59,13.75 4.24,15.24 4.6,16.57L10.59,10.59L14.83,14.83L18.36,11.29C19.93,9.73 19.93,7.2 18.36,5.64C16.8,4.07 14.27,4.07 12.71,5.64L5.64,12.71Z',
@@ -98,6 +103,7 @@ const CARD_ICONS = {
   clock: 'M2,6A2,2 0 0,0 0,8V16A2,2 0 0,0 2,18H22A2,2 0 0,0 24,16V8A2,2 0 0,0 22,6M2,8H22V16H2M3,9V10.5H6.25L3,15H4.75L8,10.5V9M9.25,9V10.5H10.75V9M12,9V10.5H13.5V15H15V9M17,9A1,1 0 0,0 16,10V14A1,1 0 0,0 17,15H20A1,1 0 0,0 21,14V10A1,1 0 0,0 20,9M17.5,10.5H19.5V13.5H17.5M9.25,13.5V15H10.75V13.5',
   'mini-media-player': 'M16,9H13V14.5A2.5,2.5 0 0,1 10.5,17A2.5,2.5 0 0,1 8,14.5A2.5,2.5 0 0,1 10.5,12C11.07,12 11.58,12.19 12,12.5V7H16V9M19,3A2,2 0 0,1 21,5V19A2,2 0 0,1 19,21H5A2,2 0 0,1 3,19V5A2,2 0 0,1 5,3H19M5,5V19H19V5H5Z',
   timers: 'M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M19.03,7.39L20.45,5.97C20,5.46 19.55,5 19.04,4.56L17.62,6C16.07,4.74 14.12,4 12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22C17,22 21,17.97 21,13C21,10.88 20.26,8.93 19.03,7.39M11,14H13V8H11M15,1H9V3H15V1Z',
+  calendar: 'M19,19H5V8H19M16,1V3H8V1H6V3H5C3.89,3 3,3.89 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5C21,3.89 20.1,3 19,3H18V1M17,12H12V17H17V12Z',
   'clock-weather': 'M12.74,5.47C15.1,6.5 16.35,9.03 15.92,11.46C17.19,12.56 18,14.19 18,16V16.17C18.31,16.06 18.65,16 19,16A3,3 0 0,1 22,19A3,3 0 0,1 19,22H6A4,4 0 0,1 2,18A4,4 0 0,1 6,14H6.27C5,12.45 4.6,10.24 5.5,8.26C6.72,5.5 9.97,4.24 12.74,5.47M11.93,7.3C10.16,6.5 8.09,7.31 7.31,9.07C6.85,10.09 6.93,11.22 7.41,12.13C8.5,10.83 10.16,10 12,10C12.7,10 13.38,10.12 14,10.34C13.94,9.06 13.18,7.86 11.93,7.3M13.55,3.64C13,3.4 12.45,3.23 11.88,3.12L14.37,1.82L15.27,4.71C14.76,4.29 14.19,3.93 13.55,3.64M6.09,4.44C5.6,4.79 5.17,5.19 4.8,5.63L4.91,2.82L7.87,3.5C7.25,3.71 6.65,4.03 6.09,4.44M18,9.71C17.91,9.12 17.78,8.55 17.59,8L19.97,9.5L17.92,11.73C18.03,11.08 18.05,10.4 18,9.71M3.04,11.3C3.11,11.9 3.24,12.47 3.43,13L1.06,11.5L3.1,9.28C3,9.93 2.97,10.61 3.04,11.3M19,18H16V16A4,4 0 0,0 12,12A4,4 0 0,0 8,16H6A2,2 0 0,0 4,18A2,2 0 0,0 6,20H19A1,1 0 0,0 20,19A1,1 0 0,0 19,18Z',
   'picture-entity': 'M6.03 12.03L8.03 15.5L5.5 18.68L2 12.62L6.03 12.03M17 18V15.29C17.88 14.9 18.5 14.03 18.5 13C18.5 12.43 18.3 11.9 17.97 11.5L19.94 10.35C20.95 9.76 21.3 8.47 20.71 7.46L19.33 5.06C18.74 4.05 17.45 3.7 16.44 4.28L8.31 9C7.36 9.53 7.03 10.75 7.58 11.71L9.08 14.31C9.63 15.26 10.86 15.59 11.81 15.04L13.69 13.96C13.94 14.55 14.41 15.03 15 15.29V18C15 19.1 15.9 20 17 20H22V18H17Z',
   'cover': 'M3 4H21V8H19V20H17V8H7V20H5V8H3V4M8 9H16V11H8V9M8 12H16V14H8V12M8 15H16V17H8V15M8 18H16V20H8V18Z',
@@ -361,9 +367,9 @@ function askSize(w, h) {
 /// type. The type, or null when dismissed.
 // [inside] is the type of the card a new card goes into: the picker then
 // leaves out what may not go inside it, as the kiosk's fitsInside does.
-const HOLDERS = ['vertical-stack', 'horizontal-stack', 'popup', 'swipe', 'tabs'];
+const HOLDERS = ['vertical-stack', 'horizontal-stack', 'grid', 'popup', 'swipe', 'tabs'];
 function fitsInside(holder, type) {
-  if (holder === 'vertical-stack' || holder === 'horizontal-stack') return !HOLDERS.includes(type);
+  if (holder === 'vertical-stack' || holder === 'horizontal-stack' || holder === 'grid') return !HOLDERS.includes(type);
   return type !== 'popup';
 }
 export async function pickCardType({ inside = null } = {}) {

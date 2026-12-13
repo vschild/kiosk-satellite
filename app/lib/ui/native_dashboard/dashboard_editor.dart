@@ -37,12 +37,14 @@ String cardTypeName(BuildContext context, String type) {
   final l = l10n(context);
   return switch (type) {
     'vertical-stack' || 'horizontal-stack' => l.nativeDashboardsStack,
+    'grid' => l.nativeDashboardsGrid,
     'tile' => l.nativeDashboardsTile,
     'light' => l.nativeDashboardsLightCard,
     'thermostat' => l.nativeDashboardsThermostat,
     'button' => l.gestureButton,
     'entities' => l.settingScreensaverGlanceEntitiesTitle,
     'sensor' => l.esphomeTypeSensorGroup,
+    'statistic' => l.nativeDashboardsStatistic,
     'gauge' => l.nativeDashboardsGauge,
     'map' => l.nativeDashboardsMap,
     'separator' => l.nativeDashboardsSeparator,
@@ -62,6 +64,7 @@ String cardTypeName(BuildContext context, String type) {
     'clock' => l.nativeDashboardsDigitalClock,
     'mini-media-player' => l.nativeDashboardsMiniMediaPlayer,
     'timers' => l.voiceTimers,
+    'calendar' => l.calendarTitle,
     'markdown' => l.nativeDashboardsMarkdown,
     'template' => l.nativeDashboardsTemplateCard,
     // A plugin's card by the name it gives.
@@ -73,12 +76,14 @@ String _cardTypeHint(BuildContext context, String type) {
   final l = l10n(context);
   return switch (type) {
     'vertical-stack' || 'horizontal-stack' => l.nativeDashboardsStackHint,
+    'grid' => l.nativeDashboardsGridHint,
     'tile' => l.nativeDashboardsTileHint,
     'light' => l.nativeDashboardsLightHint,
     'thermostat' => l.nativeDashboardsThermostatHint,
     'button' => l.nativeDashboardsButtonHint,
     'entities' => l.nativeDashboardsEntitiesHint,
     'sensor' => l.nativeDashboardsSensorHint,
+    'statistic' => l.nativeDashboardsStatisticHint,
     'gauge' => l.nativeDashboardsGaugeHint,
     'map' => l.nativeDashboardsMapHint,
     'separator' => l.nativeDashboardsSeparatorHint,
@@ -98,6 +103,7 @@ String _cardTypeHint(BuildContext context, String type) {
     'clock' => l.nativeDashboardsDigitalClockHint,
     'mini-media-player' => l.nativeDashboardsMiniMediaPlayerHint,
     'timers' => l.nativeDashboardsTimersHint,
+    'calendar' => l.nativeDashboardsCalendarHint,
     'markdown' => l.nativeDashboardsMarkdownHint,
     'template' => l.nativeDashboardsTemplateCardHint,
     _ => dashboardPluginCards[type]?.description ?? '',
@@ -113,12 +119,14 @@ String _cardTypeIcon(String type) =>
 const _cardTypeIcons = {
   'vertical-stack': 'mdi:view-agenda-outline',
   'horizontal-stack': 'mdi:view-agenda-outline',
+  'grid': 'mdi:grid-large',
   'tile': 'mdi:card-outline',
   'light': 'mdi:lightbulb',
   'thermostat': 'mdi:thermostat',
   'button': 'mdi:gesture-tap-button',
   'entities': 'mdi:format-list-bulleted',
   'sensor': 'mdi:eye',
+  'statistic': 'mdi:chart-box-outline',
   'gauge': 'mdi:gauge',
   'map': 'mdi:map-outline',
   'separator': 'mdi:minus',
@@ -138,6 +146,7 @@ const _cardTypeIcons = {
   'clock': 'mdi:clock-digital',
   'mini-media-player': 'mdi:music-box-outline',
   'timers': 'mdi:timer-outline',
+  'calendar': 'mdi:calendar',
   'markdown': 'mdi:language-markdown-outline',
   'template': 'mdi:code-braces',
 };
@@ -156,11 +165,13 @@ const cardTypeGroups = {
   ],
   'information': [
     'sensor',
+    'statistic',
     'gauge',
     'entities',
     'mini-graph',
     'clock-weather',
     'clock',
+    'calendar',
     'picture-entity',
     'glance',
     'badges',
@@ -174,6 +185,7 @@ const cardTypeGroups = {
     'picture',
     'markdown',
     'vertical-stack',
+    'grid',
     'swipe',
     'tabs',
     'popup',
@@ -2928,6 +2940,9 @@ class _CardSettingsPanelState extends State<CardSettingsPanel> {
                 context,
                 _card,
                 h24: MediaQuery.alwaysUse24HourFormatOf(context),
+                textScale:
+                    heldTextScale(_picked, _path) ??
+                    (widget.scope.metrics.textScale * 100).round(),
                 views: editor.dashboard.views,
                 manager: widget.scope.manager,
                 holder: _holder,
@@ -3399,6 +3414,7 @@ class _SchemaRowState extends State<_SchemaRow> {
                           own: _entityName(row, '${e['entity']}'),
                           icons: row.rowIcons,
                           colors: row.colors && row.rowIcons,
+                          names: row.rowNames,
                         ),
                       );
                       if (next == null) return;
@@ -4229,6 +4245,8 @@ class _ViewSettingsPanelState extends State<ViewSettingsPanel> {
               context,
               view,
               edges: (side) => m.edge(view, side).round(),
+              uiScale: (widget.manager.uiScale.value * 100).round(),
+              textScale: (widget.manager.textScale.value * 100).round(),
             ),
             open: _open,
             onToggle: (key) => setState(() => _open = _open == key ? '' : key),
@@ -4792,12 +4810,17 @@ class _EntityRowDialog extends StatefulWidget {
     required this.own,
     required this.icons,
     required this.colors,
+    this.names = false,
   });
 
   final Map<String, Object?> entry;
   final String own;
   final bool icons;
   final bool colors;
+
+  /// Whether the entity takes a Show name switch, as an Entities card's
+  /// rows do.
+  final bool names;
 
   @override
   State<_EntityRowDialog> createState() => _EntityRowDialogState();
@@ -4809,6 +4832,7 @@ class _EntityRowDialogState extends State<_EntityRowDialog> {
   );
   late String? _icon = widget.entry['icon'] as String?;
   late String? _color = widget.entry['color'] as String?;
+  late bool _shown = showsOwnName(widget.entry);
 
   @override
   void dispose() {
@@ -4835,6 +4859,12 @@ class _EntityRowDialogState extends State<_EntityRowDialog> {
                   decoration: InputDecoration(hintText: widget.own),
                 ),
               ),
+              if (widget.names)
+                _SwitchRow(
+                  title: l.nativeDashboardsShowName,
+                  value: _shown,
+                  onChanged: (v) => setState(() => _shown = v),
+                ),
               if (widget.icons)
                 IconField(
                   value: _icon,
@@ -4864,6 +4894,7 @@ class _EntityRowDialogState extends State<_EntityRowDialog> {
             );
             if (widget.icons) next = withField(next, 'icon', _icon);
             if (widget.colors) next = withField(next, 'color', _color);
+            if (widget.names) next = withNameShown(next, _shown);
             Navigator.pop(context, next);
           },
           child: Text(l.commonSave),

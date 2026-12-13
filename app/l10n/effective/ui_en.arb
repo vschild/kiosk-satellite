@@ -891,6 +891,16 @@
       }
     }
   },
+  "alarmsSunriseHintOneMinute": "The screen brightens over 1 minute before it rings.",
+  "@alarmsSunriseHintOneMinute": {
+    "context": "Remote admin alarms",
+    "description": "Description of the Sunrise switch when Sunrise length is 1 minute.",
+    "x-locations": {
+      "remoteAdmin": [
+        "Alarms > Set an alarm"
+      ]
+    }
+  },
   "alarmsDeleteFailed": "Could not delete the alarm.",
   "@alarmsDeleteFailed": {
     "context": "Remote admin alarms",
@@ -12598,6 +12608,58 @@
       ]
     }
   },
+  "settingLibraryPlaylistOrderTitle": "Playlist track order",
+  "@settingLibraryPlaylistOrderTitle": {
+    "context": "Music Library",
+    "description": "Setting label: the order in which the tracks of a Music Assistant playlist are listed and played.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Music Library"
+      ],
+      "remoteAdmin": [
+        "Media Player > Music Library"
+      ]
+    }
+  },
+  "settingLibraryPlaylistOrderDescription": "Order of the tracks in Music Assistant playlists, in the list and when played.",
+  "@settingLibraryPlaylistOrderDescription": {
+    "context": "Music Library",
+    "description": "Setting description.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Music Library"
+      ],
+      "remoteAdmin": [
+        "Media Player > Music Library"
+      ]
+    }
+  },
+  "libraryPlaylistOrderPlaylist": "Playlist order",
+  "@libraryPlaylistOrderPlaylist": {
+    "context": "Music Library",
+    "description": "Playlist track order option: the order the playlist was saved in, oldest added track first. The default.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Music Library"
+      ],
+      "remoteAdmin": [
+        "Media Player > Music Library"
+      ]
+    }
+  },
+  "libraryPlaylistOrderNewest": "Newest first",
+  "@libraryPlaylistOrderNewest": {
+    "context": "Music Library",
+    "description": "Playlist track order option: the track added to the playlist last comes first.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Music Library"
+      ],
+      "remoteAdmin": [
+        "Media Player > Music Library"
+      ]
+    }
+  },
   "settingLibrarySourcePickerTitle": "Show source selection",
   "@settingLibrarySourcePickerTitle": {
     "context": "Music Library",
@@ -13329,6 +13391,77 @@
         "Kiosk menu > Music Library",
         "Now Playing"
       ]
+    }
+  },
+  "libraryMove": "Move",
+  "@libraryMove": {
+    "context": "Music Library",
+    "description": "Button on the Playing on card of the Speakers sheet. Opens the list of speakers the playing music can move to.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > Music Library"
+      ]
+    }
+  },
+  "libraryMoveTo": "Move music to",
+  "@libraryMoveTo": {
+    "context": "Music Library",
+    "description": "Title of the dialog that lists the speakers the playing music can move to. Also the row of Now Playing's speaker menu that opens that list, and its title there.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > Music Library",
+        "Now Playing"
+      ]
+    }
+  },
+  "libraryMoveHint": "The queue continues on the speaker you pick.",
+  "@libraryMoveHint": {
+    "context": "Music Library",
+    "description": "Text under the Move music to title, in the dialog and in Now Playing's speaker menu.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > Music Library",
+        "Now Playing"
+      ]
+    }
+  },
+  "libraryMoveFailed": "The music was not moved.",
+  "@libraryMoveFailed": {
+    "context": "Music Library",
+    "description": "Shown under the Move music to title after a move failed. The reason follows it.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > Music Library",
+        "Now Playing"
+      ]
+    }
+  },
+  "libraryMoved": "Music moved",
+  "@libraryMoved": {
+    "context": "Music Library",
+    "description": "Title of the message shown after the music moved to another speaker.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > Music Library",
+        "Now Playing"
+      ]
+    }
+  },
+  "libraryMovedTo": "Playing on {speaker}",
+  "@libraryMovedTo": {
+    "context": "Music Library",
+    "description": "Text of the message shown after the music moved to another speaker.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > Music Library",
+        "Now Playing"
+      ]
+    },
+    "placeholders": {
+      "speaker": {
+        "type": "String",
+        "description": "The speaker the music moved to."
+      }
     }
   },
   "libraryGroupName": "{speaker} + {count}",
@@ -19837,6 +19970,32 @@
       ],
       "remoteAdmin": [
         "Alarms > Silence after"
+      ]
+    }
+  },
+  "settingAlarmsSunriseOnNewTitle": "Sunrise on new alarms",
+  "@settingAlarmsSunriseOnNewTitle": {
+    "context": "Settings > Alarms",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Alarms > Sunrise on new alarms"
+      ],
+      "remoteAdmin": [
+        "Alarms > Sunrise on new alarms"
+      ]
+    }
+  },
+  "settingAlarmsSunriseOnNewDescription": "Turns on Sunrise for every new alarm, including alarms set by voice.",
+  "@settingAlarmsSunriseOnNewDescription": {
+    "context": "Settings > Alarms",
+    "description": "Setting description.",
+    "x-locations": {
+      "device": [
+        "Settings > Alarms > Sunrise on new alarms"
+      ],
+      "remoteAdmin": [
+        "Alarms > Sunrise on new alarms"
       ]
     }
   },
@@ -44179,6 +44338,17 @@
       "remoteAdmin": []
     }
   },
+  "nativeDashboardsCoverInvertPosition": "Invert slider",
+  "@nativeDashboardsCoverInvertPosition": {
+    "context": "Native Dashboards:Editor",
+    "description": "Cover card switch under Position slider: the slider fills as the cover closes instead of as it opens, so the fill shows how much of the window is covered.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": []
+    }
+  },
   "nativeDashboardsCoverTilt": "Tilt slider",
   "@nativeDashboardsCoverTilt": {
     "context": "Native Dashboards:Editor",
@@ -47290,6 +47460,87 @@
       ]
     }
   },
+  "nativeDashboardsCalendarHint": "Coming events from your calendars",
+  "@nativeDashboardsCalendarHint": {
+    "context": "Native Dashboards:Editor",
+    "description": "What the Calendar card shows, under its name in the Add card picker: the next events of the calendars set under Settings > Calendar.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsCalendarAgenda": "Agenda",
+  "@nativeDashboardsCalendarAgenda": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Calendar card's Layout setting: the coming days down the card, each with its date beside its events.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCalendarWeekStrip": "Week strip",
+  "@nativeDashboardsCalendarWeekStrip": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Calendar card's Layout setting: a row of the next seven days, each with a dot for every calendar that has an event that day, over today's events.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCalendarDays": "Days to show",
+  "@nativeDashboardsCalendarDays": {
+    "context": "Native Dashboards:Editor",
+    "description": "Calendar card setting: how many days the Agenda layout lists, today counting as one. A number from 1 to 7.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCalendarEvents": "Events to show",
+  "@nativeDashboardsCalendarEvents": {
+    "context": "Native Dashboards:Editor",
+    "description": "Calendar card setting: the most events the card lists. The rest are counted in a line such as +3 more.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsCalendarTimeLeft": "{duration} left",
+  "@nativeDashboardsCalendarTimeLeft": {
+    "context": "Native Dashboards:Editor",
+    "description": "On the Calendar card, how much of the event that is on now is left. {duration} reads like 50 min or 2 h 10 min.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ]
+    },
+    "placeholders": {
+      "duration": {
+        "type": "String",
+        "description": "A span like 50 min."
+      }
+    }
+  },
   "nativeDashboardsQuickTimers": "Quick timers",
   "@nativeDashboardsQuickTimers": {
     "context": "Native Dashboards:Editor",
@@ -48842,6 +49093,71 @@
       ]
     }
   },
+  "nativeDashboardsEntityNames": "Entity names",
+  "@nativeDashboardsEntityNames": {
+    "context": "Native Dashboards:Editor",
+    "description": "Group of Dashboard settings for what a card calls its entity when the card has no name of its own.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsShortNames": "Short entity names",
+  "@nativeDashboardsShortNames": {
+    "context": "Native Dashboards:Editor",
+    "description": "Dashboard settings switch: cards with no name of their own show the entity's own name, without the name of the device it belongs to. Off by default.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsShortNamesHint": "Each entity's own name without its device's, such as Power in place of Freezer Power. A card with a name of its own keeps it.",
+  "@nativeDashboardsShortNamesHint": {
+    "context": "Native Dashboards:Editor",
+    "description": "Hint under the Short entity names switch in Dashboard settings. Power and Freezer Power are example names: a sensor called Power on a device called Freezer, which Home Assistant names Freezer Power. Translate both.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsSkinSameAsSettings": "Same as Settings",
+  "@nativeDashboardsSkinSameAsSettings": {
+    "context": "Native Dashboards:Editor",
+    "description": "First choice of the Skin list in a native dashboard's Dashboard settings: the dashboard has no skin of its own and wears the one picked under Settings > Native Dashboards. Settings is the app's Settings screen. The other choices are the skins: Default, Glass, Notebook, Wood and the ones plugins bring.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsVisibility": "Visibility",
+  "@nativeDashboardsVisibility": {
+    "context": "Native Dashboards:Editor",
+    "description": "Title of the group in the settings of a card, section, view, dock or badge that holds the conditions under which it is shown, as in visible or hidden. Not visibility as in weather.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
   "nativeDashboardsPopupPosition": "Position",
   "@nativeDashboardsPopupPosition": {
     "context": "Native Dashboards:Editor",
@@ -49742,6 +50058,214 @@
       "count": {
         "type": "String"
       }
+    }
+  },
+  "nativeDashboardsImageEntity": "Image entity",
+  "@nativeDashboardsImageEntity": {
+    "context": "Native Dashboards:Editor",
+    "description": "Row in an Image card's settings on a native dashboard, over an entity picker: the entity whose own picture the card shows in place of the image at Image URL, such as a person's photo. It is not the entity whose name and state show across the picture, which is the Entity row under it.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsStatistic": "Statistic",
+  "@nativeDashboardsStatistic": {
+    "context": "Native Dashboards:Editor",
+    "description": "The Statistic card in Add card, as Home Assistant's statistic card: one number from an entity's long term statistics over a period. Also the title of the row in the card's settings that picks which number: Average, Min, Max or Change.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsStatisticHint": "An entity's average, minimum, maximum or change over a period.",
+  "@nativeDashboardsStatisticHint": {
+    "context": "Native Dashboards:Editor",
+    "description": "What the Statistic card shows, under its name in Add card.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsStatisticChange": "Change",
+  "@nativeDashboardsStatisticChange": {
+    "context": "Native Dashboards:Editor",
+    "description": "A noun. Choice of the Statistic row in a Statistic card's settings, after Average, Min and Max: the card shows how much the entity's value changed over the period, such as the energy used today. It is not the verb.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsStatisticPeriod": "Period",
+  "@nativeDashboardsStatisticPeriod": {
+    "context": "Native Dashboards:Editor",
+    "description": "Row in a Statistic card's settings, over a list of periods of time: Today, Yesterday, This week, Last week, This month, Last month, This year and Last year. The card's number covers the period picked.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsPeriodYesterday": "Yesterday",
+  "@nativeDashboardsPeriodYesterday": {
+    "context": "Native Dashboards:Editor",
+    "description": "Choice of the Period list in a Statistic card's settings: the whole day before today.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsPeriodThisWeek": "This week",
+  "@nativeDashboardsPeriodThisWeek": {
+    "context": "Native Dashboards:Editor",
+    "description": "Choice of the Period list in a Statistic card's settings: the calendar week so far.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsPeriodLastWeek": "Last week",
+  "@nativeDashboardsPeriodLastWeek": {
+    "context": "Native Dashboards:Editor",
+    "description": "Choice of the Period list in a Statistic card's settings: the whole calendar week before this one.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsPeriodThisMonth": "This month",
+  "@nativeDashboardsPeriodThisMonth": {
+    "context": "Native Dashboards:Editor",
+    "description": "Choice of the Period list in a Statistic card's settings: the calendar month so far.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsPeriodLastMonth": "Last month",
+  "@nativeDashboardsPeriodLastMonth": {
+    "context": "Native Dashboards:Editor",
+    "description": "Choice of the Period list in a Statistic card's settings: the whole calendar month before this one.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsPeriodThisYear": "This year",
+  "@nativeDashboardsPeriodThisYear": {
+    "context": "Native Dashboards:Editor",
+    "description": "Choice of the Period list in a Statistic card's settings: the calendar year so far.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsPeriodLastYear": "Last year",
+  "@nativeDashboardsPeriodLastYear": {
+    "context": "Native Dashboards:Editor",
+    "description": "Choice of the Period list in a Statistic card's settings: the whole calendar year before this one.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsGrid": "Grid",
+  "@nativeDashboardsGrid": {
+    "context": "Native Dashboards:Editor",
+    "description": "The Grid card in Add card, as Home Assistant's grid card: several cards kept together as one card, in rows of a set number of columns.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsGridHint": "Cards in rows of equal columns, kept together as one card.",
+  "@nativeDashboardsGridHint": {
+    "context": "Native Dashboards:Editor",
+    "description": "What the Grid card does, under its name in Add card.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsBadgeEntity": "The badge's entity",
+  "@nativeDashboardsBadgeEntity": {
+    "context": "Native Dashboards:Editor",
+    "description": "Placeholder in the Entity field of a condition under Colors by state in the settings of one badge of a Badges card, shown while no entity is picked: the condition is then about the entity of that badge.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsGridSquare": "Square cells",
+  "@nativeDashboardsGridSquare": {
+    "context": "Native Dashboards:Editor",
+    "description": "Switch in a Grid card's settings on a native dashboard, under Columns: each cell of the grid is as tall as it is wide, so the cards in it are squares. Off, a row is as tall as its tallest card.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
     }
   },
   "settingAdaptiveBrightnessTitle": "Adaptive brightness",
@@ -54669,6 +55193,149 @@
   "@settingScreensaverFaceLockDescription": {
     "context": "Settings > Screensaver > Face Detection > Ground Control Vision Match",
     "description": "Setting help. Buttons are the device's own keys. Keep Kiosk Satellite and Home Assistant unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Face Detection > Ground Control Vision Match"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Face Detection > Ground Control Vision Match"
+      ]
+    }
+  },
+  "settingScreensaverFaceDarkLooksTitle": "Look for faces in the dark",
+  "@settingScreensaverFaceDarkLooksTitle": {
+    "context": "Settings > Screensaver > Face Detection > Ground Control Vision Match",
+    "description": "Setting label, a switch: the kiosk checks for faces in a dark room without waiting for something to move.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Face Detection > Ground Control Vision Match"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Face Detection > Ground Control Vision Match"
+      ]
+    }
+  },
+  "settingScreensaverFaceDarkLooksDescription": "Check for faces every second while the room is dark, even when nothing moves.",
+  "@settingScreensaverFaceDarkLooksDescription": {
+    "context": "Settings > Screensaver > Face Detection > Ground Control Vision Match",
+    "description": "Setting help.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Face Detection > Ground Control Vision Match"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Face Detection > Ground Control Vision Match"
+      ]
+    }
+  },
+  "settingScreensaverFaceLightTitle": "Face light",
+  "@settingScreensaverFaceLightTitle": {
+    "context": "Settings > Screensaver > Face Detection > Ground Control Vision Match",
+    "description": "Setting label, a switch: a light that helps Face Recognition with a dark face.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Face Detection > Ground Control Vision Match"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Face Detection > Ground Control Vision Match"
+      ]
+    }
+  },
+  "settingScreensaverFaceLightDescription": "Turn on a light when a face looking at the kiosk is too dark to recognize.",
+  "@settingScreensaverFaceLightDescription": {
+    "context": "Settings > Screensaver > Face Detection > Ground Control Vision Match",
+    "description": "Setting help.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Face Detection > Ground Control Vision Match"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Face Detection > Ground Control Vision Match"
+      ]
+    }
+  },
+  "settingScreensaverFaceLightSourceTitle": "Light",
+  "@settingScreensaverFaceLightSourceTitle": {
+    "context": "Settings > Screensaver > Face Detection > Ground Control Vision Match",
+    "description": "Setting label. Which light the face light turns on: the screen light or the flashlight.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Face Detection > Ground Control Vision Match"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Face Detection > Ground Control Vision Match"
+      ]
+    }
+  },
+  "settingScreensaverFaceLightSourceDescription": "The screen light shows over the screensaver. The flashlight is the camera flash.",
+  "@settingScreensaverFaceLightSourceDescription": {
+    "context": "Settings > Screensaver > Face Detection > Ground Control Vision Match",
+    "description": "Setting help.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Face Detection > Ground Control Vision Match"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Face Detection > Ground Control Vision Match"
+      ]
+    }
+  },
+  "screensaverFaceLightScreen": "Screen light",
+  "@screensaverFaceLightScreen": {
+    "context": "Settings > Screensaver > Face Detection > Ground Control Vision Match",
+    "description": "Option of the Light setting: the screen itself used as a soft light.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Face Detection > Ground Control Vision Match"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Face Detection > Ground Control Vision Match"
+      ]
+    }
+  },
+  "settingScreensaverFaceLightBrightnessTitle": "Screen light brightness",
+  "@settingScreensaverFaceLightBrightnessTitle": {
+    "context": "Settings > Screensaver > Face Detection > Ground Control Vision Match",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Face Detection > Ground Control Vision Match"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Face Detection > Ground Control Vision Match"
+      ]
+    }
+  },
+  "settingScreensaverFaceLightBrightnessDescription": "The brightest the screen light gets.",
+  "@settingScreensaverFaceLightBrightnessDescription": {
+    "context": "Settings > Screensaver > Face Detection > Ground Control Vision Match",
+    "description": "Setting help.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Face Detection > Ground Control Vision Match"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Face Detection > Ground Control Vision Match"
+      ]
+    }
+  },
+  "settingScreensaverFaceLightFadeTitle": "Screen light fade-in",
+  "@settingScreensaverFaceLightFadeTitle": {
+    "context": "Settings > Screensaver > Face Detection > Ground Control Vision Match",
+    "description": "Setting label. How long the screen light takes to come on.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Face Detection > Ground Control Vision Match"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Face Detection > Ground Control Vision Match"
+      ]
+    }
+  },
+  "settingScreensaverFaceLightFadeDescription": "How long the screen light takes to reach its brightness.",
+  "@settingScreensaverFaceLightFadeDescription": {
+    "context": "Settings > Screensaver > Face Detection > Ground Control Vision Match",
+    "description": "Setting help.",
     "x-locations": {
       "device": [
         "Settings > Screensaver > Face Detection > Ground Control Vision Match"
@@ -63814,6 +64481,16 @@
     "context": "Settings > Voice Satellite > Assistant",
     "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged."
   },
+  "settingVoiceTtsOutputVolumeTitle": "Announcement volume",
+  "@settingVoiceTtsOutputVolumeTitle": {
+    "context": "Settings > Voice Satellite > Assistant",
+    "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged."
+  },
+  "settingVoiceTtsOutputVolumeDescription": "Sonos and Music Assistant speakers play the sounds at this volume, then go back to their own. Set to 0 to keep the speaker volume.",
+  "@settingVoiceTtsOutputVolumeDescription": {
+    "context": "Settings > Voice Satellite > Assistant",
+    "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged."
+  },
   "voiceOptionAnnouncement": "Announcement",
   "@voiceOptionAnnouncement": {
     "context": "Settings > Voice Satellite > Assistant",
@@ -64507,6 +65184,17 @@
       ],
       "remoteAdmin": [
         "Voice Satellite > Companion screens"
+      ]
+    }
+  },
+  "voiceCompanionScreen": "Companion screen",
+  "@voiceCompanionScreen": {
+    "context": "Remote admin > Overview > Status",
+    "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged. The state of the Voice Satellite status on a kiosk that shows another kiosk's voice sessions.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Overview > Status"
       ]
     }
   },

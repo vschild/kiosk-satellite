@@ -246,6 +246,10 @@ class UiStringsEs extends UiStrings {
   }
 
   @override
+  String get alarmsSunriseHintOneMinute =>
+      'La pantalla se ilumina durante 1 minuto antes de que suene.';
+
+  @override
   String get alarmsDeleteFailed => 'No se pudo eliminar la alarma.';
 
   @override
@@ -3319,6 +3323,20 @@ class UiStringsEs extends UiStrings {
       'Tamaño de los mosaicos de la biblioteca. Compacta muestra más por fila.';
 
   @override
+  String get settingLibraryPlaylistOrderTitle =>
+      'Orden de las canciones de las listas';
+
+  @override
+  String get settingLibraryPlaylistOrderDescription =>
+      'Orden de las canciones en las listas de reproducción de Music Assistant, en la lista y al reproducirlas.';
+
+  @override
+  String get libraryPlaylistOrderPlaylist => 'Orden de la lista';
+
+  @override
+  String get libraryPlaylistOrderNewest => 'Más recientes primero';
+
+  @override
   String get settingLibrarySourcePickerTitle => 'Mostrar selector de fuente';
 
   @override
@@ -3529,6 +3547,26 @@ class UiStringsEs extends UiStrings {
   @override
   String get libraryGroupHint =>
       'Los altavoces agrupados reproducen la misma música sincronizada.';
+
+  @override
+  String get libraryMove => 'Mover';
+
+  @override
+  String get libraryMoveTo => 'Mover música a';
+
+  @override
+  String get libraryMoveHint => 'La cola continúa en el altavoz que elijas.';
+
+  @override
+  String get libraryMoveFailed => 'La música no se movió.';
+
+  @override
+  String get libraryMoved => 'Música movida';
+
+  @override
+  String libraryMovedTo(String speaker) {
+    return 'Reproduciendo en $speaker';
+  }
 
   @override
   String libraryGroupName(String speaker, String count) {
@@ -5340,6 +5378,13 @@ class UiStringsEs extends UiStrings {
   @override
   String get settingAlarmsSilenceAfterMinutesDescription =>
       'Una alarma que nadie detiene se silencia pasado este tiempo.';
+
+  @override
+  String get settingAlarmsSunriseOnNewTitle => 'Amanecer en las alarmas nuevas';
+
+  @override
+  String get settingAlarmsSunriseOnNewDescription =>
+      'Activa el amanecer en cada alarma nueva, también en las que se crean por voz.';
 
   @override
   String get settingAlarmsSunriseMinutesTitle => 'Duración del amanecer';
@@ -11876,6 +11921,9 @@ class UiStringsEs extends UiStrings {
   String get nativeDashboardsCoverPosition => 'Deslizador de posición';
 
   @override
+  String get nativeDashboardsCoverInvertPosition => 'Invertir deslizador';
+
+  @override
   String get nativeDashboardsCoverTilt => 'Deslizador de inclinación';
 
   @override
@@ -12714,6 +12762,27 @@ class UiStringsEs extends UiStrings {
       'Los temporizadores de este kiosko, con atajos para iniciar uno';
 
   @override
+  String get nativeDashboardsCalendarHint =>
+      'Próximos eventos de tus calendarios';
+
+  @override
+  String get nativeDashboardsCalendarAgenda => 'Lista';
+
+  @override
+  String get nativeDashboardsCalendarWeekStrip => 'Tira semanal';
+
+  @override
+  String get nativeDashboardsCalendarDays => 'Días a mostrar';
+
+  @override
+  String get nativeDashboardsCalendarEvents => 'Eventos a mostrar';
+
+  @override
+  String nativeDashboardsCalendarTimeLeft(String duration) {
+    return 'Quedan $duration';
+  }
+
+  @override
   String get nativeDashboardsQuickTimers => 'Temporizadores rápidos';
 
   @override
@@ -13120,6 +13189,22 @@ class UiStringsEs extends UiStrings {
       'La X de un panel abierto sobre otra página. Sin él, el panel se cierra con el botón Atrás.';
 
   @override
+  String get nativeDashboardsEntityNames => 'Nombres de entidades';
+
+  @override
+  String get nativeDashboardsShortNames => 'Nombres cortos de entidades';
+
+  @override
+  String get nativeDashboardsShortNamesHint =>
+      'El nombre propio de cada entidad sin el de su dispositivo, como Potencia en lugar de Congelador Potencia. Una tarjeta con nombre propio lo conserva.';
+
+  @override
+  String get nativeDashboardsSkinSameAsSettings => 'Igual que en Configuración';
+
+  @override
+  String get nativeDashboardsVisibility => 'Visibilidad';
+
+  @override
   String get nativeDashboardsPopupPosition => 'Posición';
 
   @override
@@ -13394,6 +13479,56 @@ class UiStringsEs extends UiStrings {
   String nativeDashboardsCodeEarlier(String count) {
     return 'Problemas que ya tenía este panel: $count';
   }
+
+  @override
+  String get nativeDashboardsImageEntity => 'Entidad de imagen';
+
+  @override
+  String get nativeDashboardsStatistic => 'Estadística';
+
+  @override
+  String get nativeDashboardsStatisticHint =>
+      'El promedio, el mínimo, el máximo o el cambio de una entidad en un período.';
+
+  @override
+  String get nativeDashboardsStatisticChange => 'Cambio';
+
+  @override
+  String get nativeDashboardsStatisticPeriod => 'Período';
+
+  @override
+  String get nativeDashboardsPeriodYesterday => 'Ayer';
+
+  @override
+  String get nativeDashboardsPeriodThisWeek => 'Esta semana';
+
+  @override
+  String get nativeDashboardsPeriodLastWeek => 'Semana pasada';
+
+  @override
+  String get nativeDashboardsPeriodThisMonth => 'Este mes';
+
+  @override
+  String get nativeDashboardsPeriodLastMonth => 'Mes pasado';
+
+  @override
+  String get nativeDashboardsPeriodThisYear => 'Este año';
+
+  @override
+  String get nativeDashboardsPeriodLastYear => 'Año pasado';
+
+  @override
+  String get nativeDashboardsGrid => 'Cuadrícula';
+
+  @override
+  String get nativeDashboardsGridHint =>
+      'Tarjetas en filas de columnas iguales, juntas como una sola tarjeta.';
+
+  @override
+  String get nativeDashboardsBadgeEntity => 'La entidad de la insignia';
+
+  @override
+  String get nativeDashboardsGridSquare => 'Celdas cuadradas';
 
   @override
   String get settingAdaptiveBrightnessTitle => 'Brillo adaptativo';
@@ -14790,6 +14925,46 @@ class UiStringsEs extends UiStrings {
   @override
   String get settingScreensaverFaceLockDescription =>
       'El toque, los botones, el movimiento, los sensores y los gestos de cualquier otra persona ya no cierran el protector de pantalla. Kiosk Satellite y Home Assistant sí pueden.';
+
+  @override
+  String get settingScreensaverFaceDarkLooksTitle => 'Buscar rostros a oscuras';
+
+  @override
+  String get settingScreensaverFaceDarkLooksDescription =>
+      'Busca rostros cada segundo mientras la habitación está a oscuras, aunque nada se mueva.';
+
+  @override
+  String get settingScreensaverFaceLightTitle => 'Luz para rostros';
+
+  @override
+  String get settingScreensaverFaceLightDescription =>
+      'Enciende una luz cuando un rostro que mira al kiosko está demasiado oscuro para reconocerlo.';
+
+  @override
+  String get settingScreensaverFaceLightSourceTitle => 'Luz';
+
+  @override
+  String get settingScreensaverFaceLightSourceDescription =>
+      'La luz de pantalla se muestra sobre el protector de pantalla. La linterna es el flash de la cámara.';
+
+  @override
+  String get screensaverFaceLightScreen => 'Luz de pantalla';
+
+  @override
+  String get settingScreensaverFaceLightBrightnessTitle =>
+      'Brillo de la luz de pantalla';
+
+  @override
+  String get settingScreensaverFaceLightBrightnessDescription =>
+      'El brillo máximo que alcanza la luz de pantalla.';
+
+  @override
+  String get settingScreensaverFaceLightFadeTitle =>
+      'Encendido gradual de la luz de pantalla';
+
+  @override
+  String get settingScreensaverFaceLightFadeDescription =>
+      'Cuánto tarda la luz de pantalla en alcanzar su brillo.';
 
   @override
   String get settingFacePreviewTitle => 'Mostrar vista previa de la cámara';
@@ -17317,6 +17492,13 @@ class UiStringsEs extends UiStrings {
       'Un anuncio permite que el altavoz pause su música y la reanude. La reproducción normal vuelve a iniciar la música después, para altavoces que ignoran los anuncios.';
 
   @override
+  String get settingVoiceTtsOutputVolumeTitle => 'Volumen del anuncio';
+
+  @override
+  String get settingVoiceTtsOutputVolumeDescription =>
+      'Los altavoces Sonos y Music Assistant reproducen los sonidos a este volumen y luego vuelven al suyo. Pon 0 para mantener el volumen del altavoz.';
+
+  @override
   String get voiceOptionAnnouncement => 'Anuncio';
 
   @override
@@ -17509,6 +17691,9 @@ class UiStringsEs extends UiStrings {
 
   @override
   String get voiceCompanionNotPaired => 'Sin vincular';
+
+  @override
+  String get voiceCompanionScreen => 'Pantalla complementaria';
 
   @override
   String get voiceCompanionErrorVoiceOff =>

@@ -158,8 +158,8 @@ class _PopupSheetState extends State<_PopupSheet>
     final screen = screenClassOf(size);
     final metrics = DashboardMetrics.of(
       screen,
-    ).withTextScale(m.textScale.value);
-    final t = DashboardTheme.of(context, id: m.themeId.value);
+    ).withTextScale(m.textScaleOf(m.viewOnScreen));
+    final t = DashboardTheme.of(context, id: m.skinOnScreen);
     final radius = t.cardRadius;
     final dashboard = m.current.value ?? m.home.value;
     final scope = CardScope(
@@ -405,7 +405,7 @@ class _Header extends StatelessWidget {
     final id = card.entity;
     Widget row(EntityState? s) {
       final icon = card.icon ?? s?.icon;
-      final name = card.name ?? s?.friendlyName ?? '';
+      final name = card.name ?? scope.nameOf(s) ?? '';
       final tap = id == null ? null : tapAction(card, id);
       return Row(
         children: [

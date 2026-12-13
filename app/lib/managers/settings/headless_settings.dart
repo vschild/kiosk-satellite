@@ -63,6 +63,8 @@ class HeadlessSettings {
     defs.visionMatchFaceConfirmsVoice.key,
     defs.visionMatchLinkFaceWho.key,
     defs.visionMatchLinkScreensaverLock.key,
+    defs.visionMatchLinkFaceDarkLooks.key,
+    defs.visionMatchLinkFaceLight.key,
     defs.visionMatchShowArrivals.key,
     defs.visionMatchShowActions.key,
     defs.visionMatchCardPosition.key,
@@ -90,6 +92,7 @@ class HeadlessSettings {
     defs.intercomAutoAnswerCamera.key,
     defs.intercomVideoQuality.key,
     // Alarms: no panel to light, and no screensaver to skip from.
+    defs.alarmsSunriseOnNew.key,
     defs.alarmsSunriseMinutes.key,
     defs.alarmsSkipMinutes.key,
     // Gestures: the hand hold needs the camera.

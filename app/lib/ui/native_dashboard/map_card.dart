@@ -200,6 +200,12 @@ num? _number(Object? v) {
   return n != null && n.isFinite ? n : null;
 }
 
+/// Whether [s] says where it is: a `latitude` and a `longitude`.
+bool mapHasPosition(EntityState? s) =>
+    s != null &&
+    _number(s.attributes['latitude']) != null &&
+    _number(s.attributes['longitude']) != null;
+
 /// One entity on a map: where it is, and how it draws.
 class MapPlace {
   MapPlace({
@@ -248,11 +254,13 @@ class MapPlace {
 /// The places a Map card's [rows] are at now: each row's entity with a
 /// `latitude` and `longitude`, a zone with its radius. A row can name its
 /// marker's `name`, `label`, `icon` and `color`, and `focus: false` keeps
-/// it out of the fit.
+/// it out of the fit. A marker with no name of its own takes [nameOf]'s
+/// for its entity, Home Assistant's full name when there is none.
 List<MapPlace> mapPlaces(
   List<Map<String, Object?>> rows,
-  EntityState? Function(String id) state,
-) => [
+  EntityState? Function(String id) state, {
+  String? Function(EntityState state)? nameOf,
+}) => [
   for (final row in rows)
     if (state('${row['entity']}') case final s?)
       if ((
@@ -260,7 +268,7 @@ List<MapPlace> mapPlaces(
             _number(s.attributes['longitude']),
           )
           case (final num lat, final num lon))
-        _place(row, s, lat.toDouble(), lon.toDouble()),
+        _place(row, s, lat.toDouble(), lon.toDouble(), nameOf),
 ];
 
 MapPlace _place(
@@ -268,6 +276,7 @@ MapPlace _place(
   EntityState s,
   double lat,
   double lon,
+  String? Function(EntityState state)? nameOf,
 ) {
   final zone = s.domain == 'zone';
   final passive = s.attributes['passive'] == true;
@@ -275,6 +284,7 @@ MapPlace _place(
       (row['name'] is String && (row['name'] as String).trim().isNotEmpty
           ? row['name'] as String
           : null) ??
+      nameOf?.call(s) ??
       s.friendlyName;
   final label = row['label'];
   return MapPlace(
@@ -626,11 +636,13 @@ class MapCard extends StatelessWidget {
 
 /// [card]'s map over the whole screen, always panned and zoomed by hand,
 /// with a button that closes it. It starts with the [trails] its card drew.
+/// [tappable] is whether a tap on a marker opens its more info.
 Future<void> showFullscreenMap(
   BuildContext context,
   DashboardCard card,
   CardScope scope, {
   Map<String, List<Offset>>? trails,
+  bool tappable = true,
 }) {
   final theme = dashboardMaterialTheme(Theme.of(context), scope.theme);
   return Navigator.of(context, rootNavigator: true).push<void>(
@@ -648,7 +660,7 @@ Future<void> showFullscreenMap(
             card: card,
             scope: scope,
             interactive: true,
-            tappable: true,
+            tappable: tappable,
             trails: trails,
             onClose: () => Navigator.of(route).maybePop(),
           ),
@@ -679,7 +691,8 @@ class MapView extends StatefulWidget {
   /// Whether a finger pans and zooms it.
   final bool interactive;
 
-  /// Whether a tap on a marker opens its more info: not in the editor.
+  /// Whether a tap on a marker opens its more info: not in the editor, and
+  /// not in the more info that marker would open.
   final bool tappable;
 
   /// Whether it has a button that opens it full screen.
@@ -893,6 +906,7 @@ class _MapViewState extends State<MapView> {
     final places = mapPlaces(
       widget.card.entityRows,
       (id) => scope.manager.entities[id],
+      nameOf: scope.nameOf,
     );
     _size = size;
     _fit(places, size);
@@ -1016,6 +1030,7 @@ class _MapViewState extends State<MapView> {
                         widget.card,
                         scope,
                         trails: _trails.isEmpty ? null : _trails,
+                        tappable: widget.tappable,
                       ),
                     ),
                   ),

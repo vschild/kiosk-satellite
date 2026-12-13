@@ -64,6 +64,7 @@ final _messages = <String, String Function(UiStrings)>{
   'alarmsRinging': (s) => s.alarmsRinging,
   'alarmsSnoozed': (s) => s.alarmsSnoozed,
   'alarmsSunriseRunning': (s) => s.alarmsSunriseRunning,
+  'alarmsSunriseHintOneMinute': (s) => s.alarmsSunriseHintOneMinute,
   'alarmsDeleteFailed': (s) => s.alarmsDeleteFailed,
   'alarmsEaseIn': (s) => s.alarmsEaseIn,
   'alarmsSpeak': (s) => s.alarmsSpeak,
@@ -866,6 +867,11 @@ final _messages = <String, String Function(UiStrings)>{
   'settingLibraryGridDensityTitle': (s) => s.settingLibraryGridDensityTitle,
   'settingLibraryGridDensityDescription': (s) =>
       s.settingLibraryGridDensityDescription,
+  'settingLibraryPlaylistOrderTitle': (s) => s.settingLibraryPlaylistOrderTitle,
+  'settingLibraryPlaylistOrderDescription': (s) =>
+      s.settingLibraryPlaylistOrderDescription,
+  'libraryPlaylistOrderPlaylist': (s) => s.libraryPlaylistOrderPlaylist,
+  'libraryPlaylistOrderNewest': (s) => s.libraryPlaylistOrderNewest,
   'settingLibrarySourcePickerTitle': (s) => s.settingLibrarySourcePickerTitle,
   'settingLibrarySourcePickerDescription': (s) =>
       s.settingLibrarySourcePickerDescription,
@@ -929,6 +935,11 @@ final _messages = <String, String Function(UiStrings)>{
   'libraryGroup': (s) => s.libraryGroup,
   'libraryGroupAll': (s) => s.libraryGroupAll,
   'libraryGroupHint': (s) => s.libraryGroupHint,
+  'libraryMove': (s) => s.libraryMove,
+  'libraryMoveTo': (s) => s.libraryMoveTo,
+  'libraryMoveHint': (s) => s.libraryMoveHint,
+  'libraryMoveFailed': (s) => s.libraryMoveFailed,
+  'libraryMoved': (s) => s.libraryMoved,
   'settingKioskAllowMusicLibraryDescription': (s) =>
       s.settingKioskAllowMusicLibraryDescription,
   'libraryPageHint': (s) => s.libraryPageHint,
@@ -1409,6 +1420,9 @@ final _messages = <String, String Function(UiStrings)>{
       s.settingAlarmsSilenceAfterMinutesTitle,
   'settingAlarmsSilenceAfterMinutesDescription': (s) =>
       s.settingAlarmsSilenceAfterMinutesDescription,
+  'settingAlarmsSunriseOnNewTitle': (s) => s.settingAlarmsSunriseOnNewTitle,
+  'settingAlarmsSunriseOnNewDescription': (s) =>
+      s.settingAlarmsSunriseOnNewDescription,
   'settingAlarmsSunriseMinutesTitle': (s) => s.settingAlarmsSunriseMinutesTitle,
   'settingAlarmsSunriseMinutesDescription': (s) =>
       s.settingAlarmsSunriseMinutesDescription,
@@ -3531,6 +3545,8 @@ final _messages = <String, String Function(UiStrings)>{
   'nativeDashboardsControls': (s) => s.nativeDashboardsControls,
   'nativeDashboardsCoverButtons': (s) => s.nativeDashboardsCoverButtons,
   'nativeDashboardsCoverPosition': (s) => s.nativeDashboardsCoverPosition,
+  'nativeDashboardsCoverInvertPosition': (s) =>
+      s.nativeDashboardsCoverInvertPosition,
   'nativeDashboardsCoverTilt': (s) => s.nativeDashboardsCoverTilt,
   'nativeDashboardsViewOrder': (s) => s.nativeDashboardsViewOrder,
   'nativeDashboardsMargins': (s) => s.nativeDashboardsMargins,
@@ -3819,6 +3835,12 @@ final _messages = <String, String Function(UiStrings)>{
   'nativeDashboardsMiniMediaPlayerHint': (s) =>
       s.nativeDashboardsMiniMediaPlayerHint,
   'nativeDashboardsTimersHint': (s) => s.nativeDashboardsTimersHint,
+  'nativeDashboardsCalendarHint': (s) => s.nativeDashboardsCalendarHint,
+  'nativeDashboardsCalendarAgenda': (s) => s.nativeDashboardsCalendarAgenda,
+  'nativeDashboardsCalendarWeekStrip': (s) =>
+      s.nativeDashboardsCalendarWeekStrip,
+  'nativeDashboardsCalendarDays': (s) => s.nativeDashboardsCalendarDays,
+  'nativeDashboardsCalendarEvents': (s) => s.nativeDashboardsCalendarEvents,
   'nativeDashboardsQuickTimers': (s) => s.nativeDashboardsQuickTimers,
   'nativeDashboardsTimerInput': (s) => s.nativeDashboardsTimerInput,
   'nativeDashboardsTimerKeypad': (s) => s.nativeDashboardsTimerKeypad,
@@ -3945,6 +3967,12 @@ final _messages = <String, String Function(UiStrings)>{
   'nativeDashboardsShowCloseButton': (s) => s.nativeDashboardsShowCloseButton,
   'nativeDashboardsShowCloseButtonHint': (s) =>
       s.nativeDashboardsShowCloseButtonHint,
+  'nativeDashboardsEntityNames': (s) => s.nativeDashboardsEntityNames,
+  'nativeDashboardsShortNames': (s) => s.nativeDashboardsShortNames,
+  'nativeDashboardsShortNamesHint': (s) => s.nativeDashboardsShortNamesHint,
+  'nativeDashboardsSkinSameAsSettings': (s) =>
+      s.nativeDashboardsSkinSameAsSettings,
+  'nativeDashboardsVisibility': (s) => s.nativeDashboardsVisibility,
   'nativeDashboardsPopupPosition': (s) => s.nativeDashboardsPopupPosition,
   'nativeDashboardsPopupPositionDashboard': (s) =>
       s.nativeDashboardsPopupPositionDashboard,
@@ -3968,6 +3996,22 @@ final _messages = <String, String Function(UiStrings)>{
   'nativeDashboardsCodeKeyNotText': (s) => s.nativeDashboardsCodeKeyNotText,
   'nativeDashboardsCodeBadNumber': (s) => s.nativeDashboardsCodeBadNumber,
   'nativeDashboardsCodeRootNotMap': (s) => s.nativeDashboardsCodeRootNotMap,
+  'nativeDashboardsImageEntity': (s) => s.nativeDashboardsImageEntity,
+  'nativeDashboardsStatistic': (s) => s.nativeDashboardsStatistic,
+  'nativeDashboardsStatisticHint': (s) => s.nativeDashboardsStatisticHint,
+  'nativeDashboardsStatisticChange': (s) => s.nativeDashboardsStatisticChange,
+  'nativeDashboardsStatisticPeriod': (s) => s.nativeDashboardsStatisticPeriod,
+  'nativeDashboardsPeriodYesterday': (s) => s.nativeDashboardsPeriodYesterday,
+  'nativeDashboardsPeriodThisWeek': (s) => s.nativeDashboardsPeriodThisWeek,
+  'nativeDashboardsPeriodLastWeek': (s) => s.nativeDashboardsPeriodLastWeek,
+  'nativeDashboardsPeriodThisMonth': (s) => s.nativeDashboardsPeriodThisMonth,
+  'nativeDashboardsPeriodLastMonth': (s) => s.nativeDashboardsPeriodLastMonth,
+  'nativeDashboardsPeriodThisYear': (s) => s.nativeDashboardsPeriodThisYear,
+  'nativeDashboardsPeriodLastYear': (s) => s.nativeDashboardsPeriodLastYear,
+  'nativeDashboardsGrid': (s) => s.nativeDashboardsGrid,
+  'nativeDashboardsGridHint': (s) => s.nativeDashboardsGridHint,
+  'nativeDashboardsBadgeEntity': (s) => s.nativeDashboardsBadgeEntity,
+  'nativeDashboardsGridSquare': (s) => s.nativeDashboardsGridSquare,
   'settingAdaptiveBrightnessTitle': (s) => s.settingAdaptiveBrightnessTitle,
   'settingAdaptiveBrightnessDescription': (s) =>
       s.settingAdaptiveBrightnessDescription,
@@ -4536,6 +4580,26 @@ final _messages = <String, String Function(UiStrings)>{
   'settingScreensaverFaceLockTitle': (s) => s.settingScreensaverFaceLockTitle,
   'settingScreensaverFaceLockDescription': (s) =>
       s.settingScreensaverFaceLockDescription,
+  'settingScreensaverFaceDarkLooksTitle': (s) =>
+      s.settingScreensaverFaceDarkLooksTitle,
+  'settingScreensaverFaceDarkLooksDescription': (s) =>
+      s.settingScreensaverFaceDarkLooksDescription,
+  'settingScreensaverFaceLightTitle': (s) => s.settingScreensaverFaceLightTitle,
+  'settingScreensaverFaceLightDescription': (s) =>
+      s.settingScreensaverFaceLightDescription,
+  'settingScreensaverFaceLightSourceTitle': (s) =>
+      s.settingScreensaverFaceLightSourceTitle,
+  'settingScreensaverFaceLightSourceDescription': (s) =>
+      s.settingScreensaverFaceLightSourceDescription,
+  'screensaverFaceLightScreen': (s) => s.screensaverFaceLightScreen,
+  'settingScreensaverFaceLightBrightnessTitle': (s) =>
+      s.settingScreensaverFaceLightBrightnessTitle,
+  'settingScreensaverFaceLightBrightnessDescription': (s) =>
+      s.settingScreensaverFaceLightBrightnessDescription,
+  'settingScreensaverFaceLightFadeTitle': (s) =>
+      s.settingScreensaverFaceLightFadeTitle,
+  'settingScreensaverFaceLightFadeDescription': (s) =>
+      s.settingScreensaverFaceLightFadeDescription,
   'settingFacePreviewTitle': (s) => s.settingFacePreviewTitle,
   'settingFacePreviewDescription': (s) => s.settingFacePreviewDescription,
   'settingFacePreviewSecondsTitle': (s) => s.settingFacePreviewSecondsTitle,
@@ -5546,6 +5610,9 @@ final _messages = <String, String Function(UiStrings)>{
   'settingVoiceTtsOutputModeTitle': (s) => s.settingVoiceTtsOutputModeTitle,
   'settingVoiceTtsOutputModeDescription': (s) =>
       s.settingVoiceTtsOutputModeDescription,
+  'settingVoiceTtsOutputVolumeTitle': (s) => s.settingVoiceTtsOutputVolumeTitle,
+  'settingVoiceTtsOutputVolumeDescription': (s) =>
+      s.settingVoiceTtsOutputVolumeDescription,
   'voiceOptionAnnouncement': (s) => s.voiceOptionAnnouncement,
   'voiceOptionNormalPlayback': (s) => s.voiceOptionNormalPlayback,
   'voiceChimesPage': (s) => s.voiceChimesPage,
@@ -5602,6 +5669,7 @@ final _messages = <String, String Function(UiStrings)>{
   'voiceCompanionInviteMessage': (s) => s.voiceCompanionInviteMessage,
   'voiceCompanionStatusWaiting': (s) => s.voiceCompanionStatusWaiting,
   'voiceCompanionNotPaired': (s) => s.voiceCompanionNotPaired,
+  'voiceCompanionScreen': (s) => s.voiceCompanionScreen,
   'voiceCompanionErrorVoiceOff': (s) => s.voiceCompanionErrorVoiceOff,
   'voiceCompanionErrorOffline': (s) => s.voiceCompanionErrorOffline,
   'voiceCompanionErrorListed': (s) => s.voiceCompanionErrorListed,

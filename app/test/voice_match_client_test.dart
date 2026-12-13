@@ -309,6 +309,7 @@ void main() {
     expect(got.current.containsKey('isolation'), isFalse);
     // Nor a wake word for Ground Control to align.
     expect(got.current.containsKey('wake_word_aligner'), isFalse);
+    expect(got.current.containsKey('wake_word_verifier'), isFalse);
     live.end();
 
     // The kiosk's own Wake Word Aligner switch goes with each Trimming
@@ -326,6 +327,13 @@ void main() {
       );
       expect(await got.moveNext(), isTrue);
       expect(got.current['wake_word_aligner'], expected);
+      // Ground Control 2026.12.4 to 2026.12.7 checked the wake word of a
+      // kiosk that didn't say no to its Wake Word Verifier, which is gone.
+      expect(got.current['wake_word_verifier'], isFalse);
+      for (final key in ['verifier_trusts_enrolled', 'verifier_strictness']) {
+        expect(got.current.containsKey(key), isFalse, reason: key);
+      }
+      expect(got.current.containsKey('wake_verified'), isFalse);
       turn.end();
     }
     await server.close(force: true);

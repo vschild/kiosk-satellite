@@ -49,6 +49,7 @@ const _common = <String, Object?>{
     },
   ],
   'grid_options': {'columns': 6, 'rows': 2},
+  'text_scale': 90,
   'tab_name': 'Tab',
   'tab_icon': 'mdi:tab',
 };
@@ -76,14 +77,28 @@ final _samples = <String, Map<String, Object?>>{
     'hold_action': _hold,
   },
   'sensor': {'entity': 'sensor.a', 'tap_action': _tap, 'hold_action': _hold},
+  'statistic': {
+    'entity': 'sensor.a',
+    'stat_type': 'change',
+    'period': {
+      'calendar': {'period': 'week', 'offset': -1},
+    },
+    'unit': 'kWh',
+    'tap_action': _tap,
+    'hold_action': _hold,
+  },
   'entities': {
     'title': 'Rooms',
-    'entities': [_row, 'light.a'],
+    'entities': [
+      {..._row, 'show_name': false},
+      'light.a',
+    ],
     'color_when_off': true,
   },
   'tile': {
     'entity': 'light.a',
     'vertical': false,
+    'show_name': true,
     'hide_state': false,
     'state_content': 'last_changed',
     'show_entity_picture': true,
@@ -101,6 +116,12 @@ final _samples = <String, Map<String, Object?>>{
       {
         'type': 'alarm-modes',
         'modes': ['armed_home', 'disarmed'],
+      },
+      {
+        'type': 'media-player-volume-slider',
+        'min_value': 10,
+        'max_value': 50,
+        'step': 5,
       },
     ],
     'features_position': 'inline',
@@ -129,6 +150,13 @@ final _samples = <String, Map<String, Object?>>{
         'show_icon': true,
         'show_entity_picture': true,
         'visibility': [_state],
+        'color_rules': [
+          {
+            'color': 'green',
+            'background_color': 'blue',
+            'conditions': [_state],
+          },
+        ],
         'tap_action': _tap,
         'hold_action': _hold,
       },
@@ -146,6 +174,9 @@ final _samples = <String, Map<String, Object?>>{
   'picture': {
     'image': '/local/a.png',
     'image_entity': 'person.a',
+    'entity': 'sensor.a',
+    'show_name': true,
+    'show_state': true,
     'fit_mode': 'contain',
     'aspect_ratio': '16:9',
     'tap_action': _tap,
@@ -185,6 +216,7 @@ final _samples = <String, Map<String, Object?>>{
     'toggle_entity': 'switch.a',
     'toggle_icon': 'mdi:fan',
     'toggle_color': 'blue',
+    'show_name': true,
     'show_power': true,
     'show_color_temp_control': true,
     'show_color_control': true,
@@ -235,6 +267,7 @@ final _samples = <String, Map<String, Object?>>{
     'secondary_info': 'last-changed',
     'show_buttons_control': true,
     'show_position_control': true,
+    'invert_position': true,
     'show_tilt_position_control': true,
     'opens': 'both',
     'confirmation': {'open': true, 'close': true, 'text': 'Move it?'},
@@ -292,6 +325,7 @@ final _samples = <String, Map<String, Object?>>{
     'time_format': '12',
     'show_seconds': true,
     'show_date': true,
+    'alignment': 'end',
   },
   'gauge': {
     'entity': 'sensor.a',
@@ -397,6 +431,16 @@ final _samples = <String, Map<String, Object?>>{
       {'type': 'clock', 'tab_icon': 'mdi:clock'},
     ],
     'default_tab': 1,
+    'alignment': 'center',
+  },
+  'grid': {
+    'cards': [
+      {'type': 'tile', 'entity': 'light.a'},
+      {'type': 'clock'},
+      {'type': 'tile', 'entity': 'light.a'},
+    ],
+    'columns': 2,
+    'square': true,
   },
   'vertical-stack': {
     'cards': [
@@ -435,6 +479,17 @@ final _samples = <String, Map<String, Object?>>{
     'layout': 'vertical',
     'timer_input': 'keypad',
     'quick_timers': [1, 5, 10],
+  },
+  'calendar': {
+    'title': 'Family',
+    'layout': 'up-next',
+    'calendars': ['calendar.sam'],
+    'days': 5,
+    'events': 4,
+    'show_location': false,
+    'calendar_view': 'week',
+    'tap_action': {'action': 'none'},
+    'hold_action': {'action': 'none'},
   },
 };
 
@@ -655,17 +710,21 @@ void main() {
       final thrown = <String>[];
       // What a wrong value throws, wherever it is thrown, build or not. A
       // card too large for its box is a matter of the sample's size, not
-      // of its values.
-      void collect() {
+      // of its values. Several errors in one frame come back as one line
+      // that names none of them: true then, for the frame to be drawn
+      // again with each one kept.
+      bool collect() {
         final e = tester.takeException();
-        if (e == null) return;
+        if (e == null) return false;
         final text = '$e'.split('\n').first;
+        if (text.startsWith('Multiple exceptions')) return true;
         if (!text.contains('overflowed')) thrown.add(text);
+        return false;
       }
 
       final whole = <String, Object?>{'type': type, ..._common, ...sample};
       late BuildContext context;
-      Future<void> draw(Map<String, Object?> config) async {
+      Future<void> pumpCard(Map<String, Object?> config) async {
         final card = DashboardCard.fromJson(config, 'card');
         await tester.pumpWidget(
           MaterialApp(
@@ -694,7 +753,25 @@ void main() {
           ),
         );
         await tester.pump();
-        collect();
+      }
+
+      Future<void> draw(Map<String, Object?> config) async {
+        await pumpCard(config);
+        if (collect()) {
+          // Drawn again with every error of the frame kept, as a card at
+          // the largest Text scale overflows more than one of its rows.
+          final handler = FlutterError.onError;
+          final each = <String>[];
+          FlutterError.onError = (details) =>
+              each.add(details.exceptionAsString().split('\n').first);
+          try {
+            await pumpCard(config);
+          } finally {
+            FlutterError.onError = handler;
+          }
+          thrown.addAll(each.where((text) => !text.contains('overflowed')));
+          collect();
+        }
         // The card's settings open on the same values.
         try {
           cardSettings(context, config, h24: false, manager: manager);
@@ -745,6 +822,9 @@ void main() {
     'theme': 'default',
     'close_button': false,
     'popup_position': 'center',
+    'short_names': true,
+    'skin': 'wood',
+    'background': {'type': 'color', 'color': '#112233'},
     'created_size': {'width': 1280, 'height': 800},
     'idle_return': {'view': 'main', 'seconds': 60},
     'views': [
@@ -755,6 +835,9 @@ void main() {
         'max_columns': 2,
         'column_widths': [60, 40],
         'margins': {'top': 8, 'left': 8, 'bottom': 8, 'right': 8},
+        'background': {'type': 'image', 'image': '/local/wall.jpg'},
+        'ui_scale': 125,
+        'text_scale': 90,
         'visibility': [_state],
         'sections': [
           {

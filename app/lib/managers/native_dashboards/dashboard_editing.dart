@@ -595,6 +595,36 @@ Map<String, Object?>? withCoverConfirmation(
   return next['open'] == true || next['close'] == true ? next : null;
 }
 
+/// [doc] with its cards showing each entity's own name ([on]) or Home
+/// Assistant's full one. Only the short names are written (`short_names:
+/// true`), so a dashboard that never changed it keeps its document.
+Map<String, Object?> withShortNames(
+  Map<String, Object?> doc, {
+  required bool on,
+}) {
+  final next = copyDashboardDoc(doc);
+  if (on) {
+    next['short_names'] = true;
+  } else {
+    next.remove('short_names');
+  }
+  return next;
+}
+
+/// [doc] wearing [skin] in place of the skin under Settings > Native
+/// Dashboards, or that one again with null. Only a skin of its own is
+/// written (`skin: wood`), so a dashboard that never changed it keeps its
+/// document.
+Map<String, Object?> withSkin(Map<String, Object?> doc, String? skin) {
+  final next = copyDashboardDoc(doc);
+  if (skin != null && skin.trim().isNotEmpty) {
+    next['skin'] = skin.trim();
+  } else {
+    next.remove('skin');
+  }
+  return next;
+}
+
 /// [doc] with its popups in the middle of the screen or against the bottom
 /// edge. Only the middle is written (`popup_position: center`), so a
 /// dashboard that never changed it keeps its document.
@@ -607,6 +637,54 @@ Map<String, Object?> withPopupPosition(
     next['popup_position'] = 'center';
   } else {
     next.remove('popup_position');
+  }
+  return next;
+}
+
+/// The color a dashboard's or a view's own background starts as when its
+/// kind becomes Color: the one Settings > Native Dashboards starts with.
+const ownBackgroundColor = '#1e3a8a';
+
+/// A dashboard's or a view's `background` once its kind is [kind]: null,
+/// for none of its own, with a kind that is not one of
+/// [ownBackgroundKinds]. A color keeps the one [old] had or starts as
+/// [ownBackgroundColor], and an image keeps the address [old] had.
+Map<String, Object?>? backgroundOfKind(Object? old, String kind) {
+  String? had(String key) => switch (old) {
+    final Map m when m[key] is String => m[key] as String,
+    _ => null,
+  };
+  return switch (kind) {
+    'skin' => {'type': 'skin'},
+    'color' => {'type': 'color', 'color': had('color') ?? ownBackgroundColor},
+    'image' => {'type': 'image', 'image': ?had('image')},
+    _ => null,
+  };
+}
+
+/// A dashboard's or a view's `background` ([old]) with the color or the
+/// address of its kind ([key]: `color` or `image`) set to [value], or
+/// without it when [value] is empty.
+Map<String, Object?>? backgroundWith(Object? old, String key, Object? value) {
+  if (old is! Map) return null;
+  final text = value is String ? value.trim() : '';
+  return {
+    for (final e in old.entries)
+      if (e.key != key) '${e.key}': e.value,
+    if (text.isNotEmpty) key: text,
+  };
+}
+
+/// [doc] with [background] as the dashboard's own, or with none.
+Map<String, Object?> withDashboardBackground(
+  Map<String, Object?> doc,
+  Map<String, Object?>? background,
+) {
+  final next = copyDashboardDoc(doc);
+  if (background == null) {
+    next.remove('background');
+  } else {
+    next['background'] = background;
   }
   return next;
 }
@@ -697,11 +775,13 @@ const editableCardTypes = [
   'button',
   'entities',
   'sensor',
+  'statistic',
   'mini-graph',
   'clock-weather',
   'clock',
   'mini-media-player',
   'timers',
+  'calendar',
   'picture-entity',
   'heading',
   'navigation',
@@ -712,6 +792,7 @@ const editableCardTypes = [
   'template',
   'vertical-stack',
   'horizontal-stack',
+  'grid',
   'gauge',
   'separator',
   'pill',
@@ -726,7 +807,7 @@ List<String> cardEntityDomains(String type) => switch (type) {
   'light' => const ['light'],
   'thermostat' => const ['climate'],
   'sensor' => const ['sensor', 'binary_sensor'],
-  'mini-graph' => const ['sensor'],
+  'mini-graph' || 'statistic' => const ['sensor'],
   'gauge' => const ['sensor', 'number', 'input_number', 'counter'],
   'clock-weather' => const ['weather'],
   'picture-entity' => const ['camera'],
@@ -740,6 +821,7 @@ bool cardNeedsEntity(String type) => const {
   'light',
   'thermostat',
   'sensor',
+  'statistic',
   'gauge',
   'pill',
   'clock-weather',
@@ -763,8 +845,11 @@ Map<String, Object?> newCard(String type) => switch (type) {
   // A cover card shows its buttons to begin with.
   'cover' => {'type': 'cover', 'show_buttons_control': true},
   'heading' => {'type': 'heading', 'heading': ''},
+  // A Statistic card starts on today.
+  'statistic' => {'type': 'statistic', 'period': statisticPeriodOf('today')},
   'vertical-stack' ||
   'horizontal-stack' ||
+  'grid' ||
   'popup' ||
   'swipe' ||
   'tabs' => {'type': type, 'cards': <Object?>[]},
@@ -844,6 +929,21 @@ Map<String, Object?> withContentHeight(
   ...card,
   'grid_options': {'columns': columns.clamp(1, 12)},
 };
+
+/// What Show name writes on a Tile card, a Light card or a row of an
+/// Entities card: `show_name: false` to hide the name, which keeps a name
+/// of its own for when it shows again, and nothing to show it. A `name`
+/// of no text hides the name too (see [showsOwnName]), so it goes when the
+/// name is to show.
+Map<String, Object?> withNameShown(Map<String, Object?> config, bool shown) {
+  final next = {...config};
+  if (!shown) return next..['show_name'] = false;
+  next.remove('show_name');
+  if (next['name'] case final String name when name.trim().isEmpty) {
+    next.remove('name');
+  }
+  return next;
+}
 
 /// [card] with [key] set to [value], or without it when [value] is null or
 /// empty.
@@ -1179,6 +1279,17 @@ Map<String, Object?>? cardInside(Map<String, Object?> card, List<int> path) {
     at = (list[i] as Map).cast<String, Object?>();
   }
   return at;
+}
+
+/// The Text scale in percent the card at [path] inside [card] takes from
+/// the cards that hold it: the `text_scale` of the nearest one with its
+/// own. Null when none has one, and the card takes its view's.
+int? heldTextScale(Map<String, Object?> card, List<int> path) {
+  for (var n = path.length - 1; n >= 0; n--) {
+    final holder = cardInside(card, path.sublist(0, n));
+    if (ownScalePercent(holder?['text_scale']) case final own?) return own;
+  }
+  return null;
 }
 
 /// [card] with the card at [path] inside it replaced by [next].

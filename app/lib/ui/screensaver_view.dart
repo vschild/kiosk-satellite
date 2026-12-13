@@ -244,11 +244,11 @@ class _ScreensaverOverlayState extends State<ScreensaverOverlay> {
                 ),
                 screensaver: child!,
                 player: playing
-                    ? (shared) => _Dismissable(
+                    ? (sharedSide) => _Dismissable(
                         container: container,
                         child: SendspinFullscreenView(
                           container: container,
-                          alongsideScreensaver: shared,
+                          sharedSide: sharedSide,
                         ),
                       )
                     : null,
@@ -636,7 +636,10 @@ class _ScreensaverPlayerLayout extends StatelessWidget {
   final bool split;
   final String photoFill;
   final Widget screensaver;
-  final Widget Function(bool shared)? player;
+
+  /// The player, told the side it takes beside the screensaver: `right`
+  /// or `bottom`, null when it fills the screen.
+  final Widget Function(String? sharedSide)? player;
 
   /// [clip] is off for a pane that is the whole screen: the engine floors
   /// the clip to whole logical pixels when it applies it to a WebView's
@@ -736,7 +739,18 @@ class _ScreensaverPlayerLayout extends StatelessWidget {
               clip: shared,
             ),
           if (player != null)
-            _pane(context, playerRect, 'now-playing-pane', player!(shared)),
+            _pane(
+              context,
+              playerRect,
+              'now-playing-pane',
+              player!(
+                !shared
+                    ? null
+                    : landscape
+                    ? 'right'
+                    : 'bottom',
+              ),
+            ),
         ],
       );
     },
@@ -1001,9 +1015,11 @@ class _ClockScreensaverState extends State<ClockScreensaver>
         _bgKey = null;
         _armBackgroundRefresh();
       }
-      // The seconds hand sets the tick rate, so turning it on must not
-      // leave the hand parked until the next minute.
-      if (e.key == defs.screensaverHandSeconds.key) {
+      // The seconds hand and the flip face's seconds card set the tick
+      // rate, so turning one on must not leave it parked until the next
+      // minute.
+      if (e.key == defs.screensaverHandSeconds.key ||
+          e.key == defs.screensaverFlipSeconds.key) {
         _tick?.cancel();
         _now = DateTime.now();
         _scheduleTick();
@@ -1089,14 +1105,15 @@ class _ClockScreensaverState extends State<ClockScreensaver>
   void _scheduleTick() {
     if (!_awake) return;
     final now = DateTime.now();
-    // Seconds only exist on the digital face and the hand clock's seconds
-    // hand. The flip face changes once a minute, so ticking it per second
-    // would be 60x the wakeups (and 60x the flip animations) for identical
-    // output; the roller runs its own per-frame ticker and ignores this
-    // timer entirely.
+    // Seconds only exist on the digital face, the hand clock's seconds
+    // hand and the flip face's seconds card. Without its seconds card the
+    // flip face changes once a minute, so ticking it per second would be
+    // 60x the wakeups for identical output; the roller runs its own
+    // per-frame ticker and ignores this timer entirely.
     final s = widget.container.settings;
     final secs = switch (s.get(defs.screensaverClockStyle)) {
       'digital' => s.get(defs.screensaverClockSeconds),
+      'flip' => s.get(defs.screensaverFlipSeconds),
       'hand' => s.get(defs.screensaverHandSeconds),
       _ => false,
     };
@@ -1324,6 +1341,7 @@ class _ClockScreensaverState extends State<ClockScreensaver>
     double scale,
     String? fontFamily, {
     required bool vertical,
+    required double room,
   }) {
     final weight = clockWeightOverride(
       widget.container.settings.get(defs.screensaverClockFontWeight),
@@ -1350,6 +1368,8 @@ class _ClockScreensaverState extends State<ClockScreensaver>
         weight: weight,
         opticalSize: opticalSize,
         vertical: vertical,
+        seconds: widget.container.settings.get(defs.screensaverFlipSeconds),
+        room: room,
       );
     }
     if (style == 'hand') {
@@ -1358,7 +1378,7 @@ class _ClockScreensaverState extends State<ClockScreensaver>
         color:
             _nightColor() ??
             _rgb(defs.screensaverHandColor, const Color(0xFFFAFAFA)),
-        scale: scale,
+        scale: scale * room,
         fontFamily: fontFamily,
         allNumbers:
             widget.container.settings.get(defs.screensaverHandNumbers) == 'all',
@@ -1372,7 +1392,7 @@ class _ClockScreensaverState extends State<ClockScreensaver>
       digitColor:
           _nightColor() ??
           _rgb(defs.screensaverRollerDigitColor, const Color(0xFFFAFAFA)),
-      scale: scale,
+      scale: scale * room,
       fontFamily: fontFamily,
       weight: weight,
       opticalSize: opticalSize,
@@ -1441,7 +1461,7 @@ class _ClockScreensaverState extends State<ClockScreensaver>
           _ => _rgb(defs.screensaverClockBgColor, Colors.black),
         };
     final Widget face = style != 'digital'
-        ? _styledFace(style, scale * clockShrink, font, vertical: vertical)
+        ? _styledFace(style, scale, font, vertical: vertical, room: clockShrink)
         : DigitalClockFace(
             time: _time(),
             vertical: vertical,
@@ -5377,7 +5397,7 @@ class _ImageUrlScreensaverState extends State<ImageUrlScreensaver>
               container: c,
               mode: 'url',
               slide: '${slide.serial}',
-              details: () => memoryPhotoDetails('${slide.serial}', slide.bytes),
+              details: () => memoryPhotoDetails(slide.bytes),
             ),
         ],
       ),

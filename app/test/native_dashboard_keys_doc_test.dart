@@ -14,6 +14,7 @@ const _cardNames = {
   'heading': 'Heading',
   'button': 'Button',
   'sensor': 'Sensor',
+  'statistic': 'Statistic',
   'entities': 'Entities',
   'tile': 'Tile',
   'glance': 'Glance',
@@ -35,11 +36,13 @@ const _cardNames = {
   'popup': 'Popup',
   'swipe': 'Swipe',
   'tabs': 'Tabs',
+  'grid': 'Grid',
   'vertical-stack': 'Vertical stack',
   'horizontal-stack': 'Horizontal stack',
   'navigation': 'Navigation',
   'mini-media-player': 'Mini media player',
   'timers': 'Timers',
+  'calendar': 'Calendar',
 };
 
 const _kinds = {
@@ -150,8 +153,10 @@ String _write() {
         'native dashboard takes. A key under another is written with a dot, '
         'and a key of each entry of a list with `[]`: `grid_options.columns` '
         'and `entities[].name`. A key left out takes its default. Colors are '
-        'a name such as `red` or `deep-orange`, `primary`, `accent`, '
-        '`#rrggbb` or `#rrggbbaa`.',
+        'a name such as `red` or `deep-orange`, `#rrggbb` or `#rrggbbaa`. '
+        'The `color` and `background_color` of a card and of its entities '
+        'also take a [color of the skin](native-dashboards.md#colors): '
+        '`text`, `primary`, `accent` or `disabled`.',
     '',
     'This page is written from the app, so it matches the version it '
         'ships with. Keys can change between versions. Saved dashboards '

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kiosk_satellite/managers/native_dashboards/dashboard_editing.dart';
 import 'package:kiosk_satellite/managers/native_dashboards/dashboard_model.dart';
+import 'package:kiosk_satellite/ui/native_dashboard/dashboard_skins.dart';
 import 'package:kiosk_satellite/ui/native_dashboard/dashboard_theme.dart';
 import 'package:kiosk_satellite/ui/native_dashboard/settings_schema.dart';
 
@@ -105,6 +106,420 @@ void main() {
     expect(row(tile, 'rows').parent, isNull);
   });
 
+  testWidgets('a Statistic card picks what it shows and its period', (
+    tester,
+  ) async {
+    final context = await contextOf(tester);
+    List<SettingGroup> of(Map<String, Object?> card) =>
+        cardSettings(context, card, h24: false);
+    // A new card is on today, and shows an average until it says.
+    final card = newCard('statistic');
+    expect(card, {
+      'type': 'statistic',
+      'period': {
+        'calendar': {'period': 'day'},
+      },
+    });
+    final groups = of(card);
+    expect(groups.map((g) => g.key), [
+      'general',
+      'appearance',
+      'actions',
+      'colors',
+      'visibility',
+      'size',
+    ]);
+    expect(row(groups, 'entity').domains, ['sensor']);
+    final stat = row(groups, 'stat_type');
+    expect(stat.kind, 'choice');
+    expect(stat.title, 'Statistic');
+    expect(stat.value, 'mean');
+    expect(stat.options, [
+      ('mean', 'Average'),
+      ('min', 'Min'),
+      ('max', 'Max'),
+      ('change', 'Change'),
+    ]);
+    expect(stat.apply!('change')['stat_type'], 'change');
+    final period = row(groups, 'period');
+    expect(period.kind, 'select');
+    expect(period.title, 'Period');
+    expect(period.value, 'today');
+    expect(
+      [for (final o in period.options) o.$2],
+      [
+        'Today',
+        'Yesterday',
+        'This week',
+        'Last week',
+        'This month',
+        'Last month',
+        'This year',
+        'Last year',
+      ],
+    );
+    // Each is written as Home Assistant's card writes it.
+    expect(period.apply!('last_week')['period'], {
+      'calendar': {'period': 'week', 'offset': -1},
+    });
+    expect(period.apply!('this_year')['period'], {
+      'calendar': {'period': 'year'},
+    });
+    for (final name in statisticPeriods.keys) {
+      expect(statisticPeriodName(statisticPeriodOf(name)), name);
+      expect(row(of(period.apply!(name)), 'period').value, name, reason: name);
+    }
+    // A period typed by hand is Custom until one of the list is picked,
+    // and picking Custom leaves it.
+    final rolling = {
+      ...card,
+      'period': {
+        'rolling_window': {
+          'duration': {'hours': 6},
+        },
+      },
+    };
+    final custom = row(of(rolling), 'period');
+    expect(custom.value, 'custom');
+    expect(custom.options.last, ('custom', 'Custom'));
+    expect(custom.apply!('custom'), rolling);
+    expect(custom.apply!('today')['period'], {
+      'calendar': {'period': 'day'},
+    });
+    // The unit, the icon and its color.
+    expect(row(groups, 'unit').apply!(' kWh ')['unit'], 'kWh');
+    expect(row(groups, 'icon').apply!('mdi:flash')['icon'], 'mdi:flash');
+    expect(row(groups, 'color').apply!('amber')['color'], 'amber');
+    // What it shows with no stat type follows the entity's state class.
+    expect(statisticTypeOf(null), 'mean');
+    expect(statisticTypeOf('sum'), 'mean');
+    expect(statisticTypeOf(null, stateClass: 'total_increasing'), 'change');
+    expect(statisticTypeOf(null, stateClass: 'total'), 'change');
+    expect(statisticTypeOf(null, stateClass: 'measurement'), 'mean');
+    expect(statisticTypeOf('max', stateClass: 'total'), 'max');
+  });
+
+  testWidgets('an Image card picks the entity it shows the name and state of', (
+    tester,
+  ) async {
+    final context = await contextOf(tester);
+    List<SettingGroup> of(Map<String, Object?> card) =>
+        cardSettings(context, card, h24: false);
+    bool has(List<SettingGroup> groups, String id) =>
+        groups.expand((g) => g.rows).any((r) => r.id == id);
+    const card = <String, Object?>{'type': 'picture', 'image': '/local/a.png'};
+    final plain = of(card);
+    // The entity whose picture shows, and the one whose name and state do.
+    expect(row(plain, 'image_entity').title, 'Image entity');
+    final entity = row(plain, 'entity');
+    expect(entity.title, 'Entity');
+    expect(entity.allowClear, isTrue);
+    expect(entity.domains, isNull);
+    // Its name and the two switches come with the entity.
+    for (final id in ['name', 'show_name', 'show_state']) {
+      expect(has(plain, id), isFalse, reason: id);
+    }
+    final picked = entity.apply!('sensor.charger');
+    expect(picked, {...card, 'entity': 'sensor.charger'});
+    final groups = of(picked);
+    expect(row(groups, 'show_name').value, isTrue);
+    expect(row(groups, 'show_state').value, isTrue);
+    // Only off is written.
+    final hidden = row(groups, 'show_name').apply!(false);
+    expect(hidden['show_name'], isFalse);
+    expect(row(of(hidden), 'show_name').apply!(true), picked);
+    expect(row(groups, 'show_state').apply!(false)['show_state'], isFalse);
+    expect(row(groups, 'name').apply!(' Car ')['name'], 'Car');
+    // Cleared, the card is a plain picture again.
+    expect(row(groups, 'entity').apply!(null), card);
+    // A tap and a hold open more info once it has an entity.
+    expect(defaultTapKind('picture', null), isNull);
+    expect(defaultHoldKind('picture', null), isNull);
+    expect(defaultTapKind('picture', 'light.desk'), 'more-info');
+    expect(defaultHoldKind('picture', 'light.desk'), 'more-info');
+  });
+
+  testWidgets('a Grid card sets its columns and a Tabs card its alignment', (
+    tester,
+  ) async {
+    final context = await contextOf(tester);
+    List<SettingGroup> of(Map<String, Object?> card) =>
+        cardSettings(context, card, h24: false);
+    bool has(List<SettingGroup> groups, String id) =>
+        groups.expand((g) => g.rows).any((r) => r.id == id);
+    // A grid has its columns and its cards, and no entity or name.
+    final grid = newCard('grid');
+    final groups = of(grid);
+    expect(groups.first.key, 'general');
+    expect(groups.map((g) => g.key), contains('cards'));
+    expect(has(groups, 'entity'), isFalse);
+    expect(has(groups, 'name'), isFalse);
+    final columns = row(groups, 'grid_columns');
+    expect(columns.kind, 'step');
+    expect(columns.title, 'Columns');
+    expect(columns.value, 3);
+    expect((columns.least, columns.most), (1, 6));
+    expect(columns.apply!(2)['columns'], 2);
+    // Three is the default, left out.
+    expect(row(of(columns.apply!(2)), 'grid_columns').apply!(3), grid);
+    expect(row(groups, 'cards').holder, 'grid');
+    // Square cells are off until asked, and only on is written.
+    final square = row(groups, 'square');
+    expect(square.kind, 'switch');
+    expect(square.title, 'Square cells');
+    expect(square.value, isFalse);
+    final squared = square.apply!(true);
+    expect(squared['square'], isTrue);
+    expect(row(of(squared), 'square').value, isTrue);
+    expect(row(of(squared), 'square').apply!(false), grid);
+    expect(has(of({'type': 'vertical-stack', 'cards': []}), 'square'), false);
+    // No other card has the row.
+    expect(
+      has(of({'type': 'vertical-stack', 'cards': []}), 'grid_columns'),
+      false,
+    );
+
+    // A Tabs card's row of tabs starts on the left.
+    const tabs = <String, Object?>{'type': 'tabs', 'cards': <Object?>[]};
+    final alignment = row(of(tabs), 'alignment');
+    expect(alignment.kind, 'choice');
+    expect(alignment.title, 'Alignment');
+    expect(alignment.value, 'start');
+    expect(alignment.options, [
+      ('start', 'Left'),
+      ('center', 'Center'),
+      ('end', 'Right'),
+    ]);
+    final centered = alignment.apply!('center');
+    expect(centered['alignment'], 'center');
+    expect(row(of(centered), 'alignment').value, 'center');
+    expect(alignment.apply!('end')['alignment'], 'end');
+    // Left writes nothing, so a card that never set it keeps its document.
+    expect(row(of(centered), 'alignment').apply!('start'), tabs);
+    expect(has(of({'type': 'swipe', 'cards': []}), 'alignment'), isFalse);
+
+    // A Digital clock's lines are centered until set (#1884).
+    const clock = <String, Object?>{'type': 'clock'};
+    final clockAlignment = row(of(clock), 'alignment');
+    expect(clockAlignment.kind, 'choice');
+    expect(clockAlignment.title, 'Alignment');
+    expect(clockAlignment.value, 'center');
+    expect(clockAlignment.options, [
+      ('start', 'Left'),
+      ('center', 'Center'),
+      ('end', 'Right'),
+    ]);
+    final left = clockAlignment.apply!('start');
+    expect(left['alignment'], 'start');
+    expect(row(of(left), 'alignment').value, 'start');
+    expect(clockAlignment.apply!('end')['alignment'], 'end');
+    // Center writes nothing.
+    expect(row(of(left), 'alignment').apply!('center'), clock);
+  });
+
+  testWidgets('a badge has colors by state of its own', (tester) async {
+    final context = await contextOf(tester);
+    const card = <String, Object?>{
+      'type': 'badges',
+      'entities': [
+        'binary_sensor.window',
+        {'entity': 'binary_sensor.door', 'name': 'Door'},
+      ],
+    };
+    List<SettingGroup> of(Map<String, Object?> c, int i) =>
+        badgeSettings(context, c, i);
+    final groups = of(card, 1);
+    expect(groups.map((g) => g.key), [
+      'general',
+      'actions',
+      'colors',
+      'visibility',
+    ]);
+    final colors = groups.singleWhere((g) => g.key == 'colors');
+    expect(colors.title, 'Colors by state');
+    final rules = colors.rows.single;
+    expect(rules.id, 'color_rules');
+    expect(rules.kind, 'color_rules');
+    expect(rules.value, isEmpty);
+    // Both colors, about the badge's own entity until a condition names
+    // another.
+    expect(rules.options, [
+      ('color', 'Icon color'),
+      ('background_color', 'Background color'),
+    ]);
+    expect(rules.shown, 'binary_sensor.door');
+    expect(rules.placeholder, "The badge's entity");
+    // A rule goes on that badge alone, and the card keeps the rest.
+    final next = rules.apply!([
+      {
+        'conditions': [
+          {'condition': 'state', 'state': 'on'},
+        ],
+        'color': 'red',
+        'background_color': '',
+      },
+    ]);
+    expect(next['entities'], [
+      {'entity': 'binary_sensor.window'},
+      {
+        'entity': 'binary_sensor.door',
+        'name': 'Door',
+        'color_rules': [
+          {
+            'conditions': [
+              {'condition': 'state', 'state': 'on'},
+            ],
+            'color': 'red',
+          },
+        ],
+      },
+    ]);
+    expect(next.containsKey('color_rules'), isFalse);
+    expect(row(of(next, 1), 'color_rules').value, hasLength(1));
+    expect(row(of(next, 0), 'color_rules').value, isEmpty);
+    // The last rule removed leaves the badge as it was.
+    expect(
+      (row(of(next, 1), 'color_rules').apply!(const <Object?>[])['entities']
+          as List)[1],
+      {'entity': 'binary_sensor.door', 'name': 'Door'},
+    );
+    // A badge written as its entity ID alone takes rules too.
+    final first = row(of(card, 0), 'color_rules').apply!([
+      {'color': 'green'},
+    ]);
+    expect((first['entities'] as List).first, {
+      'entity': 'binary_sensor.window',
+      'color_rules': [
+        {'color': 'green'},
+      ],
+    });
+  });
+
+  testWidgets('a Button card shows or hides its name, icon and state '
+      '(issue #1853)', (tester) async {
+    final context = await contextOf(tester);
+    List<SettingGroup> of(Map<String, Object?> card) =>
+        cardSettings(context, card, h24: false);
+    const card = <String, Object?>{'type': 'button', 'entity': 'light.desk'};
+    final groups = of(card);
+    final appearance = groups.singleWhere((g) => g.key == 'appearance');
+    final ids = [for (final r in appearance.rows) r.id];
+    // The three switches together, in the order the card draws them.
+    expect(
+      ids.sublist(ids.indexOf('show_name'), ids.indexOf('show_name') + 3),
+      ['show_name', 'show_icon', 'show_state'],
+    );
+    // The name and the icon show until turned off, and only off is
+    // written, so a card that never set them keeps its document.
+    for (final (id, title) in [
+      ('show_name', 'Show name'),
+      ('show_icon', 'Show icon'),
+    ]) {
+      final shown = row(groups, id);
+      expect(shown.kind, 'switch', reason: id);
+      expect(shown.title, title);
+      expect(shown.value, isTrue, reason: id);
+      final hidden = shown.apply!(false);
+      expect(hidden[id], isFalse, reason: id);
+      expect(row(of(hidden), id).value, isFalse, reason: id);
+      expect(row(of(hidden), id).apply!(true), card, reason: id);
+      expect(shown.apply!(true), card, reason: id);
+    }
+    // The state shows once asked, as before.
+    expect(row(groups, 'show_state').value, isFalse);
+    expect(row(groups, 'show_state').apply!(true)['show_state'], isTrue);
+    // A Tile has Show name alone: its icon always shows, and its state
+    // is under Secondary info.
+    final tile = of({'type': 'tile', 'entity': 'light.desk'});
+    for (final id in ['show_icon', 'show_state']) {
+      expect(
+        tile.expand((g) => g.rows).any((r) => r.id == id),
+        isFalse,
+        reason: id,
+      );
+    }
+  });
+
+  testWidgets('a Tile and a Light card show or hide their name, and an '
+      'Entities card each of its rows\' (issue #1853)', (tester) async {
+    final context = await contextOf(tester);
+    List<SettingGroup> of(Map<String, Object?> card) =>
+        cardSettings(context, card, h24: false);
+    for (final type in ['tile', 'light']) {
+      final card = <String, Object?>{'type': type, 'entity': 'light.desk'};
+      final groups = of(card);
+      // Under Appearance, a switch that is on until turned off.
+      final appearance = groups.singleWhere((g) => g.key == 'appearance');
+      final shown = appearance.rows.singleWhere((r) => r.id == 'show_name');
+      expect(shown.kind, 'switch', reason: type);
+      expect(shown.title, 'Show name', reason: type);
+      expect(shown.value, isTrue, reason: type);
+      // Only off is written, so a card that never set it keeps its
+      // document.
+      expect(shown.apply!(true), card, reason: type);
+      final hidden = shown.apply!(false);
+      expect(hidden, {...card, 'show_name': false}, reason: type);
+      expect(row(of(hidden), 'show_name').value, isFalse, reason: type);
+      expect(row(of(hidden), 'show_name').apply!(true), card, reason: type);
+      // Off keeps the card's own name for when it shows again.
+      final named = {...card, 'name': 'Desk lamp'};
+      final kept = row(of(named), 'show_name').apply!(false);
+      expect(kept, {...named, 'show_name': false}, reason: type);
+      expect(row(of(kept), 'show_name').apply!(true), named, reason: type);
+      // A card that came with a name of no text, as Home Assistant's
+      // editor writes for an emptied Name field, reads as off, and on
+      // takes that name away.
+      for (final name in ['', ' ']) {
+        final blank = {...card, 'name': name};
+        expect(row(of(blank), 'show_name').value, isFalse, reason: type);
+        expect(row(of(blank), 'show_name').apply!(true), card, reason: type);
+      }
+    }
+    // Each row of an Entities card takes the switch, in its own dialog.
+    // No other list of entities does.
+    final entities = row(
+      of({
+        'type': 'entities',
+        'entities': ['light.desk'],
+      }),
+      'entities',
+    );
+    expect(entities.rowNames, isTrue);
+    expect(entities.toJson()['rowNames'], isTrue);
+    expect(entities.withApply((v) => const {}).rowNames, isTrue);
+    for (final type in ['glance', 'badges', 'mini-graph', 'map']) {
+      final other = row(
+        of({
+          'type': type,
+          'entities': ['light.desk'],
+        }),
+        'entities',
+      );
+      expect(other.rowNames, isFalse, reason: type);
+      expect(other.toJson().containsKey('rowNames'), isFalse, reason: type);
+    }
+    final scenes = row(
+      of({
+        'type': 'light',
+        'entity': 'light.desk',
+        'scenes': ['scene.read'],
+      }),
+      'scenes',
+    );
+    expect(scenes.rowNames, isFalse);
+    // What the switch of a row writes.
+    const plain = <String, Object?>{'entity': 'light.desk', 'name': 'Desk'};
+    expect(showsOwnName(plain), isTrue);
+    expect(withNameShown(plain, true), plain);
+    expect(withNameShown(plain, false), {...plain, 'show_name': false});
+    expect(showsOwnName(withNameShown(plain, false)), isFalse);
+    expect(withNameShown(withNameShown(plain, false), true), plain);
+    expect(showsOwnName(const {'entity': 'light.desk', 'name': ''}), isFalse);
+    expect(withNameShown(const {'entity': 'light.desk', 'name': ''}, true), {
+      'entity': 'light.desk',
+    });
+  });
+
   testWidgets('a clock follows its format and a view its margins', (
     tester,
   ) async {
@@ -158,7 +573,10 @@ void main() {
     expect(dashboardSettings(context, dashboard(['home'])).map((g) => g.key), [
       'idle_return',
       'close_button',
+      'entity_names',
       'popup',
+      'skin',
+      'background',
     ]);
     final views = dashboard(['home', 'lights', 'climate']).views;
     final ordered = dashboardSettings(
@@ -169,7 +587,10 @@ void main() {
       'order',
       'idle_return',
       'close_button',
+      'entity_names',
       'popup',
+      'skin',
+      'background',
     ]);
     final order = row(ordered, 'view_order');
     expect(
@@ -218,6 +639,109 @@ void main() {
       ],
       ['climate', 'ks://calendar', 'home', 'lights'],
     );
+  });
+
+  testWidgets('Dashboard settings give a dashboard a skin of its own '
+      '(#1883)', (tester) async {
+    final context = await contextOf(tester);
+    dashboardSkins.replaceAll({
+      'plugin:neon-skins/neon': const DashboardSkin(
+        name: 'Neon',
+        light: SkinMode(dark: false),
+        dark: SkinMode(dark: true),
+      ),
+    });
+    addTearDown(() => dashboardSkins.replaceAll(const {}));
+    Map<String, Object?> doc([Object? skin]) => {
+      'schema': 1,
+      'id': 'd',
+      'path': 'd',
+      'views': [
+        {'path': 'home', 'title': 'Home', 'sections': <Object?>[]},
+      ],
+      'skin': ?skin,
+    };
+    List<SettingGroup> of(Map<String, Object?> d) =>
+        dashboardSettings(context, NativeDashboard.fromJson(d));
+
+    // A dashboard that never set one wears the skin of Settings.
+    expect(NativeDashboard.fromJson(doc()).skin, isNull);
+    final group = of(doc()).singleWhere((g) => g.key == 'skin');
+    expect(group.title, 'Skin');
+    expect([for (final r in group.rows) r.id], ['skin']);
+    final shown = row(of(doc()), 'skin');
+    expect(shown.kind, 'select');
+    expect(shown.title, 'Skin');
+    expect(shown.value, '');
+    // The skin of Settings first, then every skin, a plugin's included.
+    expect(shown.options, [
+      ('', 'Same as Settings'),
+      ('default', 'Default'),
+      ('glass', 'Glass'),
+      ('notebook', 'Notebook'),
+      ('wood', 'Wood'),
+      ('plugin:neon-skins/neon', 'Neon'),
+    ]);
+
+    // A skin of its own is the only value written.
+    final wood = shown.applyDoc!(doc(), 'wood');
+    expect(wood['skin'], 'wood');
+    expect(NativeDashboard.fromJson(wood).skin, 'wood');
+    expect(row(of(wood), 'skin').value, 'wood');
+    // The Default skin is a skin of its own too, not the one of Settings.
+    expect(shown.applyDoc!(doc(), 'default')['skin'], 'default');
+    // Same as Settings leaves the document as it was before.
+    expect(row(of(wood), 'skin').applyDoc!(wood, ''), doc());
+    expect(shown.applyDoc!(doc(), ''), doc());
+
+    // A plugin's skin whose plugin is gone stays in the list, named so.
+    final gone = row(of(doc('plugin:gone/skin')), 'skin');
+    expect(gone.value, 'plugin:gone/skin');
+    expect(gone.options.last, ('plugin:gone/skin', 'Unavailable plugin skin'));
+    // Nothing but text names a skin in a file changed by hand.
+    expect(NativeDashboard.fromJson(doc(true)).skin, isNull);
+    expect(NativeDashboard.fromJson(doc(' ')).skin, isNull);
+  });
+
+  testWidgets('Dashboard settings turn Short entity names on and back off '
+      '(#1875)', (tester) async {
+    final context = await contextOf(tester);
+    Map<String, Object?> doc([Object? short]) => {
+      'schema': 1,
+      'id': 'd',
+      'path': 'd',
+      'views': [
+        {'path': 'home', 'title': 'Home', 'sections': <Object?>[]},
+      ],
+      'short_names': ?short,
+    };
+    List<SettingGroup> of(Map<String, Object?> d) =>
+        dashboardSettings(context, NativeDashboard.fromJson(d));
+
+    // A dashboard that never set it shows Home Assistant's full names.
+    expect(NativeDashboard.fromJson(doc()).shortNames, isFalse);
+    final group = of(doc()).singleWhere((g) => g.key == 'entity_names');
+    expect(group.title, 'Entity names');
+    expect(
+      [for (final r in group.rows) r.id],
+      ['short_names', 'short_names_note'],
+    );
+    final shown = row(of(doc()), 'short_names');
+    expect(shown.kind, 'switch');
+    expect(shown.title, 'Short entity names');
+    expect(shown.value, isFalse);
+
+    // On is the only value written.
+    final on = shown.applyDoc!(doc(), true);
+    expect(on['short_names'], isTrue);
+    expect(NativeDashboard.fromJson(on).shortNames, isTrue);
+    expect(row(of(on), 'short_names').value, isTrue);
+    // Off again leaves the document as it was before.
+    expect(row(of(on), 'short_names').applyDoc!(on, false), doc());
+    expect(shown.applyDoc!(doc(), false), doc());
+    // Anything but true in a file changed by hand keeps the full names.
+    expect(NativeDashboard.fromJson(doc('yes')).shortNames, isFalse);
+    expect(NativeDashboard.fromJson(doc(false)).shortNames, isFalse);
   });
 
   testWidgets('Dashboard settings turn a dashboard\'s close button off and '
@@ -333,6 +857,19 @@ void main() {
     expect(asks['confirmation'], {'text': 'Open the garage?', 'close': true});
     expect(of(asks, 'confirm_close').apply!(false), buttons);
 
+    // Invert slider shows under the position slider and is kept only on.
+    expect(ids(cover), isNot(contains('invert_position')));
+    final slider = {...cover, 'show_position_control': true};
+    final invert = of(slider, 'invert_position');
+    expect(
+      (invert.kind, invert.title, invert.value, invert.parent),
+      ('switch', 'Invert slider', false, 'show_position_control'),
+    );
+    final inverted = invert.apply!(true);
+    expect(inverted['invert_position'], isTrue);
+    expect(of(inverted, 'invert_position').value, isTrue);
+    expect(of(inverted, 'invert_position').apply!(false), slider);
+
     // A Tile: the same rows under its Cover open and close feature, kept
     // on the feature.
     const f = 'cover-open-close';
@@ -441,7 +978,11 @@ void main() {
       'idle_return_note',
       'close_button',
       'close_button_note',
+      'short_names',
+      'short_names_note',
       'popup_position',
+      'skin',
+      'background',
     ]);
     // On starts with the first view and two minutes.
     final on = row(off, 'idle_return').applyDoc!(doc(), true);
@@ -736,6 +1277,22 @@ void main() {
       isFalse,
     );
     expect(row(groups, 'min_value').apply!('5')['min_value'], 5);
+    // A media player's volume takes a range too, in percent, and a light's
+    // brightness does not.
+    var volume = cardSettings(context, {
+      ...pill,
+      'entity': 'media_player.den',
+      'max_value': 50,
+    }, h24: false);
+    expect(row(volume, 'max_value').value, '50');
+    expect(row(volume, 'max_value').placeholder, '100');
+    expect(row(volume, 'min_value').placeholder, '0');
+    expect(row(volume, 'max_value').apply!('').containsKey('max_value'), false);
+    volume = cardSettings(context, {
+      ...pill,
+      'entity': 'light.desk',
+    }, h24: false);
+    expect(volume.expand((g) => g.rows).any((r) => r.id == 'max_value'), false);
     expect(row(groups, 'pill_show').value, ['name', 'icon', 'state']);
     final shown = row(groups, 'pill_show').apply!(['name', 'last_changed']);
     expect(shown['show_icon'], false);
@@ -1320,7 +1877,12 @@ void main() {
     expect(row(groups, 'hold_action').options.first.$2, contains('Nothing'));
 
     groups = badgeSettings(context, card, 1);
-    expect(groups.map((g) => g.key), ['general', 'actions', 'visibility']);
+    expect(groups.map((g) => g.key), [
+      'general',
+      'actions',
+      'colors',
+      'visibility',
+    ]);
     expect(row(groups, 'name').value, 'Alerts');
     // Each change gives the card with that badge changed.
     var next = row(groups, 'name').apply!('NWS');
@@ -1499,6 +2061,47 @@ void main() {
     expect(row(groups, 'style:numeric-input').apply!('buttons')['features'], [
       {'type': 'numeric-input'},
     ]);
+
+    // Volume: Min and Max in percent under the feature, the whole range
+    // while empty.
+    final volume = {
+      'type': 'tile',
+      'entity': 'media_player.a',
+      'features': [
+        {'type': 'media-player-volume-slider'},
+      ],
+    };
+    groups = cardSettings(context, volume, h24: false);
+    final max = row(groups, 'max_value:media-player-volume-slider');
+    expect(max.parent, 'feature:media-player-volume-slider');
+    expect(max.value, '');
+    expect(max.placeholder, '100');
+    final capped = max.apply!('50');
+    expect(capped['features'], [
+      {'type': 'media-player-volume-slider', 'max_value': 50},
+    ]);
+    groups = cardSettings(context, capped, h24: false);
+    expect(row(groups, 'max_value:media-player-volume-slider').value, '50');
+    expect(
+      row(groups, 'min_value:media-player-volume-slider').apply!(
+        '10',
+      )['features'],
+      [
+        {
+          'type': 'media-player-volume-slider',
+          'max_value': 50,
+          'min_value': 10,
+        },
+      ],
+    );
+    expect(
+      row(groups, 'max_value:media-player-volume-slider').apply!(
+        '',
+      )['features'],
+      [
+        {'type': 'media-player-volume-slider'},
+      ],
+    );
   });
 
   testWidgets('a person shows their photo where asked', (tester) async {

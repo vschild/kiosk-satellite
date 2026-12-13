@@ -530,6 +530,12 @@ abstract class UiStrings {
   /// **'The screen brightens over {minutes} minutes before it rings.'**
   String alarmsSunriseHint(String minutes);
 
+  /// Description of the Sunrise switch when Sunrise length is 1 minute.
+  ///
+  /// In en, this message translates to:
+  /// **'The screen brightens over 1 minute before it rings.'**
+  String get alarmsSunriseHintOneMinute;
+
   /// Error toast.
   ///
   /// In en, this message translates to:
@@ -5883,6 +5889,30 @@ abstract class UiStrings {
   /// **'Size of the tiles in the library. Compact fits more in a row.'**
   String get settingLibraryGridDensityDescription;
 
+  /// Setting label: the order in which the tracks of a Music Assistant playlist are listed and played.
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist track order'**
+  String get settingLibraryPlaylistOrderTitle;
+
+  /// Setting description.
+  ///
+  /// In en, this message translates to:
+  /// **'Order of the tracks in Music Assistant playlists, in the list and when played.'**
+  String get settingLibraryPlaylistOrderDescription;
+
+  /// Playlist track order option: the order the playlist was saved in, oldest added track first. The default.
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist order'**
+  String get libraryPlaylistOrderPlaylist;
+
+  /// Playlist track order option: the track added to the playlist last comes first.
+  ///
+  /// In en, this message translates to:
+  /// **'Newest first'**
+  String get libraryPlaylistOrderNewest;
+
   /// Setting label: show the picker in the library that switches between Music Assistant, Home Assistant and Sonos.
   ///
   /// In en, this message translates to:
@@ -6272,6 +6302,42 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Grouped speakers play the same music in sync.'**
   String get libraryGroupHint;
+
+  /// Button on the Playing on card of the Speakers sheet. Opens the list of speakers the playing music can move to.
+  ///
+  /// In en, this message translates to:
+  /// **'Move'**
+  String get libraryMove;
+
+  /// Title of the dialog that lists the speakers the playing music can move to. Also the row of Now Playing's speaker menu that opens that list, and its title there.
+  ///
+  /// In en, this message translates to:
+  /// **'Move music to'**
+  String get libraryMoveTo;
+
+  /// Text under the Move music to title, in the dialog and in Now Playing's speaker menu.
+  ///
+  /// In en, this message translates to:
+  /// **'The queue continues on the speaker you pick.'**
+  String get libraryMoveHint;
+
+  /// Shown under the Move music to title after a move failed. The reason follows it.
+  ///
+  /// In en, this message translates to:
+  /// **'The music was not moved.'**
+  String get libraryMoveFailed;
+
+  /// Title of the message shown after the music moved to another speaker.
+  ///
+  /// In en, this message translates to:
+  /// **'Music moved'**
+  String get libraryMoved;
+
+  /// Text of the message shown after the music moved to another speaker.
+  ///
+  /// In en, this message translates to:
+  /// **'Playing on {speaker}'**
+  String libraryMovedTo(String speaker);
 
   /// A group's name: the leading speaker and how many others play with it.
   ///
@@ -9303,6 +9369,18 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'An alarm nobody stops goes quiet after this long.'**
   String get settingAlarmsSilenceAfterMinutesDescription;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Sunrise on new alarms'**
+  String get settingAlarmsSunriseOnNewTitle;
+
+  /// Setting description.
+  ///
+  /// In en, this message translates to:
+  /// **'Turns on Sunrise for every new alarm, including alarms set by voice.'**
+  String get settingAlarmsSunriseOnNewDescription;
 
   /// Setting label.
   ///
@@ -20447,6 +20525,12 @@ abstract class UiStrings {
   /// **'Position slider'**
   String get nativeDashboardsCoverPosition;
 
+  /// Cover card switch under Position slider: the slider fills as the cover closes instead of as it opens, so the fill shows how much of the window is covered.
+  ///
+  /// In en, this message translates to:
+  /// **'Invert slider'**
+  String get nativeDashboardsCoverInvertPosition;
+
   /// Cover card switch: show a slider that sets its tilt.
   ///
   /// In en, this message translates to:
@@ -22049,6 +22133,42 @@ abstract class UiStrings {
   /// **'This kiosk\'s timers, with quick ones to start'**
   String get nativeDashboardsTimersHint;
 
+  /// What the Calendar card shows, under its name in the Add card picker: the next events of the calendars set under Settings > Calendar.
+  ///
+  /// In en, this message translates to:
+  /// **'Coming events from your calendars'**
+  String get nativeDashboardsCalendarHint;
+
+  /// Option of the Calendar card's Layout setting: the coming days down the card, each with its date beside its events.
+  ///
+  /// In en, this message translates to:
+  /// **'Agenda'**
+  String get nativeDashboardsCalendarAgenda;
+
+  /// Option of the Calendar card's Layout setting: a row of the next seven days, each with a dot for every calendar that has an event that day, over today's events.
+  ///
+  /// In en, this message translates to:
+  /// **'Week strip'**
+  String get nativeDashboardsCalendarWeekStrip;
+
+  /// Calendar card setting: how many days the Agenda layout lists, today counting as one. A number from 1 to 7.
+  ///
+  /// In en, this message translates to:
+  /// **'Days to show'**
+  String get nativeDashboardsCalendarDays;
+
+  /// Calendar card setting: the most events the card lists. The rest are counted in a line such as +3 more.
+  ///
+  /// In en, this message translates to:
+  /// **'Events to show'**
+  String get nativeDashboardsCalendarEvents;
+
+  /// On the Calendar card, how much of the event that is on now is left. {duration} reads like 50 min or 2 h 10 min.
+  ///
+  /// In en, this message translates to:
+  /// **'{duration} left'**
+  String nativeDashboardsCalendarTimeLeft(String duration);
+
   /// Timers card setting: the lengths offered as buttons under the timers, each starting a timer of that length with one tap.
   ///
   /// In en, this message translates to:
@@ -22739,6 +22859,36 @@ abstract class UiStrings {
   /// **'The X of a dashboard opened over another page. Without it, the back button closes the dashboard.'**
   String get nativeDashboardsShowCloseButtonHint;
 
+  /// Group of Dashboard settings for what a card calls its entity when the card has no name of its own.
+  ///
+  /// In en, this message translates to:
+  /// **'Entity names'**
+  String get nativeDashboardsEntityNames;
+
+  /// Dashboard settings switch: cards with no name of their own show the entity's own name, without the name of the device it belongs to. Off by default.
+  ///
+  /// In en, this message translates to:
+  /// **'Short entity names'**
+  String get nativeDashboardsShortNames;
+
+  /// Hint under the Short entity names switch in Dashboard settings. Power and Freezer Power are example names: a sensor called Power on a device called Freezer, which Home Assistant names Freezer Power. Translate both.
+  ///
+  /// In en, this message translates to:
+  /// **'Each entity\'s own name without its device\'s, such as Power in place of Freezer Power. A card with a name of its own keeps it.'**
+  String get nativeDashboardsShortNamesHint;
+
+  /// First choice of the Skin list in a native dashboard's Dashboard settings: the dashboard has no skin of its own and wears the one picked under Settings > Native Dashboards. Settings is the app's Settings screen. The other choices are the skins: Default, Glass, Notebook, Wood and the ones plugins bring.
+  ///
+  /// In en, this message translates to:
+  /// **'Same as Settings'**
+  String get nativeDashboardsSkinSameAsSettings;
+
+  /// Title of the group in the settings of a card, section, view, dock or badge that holds the conditions under which it is shown, as in visible or hidden. Not visibility as in weather.
+  ///
+  /// In en, this message translates to:
+  /// **'Visibility'**
+  String get nativeDashboardsVisibility;
+
   /// Row in the Popup group of Dashboard settings and in a Popup card's settings: where on the screen popups open. Its choices are Bottom and Center.
   ///
   /// In en, this message translates to:
@@ -23108,6 +23258,102 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Issues already in this dashboard: {count}'**
   String nativeDashboardsCodeEarlier(String count);
+
+  /// Row in an Image card's settings on a native dashboard, over an entity picker: the entity whose own picture the card shows in place of the image at Image URL, such as a person's photo. It is not the entity whose name and state show across the picture, which is the Entity row under it.
+  ///
+  /// In en, this message translates to:
+  /// **'Image entity'**
+  String get nativeDashboardsImageEntity;
+
+  /// The Statistic card in Add card, as Home Assistant's statistic card: one number from an entity's long term statistics over a period. Also the title of the row in the card's settings that picks which number: Average, Min, Max or Change.
+  ///
+  /// In en, this message translates to:
+  /// **'Statistic'**
+  String get nativeDashboardsStatistic;
+
+  /// What the Statistic card shows, under its name in Add card.
+  ///
+  /// In en, this message translates to:
+  /// **'An entity\'s average, minimum, maximum or change over a period.'**
+  String get nativeDashboardsStatisticHint;
+
+  /// A noun. Choice of the Statistic row in a Statistic card's settings, after Average, Min and Max: the card shows how much the entity's value changed over the period, such as the energy used today. It is not the verb.
+  ///
+  /// In en, this message translates to:
+  /// **'Change'**
+  String get nativeDashboardsStatisticChange;
+
+  /// Row in a Statistic card's settings, over a list of periods of time: Today, Yesterday, This week, Last week, This month, Last month, This year and Last year. The card's number covers the period picked.
+  ///
+  /// In en, this message translates to:
+  /// **'Period'**
+  String get nativeDashboardsStatisticPeriod;
+
+  /// Choice of the Period list in a Statistic card's settings: the whole day before today.
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday'**
+  String get nativeDashboardsPeriodYesterday;
+
+  /// Choice of the Period list in a Statistic card's settings: the calendar week so far.
+  ///
+  /// In en, this message translates to:
+  /// **'This week'**
+  String get nativeDashboardsPeriodThisWeek;
+
+  /// Choice of the Period list in a Statistic card's settings: the whole calendar week before this one.
+  ///
+  /// In en, this message translates to:
+  /// **'Last week'**
+  String get nativeDashboardsPeriodLastWeek;
+
+  /// Choice of the Period list in a Statistic card's settings: the calendar month so far.
+  ///
+  /// In en, this message translates to:
+  /// **'This month'**
+  String get nativeDashboardsPeriodThisMonth;
+
+  /// Choice of the Period list in a Statistic card's settings: the whole calendar month before this one.
+  ///
+  /// In en, this message translates to:
+  /// **'Last month'**
+  String get nativeDashboardsPeriodLastMonth;
+
+  /// Choice of the Period list in a Statistic card's settings: the calendar year so far.
+  ///
+  /// In en, this message translates to:
+  /// **'This year'**
+  String get nativeDashboardsPeriodThisYear;
+
+  /// Choice of the Period list in a Statistic card's settings: the whole calendar year before this one.
+  ///
+  /// In en, this message translates to:
+  /// **'Last year'**
+  String get nativeDashboardsPeriodLastYear;
+
+  /// The Grid card in Add card, as Home Assistant's grid card: several cards kept together as one card, in rows of a set number of columns.
+  ///
+  /// In en, this message translates to:
+  /// **'Grid'**
+  String get nativeDashboardsGrid;
+
+  /// What the Grid card does, under its name in Add card.
+  ///
+  /// In en, this message translates to:
+  /// **'Cards in rows of equal columns, kept together as one card.'**
+  String get nativeDashboardsGridHint;
+
+  /// Placeholder in the Entity field of a condition under Colors by state in the settings of one badge of a Badges card, shown while no entity is picked: the condition is then about the entity of that badge.
+  ///
+  /// In en, this message translates to:
+  /// **'The badge\'s entity'**
+  String get nativeDashboardsBadgeEntity;
+
+  /// Switch in a Grid card's settings on a native dashboard, under Columns: each cell of the grid is as tall as it is wide, so the cards in it are squares. Off, a row is as tall as its tallest card.
+  ///
+  /// In en, this message translates to:
+  /// **'Square cells'**
+  String get nativeDashboardsGridSquare;
 
   /// Setting label.
   ///
@@ -25496,6 +25742,72 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Touch, buttons, motion, sensors and gestures from anyone else no longer dismiss the screensaver. Kiosk Satellite and Home Assistant still can.'**
   String get settingScreensaverFaceLockDescription;
+
+  /// Setting label, a switch: the kiosk checks for faces in a dark room without waiting for something to move.
+  ///
+  /// In en, this message translates to:
+  /// **'Look for faces in the dark'**
+  String get settingScreensaverFaceDarkLooksTitle;
+
+  /// Setting help.
+  ///
+  /// In en, this message translates to:
+  /// **'Check for faces every second while the room is dark, even when nothing moves.'**
+  String get settingScreensaverFaceDarkLooksDescription;
+
+  /// Setting label, a switch: a light that helps Face Recognition with a dark face.
+  ///
+  /// In en, this message translates to:
+  /// **'Face light'**
+  String get settingScreensaverFaceLightTitle;
+
+  /// Setting help.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on a light when a face looking at the kiosk is too dark to recognize.'**
+  String get settingScreensaverFaceLightDescription;
+
+  /// Setting label. Which light the face light turns on: the screen light or the flashlight.
+  ///
+  /// In en, this message translates to:
+  /// **'Light'**
+  String get settingScreensaverFaceLightSourceTitle;
+
+  /// Setting help.
+  ///
+  /// In en, this message translates to:
+  /// **'The screen light shows over the screensaver. The flashlight is the camera flash.'**
+  String get settingScreensaverFaceLightSourceDescription;
+
+  /// Option of the Light setting: the screen itself used as a soft light.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen light'**
+  String get screensaverFaceLightScreen;
+
+  /// Setting label.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen light brightness'**
+  String get settingScreensaverFaceLightBrightnessTitle;
+
+  /// Setting help.
+  ///
+  /// In en, this message translates to:
+  /// **'The brightest the screen light gets.'**
+  String get settingScreensaverFaceLightBrightnessDescription;
+
+  /// Setting label. How long the screen light takes to come on.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen light fade-in'**
+  String get settingScreensaverFaceLightFadeTitle;
+
+  /// Setting help.
+  ///
+  /// In en, this message translates to:
+  /// **'How long the screen light takes to reach its brightness.'**
+  String get settingScreensaverFaceLightFadeDescription;
 
   /// Setting label.
   ///
@@ -29754,6 +30066,18 @@ abstract class UiStrings {
   /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
   ///
   /// In en, this message translates to:
+  /// **'Announcement volume'**
+  String get settingVoiceTtsOutputVolumeTitle;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Sonos and Music Assistant speakers play the sounds at this volume, then go back to their own. Set to 0 to keep the speaker volume.'**
+  String get settingVoiceTtsOutputVolumeDescription;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
+  ///
+  /// In en, this message translates to:
   /// **'Announcement'**
   String get voiceOptionAnnouncement;
 
@@ -30086,6 +30410,12 @@ abstract class UiStrings {
   /// In en, this message translates to:
   /// **'Not paired'**
   String get voiceCompanionNotPaired;
+
+  /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged. The state of the Voice Satellite status on a kiosk that shows another kiosk's voice sessions.
+  ///
+  /// In en, this message translates to:
+  /// **'Companion screen'**
+  String get voiceCompanionScreen;
 
   /// Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged.
   ///

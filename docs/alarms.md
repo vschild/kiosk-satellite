@@ -72,9 +72,9 @@ The alarm rings its tone instead when the music cannot play: the source or the s
 
 ## Sunrise
 
-A sunrise alarm starts before its time, as long as **Sunrise length** says. On the alarm's own view a glow rises from deep red to warm white while the screen brightens from its lowest level to full, then the alarm rings on the last color. A touch during the sunrise shows a **Stop** button for a few seconds, and Stop skips the ring too.
+A sunrise alarm starts before its time, as long as **Sunrise length** says: 30 minutes by default, or as little as 1 minute for a short fade in right before the alarm. On the alarm's own view a glow rises from deep red to warm white while the screen brightens from its lowest level to full, then the alarm rings on the last color. A touch during the sunrise shows a **Stop** button for a few seconds, and Stop skips the ring too.
 
-On a Clock or Weather Mood screensaver that lets alarms take over, and on a plugin's screensaver that shows alarms, the screensaver shows through the sunrise and only the brightness climbs. A touch that dismisses the screensaver ends the sunrise, and the alarm still rings at its time.
+On a Clock or Weather Mood screensaver that lets alarms take over, and on a plugin's screensaver that shows alarms, the screensaver shows through the sunrise and only the brightness climbs. A touch that dismisses the screensaver ends the sunrise, and the alarm still rings at its time. A plugin can end the sunrise the same way with `endAlarmSunrise`, such as from a tap on the device.
 
 ## Spoken phrase
 
@@ -115,7 +115,8 @@ Home Assistant makes the speech with the **Text to speech engine**, **Language**
 | Alarm music | The music an alarm set to Default rings with instead of the tone, picked in the music picker. None by default. The tone rings when the music cannot play. |
 | Snooze length | How long Snooze holds an alarm off, 1 to 60 minutes. 10 minutes by default. |
 | Silence after | How long an alarm rings when nobody stops it, 5 to 30 minutes. |
-| Sunrise length | How long the screen takes to brighten before a sunrise alarm, 10 to 30 minutes. |
+| Sunrise on new alarms | Turns on Sunrise for every new alarm: alarms set on the kiosk, in the remote admin and by voice. Each alarm keeps its own Sunrise switch after that, so turning this off leaves the alarms already set as they are. Off by default. |
+| Sunrise length | How long the screen takes to brighten before a sunrise alarm, from 1 to 30 minutes. |
 | Skip button | How long before an alarm the Clock and Weather Mood screensavers show a button to skip it, 5 to 60 minutes or Off. 10 minutes by default. See [Skipping the next alarm](#skipping-the-next-alarm). |
 | Phrase | The default phrase for alarms that speak. |
 | Text to speech engine | Under **Text to Speech**, the Home Assistant text to speech entity that speaks alarms. **First available** takes the first one Home Assistant has. |
@@ -163,6 +164,7 @@ Nothing new appears in ESPHome.
 - **Another room.** Name a kiosk to set its alarm from anywhere: tell the kitchen kiosk "set an alarm on the bedroom kiosk for 6:30 tomorrow" and the bedroom kiosk takes it.
 - **One specific day.** A one time alarm rings the next time the clock reads its time, so "set an alarm for Friday at 7" usually becomes an alarm that repeats every Friday. Turn it off or delete it after it rings if you only needed it once.
 - **Skipping a morning.** Turning off a repeating alarm stops it on every day until you turn it back on, with "turn my 6:30 alarm back on". There is no skip for one day only by voice. The screensaver and Home Assistant have one, see [Skipping the next alarm](#skipping-the-next-alarm).
+- **Waking up with a sunrise.** Alarms set by voice start with Sunrise off. Turn on **Sunrise on new alarms** under **Settings > Alarms** and every alarm set by voice gets a [sunrise](#sunrise).
 - **Moving an alarm.** There is no edit, so ask for both steps in one sentence: "delete my 6:30 alarm and set one for 7".
 - **Automations.** The script works outside Assist too. Call it from an automation or a script with `kiosk` set, for example to set tomorrow's wake up from a calendar event. With a response variable, `action: list` returns the kiosk's alarms and when each rings next.
 

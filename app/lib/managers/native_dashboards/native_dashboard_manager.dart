@@ -16,6 +16,7 @@ import '../home_assistant/forecast.dart';
 import '../kiosk/kiosk_link.dart';
 import '../camera/kiosk_cameras.dart';
 import 'dashboard_builder.dart';
+import 'dashboard_calendar.dart';
 import 'dashboard_conditions.dart';
 import 'dashboard_editing.dart';
 import 'dashboard_media.dart';
@@ -61,6 +62,7 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
           onEntities: _onEntities,
           onTranslations: _onWords,
           onPrecisions: _onPrecisions,
+          onNames: _onNames,
         );
     dashboards.addListener(_countPluginCards);
   }
@@ -99,14 +101,25 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     unawaited(_writeWords());
   }
 
+  /// Takes the entities' own names as the socket read them from Home
+  /// Assistant's entity registry, null for an entity with none.
+  @visibleForTesting
+  void applyNames(Map<String, String?> names) => _onNames(names);
+
+  void _onNames(Map<String, String?> fresh) {
+    final before = entities.names;
+    entities.applyNames(fresh);
+    if (!mapEquals(before, entities.names)) unawaited(_writeWords());
+  }
+
   /// The language [words] are in.
   String? _wordsLanguage;
 
-  /// Home Assistant's words and display precisions as last fetched, kept
-  /// in `ha_words.json` so the first frame after a restart is drawn with
-  /// them. Without them a state reads "on" until Home Assistant answers.
-  /// Every card is then built again for the words and once more for the
-  /// precisions.
+  /// Home Assistant's words, display precisions and entity names as last
+  /// fetched, kept in `ha_words.json` so the first frame after a restart
+  /// is drawn with them. Without them a state reads "on" and a card shows
+  /// its entity's `friendly_name` until Home Assistant answers. Every card
+  /// is then built again for the words and once more for the precisions.
   Future<void> _readWords() async {
     final file = File('${_dir!.path}/ha_words.json');
     if (!await file.exists()) return;
@@ -127,10 +140,22 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
           if (key is String && value is int) key: value,
       };
     }
+    final named = raw['names'];
+    if (named is Map) {
+      // Only the entities a stored dashboard still shows: a name kept for
+      // a card removed since would otherwise be written for good.
+      final shown = _storedEntityIds;
+      entities.applyNames({
+        for (final MapEntry(:key, :value) in named.entries)
+          if (key is String && value is String && shown.contains(key))
+            key: value,
+      });
+    }
     log.debug(
       name,
-      'Kept from the last run: ${words.value.length} Home Assistant words '
-      'and ${precisions.value.length} display precisions',
+      'Kept from the last run: ${words.value.length} Home Assistant words, '
+      '${precisions.value.length} display precisions and '
+      '${entities.names.length} entity names',
     );
   }
 
@@ -155,6 +180,7 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
             'language': _wordsLanguage,
             'words': words.value,
             'precisions': precisions.value,
+            'names': entities.names,
           }),
         );
         await temp.rename(file.path);
@@ -193,6 +219,60 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   /// container.
   final uiScale = ValueNotifier<double>(1);
   final textScale = ValueNotifier<double>(1);
+
+  /// The UI scale and the Text scale [view] is drawn at: its own
+  /// ([DashboardView.uiScale] and [DashboardView.textScale]), else the
+  /// one of Settings.
+  double uiScaleOf(DashboardView? view) => view?.uiScale ?? uiScale.value;
+  double textScaleOf(DashboardView? view) => view?.textScale ?? textScale.value;
+
+  /// The view of [dashboard] that [path] holds, from the working copy
+  /// while that dashboard is in edit mode, so a scale changed there shows
+  /// at once. Null with no dashboard.
+  DashboardView? shownView(
+    NativeDashboard? dashboard,
+    ValueListenable<String?>? path,
+  ) {
+    if (dashboard == null) return null;
+    final edited = editor.value?.dashboard;
+    final d = edited != null && edited.id == dashboard.id ? edited : dashboard;
+    return d.view(path?.value);
+  }
+
+  /// The view on screen: the Native Dashboard screensaver's while it is
+  /// up, else the one of the dashboard opened over the kiosk, else the
+  /// start dashboard's. A popup, a more info dialog and a question take
+  /// its scales.
+  DashboardView? get viewOnScreen {
+    if (screensaver.value case final d?) {
+      return shownView(d, screensaverViewPath);
+    }
+    final on = _onScreen;
+    return on == null ? null : shownView(on.dashboard, on.path);
+  }
+
+  /// The dashboard on screen: the Native Dashboard screensaver's while it
+  /// is up, else the one opened over the kiosk, else the start dashboard.
+  NativeDashboard? get dashboardOnScreen =>
+      screensaver.value ?? _onScreen?.dashboard;
+
+  /// Moves when the scales of a view on screen may have: one of the two
+  /// settings, the dashboard or the view on screen, or an edit.
+  late final Listenable scaleChanges = Listenable.merge([
+    uiScale,
+    textScale,
+    current,
+    viewPath,
+    home,
+    homeViewPath,
+    editor,
+    screensaver,
+    screensaverViewPath,
+    _edits,
+  ]);
+
+  /// Moved by every change of the dashboard in edit mode.
+  final _edits = _Moves();
 
   /// The kiosk's screen in logical pixels, which a dashboard made here
   /// records as `created_size` for the editor to open at. Set by the
@@ -289,9 +369,24 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   /// decimals its state shows with.
   final precisions = ValueNotifier<Map<String, int>>(const {});
 
-  /// The theme native dashboards wear, from Settings > Native Dashboards >
-  /// Theme: `default` or `glass`. Set by the container.
+  /// The skin native dashboards wear, from Settings > Native Dashboards >
+  /// User Interface > Skin. Set by the container. A dashboard with a skin
+  /// of its own wears that one ([skinOf]).
   final themeId = ValueNotifier<String>('default');
+
+  /// The skin [dashboard] is drawn in: its own ([NativeDashboard.skin]),
+  /// else the one of Settings. From the working copy while that dashboard
+  /// is in edit mode, so a skin picked there shows at once.
+  String skinOf(NativeDashboard? dashboard) {
+    if (dashboard == null) return themeId.value;
+    final edited = editor.value?.dashboard;
+    final d = edited != null && edited.id == dashboard.id ? edited : dashboard;
+    return d.skin ?? themeId.value;
+  }
+
+  /// The skin of the dashboard on screen ([dashboardOnScreen]). A popup, a
+  /// more info dialog and a question are drawn in it.
+  String get skinOnScreen => skinOf(dashboardOnScreen);
 
   /// A Home Assistant camera's HLS playlist URL, signed by Home Assistant,
   /// and its still picture's request with the token it carries. Set by the
@@ -687,6 +782,9 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
 
   /// The kiosk's timers, for the Timers card. Set by the container.
   DashboardTimers? timers;
+
+  /// The kiosk's calendars, for the Calendar card. Set by the container.
+  DashboardCalendar? calendar;
 
   /// Plays the feedback for a touch with the theme's [sound]: set by the
   /// container to follow Settings > Native Dashboards.
@@ -1630,6 +1728,8 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   }
 
   void _follow() {
+    // An edit can change a view's own scales.
+    _edits.moved();
     _dropOldForecasts();
     _dropOldTemplates();
     final ids = _visibleIds;
@@ -1689,6 +1789,16 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     }
   }
 
+  /// Every entity a stored dashboard shows: on its views, in its docks
+  /// and in what decides which views show.
+  Set<String> get _storedEntityIds => {
+    for (final d in dashboards.value.values) ...[
+      ...d.dockEntityIds,
+      ...d.viewVisibilityEntityIds,
+      for (final v in d.views) ...v.entityIds,
+    ],
+  };
+
   /// Whether the pending cache write is the one due in a few seconds.
   bool _cacheWriteSoon = false;
 
@@ -1711,14 +1821,7 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     // Only what a stored dashboard still shows stays. Entities of cards
     // and dashboards removed since would otherwise be kept and written
     // for good.
-    final shown = {
-      ...ids,
-      for (final d in dashboards.value.values) ...[
-        ...d.dockEntityIds,
-        ...d.viewVisibilityEntityIds,
-        for (final v in d.views) ...v.entityIds,
-      ],
-    };
+    final shown = {...ids, ..._storedEntityIds};
     _stateCache.removeWhere(
       (key, _) => !key.startsWith('template:') && !shown.contains(key),
     );
@@ -1948,6 +2051,65 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
                 ),
         ],
     };
+  }
+
+  /// What [statistic] last brought for [entity]'s [type] over [period],
+  /// while it is under five minutes old, so a card drawn again shows its
+  /// number at once. Null when there is none to show yet.
+  ({double? value})? statisticNow(
+    String entity,
+    String type,
+    Map<String, Object?> period,
+  ) {
+    final kept = _statistics[_statisticKey(entity, type, period)];
+    if (kept == null ||
+        DateTime.now().difference(kept.at) >= const Duration(minutes: 5)) {
+      return null;
+    }
+    return (value: kept.value);
+  }
+
+  static String _statisticKey(
+    String entity,
+    String type,
+    Map<String, Object?> period,
+  ) => '$entity|$type|${jsonEncode(period)}';
+
+  final _statistics = <String, ({DateTime at, double? value})>{};
+
+  /// [entity]'s [type] (`mean`, `min`, `max` or `change`) over [period],
+  /// from Home Assistant's long term statistics, as its statistic card
+  /// asks for it: [period] holds a `calendar` period, such as
+  /// `{calendar: {period: day, offset: -1}}` for yesterday, a
+  /// `fixed_period` or a `rolling_window`. The value is null when Home
+  /// Assistant has no such statistic for the entity. The answer itself is
+  /// null while Home Assistant does not answer.
+  Future<({double? value})?> statistic(
+    String entity,
+    String type,
+    Map<String, Object?> period,
+  ) async {
+    final reply = await socket.call({
+      'type': 'recorder/statistic_during_period',
+      'statistic_id': entity,
+      'types': [type],
+      for (final key in const ['calendar', 'fixed_period', 'rolling_window'])
+        if (period[key] is Map) key: period[key],
+    }, timeout: const Duration(seconds: 20));
+    final result = reply?['result'];
+    if (reply?['success'] == false || result is! Map) return null;
+    final value = switch (result[type]) {
+      final num n when n.isFinite => n.toDouble(),
+      _ => null,
+    };
+    // A few cards at most ask, and each key is asked again every five
+    // minutes: old answers are let go so the list stays small.
+    final now = DateTime.now();
+    _statistics.removeWhere(
+      (_, kept) => now.difference(kept.at) > const Duration(minutes: 30),
+    );
+    _statistics[_statisticKey(entity, type, period)] = (at: now, value: value);
+    return (value: value);
   }
 
   /// Where each of [ids] was over the last [span], oldest first, from
@@ -3181,3 +3343,8 @@ String templateText(Object? result) => switch (result) {
 /// need no Home Assistant to show.
 bool isTemplate(String text) =>
     text.contains('{{') || text.contains('{%') || text.contains('{#');
+
+/// A listenable its owner moves by hand.
+class _Moves extends ChangeNotifier {
+  void moved() => notifyListeners();
+}
