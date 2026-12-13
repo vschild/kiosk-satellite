@@ -1746,11 +1746,11 @@ void main() {
 
       await surface.handleCommand('led_control', {
         'on': true,
-        'brightness': 0.33,
+        'brightness': 0.333,
       });
       expect(settings.get(defs.ledEnabled), isTrue);
-      expect(settings.get(defs.ledBrightness), 35);
-      expect(led(), {'on': true, 'brightness': 0.35});
+      expect(settings.get(defs.ledBrightness), 33);
+      expect(led(), {'on': true, 'brightness': 0.33});
 
       // Dimmed all the way down, the lights still show at the lowest step.
       await surface.handleCommand('led_control', {'brightness': 0.0});
@@ -1778,18 +1778,18 @@ void main() {
 
       await surface.handleCommand('led_idle', {
         'on': true,
-        'brightness': 0.52,
+        'brightness': 0.524,
         'red': 1.0,
         'green': 0.5,
         'blue': 0.0,
       });
       expect(settings.get(defs.ledIdleEnabled), isTrue);
-      expect(settings.get(defs.ledIdleBrightness), 50);
+      expect(settings.get(defs.ledIdleBrightness), 52);
       expect(settings.get(defs.ledIdleLightColor), '255,128,0');
       expect(led(), {
         'on': true,
         'effect': 'Solid',
-        'brightness': 0.5,
+        'brightness': 0.52,
         'red': 1.0,
         'green': 128 / 255,
         'blue': 0.0,
@@ -2356,6 +2356,19 @@ void main() {
     expect(pushed, contains(('screensaver_timeout', 600)));
   });
 
+  test('screensaver brightness level moves in 1% steps, volumes in 5% '
+      '(issue #1898)', () async {
+    final catalog = await surface.build();
+    final brightness = catalog.firstWhere(
+      (e) => e['objectId'] == 'screensaver_brightness_level',
+    );
+    expect(brightness['min'], 0);
+    expect(brightness['max'], 100);
+    expect(brightness['step'], 1);
+    final volume = catalog.firstWhere((e) => e['objectId'] == 'media_volume');
+    expect(volume['step'], 5);
+  });
+
   test(
     'screensaver timeout is a seconds box clamped to its own range',
     () async {
@@ -2876,6 +2889,52 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(pushed.where((p) => media.contains(p.$1)), isEmpty);
     });
+  });
+
+  group('the media_player_move action (issue #1857)', () {
+    test(
+      'moves the music to the player it names and answers with it',
+      () async {
+        final action = surface.buildServices().singleWhere(
+          (s) => s['name'] == 'media_player_move',
+        );
+        expect(action['supportsResponse'], isTrue);
+        expect(action['args'], [
+          {'name': 'player', 'type': 'string'},
+        ]);
+        String? refuse;
+        commands.register(
+          Command(
+            name: 'mediaPlayerMove',
+            description: 'stub',
+            handler: (p) async {
+              executed.add(('mediaPlayerMove', Map<String, Object?>.from(p)));
+              return refuse != null
+                  ? CommandResult.fail(refuse)
+                  : const CommandResult.ok({
+                      'source': 'music_assistant',
+                      'id': 'patio',
+                      'name': 'Patio',
+                    });
+            },
+          ),
+        );
+        expect(
+          await surface.handleService('media_player_move', {'player': 'Patio'}),
+          {'source': 'music_assistant', 'id': 'patio', 'name': 'Patio'},
+        );
+        expect(executed.last.$1, 'mediaPlayerMove');
+        expect(executed.last.$2, {'player': 'Patio'});
+        // What the kiosk refused reaches the automation as the error.
+        refuse = 'Nothing from Music Assistant to move.';
+        await expectLater(
+          surface.handleService('media_player_move', {'player': 'Patio'}),
+          throwsA(
+            isA<StateError>().having((e) => e.message, 'message', refuse),
+          ),
+        );
+      },
+    );
   });
 
   group('the Person sensor (discussion #353, issue #734)', () {

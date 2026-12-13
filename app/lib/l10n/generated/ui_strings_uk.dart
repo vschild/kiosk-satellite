@@ -246,6 +246,10 @@ class UiStringsUk extends UiStrings {
   }
 
   @override
+  String get alarmsSunriseHintOneMinute =>
+      'Екран поступово яскравішає протягом 1 хв перед сигналом.';
+
+  @override
   String get alarmsDeleteFailed => 'Не вдалося видалити будильник.';
 
   @override
@@ -3305,6 +3309,19 @@ class UiStringsUk extends UiStrings {
       'Розмір плиток у бібліотеці. Компактна вміщує більше в ряд.';
 
   @override
+  String get settingLibraryPlaylistOrderTitle => 'Порядок треків у плейлистах';
+
+  @override
+  String get settingLibraryPlaylistOrderDescription =>
+      'Порядок треків у плейлистах Music Assistant, у списку та під час відтворення.';
+
+  @override
+  String get libraryPlaylistOrderPlaylist => 'Порядок плейлиста';
+
+  @override
+  String get libraryPlaylistOrderNewest => 'Спочатку нові';
+
+  @override
   String get settingLibrarySourcePickerTitle => 'Показувати вибір джерела';
 
   @override
@@ -3515,6 +3532,26 @@ class UiStringsUk extends UiStrings {
   @override
   String get libraryGroupHint =>
       'Згруповані динаміки синхронно відтворюють ту саму музику.';
+
+  @override
+  String get libraryMove => 'Перемістити';
+
+  @override
+  String get libraryMoveTo => 'Перемістити музику на';
+
+  @override
+  String get libraryMoveHint => 'Черга продовжиться на вибраному динаміку.';
+
+  @override
+  String get libraryMoveFailed => 'Музику не переміщено.';
+
+  @override
+  String get libraryMoved => 'Музику переміщено';
+
+  @override
+  String libraryMovedTo(String speaker) {
+    return 'Відтворюється на $speaker';
+  }
 
   @override
   String libraryGroupName(String speaker, String count) {
@@ -5309,6 +5346,13 @@ class UiStringsUk extends UiStrings {
   @override
   String get settingAlarmsSilenceAfterMinutesDescription =>
       'Будильник, який ніхто не зупинив, замовкає через цей час.';
+
+  @override
+  String get settingAlarmsSunriseOnNewTitle => 'Світанок для нових будильників';
+
+  @override
+  String get settingAlarmsSunriseOnNewDescription =>
+      'Вмикає світанок для кожного нового будильника, зокрема встановленого голосом.';
 
   @override
   String get settingAlarmsSunriseMinutesTitle => 'Тривалість світанку';
@@ -11789,6 +11833,9 @@ class UiStringsUk extends UiStrings {
   String get nativeDashboardsCoverPosition => 'Повзунок положення';
 
   @override
+  String get nativeDashboardsCoverInvertPosition => 'Інвертувати повзунок';
+
+  @override
   String get nativeDashboardsCoverTilt => 'Повзунок нахилу';
 
   @override
@@ -12626,6 +12673,27 @@ class UiStringsUk extends UiStrings {
       'Таймери цього кіоску, зі швидким запуском';
 
   @override
+  String get nativeDashboardsCalendarHint =>
+      'Найближчі події з ваших календарів';
+
+  @override
+  String get nativeDashboardsCalendarAgenda => 'Список подій';
+
+  @override
+  String get nativeDashboardsCalendarWeekStrip => 'Стрічка тижня';
+
+  @override
+  String get nativeDashboardsCalendarDays => 'Днів для показу';
+
+  @override
+  String get nativeDashboardsCalendarEvents => 'Подій для показу';
+
+  @override
+  String nativeDashboardsCalendarTimeLeft(String duration) {
+    return 'ще $duration';
+  }
+
+  @override
   String get nativeDashboardsQuickTimers => 'Швидкі таймери';
 
   @override
@@ -13031,6 +13099,22 @@ class UiStringsUk extends UiStrings {
       'Хрестик панелі, відкритої поверх іншої сторінки. Без нього панель закривається кнопкою «Назад».';
 
   @override
+  String get nativeDashboardsEntityNames => 'Назви сутностей';
+
+  @override
+  String get nativeDashboardsShortNames => 'Короткі назви сутностей';
+
+  @override
+  String get nativeDashboardsShortNamesHint =>
+      'Власна назва кожної сутності без назви її пристрою, наприклад «Потужність» замість «Морозильник Потужність». Картка з власною назвою зберігає її.';
+
+  @override
+  String get nativeDashboardsSkinSameAsSettings => 'Як у налаштуваннях';
+
+  @override
+  String get nativeDashboardsVisibility => 'Видимість';
+
+  @override
   String get nativeDashboardsPopupPosition => 'Розташування';
 
   @override
@@ -13302,6 +13386,56 @@ class UiStringsUk extends UiStrings {
   String nativeDashboardsCodeEarlier(String count) {
     return 'Проблеми, які вже були в цій панелі: $count';
   }
+
+  @override
+  String get nativeDashboardsImageEntity => 'Об’єкт зображення';
+
+  @override
+  String get nativeDashboardsStatistic => 'Статистика';
+
+  @override
+  String get nativeDashboardsStatisticHint =>
+      'Середнє, мінімум, максимум або зміна об’єкта за період.';
+
+  @override
+  String get nativeDashboardsStatisticChange => 'Зміна';
+
+  @override
+  String get nativeDashboardsStatisticPeriod => 'Період';
+
+  @override
+  String get nativeDashboardsPeriodYesterday => 'Вчора';
+
+  @override
+  String get nativeDashboardsPeriodThisWeek => 'Цей тиждень';
+
+  @override
+  String get nativeDashboardsPeriodLastWeek => 'Минулий тиждень';
+
+  @override
+  String get nativeDashboardsPeriodThisMonth => 'Цей місяць';
+
+  @override
+  String get nativeDashboardsPeriodLastMonth => 'Минулий місяць';
+
+  @override
+  String get nativeDashboardsPeriodThisYear => 'Цей рік';
+
+  @override
+  String get nativeDashboardsPeriodLastYear => 'Минулий рік';
+
+  @override
+  String get nativeDashboardsGrid => 'Сітка';
+
+  @override
+  String get nativeDashboardsGridHint =>
+      'Картки в рядах із рівних стовпців, зібрані в одну картку.';
+
+  @override
+  String get nativeDashboardsBadgeEntity => 'Сутність значка';
+
+  @override
+  String get nativeDashboardsGridSquare => 'Квадратні клітинки';
 
   @override
   String get settingAdaptiveBrightnessTitle => 'Адаптивна яскравість';
@@ -14694,6 +14828,46 @@ class UiStringsUk extends UiStrings {
   @override
   String get settingScreensaverFaceLockDescription =>
       'Дотик, кнопки, рух, датчики та жести будь-кого іншого більше не вимикають заставку. Kiosk Satellite і Home Assistant усе ще можуть це зробити.';
+
+  @override
+  String get settingScreensaverFaceDarkLooksTitle => 'Шукати обличчя в темряві';
+
+  @override
+  String get settingScreensaverFaceDarkLooksDescription =>
+      'Шукати обличчя щосекунди, поки в кімнаті темно, навіть якщо нічого не рухається.';
+
+  @override
+  String get settingScreensaverFaceLightTitle => 'Підсвічування обличчя';
+
+  @override
+  String get settingScreensaverFaceLightDescription =>
+      'Вмикати світло, коли обличчя, що дивиться на кіоск, надто темне для розпізнавання.';
+
+  @override
+  String get settingScreensaverFaceLightSourceTitle => 'Світло';
+
+  @override
+  String get settingScreensaverFaceLightSourceDescription =>
+      'Світло екрана показується поверх заставки. Ліхтарик використовує спалах камери.';
+
+  @override
+  String get screensaverFaceLightScreen => 'Світло екрана';
+
+  @override
+  String get settingScreensaverFaceLightBrightnessTitle =>
+      'Яскравість світла екрана';
+
+  @override
+  String get settingScreensaverFaceLightBrightnessDescription =>
+      'Найбільша яскравість, якої досягає світло екрана.';
+
+  @override
+  String get settingScreensaverFaceLightFadeTitle =>
+      'Плавне ввімкнення світла екрана';
+
+  @override
+  String get settingScreensaverFaceLightFadeDescription =>
+      'Скільки часу світло екрана набирає свою яскравість.';
 
   @override
   String get settingFacePreviewTitle => 'Показувати попередній перегляд камери';
@@ -17183,6 +17357,13 @@ class UiStringsUk extends UiStrings {
       'Оголошення дає динаміку змогу призупинити музику й відновити її. Звичайне відтворення потім запускає музику знову, для динаміків, які ігнорують оголошення.';
 
   @override
+  String get settingVoiceTtsOutputVolumeTitle => 'Гучність оголошень';
+
+  @override
+  String get settingVoiceTtsOutputVolumeDescription =>
+      'Динаміки Sonos і Music Assistant відтворюють звуки з цією гучністю, а потім повертаються до своєї. Установіть 0, щоб залишити гучність динаміка.';
+
+  @override
   String get voiceOptionAnnouncement => 'Оголошення';
 
   @override
@@ -17371,6 +17552,9 @@ class UiStringsUk extends UiStrings {
 
   @override
   String get voiceCompanionNotPaired => 'Не пов\'язано';
+
+  @override
+  String get voiceCompanionScreen => 'Екран-компаньйон';
 
   @override
   String get voiceCompanionErrorVoiceOff =>

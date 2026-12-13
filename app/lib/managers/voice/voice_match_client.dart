@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../ground_control/ground_control_socket.dart';
+
 /// One Voice Match session on Kiosk Satellite Ground Control: one voice
 /// turn, or a whole realtime conversation.
 ///
@@ -122,6 +124,11 @@ class VoiceMatchTurn {
         if (follow) 'isolation': isolation,
         // The same for the Wake Word Aligner.
         if (follow) 'wake_word_aligner': wakeWordAligner,
+        // Ground Control 2026.12.4 to 2026.12.7 had a Wake Word Verifier
+        // that checked the wake word of any kiosk that didn't say no. It
+        // stopped too many real wake words and was removed, so a kiosk
+        // always says no to it.
+        if (follow) 'wake_word_verifier': false,
         // How the turn started, for the session's page in Ground Control:
         // the wake word as it is said, what heard it and who answers.
         if (woken) 'wake_word': wakeWord,
@@ -150,8 +157,10 @@ class VoiceMatchTurn {
 
   Future<void> _connect(Uri uri, Map<String, Object?> start) async {
     try {
-      final socket = WebSocketChannel.connect(uri);
-      await socket.ready.timeout(const Duration(seconds: 3));
+      final socket = await openGroundControlSocket(
+        uri,
+        timeout: const Duration(seconds: 3),
+      );
       if (_ended) {
         await socket.sink.close();
         return;

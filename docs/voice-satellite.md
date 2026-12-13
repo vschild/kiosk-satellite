@@ -65,7 +65,7 @@ When Home Assistant runs the integration, onboarding offers the same migration i
 | Assistant | Assistant 1 and 2, Finished speaking detection | Home Assistant's selects: the pipeline that answers each wake word and how long a pause ends a command. Every validated realtime provider is one more choice. See [Realtime conversations](#realtime-conversations). |
 | | Talk right after the wake word | Skips the wake sound and keeps what you say right after the wake word. Only for Assist pipelines, not realtime conversations. The end of the wake word can reach the assistant with the command. Ground Control's [Trimming](voice-match.md#trimming) leaves it out. |
 | | Follow-up delay, Chime before a follow-up | A pause and a chime before listening for the answer to a question. |
-| | Play sounds on, Play as | Where answers and chimes play. See [below](#play-sounds-on-a-media-player). |
+| | Play sounds on, Play as, Announcement volume | Where answers and chimes play and how loud. See [below](#play-sounds-on-a-media-player). |
 | Realtime | Providers | A row per provider with its status. **Configure** opens its API key, model, voice and endpoint, plus **Reasoning effort** for OpenAI, Gemini and Vercel AI Gateway, xAI's **Web Search** and **X Search** switches and Gemini's **Google Search** and **Ignore talk not meant for it** switches, and **Save & Validate** stores them once the provider connects. **Clear** removes them. |
 | | Instructions, End after silence, Speech speed, Session duration, Talk over answers, Talk over sensitivity | How the conversation behaves, sounds, ends and carries over, for every provider. |
 | | Tools | What the model can control. See [Realtime conversations](#realtime-conversations). |
@@ -110,7 +110,7 @@ A companion screen shows the voice sessions of another kiosk. Use it to pair a k
 
 The kiosk you talk to keeps running Voice Satellite as it always does, and keeps showing its sessions if it has a screen. Each companion screen shows the same thing at the same time: the listening bar, what you said, the tool use, the answer, results such as weather and images, announcements and realtime conversations. The sessions use its own **Appearance** and **Conversation** settings, so each screen can use its own skin, theme, text size and overlay mode. How long an answer, a result or an announcement stays is up to the kiosk you talk to. A double tap on the companion screen ends the session on that kiosk, and a result opened there stays up on both.
 
-A companion screen runs no voice assistant of its own. Its wake word stays off and it is not an Assist satellite in Home Assistant. Its microphone stays off too, unless [Adaptive volume](adaptive-volume.md) or a [clap gesture](gestures.md#claps) is on, which use the microphone on any kiosk. Shared timers still show and ring there. See [Shared timers](timers.md#shared-timers).
+A companion screen runs no voice assistant of its own. Its wake word stays off and it is not an Assist satellite in Home Assistant. Its microphone stays off too, unless [Adaptive volume](adaptive-volume.md) or a [clap gesture](gestures.md#claps) is on, which use the microphone on any kiosk. Without those, a companion screen works with the microphone permission removed and the Permissions Manager shows it as not needed. Shared timers still show and ring there. See [Shared timers](timers.md#shared-timers).
 
 During a session it shows, a companion screen lowers the music on the player it follows, the same as the kiosk you talk to. If both follow the same Music Assistant player, Home Assistant player or Sonos room, only the kiosk you talk to lowers it. See [Voice Assistant Interplay](sendspin.md#voice-assistant-interplay).
 
@@ -120,7 +120,7 @@ To set it up:
 2. On the kiosk you talk to, open **Voice Satellite > Companion screens**, tap **Add a companion screen** and pick the screen. The list shows the kiosks on the network, and only those in companion screen mode can be picked.
 3. Accept the invitation on the companion screen, or under **Voice Satellite > Companion screens** in its remote admin.
 
-A kiosk can have any number of companion screens, and a companion screen shows one kiosk. A device without a screen, such as an Echo Dot, can invite companion screens but cannot be one. The **Status** row on the companion screen's Voice Satellite page says which kiosk it shows and whether it is connected. On the kiosk you talk to, **Companion screens** lists each screen with its state. **Remove** there, or **Stop** on the companion screen, ends the pairing. Turn off **Enable companion screen mode** to make the screen a voice satellite again. The pairing is kept for when it is turned back on.
+A kiosk can have any number of companion screens, and a companion screen shows one kiosk. A device without a screen, such as an Echo Dot, can invite companion screens but cannot be one. The **Status** row on the companion screen's Voice Satellite page says which kiosk it shows and whether it is connected. On the Overview of its remote admin, the Voice Satellite status says **Companion screen** while it is connected. On the kiosk you talk to, **Companion screens** lists each screen with its state. **Remove** there, or **Stop** on the companion screen, ends the pairing. Turn off **Enable companion screen mode** to make the screen a voice satellite again. The pairing is kept for when it is turned back on.
 
 Companion screen settings stay with each kiosk, the switch included. [Fleet Management](fleet.md) never syncs them, and a backup imported onto another kiosk as a second device leaves them out, so the copy starts as a voice satellite with no pairing.
 
@@ -192,6 +192,22 @@ If a script declares a `ks_device_id` or `ks_device_name` field, the kiosk hides
 | Announcement | The speaker pauses its music for the sound and resumes it after. |
 | Normal playback | Plays the sound as media, then starts the music again. For speakers that ignore announcements. |
 
+**Announcement volume** sets the volume the speaker plays the sounds at when **Play as** is Announcement. The speaker returns to its own volume after each sound. It works on Sonos speakers in Home Assistant's Sonos integration and on Music Assistant players. Other speakers play at their own volume. `0`, the default, leaves the volume to the speaker.
+
+To follow a volume you already keep in Home Assistant, such as a lower one at night, set the kiosk's **VS Announcement volume** number from an automation:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: input_number.bedroom_announcement_volume
+actions:
+  - action: number.set_value
+    target:
+      entity_id: number.bedroom_tablet_vs_announcement_volume
+    data:
+      value: "{{ trigger.to_state.state | int }}"
+```
+
 The speaker fetches the answer from Home Assistant and the chimes from the kiosk, over HTTP on port **2329**.
 
 > **Warning:** A speaker that cannot reach the kiosk on port 2329 plays the answers but stays silent for the chimes. Speakers on a separate VLAN need a firewall rule from the speaker to the kiosk on that port.
@@ -240,6 +256,7 @@ With **Expose kiosk entities** on under **Settings > ESPHome**, the kiosk adds i
 | VS Stop word fine-tune | number | Fine-tune stop word sensitivity |
 | VS Answer linger | number | Keep the answer on screen |
 | VS Announcement linger | number | Announcement time |
+| VS Announcement volume | number | Announcement volume |
 
 The kiosk also adds a **Voice Satellite** text sensor. It reads `idle`, `listening`, `processing` or `responding`, the same states as the Assist satellite entity, and it follows realtime conversations too. A realtime conversation runs no Home Assistant pipeline, so the Assist satellite entity stays idle through it. Check the sensor instead when an automation or script needs to know which kiosk is talking.
 

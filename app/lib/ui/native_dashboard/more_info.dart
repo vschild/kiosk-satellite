@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../l10n/messages.dart';
+import '../../managers/native_dashboards/dashboard_model.dart';
 import '../../managers/native_dashboards/entity_store.dart';
 import '../../managers/native_dashboards/native_dashboard_manager.dart';
 import '../build_failure.dart';
@@ -17,6 +18,7 @@ import 'dial_cards.dart';
 import 'glass_material.dart';
 import 'wood_material.dart';
 import 'light_more_info.dart';
+import 'map_card.dart';
 
 export 'light_more_info.dart' show kelvinColor;
 
@@ -87,6 +89,14 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
   List<String> _members = const [];
   Set<String>? _hiddenMembers;
 
+  /// The map of a person or a tracker: a Map card of the one entity, which
+  /// follows it as it moves.
+  late final _map = DashboardCard.fromJson({
+    'type': 'map',
+    'entities': [widget.entityId],
+    'auto_fit': true,
+  }, 'more-info-map');
+
   NativeDashboardManager get m => widget.manager;
 
   @override
@@ -154,9 +164,10 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
     final screen = screenClassOf(size);
     final metrics = DashboardMetrics.of(
       screen,
-    ).withTextScale(m.textScale.value);
-    final t = DashboardTheme.of(context, id: m.themeId.value);
-    final scope = CardScope(m, t, metrics);
+    ).withTextScale(m.textScaleOf(m.viewOnScreen));
+    final t = DashboardTheme.of(context, id: m.skinOnScreen);
+    // The dashboard on screen, for the name its entities go by.
+    final scope = CardScope(m, t, metrics, dashboard: m.dashboardOnScreen);
     // The dialog is a card of the theme: its surface and its colors.
     final panelColor = t.dialog ?? t.card;
     final dialog = Stack(
@@ -390,7 +401,7 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
                 },
               ),
               Text(
-                s?.friendlyName ?? widget.entityId,
+                scope.nameOf(s) ?? widget.entityId,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -653,6 +664,24 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
         );
       case 'climate':
         return _Thermostat(manager: m, theme: t, state: s, color: color);
+      // A person or a tracker that says where it is: on a map, as in Home
+      // Assistant's dialog. The line under it has the state. A tap on the
+      // marker opens nothing, since its more info is this one.
+      case 'person' || 'device_tracker' when mapHasPosition(s):
+        return SizedBox(
+          width: width,
+          height: moreInfoMapHeight(MediaQuery.sizeOf(context)),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(t.sketch ? 4 : 16),
+            child: MapView(
+              card: _map,
+              scope: scope,
+              interactive: true,
+              tappable: false,
+              fullscreen: true,
+            ),
+          ),
+        );
       case 'scene' || 'script' || 'button' || 'input_button':
         return null;
       // An input select's options, the one picked checked.
@@ -971,6 +1000,11 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
 bool moreInfoShort(Size size) =>
     screenClassOf(size) == ScreenClass.compact ||
     (size.width > size.height && size.height < 720);
+
+/// How tall the map in a person's or a tracker's more info is on a screen
+/// of [size]: what a short screen such as an Echo Show's leaves between the
+/// name and the state.
+double moreInfoMapHeight(Size size) => (size.height - 230).clamp(140.0, 280.0);
 
 /// The domains the dialog switches with one big toggle.
 const toggleDomains = {

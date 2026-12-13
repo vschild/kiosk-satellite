@@ -1,6 +1,6 @@
 # Native dashboard keys
 
-Every key the [code editor](native-dashboards.md#editing-as-code) of a native dashboard takes. A key under another is written with a dot, and a key of each entry of a list with `[]`: `grid_options.columns` and `entities[].name`. A key left out takes its default. Colors are a name such as `red` or `deep-orange`, `primary`, `accent`, `#rrggbb` or `#rrggbbaa`.
+Every key the [code editor](native-dashboards.md#editing-as-code) of a native dashboard takes. A key under another is written with a dot, and a key of each entry of a list with `[]`: `grid_options.columns` and `entities[].name`. A key left out takes its default. Colors are a name such as `red` or `deep-orange`, `#rrggbb` or `#rrggbbaa`. The `color` and `background_color` of a card and of its entities also take a [color of the skin](native-dashboards.md#colors): `text`, `primary`, `accent` or `disabled`.
 
 This page is written from the app, so it matches the version it ships with. Keys can change between versions. Saved dashboards are updated automatically.
 
@@ -20,6 +20,12 @@ The app sets `schema`, `id` and `path`. They are not shown in the editor.
 | `idle_return.seconds` | number, 10 to 86400 |
 | `close_button` | `true` or `false` |
 | `popup_position` | `bottom`, `center` |
+| `short_names` | `true` or `false` |
+| `skin` | text |
+| `background` | object. Needs `type`. |
+| `background.type` | `skin`, `color`, `image` |
+| `background.color` | color |
+| `background.image` | text |
 | `created_size` | object |
 | `created_size.width` | number, at least 1 |
 | `created_size.height` | number, at least 1 |
@@ -41,6 +47,12 @@ The app sets `schema`, `id` and `path`. They are not shown in the editor.
 | `margins.right` | number, 0 to 400 |
 | `max_columns` | whole number, 1 to 4 |
 | `column_widths` | list of numbers, at least 0.001 |
+| `background` | object. Needs `type`. |
+| `background.type` | `skin`, `color`, `image` |
+| `background.color` | color |
+| `background.image` | text |
+| `ui_scale` | whole number, 50 to 200 |
+| `text_scale` | whole number, 50 to 200 |
 | `visibility` | list of [conditions](#visibility-conditions) |
 
 ## Section
@@ -87,6 +99,7 @@ A card with no `type` is a Tile. `tab_name` and `tab_icon` name a card on a tab 
 | `grid_options` | object |
 | `grid_options.columns` | whole number, 1 to 12 |
 | `grid_options.rows` | whole number, 1 to 12 or `auto` |
+| `text_scale` | whole number, 50 to 200 |
 | `tab_name` | text |
 | `tab_icon` | icon |
 
@@ -128,6 +141,26 @@ The keys of each card type, besides those of every card.
 | `tap_action` | an [action](#actions) |
 | `hold_action` | an [action](#actions) |
 
+### Statistic
+
+`type: statistic`
+
+| Key | Value |
+| --- | --- |
+| `entity` | entity ID |
+| `stat_type` | `mean`, `min`, `max`, `change` |
+| `period` | object |
+| `period.calendar` | object. Needs `period`. |
+| `period.calendar.period` | `hour`, `day`, `week`, `month`, `year` |
+| `period.calendar.offset` | whole number |
+| `period.fixed_period` | object |
+| `period.fixed_period.start_time` | text |
+| `period.fixed_period.end_time` | text |
+| `period.rolling_window` | object |
+| `unit` | text |
+| `tap_action` | an [action](#actions) |
+| `hold_action` | an [action](#actions) |
+
 ### Entities
 
 `type: entities`
@@ -140,6 +173,7 @@ The keys of each card type, besides those of every card.
 | `entities[].name` | text |
 | `entities[].icon` | icon |
 | `entities[].color` | color |
+| `entities[].show_name` | `true` or `false` |
 | `color_when_off` | `true` or `false` |
 
 ### Tile
@@ -150,12 +184,16 @@ The keys of each card type, besides those of every card.
 | --- | --- |
 | `entity` | entity ID |
 | `vertical` | `true` or `false` |
+| `show_name` | `true` or `false` |
 | `hide_state` | `true` or `false` |
 | `state_content` | text or list of texts |
 | `show_entity_picture` | `true` or `false` |
 | `features` | list of objects. Needs `type`. |
 | `features[].type` | `light-brightness`, `light-color-temp`, `cover-open-close`, `cover-position`, `select-options`, `fan-speed`, `toggle`, `climate-hvac-modes`, `target-temperature`, `lock-commands`, `alarm-modes`, `numeric-input`, `media-player-volume-slider` |
 | `features[].style` | `icons`, `dropdown`, `buttons`, `slider` |
+| `features[].min_value` | number, 0 to 100 |
+| `features[].max_value` | number, 0 to 100 |
+| `features[].step` | number, at least 0.001 |
 | `features[].hvac_modes` | list of texts |
 | `features[].confirmation` | object |
 | `features[].confirmation.open` | `true` or `false` |
@@ -202,6 +240,10 @@ The keys of each card type, besides those of every card.
 | `entities[].show_icon` | `true` or `false` |
 | `entities[].show_entity_picture` | `true` or `false` |
 | `entities[].visibility` | list of [conditions](#visibility-conditions) |
+| `entities[].color_rules` | list of objects |
+| `entities[].color_rules[].conditions` | list of [conditions](#visibility-conditions) |
+| `entities[].color_rules[].color` | color |
+| `entities[].color_rules[].background_color` | color |
 | `entities[].tap_action` | an [action](#actions) |
 | `entities[].hold_action` | an [action](#actions) |
 | `alignment` | `start`, `center`, `end` |
@@ -221,6 +263,9 @@ The keys of each card type, besides those of every card.
 | --- | --- |
 | `image` | text |
 | `image_entity` | entity ID |
+| `entity` | entity ID |
+| `show_name` | `true` or `false` |
+| `show_state` | `true` or `false` |
 | `fit_mode` | `cover`, `contain`, `fill` |
 | `aspect_ratio` | text or number |
 | `tap_action` | an [action](#actions) |
@@ -289,6 +334,7 @@ Takes any other key too, for its templates to read as `config`.
 | `toggle_entity` | entity ID |
 | `toggle_icon` | icon |
 | `toggle_color` | color |
+| `show_name` | `true` or `false` |
 | `show_power` | `true` or `false` |
 | `show_color_temp_control` | `true` or `false` |
 | `show_color_control` | `true` or `false` |
@@ -330,6 +376,7 @@ Takes any other key too, for its templates to read as `config`.
 | `secondary_info` | `state`, `last-changed`, `none` |
 | `show_buttons_control` | `true` or `false` |
 | `show_position_control` | `true` or `false` |
+| `invert_position` | `true` or `false` |
 | `show_tilt_position_control` | `true` or `false` |
 | `opens` | `left`, `right`, `both`, `up`, `down` |
 | `confirmation` | object |
@@ -406,6 +453,7 @@ Takes any other key too, for its templates to read as `config`.
 | `time_format` | `12`, `24` |
 | `show_seconds` | `true` or `false` |
 | `show_date` | `true` or `false` |
+| `alignment` | `start`, `center`, `end` |
 
 ### Gauge
 
@@ -534,6 +582,17 @@ Takes any other key too, for its templates to read as `config`.
 | --- | --- |
 | `cards` | list of cards |
 | `default_tab` | whole number, at least 0 |
+| `alignment` | `start`, `center`, `end` |
+
+### Grid
+
+`type: grid`
+
+| Key | Value |
+| --- | --- |
+| `cards` | list of cards |
+| `columns` | whole number, 1 to 6 |
+| `square` | `true` or `false` |
 
 ### Vertical stack
 
@@ -588,6 +647,22 @@ Takes any other key too, for its templates to read as `config`.
 | `layout` | `horizontal`, `vertical` |
 | `timer_input` | `buttons`, `keypad` |
 | `quick_timers` | list of numbers, 1 to 1439 or `true` or `false` |
+
+### Calendar
+
+`type: calendar`
+
+| Key | Value |
+| --- | --- |
+| `title` | text or number |
+| `layout` | `agenda`, `up-next`, `week`, `compact` |
+| `calendars` | list of texts |
+| `days` | whole number, 1 to 7 |
+| `events` | whole number, 1 to 12 |
+| `show_location` | `true` or `false` |
+| `calendar_view` | `day`, `week`, `month`, `schedule` |
+| `tap_action` | an [action](#actions) |
+| `hold_action` | an [action](#actions) |
 
 ### Plugin cards
 

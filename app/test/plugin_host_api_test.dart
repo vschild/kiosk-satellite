@@ -10,6 +10,7 @@ import 'package:kiosk_satellite/core/command_registry.dart';
 import 'package:kiosk_satellite/core/event_bus.dart';
 import 'package:kiosk_satellite/core/events.dart';
 import 'package:kiosk_satellite/core/logging.dart';
+import 'package:kiosk_satellite/managers/calendar/calendar_model.dart';
 import 'package:kiosk_satellite/managers/home_assistant/plugin_ha_socket.dart';
 import 'package:kiosk_satellite/managers/plugins/plugin_host_api.dart';
 import 'package:kiosk_satellite/managers/sendspin/plugin_ma_socket.dart';
@@ -147,6 +148,7 @@ void main() {
         'snoozeAlarm': 'alarmSnooze',
         'stopAlarm': 'alarmStop',
         'skipNextAlarm': 'alarmSkip',
+        'endAlarmSunrise': 'alarmEndSunrise',
         'sayAlarm': 'alarmSay',
       };
       // The timer controls reach their commands with numbers.
@@ -270,6 +272,9 @@ void main() {
           {'alarm': 'next', 'view': 'list'},
         ],
         'snoozeAlarm': [
+          {'minutes': '5'},
+        ],
+        'endAlarmSunrise': [
           {'minutes': '5'},
         ],
         'sayAlarm': [
@@ -2035,6 +2040,10 @@ void main() {
         'view': 'dashboard',
         'id': null,
         'dialog': null,
+        'nowPlayingLayout': null,
+        'nowPlayingPanel': null,
+        'nowPlayingSide': null,
+        'nowPlayingControls': null,
       });
       bus.publish(
         const NavigationViewChanged(mode: 'compass', view: 'camera', id: 'a1'),
@@ -2045,6 +2054,10 @@ void main() {
         'view': 'camera',
         'id': 'a1',
         'dialog': null,
+        'nowPlayingLayout': null,
+        'nowPlayingPanel': null,
+        'nowPlayingSide': null,
+        'nowPlayingControls': null,
       });
       expect(executed, isEmpty);
     });
@@ -2065,8 +2078,47 @@ void main() {
         'view': 'dashboard',
         'id': null,
         'dialog': 'popup',
+        'nowPlayingLayout': null,
+        'nowPlayingPanel': null,
+        'nowPlayingSide': null,
+        'nowPlayingControls': null,
         'time': (sent.single['payload'] as Map)['time'],
       });
+    });
+
+    // How Now Playing is drawn (issue #1893).
+    test('navigation.view carries how Now Playing is drawn', () async {
+      subscribe('navigation.view');
+      const layout = NowPlayingLayout(
+        layout: 'vertical',
+        panel: 'lyrics',
+        side: 'bottom',
+        controls: true,
+      );
+      bus.publish(
+        const NavigationViewChanged(
+          mode: 'compass',
+          view: 'now_playing',
+          nowPlaying: layout,
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      const drawn = {
+        'mode': 'compass',
+        'view': 'now_playing',
+        'id': null,
+        'dialog': null,
+        'nowPlayingLayout': 'vertical',
+        'nowPlayingPanel': 'lyrics',
+        'nowPlayingSide': 'bottom',
+        'nowPlayingControls': true,
+      };
+      expect(sent.single['event'], 'navigation.view');
+      expect(sent.single['payload'], {
+        ...drawn,
+        'time': (sent.single['payload'] as Map)['time'],
+      });
+      expect((await read('getNavigationView'))['data'], drawn);
     });
   });
 
@@ -2428,6 +2480,102 @@ void main() {
       // Reads stay out of reach without host.read.
       register('alarmsStatus', (_) async => CommandResult.ok(status));
       expect((await read('getAlarmState'))['ok'], false);
+    });
+  });
+
+  group('Calendars (issue #1899)', () {
+    late ValueNotifier<List<CalendarSource>> calendars;
+    late ValueNotifier<Set<String>> hidden;
+
+    setUp(() async {
+      await api.dispose();
+      calendars = ValueNotifier(const [
+        CalendarSource(
+          entity: 'calendar.sam',
+          name: 'Sam',
+          color: '192,97,58',
+          person: 'person.sam',
+        ),
+        CalendarSource(
+          entity: 'calendar.home',
+          name: 'Home',
+          color: '72,130,132',
+        ),
+        CalendarSource(
+          entity: 'calendar.work',
+          name: 'Work',
+          color: '76,111,165',
+          on: false,
+        ),
+      ]);
+      hidden = ValueNotifier(const {'calendar.home'});
+      api = PluginHostApi(
+        commands,
+        bus,
+        (event) async => sent.add(event),
+        calendar: PluginCalendarFeed(calendars: calendars, hidden: hidden),
+      );
+      api.open({
+        ...session,
+        'capabilities': ['host.read'],
+      });
+    });
+
+    test('getCalendars reads the ones that are on, in order', () async {
+      expect((await read('getCalendars'))['data'], {
+        'calendars': [
+          {
+            'entity': 'calendar.sam',
+            'name': 'Sam',
+            'color': '#c0613a',
+            'person': 'person.sam',
+            'hidden': false,
+          },
+          {
+            'entity': 'calendar.home',
+            'name': 'Home',
+            'color': '#488284',
+            'person': null,
+            'hidden': true,
+          },
+        ],
+      });
+      final api = (await read('getHostApi'))['data'] as Map;
+      expect(api['commands'], contains('getCalendars'));
+      expect(api['events'], contains('calendars.state'));
+    });
+
+    test('calendars.state follows the list and the chips, once', () async {
+      subscribe('calendars.state');
+      hidden.value = const {};
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      expect(sent.single['event'], 'calendars.state');
+      final list = (sent.single['payload'] as Map)['calendars'] as List;
+      expect(list.map((c) => (c as Map)['hidden']), [false, false]);
+      sent.clear();
+      // The same list again sends nothing.
+      hidden.value = <String>{};
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      expect(sent, isEmpty);
+      // A new color does.
+      calendars.value = [
+        calendars.value.first.copyWith(color: '0,0,0'),
+        ...calendars.value.skip(1),
+      ];
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      final first =
+          ((sent.single['payload'] as Map)['calendars'] as List).first as Map;
+      expect(first['color'], '#000000');
+    });
+
+    test('without the calendars the read fails', () async {
+      await api.dispose();
+      api = PluginHostApi(commands, bus, (event) async => sent.add(event));
+      api.open({
+        ...session,
+        'capabilities': ['host.read'],
+      });
+      expect((await read('getCalendars'))['ok'], isFalse);
     });
   });
 

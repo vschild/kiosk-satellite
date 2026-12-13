@@ -436,6 +436,7 @@ class EspEntitySurface {
       'mdi:brightness-6',
       defs.screensaverBrightnessLevel,
       fraction: true,
+      step: 1,
     ),
     // The idle timeout in seconds (issue #516): an automation can cut it
     // short at night and stretch it back by day. A box rather than a
@@ -537,14 +538,25 @@ class EspEntitySurface {
       deviceClass: 'duration',
       mode: 2,
     ),
+    // The volume the speaker of Play sounds on announces at (issue #1882):
+    // an automation can follow a room's target volume, such as a lower one
+    // at night. 0 is the speaker's own volume.
+    'vs_announcement_volume': _percent(
+      'VS Announcement volume',
+      'mdi:speaker-message',
+      defs.voiceTtsOutputVolume,
+    ),
   };
 
-  /// A 0-100 percent slider in 5% steps.
+  /// A 0-100 percent slider, in 5% steps unless [step] says otherwise.
+  /// Brightness takes 1% steps, the same as its settings slider: the low
+  /// end is where a night screensaver is tuned.
   static _SettingNumber _percent(
     String name,
     String icon,
     defs.SettingDef<num> def, {
     bool fraction = false,
+    num step = 5,
   }) => (
     name: name,
     icon: icon,
@@ -552,7 +564,7 @@ class EspEntitySurface {
     fraction: fraction,
     min: 0,
     max: 100,
-    step: 5,
+    step: step,
     unit: '%',
     deviceClass: null,
     mode: 2,
@@ -1779,6 +1791,15 @@ class EspEntitySurface {
         {'name': 'player', 'type': 'string'},
       ],
     },
+    // Move the followed player's music to another Music Assistant
+    // player, by name or id (issue #1857). The followed player stays.
+    {
+      'name': 'media_player_move',
+      'supportsResponse': true,
+      'args': [
+        {'name': 'player', 'type': 'string'},
+      ],
+    },
     // The kiosk's alarms, as an automation reads them through
     // response_variable: each with the alarm_id that alarm_skip takes.
     {'name': 'alarm_list', 'supportsResponse': true, 'args': []},
@@ -2076,6 +2097,12 @@ class EspEntitySurface {
       case 'media_player_set':
         final result = await commands.execute('mediaPlayerSet', {
           'source': '${args['source'] ?? ''}',
+          'player': '${args['player'] ?? ''}',
+        });
+        if (!result.ok) throw StateError(result.error ?? 'refused');
+        return (result.data as Map?)?.cast<String, Object?>();
+      case 'media_player_move':
+        final result = await commands.execute('mediaPlayerMove', {
           'player': '${args['player'] ?? ''}',
         });
         if (!result.ok) throw StateError(result.error ?? 'refused');

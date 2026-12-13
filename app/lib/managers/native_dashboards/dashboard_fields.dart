@@ -14,6 +14,8 @@
 /// when one writes a key that is not here.
 library;
 
+import '../settings/definitions.dart'
+    show isPluginDashboardSkin, nativeDashboardsTheme;
 import 'dashboard_editing.dart' show cardEntityDomains, cardNeedsEntity;
 import 'dashboard_model.dart';
 import 'dashboard_yaml.dart';
@@ -253,6 +255,21 @@ Field _rows([Map<String, Field> more = const {}]) => Field(
   ),
 );
 
+/// A dashboard's or a view's own background: the skin's, a color or an
+/// image.
+const _ownBackground = Field(
+  'm',
+  needs: ['type'],
+  shape: {
+    'type': Field('s', values: ownBackgroundKinds),
+    'color': _color,
+    'image': _text,
+  },
+);
+
+/// A view's own UI scale or Text scale, in percent.
+const _ownScale = Field('i', min: ownScaleLeast, max: ownScaleMost);
+
 /// The keys of the dashboard itself. `schema`, `id` and `path` are the
 /// app's to set, and `views` and `docks` are checked part by part.
 const dashboardFields = <String, Field>{
@@ -271,6 +288,9 @@ const dashboardFields = <String, Field>{
   ),
   'close_button': _flag,
   'popup_position': Field('s', values: ['bottom', 'center']),
+  'short_names': _flag,
+  'skin': Field('s', format: 'skin'),
+  'background': _ownBackground,
   'created_size': Field(
     'm',
     shape: {'width': Field('n', min: 1), 'height': Field('n', min: 1)},
@@ -302,6 +322,9 @@ const viewFields = <String, Field>{
   ),
   'max_columns': Field('i', min: 1, max: 4),
   'column_widths': Field('l', items: Field('n', min: 0.001)),
+  'background': _ownBackground,
+  'ui_scale': _ownScale,
+  'text_scale': _ownScale,
   'visibility': _conditions,
 };
 
@@ -337,6 +360,7 @@ const commonCardFields = <String, Field>{
   'visibility': _conditions,
   'color_rules': _colorRules,
   'grid_options': _gridOptions,
+  'text_scale': _ownScale,
   'tab_name': _text,
   'tab_icon': _icon,
 };
@@ -378,6 +402,11 @@ const _tileFeatures = Field(
       // HVAC modes: buttons or a dropdown. Numeric input: buttons or a
       // slider.
       'style': Field('s', values: ['icons', 'dropdown', 'buttons', 'slider']),
+      // Media player volume: the part of the range the bar covers, in
+      // percent.
+      'min_value': Field('n', min: 0, max: 100),
+      'max_value': Field('n', min: 0, max: 100),
+      'step': Field('n', min: 0.001),
       'hvac_modes': _textList,
       // Cover open and close: the buttons that ask first.
       'confirmation': _coverConfirmation,
@@ -444,14 +473,44 @@ final Map<String, Map<String, Field>> cardFields = {
     ..._tapAndHold,
   },
   'sensor': const {'entity': _entity, ..._tapAndHold},
+  'statistic': const {
+    'entity': _entity,
+    'stat_type': Field('s', values: statisticTypes),
+    // Home Assistant's period: a calendar one, as the settings write it,
+    // or a fixed or a rolling one written by hand.
+    'period': Field(
+      'm',
+      shape: {
+        'calendar': Field(
+          'm',
+          needs: ['period'],
+          shape: {
+            'period': Field(
+              's',
+              values: ['hour', 'day', 'week', 'month', 'year'],
+            ),
+            'offset': Field('i'),
+          },
+        ),
+        'fixed_period': Field(
+          'm',
+          shape: {'start_time': _text, 'end_time': _text},
+        ),
+        'rolling_window': Field('m'),
+      },
+    ),
+    'unit': _text,
+    ..._tapAndHold,
+  },
   'entities': {
     'title': _textOrNumber,
-    'entities': _rows(),
+    'entities': _rows(const {'show_name': _flag}),
     'color_when_off': _flag,
   },
   'tile': const {
     'entity': _entity,
     'vertical': _flag,
+    'show_name': _flag,
     'hide_state': _flag,
     'state_content': Field('sl', items: _text),
     'show_entity_picture': _flag,
@@ -476,6 +535,7 @@ final Map<String, Map<String, Field>> cardFields = {
       'show_icon': _flag,
       'show_entity_picture': _flag,
       'visibility': _conditions,
+      'color_rules': _colorRules,
       ..._tapAndHold,
     }),
     'alignment': _ends,
@@ -489,6 +549,9 @@ final Map<String, Map<String, Field>> cardFields = {
   'picture': const {
     'image': _text,
     'image_entity': _entity,
+    'entity': _entity,
+    'show_name': _flag,
+    'show_state': _flag,
     'fit_mode': _fits,
     'aspect_ratio': _textOrNumber,
     ..._tapAndHold,
@@ -532,6 +595,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'toggle_entity': _entity,
     'toggle_icon': _icon,
     'toggle_color': _color,
+    'show_name': _flag,
     'show_power': _flag,
     'show_color_temp_control': _flag,
     'show_color_control': _flag,
@@ -550,6 +614,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'secondary_info': Field('s', values: ['state', 'last-changed', 'none']),
     'show_buttons_control': _flag,
     'show_position_control': _flag,
+    'invert_position': _flag,
     'show_tilt_position_control': _flag,
     'opens': Field('s', values: ['left', 'right', 'both', 'up', 'down']),
     'confirmation': _coverConfirmation,
@@ -614,6 +679,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'time_format': _clockFormat,
     'show_seconds': _flag,
     'show_date': _flag,
+    'alignment': _ends,
   },
   'gauge': const {
     'entity': _entity,
@@ -709,7 +775,16 @@ final Map<String, Map<String, Field>> cardFields = {
     'show_dots': _flag,
     'loop': _flag,
   },
-  'tabs': const {'cards': Field('l'), 'default_tab': Field('i', min: 0)},
+  'tabs': const {
+    'cards': Field('l'),
+    'default_tab': Field('i', min: 0),
+    'alignment': _ends,
+  },
+  'grid': const {
+    'cards': Field('l'),
+    'columns': Field('i', min: 1, max: 6),
+    'square': _flag,
+  },
   'vertical-stack': const {'cards': Field('l'), 'frame': _flag},
   'horizontal-stack': const {'cards': Field('l'), 'frame': _flag},
   'navigation': const {
@@ -740,12 +815,23 @@ final Map<String, Map<String, Field>> cardFields = {
     'timer_input': Field('s', values: ['buttons', 'keypad']),
     'quick_timers': Field('lb', items: Field('n', min: 1, max: 1439)),
   },
+  'calendar': const {
+    'title': _textOrNumber,
+    'layout': Field('s', values: ['agenda', 'up-next', 'week', 'compact']),
+    'calendars': Field('l', items: Field('s', format: 'entity')),
+    'days': Field('i', min: 1, max: 7),
+    'events': Field('i', min: 1, max: 12),
+    'show_location': _flag,
+    'calendar_view': Field('s', values: ['day', 'week', 'month', 'schedule']),
+    ..._tapAndHold,
+  },
 };
 
 /// The names a color can be given by, besides `#rrggbb` and `#rrggbbaa`.
 const cardColorNames = {
   'primary',
   'accent',
+  'text',
   'disabled',
   'state',
   'red',
@@ -1529,6 +1615,21 @@ class _Checker {
             at,
             where,
             args: {'value': value},
+          );
+        }
+      case 'skin':
+        // A plugin's skin is taken by its shape: the plugin may be on
+        // another kiosk of the fleet, and without it the dashboard wears
+        // the Default skin.
+        final builtIn = nativeDashboardsTheme.options ?? const <String>[];
+        if (!builtIn.contains(value) && !isPluginDashboardSkin(value)) {
+          final values = [...builtIn, 'plugin:id/key'].join(', ');
+          _add(
+            'unknownValue',
+            '"$key" does not take "$value". It takes $values.',
+            at,
+            where,
+            args: {'key': key, 'value': value, 'values': values},
           );
         }
       case 'time':

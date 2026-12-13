@@ -246,6 +246,10 @@ class UiStringsNl extends UiStrings {
   }
 
   @override
+  String get alarmsSunriseHintOneMinute =>
+      'Het scherm wordt gedurende 1 minuut steeds helderder voordat het alarm afgaat.';
+
+  @override
   String get alarmsDeleteFailed => 'Kon het alarm niet verwijderen.';
 
   @override
@@ -3309,6 +3313,20 @@ class UiStringsNl extends UiStrings {
       'Grootte van de tegels in de bibliotheek. Compact toont meer per rij.';
 
   @override
+  String get settingLibraryPlaylistOrderTitle =>
+      'Volgorde van nummers in afspeellijsten';
+
+  @override
+  String get settingLibraryPlaylistOrderDescription =>
+      'Volgorde van de nummers in Music Assistant-afspeellijsten, in de lijst en bij het afspelen.';
+
+  @override
+  String get libraryPlaylistOrderPlaylist => 'Volgorde van de afspeellijst';
+
+  @override
+  String get libraryPlaylistOrderNewest => 'Nieuwste eerst';
+
+  @override
   String get settingLibrarySourcePickerTitle => 'Bronkeuze tonen';
 
   @override
@@ -3521,6 +3539,27 @@ class UiStringsNl extends UiStrings {
   @override
   String get libraryGroupHint =>
       'Gegroepeerde luidsprekers spelen dezelfde muziek synchroon af.';
+
+  @override
+  String get libraryMove => 'Verplaatsen';
+
+  @override
+  String get libraryMoveTo => 'Muziek verplaatsen naar';
+
+  @override
+  String get libraryMoveHint =>
+      'De wachtrij gaat verder op de luidspreker die je kiest.';
+
+  @override
+  String get libraryMoveFailed => 'De muziek is niet verplaatst.';
+
+  @override
+  String get libraryMoved => 'Muziek verplaatst';
+
+  @override
+  String libraryMovedTo(String speaker) {
+    return 'Speelt af op $speaker';
+  }
 
   @override
   String libraryGroupName(String speaker, String count) {
@@ -5325,6 +5364,13 @@ class UiStringsNl extends UiStrings {
   @override
   String get settingAlarmsSilenceAfterMinutesDescription =>
       'Een alarm dat niet wordt gestopt, wordt na deze tijd automatisch stil.';
+
+  @override
+  String get settingAlarmsSunriseOnNewTitle => 'Zonsopgang bij nieuwe alarmen';
+
+  @override
+  String get settingAlarmsSunriseOnNewDescription =>
+      'Zet zonsopgang aan voor elk nieuw alarm, ook voor alarmen die met je stem zijn ingesteld.';
 
   @override
   String get settingAlarmsSunriseMinutesTitle => 'Duur van zonsopgang';
@@ -11804,6 +11850,9 @@ class UiStringsNl extends UiStrings {
   String get nativeDashboardsCoverPosition => 'Positieschuif';
 
   @override
+  String get nativeDashboardsCoverInvertPosition => 'Schuif omkeren';
+
+  @override
   String get nativeDashboardsCoverTilt => 'Kantelschuif';
 
   @override
@@ -12645,6 +12694,27 @@ class UiStringsNl extends UiStrings {
       'De timers van deze kiosk, met snelle timers om te starten';
 
   @override
+  String get nativeDashboardsCalendarHint =>
+      'Komende afspraken uit je agenda\'s';
+
+  @override
+  String get nativeDashboardsCalendarAgenda => 'Lijst';
+
+  @override
+  String get nativeDashboardsCalendarWeekStrip => 'Weekstrook';
+
+  @override
+  String get nativeDashboardsCalendarDays => 'Dagen om te tonen';
+
+  @override
+  String get nativeDashboardsCalendarEvents => 'Afspraken om te tonen';
+
+  @override
+  String nativeDashboardsCalendarTimeLeft(String duration) {
+    return 'nog $duration';
+  }
+
+  @override
   String get nativeDashboardsQuickTimers => 'Snelle timers';
 
   @override
@@ -13050,6 +13120,22 @@ class UiStringsNl extends UiStrings {
       'De X van een dashboard dat over een andere pagina is geopend. Zonder deze knop sluit je het dashboard met de terugknop.';
 
   @override
+  String get nativeDashboardsEntityNames => 'Entiteitsnamen';
+
+  @override
+  String get nativeDashboardsShortNames => 'Korte entiteitsnamen';
+
+  @override
+  String get nativeDashboardsShortNamesHint =>
+      'De eigen naam van elke entiteit zonder die van het apparaat, zoals Vermogen in plaats van Vriezer Vermogen. Een kaart met een eigen naam houdt die.';
+
+  @override
+  String get nativeDashboardsSkinSameAsSettings => 'Zelfde als Instellingen';
+
+  @override
+  String get nativeDashboardsVisibility => 'Zichtbaarheid';
+
+  @override
   String get nativeDashboardsPopupPosition => 'Positie';
 
   @override
@@ -13323,6 +13409,56 @@ class UiStringsNl extends UiStrings {
   String nativeDashboardsCodeEarlier(String count) {
     return 'Problemen die dit dashboard al had: $count';
   }
+
+  @override
+  String get nativeDashboardsImageEntity => 'Afbeeldingsentiteit';
+
+  @override
+  String get nativeDashboardsStatistic => 'Statistiek';
+
+  @override
+  String get nativeDashboardsStatisticHint =>
+      'Het gemiddelde, het minimum, het maximum of de verandering van een entiteit over een periode.';
+
+  @override
+  String get nativeDashboardsStatisticChange => 'Verandering';
+
+  @override
+  String get nativeDashboardsStatisticPeriod => 'Periode';
+
+  @override
+  String get nativeDashboardsPeriodYesterday => 'Gisteren';
+
+  @override
+  String get nativeDashboardsPeriodThisWeek => 'Deze week';
+
+  @override
+  String get nativeDashboardsPeriodLastWeek => 'Vorige week';
+
+  @override
+  String get nativeDashboardsPeriodThisMonth => 'Deze maand';
+
+  @override
+  String get nativeDashboardsPeriodLastMonth => 'Vorige maand';
+
+  @override
+  String get nativeDashboardsPeriodThisYear => 'Dit jaar';
+
+  @override
+  String get nativeDashboardsPeriodLastYear => 'Vorig jaar';
+
+  @override
+  String get nativeDashboardsGrid => 'Raster';
+
+  @override
+  String get nativeDashboardsGridHint =>
+      'Kaarten in rijen met gelijke kolommen, samen als één kaart.';
+
+  @override
+  String get nativeDashboardsBadgeEntity => 'De entiteit van de badge';
+
+  @override
+  String get nativeDashboardsGridSquare => 'Vierkante cellen';
 
   @override
   String get settingAdaptiveBrightnessTitle => 'Adaptieve helderheid';
@@ -14714,6 +14850,47 @@ class UiStringsNl extends UiStrings {
   @override
   String get settingScreensaverFaceLockDescription =>
       'Aanraken, knoppen, beweging, sensoren en gebaren van iemand anders sluiten de schermbeveiliging niet meer. Kiosk Satellite en Home Assistant kunnen dat nog wel.';
+
+  @override
+  String get settingScreensaverFaceDarkLooksTitle =>
+      'Gezichten zoeken in het donker';
+
+  @override
+  String get settingScreensaverFaceDarkLooksDescription =>
+      'Zoekt elke seconde naar gezichten zolang de kamer donker is, ook als er niets beweegt.';
+
+  @override
+  String get settingScreensaverFaceLightTitle => 'Gezichtslicht';
+
+  @override
+  String get settingScreensaverFaceLightDescription =>
+      'Zet een licht aan wanneer een gezicht dat naar de kiosk kijkt te donker is om te herkennen.';
+
+  @override
+  String get settingScreensaverFaceLightSourceTitle => 'Licht';
+
+  @override
+  String get settingScreensaverFaceLightSourceDescription =>
+      'Het schermlicht wordt over de schermbeveiliging getoond. De zaklamp is de cameraflitser.';
+
+  @override
+  String get screensaverFaceLightScreen => 'Schermlicht';
+
+  @override
+  String get settingScreensaverFaceLightBrightnessTitle =>
+      'Helderheid van het schermlicht';
+
+  @override
+  String get settingScreensaverFaceLightBrightnessDescription =>
+      'De hoogste helderheid die het schermlicht bereikt.';
+
+  @override
+  String get settingScreensaverFaceLightFadeTitle =>
+      'Infaden van het schermlicht';
+
+  @override
+  String get settingScreensaverFaceLightFadeDescription =>
+      'Hoe lang het schermlicht erover doet om zijn helderheid te bereiken.';
 
   @override
   String get settingFacePreviewTitle => 'Cameravoorbeeld tonen';
@@ -17205,6 +17382,13 @@ class UiStringsNl extends UiStrings {
       'Bij een aankondiging kan de luidspreker de muziek pauzeren en daarna hervatten. Bij normaal afspelen start de muziek achteraf opnieuw. Gebruik dit voor luidsprekers die aankondigingen niet ondersteunen.';
 
   @override
+  String get settingVoiceTtsOutputVolumeTitle => 'Volume van aankondigingen';
+
+  @override
+  String get settingVoiceTtsOutputVolumeDescription =>
+      'Sonos- en Music Assistant-luidsprekers spelen de geluiden af op dit volume en gaan daarna terug naar hun eigen volume. Zet op 0 om het volume van de luidspreker te houden.';
+
+  @override
   String get voiceOptionAnnouncement => 'Aankondiging';
 
   @override
@@ -17395,6 +17579,9 @@ class UiStringsNl extends UiStrings {
 
   @override
   String get voiceCompanionNotPaired => 'Niet gekoppeld';
+
+  @override
+  String get voiceCompanionScreen => 'Begeleidend scherm';
 
   @override
   String get voiceCompanionErrorVoiceOff =>

@@ -37,6 +37,10 @@ Without Isolation, two voices at the same moment both reach the assistant: Trimm
 
 If Ground Control is not reachable, or stops answering mid-command, commands work as they do without it.
 
+## Wake Word Aligner
+
+With **Talk right after the wake word** on, the command's audio starts the moment the wake word is recognized, which is before the word is over. With **Enable Wake Word Aligner** on, Ground Control leaves that end out of the command, like the "xa" of "Alexa". It needs Trimming on here and the Wake Word Aligner on in Ground Control's own settings. The group shows only while **Talk right after the wake word** is on.
+
 ## Isolation
 
 With **Enable Isolation** on, Ground Control also removes other voices that talk over the user's words, using the user's voiceprint. It needs Trimming on here and Isolation on in Ground Control's own settings, which also says how long it takes there. Isolation works on the whole command once the user stops, so the command reaches the assistant a little later: about a tenth of a second with an NVIDIA GPU and about a second on a fast CPU.

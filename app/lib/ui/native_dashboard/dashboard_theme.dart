@@ -48,6 +48,7 @@ class DashboardMetrics {
     required this.ring,
     required this.big,
     this.spread = 0,
+    this.textScale = 1,
   });
 
   factory DashboardMetrics.of(ScreenClass c) => switch (c) {
@@ -109,6 +110,10 @@ class DashboardMetrics {
   /// own margins keep their place inside the outlines.
   final double spread;
 
+  /// The Text scale [title], [name], [state] and [big] are drawn at, 1 for
+  /// the sizes of the screen class as they are.
+  final double textScale;
+
   /// The room [view] keeps from the screen's edge on [side], its own margin
   /// or the usual room, with edit mode's spread.
   double edge(DashboardView view, String side) => switch (view.margin(side)) {
@@ -126,29 +131,41 @@ class DashboardMetrics {
   double get editInset => gap + 4;
   double get editTab => rowHeight < 56 ? 34 : 38;
 
-  /// These metrics with their text [scale] times its size, Settings >
-  /// Native Dashboards' Text scale: the names, states, titles and large
-  /// readings. Cards that size themselves by their text grow with it.
-  DashboardMetrics withTextScale(double scale) => scale == 1
-      ? this
-      : DashboardMetrics._(
-          rowHeight: rowHeight,
-          gap: gap,
-          padding: padding,
-          sectionGap: sectionGap,
-          columnGap: columnGap,
-          headingHeight: headingHeight,
-          radius: radius,
-          disc: disc,
-          featureHeight: featureHeight,
-          inset: inset,
-          title: title * scale,
-          name: name * scale,
-          state: state * scale,
-          ring: ring,
-          big: big * scale,
-          spread: spread,
-        );
+  /// These metrics with their text at [scale], Settings > Native
+  /// Dashboards' Text scale, a view's own or a card's own: the names,
+  /// states, titles and large readings. Cards that size themselves by
+  /// their text grow with it. The scale takes the place of the one the
+  /// text was at and never adds to it.
+  DashboardMetrics withTextScale(double scale) {
+    if (scale == textScale) return this;
+    final by = scale / textScale;
+    return DashboardMetrics._(
+      rowHeight: rowHeight,
+      gap: gap,
+      padding: padding,
+      sectionGap: sectionGap,
+      columnGap: columnGap,
+      headingHeight: headingHeight,
+      radius: radius,
+      disc: disc,
+      featureHeight: featureHeight,
+      inset: inset,
+      title: title * by,
+      name: name * by,
+      state: state * by,
+      ring: ring,
+      big: big * by,
+      spread: spread,
+      textScale: scale,
+    );
+  }
+
+  /// These metrics for [card]: with its own Text scale when it has one
+  /// ([DashboardCard.textScale]), else as they are.
+  DashboardMetrics forCard(DashboardCard card) => switch (card.textScale) {
+    final double scale => withTextScale(scale),
+    null => this,
+  };
 
   /// These metrics with cards of corner [radius], as a theme sets it.
   DashboardMetrics withRadius(double radius) => DashboardMetrics._(
@@ -168,6 +185,7 @@ class DashboardMetrics {
     ring: ring,
     big: big,
     spread: spread,
+    textScale: textScale,
   );
 
   /// The grid in edit mode, as Home Assistant spreads it: the outlines
@@ -190,6 +208,7 @@ class DashboardMetrics {
     state: state,
     ring: ring,
     big: big,
+    textScale: textScale,
   );
 }
 
@@ -725,17 +744,29 @@ class DashboardTheme {
   Color headingColor({required bool subtitle}) =>
       subtitle && !wood ? muted : text;
 
+  /// The color of the skin [name] stands for, which follows the skin and
+  /// its light or dark mode where a named color such as `black` is the
+  /// same everywhere: `primary` or `accent` for the accent, `text` for the
+  /// text on a card and `disabled` for an icon whose entity is off. Null
+  /// for any other name.
+  Color? skinColor(Object? name) => switch (name) {
+    'primary' || 'accent' => primary,
+    'text' => text,
+    'disabled' => inactive ?? muted,
+    _ => null,
+  };
+
   /// The color a card's `color` names, as Home Assistant's tile `color`
-  /// does: one of its named colors, `primary` or `accent`, `disabled`, or
-  /// a `#rrggbb` hex, or `#rrggbbaa` with its opacity. Null for none, `state` or anything else, which leave
-  /// the state's own color.
+  /// does: one of its named colors, a color of the skin ([skinColor]), or
+  /// a `#rrggbb` hex, or `#rrggbbaa` with its opacity. Null for none,
+  /// `state` or anything else, which leave the state's own color.
   Color? namedColor(Object? name) {
     if (name is! String || name.isEmpty || name == 'state') return null;
     if (name.startsWith('#')) return hexCardColor(name);
+    final skin = skinColor(name);
+    if (skin != null) return skin;
     final p = dark ? _googleHomeDark : _googleHomeLight;
     return switch (name) {
-      'primary' || 'accent' => primary,
-      'disabled' => inactive ?? muted,
       'amber' when haColors => p.amber,
       'blue' || 'indigo' when haColors => p.blue,
       'red' || 'deep-orange' when haColors => p.red,
@@ -923,12 +954,57 @@ class DashboardBackdrop extends StatelessWidget {
     required this.theme,
     this.own,
     this.fetch = 0,
+    this.headers = const {},
   });
+
+  /// What lies behind [view] of [dashboard]: the view's own background,
+  /// else the dashboard's, else [settings], the one of Settings > Native
+  /// Dashboards, fetched again with [fetch]. [image] finds where an image
+  /// of the dashboard's or the view's is, a full address or a path on Home
+  /// Assistant. One that cannot be found leaves the skin's own background.
+  factory DashboardBackdrop.of({
+    Key? key,
+    required DashboardTheme theme,
+    required NativeDashboard dashboard,
+    required DashboardView view,
+    required ({String kind, String value})? settings,
+    required ({Uri uri, Map<String, String> headers})? Function(String? src)
+    image,
+    int fetch = 0,
+  }) {
+    final own = view.background ?? dashboard.background;
+    if (own == null) {
+      return DashboardBackdrop(
+        key: key,
+        theme: theme,
+        own: settings,
+        fetch: fetch,
+      );
+    }
+    if (own.kind != 'image') {
+      return DashboardBackdrop(key: key, theme: theme, own: own);
+    }
+    final at = image(own.value);
+    return DashboardBackdrop(
+      key: key,
+      theme: theme,
+      own: at == null
+          ? const (kind: 'skin', value: '')
+          : (kind: 'image', value: at.uri.toString()),
+      headers: at?.headers ?? const {},
+    );
+  }
 
   final DashboardTheme theme;
 
-  /// The person's background, or null for the theme's.
+  /// The person's background, or null for the theme's: `color` with
+  /// "r,g,b", a named color or a hex one, `image` with a file's path or an
+  /// address, or `skin` for the theme's own.
   final ({String kind, String value})? own;
+
+  /// What goes with the request for an image from the web, such as Home
+  /// Assistant's token.
+  final Map<String, String> headers;
 
   /// A new number fetches an image from the web again. The picture before
   /// stays on screen until the new one has loaded.
@@ -947,12 +1023,25 @@ class DashboardBackdrop extends StatelessWidget {
         ? WoodBackground(dark: !theme.daylight)
         : ColoredBox(color: theme.background);
     final o = own;
-    if (o == null) return fallback;
+    if (o == null || o.kind == 'skin') return fallback;
     if (o.kind == 'color') {
       final rgb = parseRgb(o.value);
-      return rgb == null
-          ? fallback
-          : ColoredBox(color: Color.fromARGB(255, rgb.$1, rgb.$2, rgb.$3));
+      final color = rgb != null
+          ? Color.fromARGB(255, rgb.$1, rgb.$2, rgb.$3)
+          : o.value.startsWith('#')
+          ? hexCardColor(o.value)
+          : namedCardColors[o.value];
+      if (color == null) return fallback;
+      // A color one can see through lies over the skin's own background.
+      return color.a < 1
+          ? Stack(
+              fit: StackFit.expand,
+              children: [
+                fallback,
+                ColoredBox(color: color),
+              ],
+            )
+          : ColoredBox(color: color);
     }
     // Decoded to cover the screen and no larger.
     final size =
@@ -961,6 +1050,7 @@ class DashboardBackdrop extends StatelessWidget {
     final ImageProvider source = isClockBackgroundUrl(o.value)
         ? SizedImage.network(
             o.value,
+            headers: headers,
             width: width,
             height: height,
             fetchCount: fetch,
@@ -971,6 +1061,7 @@ class DashboardBackdrop extends StatelessWidget {
       PaintingBinding.instance.imageCache.evict(
         SizedImage.network(
           o.value,
+          headers: headers,
           width: width,
           height: height,
           fetchCount: fetch - 1,
@@ -1387,6 +1478,40 @@ bool entityIsActive(EntityState? s) {
     _ => s.state == 'on' || s.state == 'home',
   };
 }
+
+/// Whether [s] is of a kind that is on or off, so its icon has an off look
+/// to fall back to: a light, a door, a person home or away. A sensor's
+/// reading, the weather or the sun is neither, as in Home Assistant, where
+/// such an entity always counts as active.
+bool entityTurnsOnAndOff(EntityState? s) => const {
+  'alarm_control_panel',
+  'automation',
+  'binary_sensor',
+  'calendar',
+  'camera',
+  'climate',
+  'cover',
+  'device_tracker',
+  'fan',
+  'group',
+  'humidifier',
+  'input_boolean',
+  'lawn_mower',
+  'light',
+  'lock',
+  'media_player',
+  'person',
+  'remote',
+  'schedule',
+  'script',
+  'siren',
+  'switch',
+  'timer',
+  'update',
+  'vacuum',
+  'valve',
+  'water_heater',
+}.contains(s?.domain);
 
 /// The MDI icon Home Assistant shows for an entity that sets none.
 String domainIcon(EntityState? s, {String? fallbackDomain}) {

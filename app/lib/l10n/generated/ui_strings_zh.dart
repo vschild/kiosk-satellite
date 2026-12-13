@@ -241,6 +241,9 @@ class UiStringsZh extends UiStrings {
   }
 
   @override
+  String get alarmsSunriseHintOneMinute => '屏幕会在闹钟响铃前的 1 分钟内逐渐变亮。';
+
+  @override
   String get alarmsDeleteFailed => '无法删除闹钟。';
 
   @override
@@ -3214,6 +3217,19 @@ class UiStringsZh extends UiStrings {
   String get settingLibraryGridDensityDescription => '音乐库中卡片的大小。紧凑可在每行显示更多。';
 
   @override
+  String get settingLibraryPlaylistOrderTitle => '播放列表曲目顺序';
+
+  @override
+  String get settingLibraryPlaylistOrderDescription =>
+      'Music Assistant 播放列表中曲目的顺序，适用于列表和播放。';
+
+  @override
+  String get libraryPlaylistOrderPlaylist => '播放列表顺序';
+
+  @override
+  String get libraryPlaylistOrderNewest => '最新的在前';
+
+  @override
   String get settingLibrarySourcePickerTitle => '显示来源选择';
 
   @override
@@ -3419,6 +3435,26 @@ class UiStringsZh extends UiStrings {
 
   @override
   String get libraryGroupHint => '编组的扬声器会同步播放同一音乐。';
+
+  @override
+  String get libraryMove => '移动';
+
+  @override
+  String get libraryMoveTo => '将音乐移动到';
+
+  @override
+  String get libraryMoveHint => '队列会在你选择的扬声器上继续播放。';
+
+  @override
+  String get libraryMoveFailed => '音乐未移动。';
+
+  @override
+  String get libraryMoved => '音乐已移动';
+
+  @override
+  String libraryMovedTo(String speaker) {
+    return '正在播放于 $speaker';
+  }
 
   @override
   String libraryGroupName(String speaker, String count) {
@@ -5104,6 +5140,12 @@ class UiStringsZh extends UiStrings {
   @override
   String get settingAlarmsSilenceAfterMinutesDescription =>
       '闹钟响铃达到设定时长后，如果仍无人关闭，就会自动停止响铃。';
+
+  @override
+  String get settingAlarmsSunriseOnNewTitle => '新闹钟启用模拟日出';
+
+  @override
+  String get settingAlarmsSunriseOnNewDescription => '为每个新闹钟开启模拟日出，包括语音设置的闹钟。';
 
   @override
   String get settingAlarmsSunriseMinutesTitle => '模拟日出时长';
@@ -11158,6 +11200,9 @@ class UiStringsZh extends UiStrings {
   String get nativeDashboardsCoverPosition => '位置滑块';
 
   @override
+  String get nativeDashboardsCoverInvertPosition => '反转滑块';
+
+  @override
   String get nativeDashboardsCoverTilt => '倾斜滑块';
 
   @override
@@ -11964,6 +12009,26 @@ class UiStringsZh extends UiStrings {
   String get nativeDashboardsTimersHint => '此 Kiosk 设备的计时器，可快速启动';
 
   @override
+  String get nativeDashboardsCalendarHint => '日历中即将到来的日程';
+
+  @override
+  String get nativeDashboardsCalendarAgenda => '日程列表';
+
+  @override
+  String get nativeDashboardsCalendarWeekStrip => '一周横条';
+
+  @override
+  String get nativeDashboardsCalendarDays => '显示天数';
+
+  @override
+  String get nativeDashboardsCalendarEvents => '显示日程数';
+
+  @override
+  String nativeDashboardsCalendarTimeLeft(String duration) {
+    return '还剩 $duration';
+  }
+
+  @override
   String get nativeDashboardsQuickTimers => '快速计时器';
 
   @override
@@ -12345,6 +12410,22 @@ class UiStringsZh extends UiStrings {
       '仪表板在其他页面上方打开时显示的 X。隐藏后可用返回键关闭仪表板。';
 
   @override
+  String get nativeDashboardsEntityNames => '实体名称';
+
+  @override
+  String get nativeDashboardsShortNames => '简短实体名称';
+
+  @override
+  String get nativeDashboardsShortNamesHint =>
+      '显示每个实体自己的名称，不带设备名称，例如显示“功率”而不是“冰柜 功率”。已有自己名称的卡片保持不变。';
+
+  @override
+  String get nativeDashboardsSkinSameAsSettings => '与设置相同';
+
+  @override
+  String get nativeDashboardsVisibility => '可见性';
+
+  @override
   String get nativeDashboardsPopupPosition => '位置';
 
   @override
@@ -12610,6 +12691,54 @@ class UiStringsZh extends UiStrings {
   String nativeDashboardsCodeEarlier(String count) {
     return '此仪表板中原有的问题：$count';
   }
+
+  @override
+  String get nativeDashboardsImageEntity => '图片实体';
+
+  @override
+  String get nativeDashboardsStatistic => '统计';
+
+  @override
+  String get nativeDashboardsStatisticHint => '实体在一段时间内的平均值、最小值、最大值或变化量。';
+
+  @override
+  String get nativeDashboardsStatisticChange => '变化量';
+
+  @override
+  String get nativeDashboardsStatisticPeriod => '时间段';
+
+  @override
+  String get nativeDashboardsPeriodYesterday => '昨天';
+
+  @override
+  String get nativeDashboardsPeriodThisWeek => '本周';
+
+  @override
+  String get nativeDashboardsPeriodLastWeek => '上周';
+
+  @override
+  String get nativeDashboardsPeriodThisMonth => '本月';
+
+  @override
+  String get nativeDashboardsPeriodLastMonth => '上月';
+
+  @override
+  String get nativeDashboardsPeriodThisYear => '今年';
+
+  @override
+  String get nativeDashboardsPeriodLastYear => '去年';
+
+  @override
+  String get nativeDashboardsGrid => '网格';
+
+  @override
+  String get nativeDashboardsGridHint => '按等宽的列排成多行的卡片，组合成一张卡片。';
+
+  @override
+  String get nativeDashboardsBadgeEntity => '徽章的实体';
+
+  @override
+  String get nativeDashboardsGridSquare => '正方形单元格';
 
   @override
   String get settingAdaptiveBrightnessTitle => '自适应亮度';
@@ -13897,6 +14026,42 @@ class UiStringsZh extends UiStrings {
   @override
   String get settingScreensaverFaceLockDescription =>
       '其他人的触摸、按键、移动、传感器和手势不再关闭屏保。Kiosk Satellite 和 Home Assistant 仍可关闭。';
+
+  @override
+  String get settingScreensaverFaceDarkLooksTitle => '在黑暗中检测人脸';
+
+  @override
+  String get settingScreensaverFaceDarkLooksDescription =>
+      '房间较暗时，即使没有任何移动，也每秒检测一次人脸。';
+
+  @override
+  String get settingScreensaverFaceLightTitle => '面部补光';
+
+  @override
+  String get settingScreensaverFaceLightDescription =>
+      '当看向 Kiosk 的面部太暗而无法识别时，打开灯光。';
+
+  @override
+  String get settingScreensaverFaceLightSourceTitle => '灯光';
+
+  @override
+  String get settingScreensaverFaceLightSourceDescription =>
+      '屏幕补光会显示在屏保之上。手电筒即摄像头闪光灯。';
+
+  @override
+  String get screensaverFaceLightScreen => '屏幕补光';
+
+  @override
+  String get settingScreensaverFaceLightBrightnessTitle => '屏幕补光亮度';
+
+  @override
+  String get settingScreensaverFaceLightBrightnessDescription => '屏幕补光的最高亮度。';
+
+  @override
+  String get settingScreensaverFaceLightFadeTitle => '屏幕补光渐亮时间';
+
+  @override
+  String get settingScreensaverFaceLightFadeDescription => '屏幕补光达到设定亮度所需的时间。';
 
   @override
   String get settingFacePreviewTitle => '显示摄像头预览';
@@ -16186,6 +16351,13 @@ class UiStringsZh extends UiStrings {
       '“播报”允许扬声器暂停音乐并在之后恢复。对忽略播报的扬声器，可使用“普通播放”，结束后重新启动音乐。';
 
   @override
+  String get settingVoiceTtsOutputVolumeTitle => '播报音量';
+
+  @override
+  String get settingVoiceTtsOutputVolumeDescription =>
+      'Sonos 和 Music Assistant 扬声器以此音量播放声音，之后恢复其原有音量。设为 0 则保持扬声器音量。';
+
+  @override
   String get voiceOptionAnnouncement => '播报';
 
   @override
@@ -16357,6 +16529,9 @@ class UiStringsZh extends UiStrings {
 
   @override
   String get voiceCompanionNotPaired => '未配对';
+
+  @override
+  String get voiceCompanionScreen => '伴随屏幕';
 
   @override
   String get voiceCompanionErrorVoiceOff => '此 Kiosk 设备上的 Voice Satellite 已关闭';
@@ -18964,6 +19139,9 @@ class UiStringsZhCn extends UiStringsZh {
   }
 
   @override
+  String get alarmsSunriseHintOneMinute => '屏幕会在闹钟响铃前的 1 分钟内逐渐变亮。';
+
+  @override
   String get alarmsDeleteFailed => '无法删除闹钟。';
 
   @override
@@ -21937,6 +22115,19 @@ class UiStringsZhCn extends UiStringsZh {
   String get settingLibraryGridDensityDescription => '音乐库中卡片的大小。紧凑可在每行显示更多。';
 
   @override
+  String get settingLibraryPlaylistOrderTitle => '播放列表曲目顺序';
+
+  @override
+  String get settingLibraryPlaylistOrderDescription =>
+      'Music Assistant 播放列表中曲目的顺序，适用于列表和播放。';
+
+  @override
+  String get libraryPlaylistOrderPlaylist => '播放列表顺序';
+
+  @override
+  String get libraryPlaylistOrderNewest => '最新的在前';
+
+  @override
   String get settingLibrarySourcePickerTitle => '显示来源选择';
 
   @override
@@ -22142,6 +22333,26 @@ class UiStringsZhCn extends UiStringsZh {
 
   @override
   String get libraryGroupHint => '编组的扬声器会同步播放同一音乐。';
+
+  @override
+  String get libraryMove => '移动';
+
+  @override
+  String get libraryMoveTo => '将音乐移动到';
+
+  @override
+  String get libraryMoveHint => '队列会在你选择的扬声器上继续播放。';
+
+  @override
+  String get libraryMoveFailed => '音乐未移动。';
+
+  @override
+  String get libraryMoved => '音乐已移动';
+
+  @override
+  String libraryMovedTo(String speaker) {
+    return '正在播放于 $speaker';
+  }
 
   @override
   String libraryGroupName(String speaker, String count) {
@@ -23827,6 +24038,12 @@ class UiStringsZhCn extends UiStringsZh {
   @override
   String get settingAlarmsSilenceAfterMinutesDescription =>
       '闹钟响铃达到设定时长后，如果仍无人关闭，就会自动停止响铃。';
+
+  @override
+  String get settingAlarmsSunriseOnNewTitle => '新闹钟启用模拟日出';
+
+  @override
+  String get settingAlarmsSunriseOnNewDescription => '为每个新闹钟开启模拟日出，包括语音设置的闹钟。';
 
   @override
   String get settingAlarmsSunriseMinutesTitle => '模拟日出时长';
@@ -29881,6 +30098,9 @@ class UiStringsZhCn extends UiStringsZh {
   String get nativeDashboardsCoverPosition => '位置滑块';
 
   @override
+  String get nativeDashboardsCoverInvertPosition => '反转滑块';
+
+  @override
   String get nativeDashboardsCoverTilt => '倾斜滑块';
 
   @override
@@ -30687,6 +30907,26 @@ class UiStringsZhCn extends UiStringsZh {
   String get nativeDashboardsTimersHint => '此 Kiosk 设备的计时器，可快速启动';
 
   @override
+  String get nativeDashboardsCalendarHint => '日历中即将到来的日程';
+
+  @override
+  String get nativeDashboardsCalendarAgenda => '日程列表';
+
+  @override
+  String get nativeDashboardsCalendarWeekStrip => '一周横条';
+
+  @override
+  String get nativeDashboardsCalendarDays => '显示天数';
+
+  @override
+  String get nativeDashboardsCalendarEvents => '显示日程数';
+
+  @override
+  String nativeDashboardsCalendarTimeLeft(String duration) {
+    return '还剩 $duration';
+  }
+
+  @override
   String get nativeDashboardsQuickTimers => '快速计时器';
 
   @override
@@ -31068,6 +31308,22 @@ class UiStringsZhCn extends UiStringsZh {
       '仪表板在其他页面上方打开时显示的 X。隐藏后可用返回键关闭仪表板。';
 
   @override
+  String get nativeDashboardsEntityNames => '实体名称';
+
+  @override
+  String get nativeDashboardsShortNames => '简短实体名称';
+
+  @override
+  String get nativeDashboardsShortNamesHint =>
+      '显示每个实体自己的名称，不带设备名称，例如显示“功率”而不是“冰柜 功率”。已有自己名称的卡片保持不变。';
+
+  @override
+  String get nativeDashboardsSkinSameAsSettings => '与设置相同';
+
+  @override
+  String get nativeDashboardsVisibility => '可见性';
+
+  @override
   String get nativeDashboardsPopupPosition => '位置';
 
   @override
@@ -31333,6 +31589,54 @@ class UiStringsZhCn extends UiStringsZh {
   String nativeDashboardsCodeEarlier(String count) {
     return '此仪表板中原有的问题：$count';
   }
+
+  @override
+  String get nativeDashboardsImageEntity => '图片实体';
+
+  @override
+  String get nativeDashboardsStatistic => '统计';
+
+  @override
+  String get nativeDashboardsStatisticHint => '实体在一段时间内的平均值、最小值、最大值或变化量。';
+
+  @override
+  String get nativeDashboardsStatisticChange => '变化量';
+
+  @override
+  String get nativeDashboardsStatisticPeriod => '时间段';
+
+  @override
+  String get nativeDashboardsPeriodYesterday => '昨天';
+
+  @override
+  String get nativeDashboardsPeriodThisWeek => '本周';
+
+  @override
+  String get nativeDashboardsPeriodLastWeek => '上周';
+
+  @override
+  String get nativeDashboardsPeriodThisMonth => '本月';
+
+  @override
+  String get nativeDashboardsPeriodLastMonth => '上月';
+
+  @override
+  String get nativeDashboardsPeriodThisYear => '今年';
+
+  @override
+  String get nativeDashboardsPeriodLastYear => '去年';
+
+  @override
+  String get nativeDashboardsGrid => '网格';
+
+  @override
+  String get nativeDashboardsGridHint => '按等宽的列排成多行的卡片，组合成一张卡片。';
+
+  @override
+  String get nativeDashboardsBadgeEntity => '徽章的实体';
+
+  @override
+  String get nativeDashboardsGridSquare => '正方形单元格';
 
   @override
   String get settingAdaptiveBrightnessTitle => '自适应亮度';
@@ -32620,6 +32924,42 @@ class UiStringsZhCn extends UiStringsZh {
   @override
   String get settingScreensaverFaceLockDescription =>
       '其他人的触摸、按键、移动、传感器和手势不再关闭屏保。Kiosk Satellite 和 Home Assistant 仍可关闭。';
+
+  @override
+  String get settingScreensaverFaceDarkLooksTitle => '在黑暗中检测人脸';
+
+  @override
+  String get settingScreensaverFaceDarkLooksDescription =>
+      '房间较暗时，即使没有任何移动，也每秒检测一次人脸。';
+
+  @override
+  String get settingScreensaverFaceLightTitle => '面部补光';
+
+  @override
+  String get settingScreensaverFaceLightDescription =>
+      '当看向 Kiosk 的面部太暗而无法识别时，打开灯光。';
+
+  @override
+  String get settingScreensaverFaceLightSourceTitle => '灯光';
+
+  @override
+  String get settingScreensaverFaceLightSourceDescription =>
+      '屏幕补光会显示在屏保之上。手电筒即摄像头闪光灯。';
+
+  @override
+  String get screensaverFaceLightScreen => '屏幕补光';
+
+  @override
+  String get settingScreensaverFaceLightBrightnessTitle => '屏幕补光亮度';
+
+  @override
+  String get settingScreensaverFaceLightBrightnessDescription => '屏幕补光的最高亮度。';
+
+  @override
+  String get settingScreensaverFaceLightFadeTitle => '屏幕补光渐亮时间';
+
+  @override
+  String get settingScreensaverFaceLightFadeDescription => '屏幕补光达到设定亮度所需的时间。';
 
   @override
   String get settingFacePreviewTitle => '显示摄像头预览';
@@ -34909,6 +35249,13 @@ class UiStringsZhCn extends UiStringsZh {
       '“播报”允许扬声器暂停音乐并在之后恢复。对忽略播报的扬声器，可使用“普通播放”，结束后重新启动音乐。';
 
   @override
+  String get settingVoiceTtsOutputVolumeTitle => '播报音量';
+
+  @override
+  String get settingVoiceTtsOutputVolumeDescription =>
+      'Sonos 和 Music Assistant 扬声器以此音量播放声音，之后恢复其原有音量。设为 0 则保持扬声器音量。';
+
+  @override
   String get voiceOptionAnnouncement => '播报';
 
   @override
@@ -35080,6 +35427,9 @@ class UiStringsZhCn extends UiStringsZh {
 
   @override
   String get voiceCompanionNotPaired => '未配对';
+
+  @override
+  String get voiceCompanionScreen => '伴随屏幕';
 
   @override
   String get voiceCompanionErrorVoiceOff => '此 Kiosk 设备上的 Voice Satellite 已关闭';

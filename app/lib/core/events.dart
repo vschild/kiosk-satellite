@@ -920,6 +920,14 @@ class FaceDismissedScreensaver extends AppEvent {
   const FaceDismissedScreensaver();
 }
 
+/// A touch on a screensaver only chosen people dismiss, ignored while none
+/// of them is recognized. Someone is at the kiosk: the motion manager looks
+/// for their face at once with nothing moving, and in a dark room the face
+/// light comes on. Internal.
+class FaceLockTouched extends AppEvent {
+  const FaceLockTouched();
+}
+
 /// Face Recognition: who Ground Control sees at the kiosk, or nobody
 /// ([name] empty), and everyone it names in view ([people], the person at
 /// the kiosk first). Feeds the Face and People in view sensors, Faces that
@@ -1394,6 +1402,7 @@ class NavigationViewChanged extends AppEvent {
     required this.view,
     this.id,
     this.dialog,
+    this.nowPlaying,
   });
 
   final String mode;
@@ -1404,12 +1413,21 @@ class NavigationViewChanged extends AppEvent {
   /// dashboard: `confirmation`, `more_info` or `popup`. Null for none.
   final String? dialog;
 
+  /// How Now Playing is drawn while [view] is `now_playing`, null for
+  /// every other view and for the moment before the view is drawn.
+  /// Plugins hear it as flat fields, since their events carry scalars.
+  final NowPlayingLayout? nowPlaying;
+
   @override
   Map<String, Object?> toJson() => {
     'mode': mode,
     'view': view,
     'id': id,
     'dialog': dialog,
+    'nowPlayingLayout': nowPlaying?.layout,
+    'nowPlayingPanel': nowPlaying?.panel,
+    'nowPlayingSide': nowPlaying?.side,
+    'nowPlayingControls': nowPlaying?.controls,
   };
 
   @override
@@ -1418,10 +1436,45 @@ class NavigationViewChanged extends AppEvent {
       other.mode == mode &&
       other.view == view &&
       other.id == id &&
-      other.dialog == dialog;
+      other.dialog == dialog &&
+      other.nowPlaying == nowPlaying;
 
   @override
-  int get hashCode => Object.hash(mode, view, id, dialog);
+  int get hashCode => Object.hash(mode, view, id, dialog, nowPlaying);
+}
+
+/// How the Now Playing view is drawn, as the view reports it after each
+/// frame that changes it (issue #1893). [layout] is the layout drawn:
+/// `vertical`, `horizontal` or `art_only`, which gives way to vertical
+/// while a panel shows and is always vertical beside the screensaver.
+/// [panel] is what fills the space beside or under the cover, `lyrics`
+/// or `queue`, null for none. [side] is the side the player takes when
+/// it shares the screen with the screensaver, `right` or `bottom`, null
+/// when it fills the screen. [controls] is whether the view has its
+/// transport, which Art only shows for a few seconds after a touch.
+class NowPlayingLayout {
+  const NowPlayingLayout({
+    required this.layout,
+    this.panel,
+    this.side,
+    required this.controls,
+  });
+
+  final String layout;
+  final String? panel;
+  final String? side;
+  final bool controls;
+
+  @override
+  bool operator ==(Object other) =>
+      other is NowPlayingLayout &&
+      other.layout == layout &&
+      other.panel == panel &&
+      other.side == side &&
+      other.controls == controls;
+
+  @override
+  int get hashCode => Object.hash(layout, panel, side, controls);
 }
 
 class CameraViewStateChanged extends AppEvent {

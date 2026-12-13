@@ -22,7 +22,7 @@ Manage them under **Settings > Native Dashboards** on the kiosk or on the **Nati
 
 Each template has an Overview, a Lights view and a Climate view, filled with entities from your home: a weather entity, your thermostats, the scenes you used last, lights room by room and a camera at a door. Entities Home Assistant hides and those out of reach for more than a few minutes are left out. A card or section with nothing to show goes with them. The dashboard is laid out for the template's screen, whichever kiosk makes it. Change anything afterwards in the editor.
 
-A template made for a plugin's skin offers to switch **Skin** to it once the dashboard is made. The skin applies to every native dashboard.
+A template made for a plugin's skin offers to switch **Skin** to it once the dashboard is made. The skin applies to every native dashboard that has no [skin of its own](#dashboard-settings).
 
 **Import from file** makes a dashboard from a file exported with **Export as file**. See [Sharing a dashboard](#sharing-a-dashboard).
 
@@ -72,7 +72,13 @@ The editor's bar has **Dashboard settings**, the view you are editing and its **
 
 Undo and Discard are not available after the dashboard also changes elsewhere during the session, such as on another kiosk of the fleet.
 
-Tap a card to select it and open its settings beside the picture. Drag a selected card to another place or move it with its arrows. Its size is under **Sizing** in its settings. **Remove** takes it away. Undo brings it back until you tap **Done**.
+Tap a card to select it and open its settings beside the picture. Drag a selected card to another place or move it with its arrows. Its size is under **Size** in its settings. **Remove** takes it away. Undo brings it back until you tap **Done**.
+
+**Text scale** under **Size** gives a card a text size of its own, in place of its view's. Use it to make a reading such as the day's energy cost easy to see from across the room while the cards around it keep their size. It starts at **Default**, which follows the view. Pick **Custom** and set **Scale** from 50% to 200%. It starts at the view's scale, so nothing changes until you set it.
+
+- Only the text changes, not the card's size. Give the card more **Rows** or more width when larger text no longer fits.
+- A stack, a Swipe card or a Tabs card passes its Text scale to the cards it holds. A card inside with a Text scale of its own keeps it.
+- In a dashboard's file it is `text_scale` on the card, in percent.
 
 A setting with a number has a minus and a plus button around it. Tap the number to type it instead. It is set when you tap **Done** on the keyboard, press Enter or tap anywhere else. A number the setting does not take becomes the closest one it does, so 500 typed where the most is 60 gives 60.
 
@@ -81,8 +87,8 @@ A setting with a number has a minus and a plus button around it. Tap the number 
 | Group | Cards |
 | --- | --- |
 | Controls | Tile, Pill, Light, Thermostat, Cover, Button and Mini media player |
-| Information | Sensor, Gauge, Entities, Mini graph, Clock and weather, Digital clock, Camera, Glance, Badges, Map and Template |
-| Layout | Heading, Separator, Navigation, Picture, Markdown, Stack, Swipe, Tabs and Popup |
+| Information | Sensor, Statistic, Gauge, Entities, Mini graph, Clock and weather, Digital clock, Calendar, Camera, Glance, Badges, Map and Template |
+| Layout | Heading, Separator, Navigation, Picture, Markdown, Stack, Grid, Swipe, Tabs and Popup |
 
 Cards from plugins join the group their plugin picks. Each card's settings follow Home Assistant's card of the same name where there is one. A Tile card has the same features as Home Assistant's, such as brightness or cover buttons. It also has the same **Vertical** layout.
 
@@ -109,9 +115,12 @@ Cards from plugins join the group their plugin picks. Each card's settings follo
 - **Lock commands** shows a lock button and an unlock button.
 - **Alarm modes** shows a button for each mode the alarm arms in and one to disarm it. **Modes** picks which ones.
 - **Numeric input** shows the value between a step down and a step up. Set **Style** to **Slider** for a bar across the number's range.
+- **Media player volume slider** is a bar from 0% to 100%. **Min** and **Max** under it set the part of the volume the bar covers, in percent, such as up to 50% for a loud speaker. A volume set past either end elsewhere shows at that end and stays as it is until the bar is moved.
 - A run of taps on a step button sends one change to Home Assistant, a moment after the last tap.
 
 If an alarm or a lock needs a code, a tap on its button opens a keypad to type it. A code that is not made of digits is typed on the keyboard. **Cancel**, a tap outside the dialog and back leave it and change nothing. A lock with a default code saved in Home Assistant asks for none.
+
+A Cover card's **Position slider** fills as the cover opens. Turn on **Invert slider** under it to fill it as the cover closes, so the fill shows how much of the window is covered, as for a roller shutter. The position sent to Home Assistant and read by a screen reader stays the same. In a dashboard's code the key is `invert_position`.
 
 A fan's Tile card can show **Fan speed** under its name. A fan with four speeds or fewer gets a button for off and one for each speed, with the speed it runs at filled in. A fan with more speeds gets a bar to drag, which stops at the nearest speed. A fan's more info has the same bar and a power button. A fan with no speed control keeps its on and off toggle.
 
@@ -121,7 +130,15 @@ The Mini media player card shows and controls the player the kiosk follows, the 
 
 The Clock and weather card lists the days of the weather entity's daily forecast. For an integration with no daily forecast, the days come from its twice daily forecast or else from its hourly one, as in the screensaver's [Weather forecast](screensavers.md#weather-forecast) widget.
 
+The Digital clock card centers its title, its time and its date. **Alignment** in its settings puts all three on the **Left** or the **Right** edge of the card, such as a large clock on the left of a view with the weather on its right.
+
 An entity with a picture, such as a person with a photo, shows the picture in place of its icon in Entities and Glance cards, as in Home Assistant. A Tile card shows it with **Show entity picture**. An icon set on the card or the entity in the card's list replaces the picture.
+
+A Button card shows its entity's icon and name. **Show name**, **Show icon** and **Show state** under **Appearance** pick what it shows, such as the icon alone on a small button or the name alone on a wide one.
+
+A Tile card and a Light card have **Show name** under **Appearance** too. With it off, a Tile card shows its icon and its state, and a Light card keeps its buttons and its slider. In an Entities card, tap an entity under **Entities** and turn **Show name** off to hide the name of that row alone. A name typed under **Name** is kept while it is hidden. A card pasted from Home Assistant with `name: ""`, which Home Assistant writes when its Name field is emptied, shows no name here either.
+
+A Picture card shows the image at **Image URL**, or the picture of the entity under **Image entity**, such as a person's photo. Pick an **Entity** to show its name and state across the foot of the picture, as Home Assistant's Picture entity card does. A photo of a car can show the state of its charger that way. **Show name** and **Show state** turn each one off, and the one left shows in the middle. A tap or a hold on a picture with an entity opens the entity's more info, unless **Tap** or **Hold** pick another action.
 
 An input select or a select picks its option from a list, as in Home Assistant. In an Entities card its row shows the option with a drop arrow. A Tile card can show it under the name with the **Select options** feature. Its more info lists every option with the one picked checked. A tap on any of them picks it.
 
@@ -141,7 +158,15 @@ Most cards have a **Background color** and many have an **Icon color**. Tap the 
 
 On **Glass**, the opacity sets how strongly the color tints the glass. At 100% the tint is as strong as before, and lower values let more of the glass show through. On **Notebook** it sets how strongly the marker covers the paper. On **Wood** the color stains the wood, the grain shows through it and the opacity sets how deep the stain is.
 
-In an Entities, Glance or Badges card, each entity can have an **Icon color** of its own. It shows while the entity is on. Turn on **Icon colors when off** to keep each entity's own color while it is off too. A badge can have a **Background color** of its own as well.
+In an Entities, Glance or Badges card, each entity can have an **Icon color** of its own. It shows while the entity is on. Turn on **Icon colors when off** to keep each entity's own color while it is off too. An entity that is neither on nor off, such as a sensor, always shows its color. A badge can have a **Background color** of its own as well.
+
+A dashboard written by hand can give a color by name, such as `red`, `amber` or `black`. Four names stand for a color of the skin, so they change with the skin and with light and dark mode:
+
+- `text` is the color of the text on a card.
+- `primary` and `accent` are the skin's accent color.
+- `disabled` is the color of an icon whose entity is off.
+
+Use them as the `color` and `background_color` of a card, of an entity in an Entities, Glance or Badges card and of an entry of `color_rules`. To keep an icon dark on a light skin and light on a dark one, use `text`. `black` stays black on both.
 
 ### Colors by state
 
@@ -154,6 +179,7 @@ Tap **Add color**, pick an **Icon color**, a **Background color** or both and se
 - An icon color from this list shows whatever the state, also while the entity is off.
 - Tile, Button, Cover and Pill cards take both colors. Other cards that have a **Background color** take only that one.
 - On an Entities, Glance or Badges card, the colors apply to each entity of the list by its own state, so one list covers every window on a Badges card. Entities and Glance cards color the icon. A badge takes a background color too.
+- A badge also has **Colors by state** of its own in its settings, for one badge that follows other colors than the rest. They are checked before the card's, and a condition with no entity picked reads the badge's entity.
 
 A dashboard written by hand keeps the list as `color_rules` on the card:
 
@@ -177,6 +203,7 @@ Tap a badge in the card's **Entities** list to open its own settings, with **Bac
 
 - **General** sets its entity, name, icon, icon color and background color, and whether it shows its name, icon, entity picture and state. These start as the card's and follow it until the badge sets its own. A **Background color** makes one badge stand out from the rest, such as a red one for a warning, while the others keep the card's. Its name, state and icon stay readable on the color in every skin.
 - **Actions** sets what a tap and a hold on the badge run, such as a script or a view. **Default** runs the card's action.
+- **Colors by state** changes the badge's icon color and background color with its state, as described under [Colors by state](#colors-by-state).
 - **Visibility** shows the badge only while its conditions are met, such as a garage door badge only while the door is open or a weather alert badge only while an alert is active. The badges around it close the gap. When none of the card's badges show, the card takes no room.
 
 The editor shows every badge, its conditions met or not.
@@ -192,6 +219,22 @@ A **Gauge** shows a sensor's value between **Min** and **Max**, 0 to 100 unless 
 **Colors by value** colors the gauge by the range the value is in. Each color applies from its value up to the next one. **Needle** shows every color range along the gauge and points a needle at the value. **Unit** replaces the entity's own unit.
 
 A dashboard with Home Assistant's `gauge` card shows it as a Classic gauge, with its `segments` or its older `severity` colors. A segment's `label` shows in place of the value while the value is in that segment.
+
+### Statistics
+
+**Statistic** under **Information** shows one number from an entity's long term statistics, as Home Assistant's statistic card does. Pick the **Entity**, a sensor that Home Assistant keeps statistics for, then what to show and the time it covers.
+
+| Setting | What it does |
+| --- | --- |
+| Statistic | **Average**, **Min** or **Max** of the entity's value over the period, or **Change**, how much it went up or down. Use **Change** for a meter that counts up, such as the energy used. |
+| Period | **Today**, **Yesterday**, **This week**, **Last week**, **This month**, **Last month**, **This year** or **Last year**. |
+| Unit | The unit after the number. Left empty, it is the entity's. |
+
+- A new card starts on **Today**, with **Change** for a meter that counts up and **Average** for any other entity.
+- The card reads the number when it shows and every 5 minutes after that.
+- An entity that Home Assistant keeps no statistics for shows `-`.
+- A tap opens the entity's more info.
+- In a dashboard's file the card's type is `statistic`, with `stat_type` and `period` as Home Assistant's card writes them. A period of another kind, such as a rolling window, can be typed in the [code editor](#editing-as-code).
 
 ### Timers card
 
@@ -215,6 +258,33 @@ A **Timers** card, under **Controls** in **Add card**, shows the kiosk's timers 
 - While you edit the dashboard and no timer runs, the card shows two sample timers so you can see the style you pick. Their buttons do nothing.
 - Starting timers needs native Voice Satellite on the kiosk, as in the Timers view. Without it the card still lists and controls the timers.
 - The card is as tall as what it shows and grows and shrinks as timers come and go. Add a **Kiosk state** condition with **Timer running** under **Visibility** to show it only while one runs.
+
+### Calendar card
+
+A **Calendar** card, under **Information** in **Add card**, shows the coming events of the calendars set under [Settings > Calendar](calendar.md#adding-calendars). Each calendar keeps the name, the color and the person it has there. A tap on the card opens the [calendar](calendar.md).
+
+**Layout** picks how the events show:
+
+| Layout | What it shows |
+| --- | --- |
+| Agenda | Today and the days after it, each date beside its events. Every event has a bar in its calendar's color, its time and its location. Today's date is tinted. |
+| Up next | The next event in large text, with the time until it starts and the people it is for. The events after it take one line each. While an event is on, the card shows **Now**, the time left and a bar that fills as the event passes. |
+| Week strip | Today and the six days after it in a row, each with a dot for every calendar with an event that day, over what is left of today. |
+| Compact | The next event on one row, the size of a Tile card. A card half a section wide leaves out the time until the event starts, and shows the time left in place of the times of an event that is on. |
+
+- **Calendars** picks the calendars the card shows. With all of them picked, the calendars hidden with their chips in the calendar are left out, as in the Up next widget.
+- **Days to show** sets how many days Agenda lists, from 1 to 7. It starts at 3. A day with no events is left out, except today. The other layouts look 7 days ahead.
+- **Events to show** sets the most events listed. It starts at 6 in Agenda and at 3 in Up next and Week strip. The rest are counted in a line such as **+3 more**. Set it to 1 in Up next to show the large event alone.
+- **Location** off leaves out where each event is.
+- **Title** puts a title over the events.
+- An event that is over is left out. An event on several calendars shows once, with each calendar's color in its bar. An event that runs over several days is listed on its first day, and on today once it started.
+- Times follow **24-hour clock** under **Settings > Calendar**.
+- Agenda, Up next and Week strip are as tall as what they show. Compact is always one row.
+- With no events in its days the card shows **Nothing planned**. Add a condition under **Visibility** to hide it instead.
+
+**Tap** under **Actions** starts at **Default (Open the calendar)**. **Calendar view** under it picks the view the calendar opens on: **Default view**, **Day**, **Week**, **Month** or **Schedule**. Any other [action](#tap-and-hold) takes its place.
+
+In a dashboard's code the card is `type: calendar` with `layout` (`agenda`, `up-next`, `week` or `compact`), `calendars`, `days`, `events`, `show_location`, `title` and `calendar_view`.
 
 ### Mini graphs
 
@@ -258,7 +328,7 @@ A **Separator** sets cards apart. Its **Style** is a **Line** or an empty **Spac
 A **Pill** card is a rounded button: the icon in a circle at its start, the name and state beside it and its sub-buttons at its end. Its **Type** sets what it does:
 
 - **Switch** turns its entity on and off, and fills with its color while on. A light fills with its own color.
-- **Slider** sets a level by a drag anywhere across the card: a light's brightness, a cover's position, a media player's volume, a fan's speed, a thermostat's target or an input number's value. The card fills up to the level, and the entity gets one call when the finger lifts. A sensor shows its value as a fill between **Min** and **Max**. A light's slider stops at 1% unless **Slide to turn off** is on.
+- **Slider** sets a level by a drag anywhere across the card: a light's brightness, a cover's position, a media player's volume, a fan's speed, a thermostat's target or an input number's value. The card fills up to the level, and the entity gets one call when the finger lifts. A sensor shows its value as a fill between **Min** and **Max**. For a media player, **Min** and **Max** set the part of the volume the card covers, in percent. With **Max** at 50, a drag to the far end sets 50%. A volume set above 50% elsewhere shows as a full card and stays as it is until the card is dragged. A light's slider stops at 1% unless **Slide to turn off** is on.
 - **State** only shows its entity. A tap opens its more info dialog.
 - **Name** is a title with no entity, with any tap action, such as opening a popup.
 
@@ -268,7 +338,7 @@ A **Pill** card is a rounded button: the icon in a circle at its start, the name
 
 A **Swipe** card holds several cards in one place and shows one at a time. Swipe sideways to go to the next or the previous one, or tap a dot under them. **Auto advance** goes to the next one on its own every so many seconds, back to the first after the last. **Page dots** shows or hides the dots. **Loop pages** lets a swipe on the last card go on to the first and a swipe back on the first go to the last, so a set of cameras can be gone through in one direction without an end. It is off unless you turn it on.
 
-A **Tabs** card shows a row of tabs over its cards, one tab at a time. Each tab is one card. To put several cards on one tab, make that tab a stack. A tab takes its card's name, title or heading unless you set **Name** and **Icon** under **Tab** in that card's settings. **Default tab** is the tab it opens on.
+A **Tabs** card shows a row of tabs over its cards, one tab at a time. Each tab is one card. To put several cards on one tab, make that tab a stack or a grid. A tab takes its card's name, title or heading unless you set **Name** and **Icon** under **Tab** in that card's settings. **Default tab** is the tab it opens on. **Alignment** puts the row of tabs on the **Left**, in the **Center** or on the **Right** of the card. Tabs that do not fit in the row scroll sideways.
 
 Both are as tall as their tallest card, so they keep their size from page to page and from tab to tab. Their **Cards** and **Tabs** lists add, order and remove their cards. Tap one to open its settings. A stack on a tab opens the same way, with its own cards one level further down, and **Back** goes up a level. A Swipe or Tabs card holds any card except a popup.
 
@@ -292,13 +362,15 @@ The stack's **Cards** list adds, orders and removes its cards. Tap one to open i
 
 A dashboard with Home Assistant's `vertical-stack` and `horizontal-stack` cards shows them as stacks.
 
+A **Grid** keeps several cards together in rows, as Home Assistant's grid card does. **Columns** sets how many stand side by side, from 1 to 6, and it starts at 3. The cards fill the rows in order, each column is the same width and each row is as tall as its tallest card. **Square cells** makes every cell as tall as it is wide instead, as Home Assistant's grid is by default. It suits cards that fill their cell, such as a Button, a Gauge or a Picture card, and it is off unless you turn it on. Use it for a grid of cards on a tab of a Tabs card or on a page of a Swipe card. Its **Cards** list works as a stack's does. A grid holds plain cards only, so it cannot hold a stack or another grid, and a stack cannot hold a grid.
+
 ### Tap and hold
 
 Each card's **Tap** and **Hold** pick what it does:
 
 | Action | What it does |
 | --- | --- |
-| Default | What the card does on its own, shown in brackets. A light toggles on a tap and opens more info on a hold. A Clock and weather card opens its weather's more info. |
+| Default | What the card does on its own, shown in brackets. A light toggles on a tap and opens more info on a hold. A Clock and weather card opens its weather's more info. A Calendar card opens the calendar. |
 | Toggle | Turns the entity on or off. |
 | More info | Opens the entity's details, with its controls. |
 | Perform action | Runs a Home Assistant action, with its target and data. |
@@ -325,6 +397,8 @@ A light's more info works as Home Assistant's does:
 - The round swatches are the light's favorite colors, the ones saved for it in Home Assistant. A light with none saved shows Home Assistant's defaults. A tap sets the color. To add, change or remove a favorite, edit it in Home Assistant's own more info. The dialog reads them each time it opens.
 - A light group lists its lights under its own controls. Each row has the light's name, its state and its brightness slider, or a switch when the light does not dim. A tap on a row's icon turns that light on or off. A tap on the row opens that light's own more info, with its color controls, and the arrow at the top goes back to the group. Lights hidden in Home Assistant are left out, as in Home Assistant's dialog.
 
+A person or a device tracker with a position shows on a map in its more info, as in Home Assistant's dialog, with its state under the map. Drag the map to pan, pinch or double tap to zoom and tap the full screen button to open it over the whole screen. The map moves with the person while the dialog is open. A person or a tracker with no position, such as one that is home by a router alone, shows only its state. The map comes from Home Assistant, as the [Map card](#maps)'s does.
+
 ### Visibility
 
 A card or section can show only when every condition is met:
@@ -345,7 +419,14 @@ A view takes the same conditions in **View settings**. While they are not met, N
 
 ### Views
 
-**View settings** has the view's name and icon, **Max number of sections wide**, the column widths and the margins around the view. Each view also has a **Header** and a **Footer**, full width rows of cards above and below its sections.
+**View settings** has the view's name and icon, **Max number of sections wide**, the column widths, the margins around the view and a **Background** of its own, as described under [Dashboard settings](#dashboard-settings). Each view also has a **Header** and a **Footer**, full width rows of cards above and below its sections.
+
+**Sizing** in **View settings** gives the view a **UI scale** and a **Text scale** of its own, in place of the two under [User Interface](#user-interface). Use it to fit more controls on one view or to make another readable from across the room. Both start at **Default**, which follows those settings. Pick **Custom** and set **Scale** from 50% to 200%. It starts at the value of the setting, so nothing changes until you set it.
+
+- The view's scales apply while the view is on screen: to its cards, the docks and the popups and dialogs opened on it. The docks change size between two views with different UI scales.
+- A card with a **Text scale** of its own, under **Size** in its settings, keeps it whatever the view's is.
+- The scales are part of the dashboard, so they are shared with the dashboard in a fleet. Every kiosk shows the view at its scale, whatever the kiosk's own settings are.
+- In a dashboard's file they are `ui_scale` and `text_scale` on the view, in percent.
 
 ### Dashboard settings
 
@@ -368,6 +449,13 @@ A view takes the same conditions in **View settings**. While they are not met, N
 - Each dashboard has its own setting, and it is shared with the dashboard in a fleet.
 - A dashboard that is the **Default dashboard** or a view in the Compass layout has no close button either way.
 
+**Entity names** has **Short entity names**, which is off to begin with. A card with no **Name** typed in its settings shows Home Assistant's full name for its entity, which is the device's name followed by the entity's: the power sensor of a device called Freezer shows as **Freezer Power**. With the switch on, the cards of the dashboard show the entity's own name, **Power**, as Home Assistant's entity picker does. Use it when your devices have technical names and your entities have the names you want to read.
+
+- An entity with no name of its own, such as the main light of a lamp, shows its device's name either way.
+- A **Name** typed on a card always shows. Type one where the short name does not say enough, such as on two cards for sensors both called **Temperature**.
+- The switch also sets the name in badges, rows, markers, more info and popups.
+- The short name is the same on every Home Assistant version. On one from before 2026.6, an entity that carries its device's name in its own has it taken off, as Home Assistant itself does since then.
+
 **Popup** has **Position**, which sets where the dashboard's [popups](#popups) open. It starts at **Bottom**: a popup is a sheet that slides up from the bottom edge. **Center** opens it in the middle of the screen with all four corners round. Use it for a tablet on a wall, where a sheet at the bottom edge sits below eye level.
 
 - A centered popup fades in. It has no handle and no swipe down to close. It has a close button in its top right corner, which the sheet does not have, and a tap outside it or back closes it too.
@@ -377,7 +465,21 @@ A view takes the same conditions in **View settings**. While they are not met, N
 - Each dashboard has its own setting, and it is shared with the dashboard in a fleet.
 - More info opens as before.
 
-In a dashboard's file the setting is `idle_return`, with the view's path as `view` and the time as `seconds`.
+**Skin** gives the dashboard a skin of its own, in place of the one under [User Interface](#user-interface). It starts at **Same as Settings**, which follows that setting. Pick **Default**, **Glass**, **Notebook**, **Wood** or a plugin's skin and the dashboard keeps it when the setting changes. Use it to give one dashboard another look, such as a plain skin for the dashboard that is the [screensaver](screensavers.md) while the dashboard of controls stays on Glass.
+
+- All views of the dashboard wear its skin, and so do its docks, its popups and more info. A view cannot have a skin of its own.
+- **Skin** under **Background** shows the background of the dashboard's skin.
+- The skin is part of the dashboard, so it is shared with the dashboard in a fleet. A kiosk without the plugin of a plugin's skin shows the dashboard in the Default skin.
+- Two dashboards in two skins use more memory while both are open, such as the start dashboard under a Native Dashboard screensaver. A skin's images are released when the last dashboard in it closes.
+
+**Background** gives the dashboard a background of its own, in place of the one under [User Interface](#user-interface). It starts at **Default**, which follows that setting. **Skin** shows the skin's own background, **Color** shows a color and **Image URL** shows an image from a full address or from a path on Home Assistant, such as `/local/wall.jpg`.
+
+- Each view has the same setting under **Background** in **View settings**. It starts at **Dashboard default**. A view with a background of its own shows it in place of the dashboard's.
+- The background is part of the dashboard, so it is shared with the dashboard in a fleet. An image from the kiosk's gallery stays a setting of the kiosk, under User Interface.
+- **Refresh image** applies only to the image under User Interface.
+- If the image cannot be loaded, the skin's own background shows.
+
+In a dashboard's file the return setting is `idle_return`, with the view's path as `view` and the time as `seconds`. The background is `background` on the dashboard or on a view, with `type` (`skin`, `color` or `image`) and its `color` or `image`. The dashboard's own skin is `skin`: `default`, `glass`, `notebook`, `wood` or a plugin's skin as `plugin:` followed by the plugin's id, `/` and the skin's key.
 
 ### Docks
 
@@ -461,7 +563,7 @@ The file also names the skin the dashboard was made with and the plugins its car
 - **Use them** brings the dashboard back as it was, for a dashboard from this home.
 - **Pick from this home** fills its cards with your own entities, as [Start from template](#creating-a-dashboard) does: a light card gets one of your lights, a temperature card one of your temperature sensors. Two cards that showed the same entity show the same one again. Two light cards get two different lights. Cards whose kind of entity this home does not have are left out. The result is a starting point to adjust in the editor.
 
-A file without entity IDs is always filled from this home. Either way the import asks for a name. It then names any plugin the dashboard needs that is not installed. When the skin it was made with is installed and another is worn, it offers to switch.
+A file without entity IDs is always filled from this home. Either way the import asks for a name. It then names any plugin the dashboard needs that is not installed. When the skin it was made with is installed and another is worn, it offers to switch. A dashboard with a skin of its own brings it along and wears it without asking.
 
 ### Replacing a dashboard from a file
 
@@ -493,11 +595,11 @@ In a fleet that shares native dashboards, the new dashboard is saved on the flee
 
 | Setting | What it does |
 | --- | --- |
-| Skin | The look of the cards: **Default**, **Glass**, **Notebook**, **Wood** or a skin from a plugin. |
-| Background | The skin's own background, a color, an image on the kiosk or an image URL. |
+| Skin | The look of the cards: **Default**, **Glass**, **Notebook**, **Wood** or a skin from a plugin. A dashboard can have its own under **Skin** in [Dashboard settings](#dashboard-settings). |
+| Background | The skin's own background, a color, an image on the kiosk or an image URL. A dashboard or a view can have its own under **Background** in [Dashboard settings](#dashboard-settings) and **View settings**. |
 | Refresh image | For an image URL, the minutes between fetches of the image, such as a new photo from a service like Picsum. 0 fetches it only when the address is saved. |
-| UI scale | The size of the cards and everything in them. |
-| Text scale | The size of the text. |
+| UI scale | The size of the cards and everything in them. A view can have its own under **Sizing** in [View settings](#views). |
+| Text scale | The size of the text. A view can have its own under **Sizing** in [View settings](#views) and a card under **Size** in its settings. |
 | Enable haptics | A short vibration on a tap, with its strength. |
 | Play tap sounds | A sound on a tap, with its volume. |
 

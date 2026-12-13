@@ -6,12 +6,14 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../compass/compass_touch_claims.dart';
+import '../../managers/native_dashboards/dashboard_calendar.dart';
 import '../../managers/native_dashboards/dashboard_conditions.dart';
 import '../../managers/native_dashboards/dashboard_model.dart';
 import '../../managers/native_dashboards/entity_store.dart';
 import '../../managers/native_dashboards/native_dashboard_manager.dart';
 import '../../managers/native_dashboards/plugin_cards.dart';
 import '../mdi_icon.dart';
+import 'calendar_card.dart';
 import 'camera_card.dart';
 import 'card_picture.dart';
 import 'clock_card.dart';
@@ -33,6 +35,7 @@ import 'glass_material.dart';
 import 'light_card.dart';
 import 'media_card.dart';
 import 'skin_material.dart';
+import 'statistic_card.dart';
 import 'template_cards.dart';
 import 'template_view.dart';
 import 'tile_features.dart';
@@ -69,6 +72,15 @@ class CardScope {
   final NativeDashboard? dashboard;
   final ValueListenable<String?>? viewPath;
 
+  /// What a card with no name of its own calls [state]'s entity: Home
+  /// Assistant's full name, or the entity's own on a dashboard with Short
+  /// entity names on ([NativeDashboard.shortNames]). Null with no state.
+  String? nameOf(EntityState? state) => state == null
+      ? null
+      : (dashboard?.shortNames ?? false)
+      ? state.shortName
+      : state.friendlyName;
+
   /// The type scale every card draws its words in, so a name or a state
   /// reads alike from card to card: [titleText] for a card's name or
   /// title, [bodyText] for an entity's name in a list, [captionText] for
@@ -96,6 +108,22 @@ class CardScope {
     fontWeight: FontWeight.w500,
     color: theme.text,
   );
+
+  /// This scope for [card]: with the card's own Text scale when it has
+  /// one, which the cards it holds then take too.
+  CardScope forCard(DashboardCard card) {
+    final own = metrics.forCard(card);
+    return identical(own, metrics)
+        ? this
+        : CardScope(
+            manager,
+            theme,
+            own,
+            preview: preview,
+            dashboard: dashboard,
+            viewPath: viewPath,
+          );
+  }
 
   /// This scope with square cards, for a flat dock.
   CardScope get square => CardScope(
@@ -192,6 +220,8 @@ class DashboardCardView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A card of its own Text scale draws its words at it.
+    final scope = this.scope.forCard(card);
     // Its color rules pick its colors first, as what they read changes.
     if (card.ruled == null && card.colorRules.isNotEmpty) {
       return _ColorRuled(card: card, scope: scope);
@@ -242,10 +272,12 @@ class DashboardCardView extends StatelessWidget {
 
   Widget _builtIn(CardScope scope) => switch (card.type) {
     'vertical-stack' ||
-    'horizontal-stack' => StackCard(card: card, scope: scope),
+    'horizontal-stack' ||
+    'grid' => StackCard(card: card, scope: scope),
     'heading' => _HeadingCard(card, scope),
     'button' => _ButtonCard(card, scope),
     'sensor' => _SensorCard(card, scope),
+    'statistic' => StatisticCard(card: card, scope: scope),
     'gauge' => GaugeCard(card: card, scope: scope),
     'map' => MapCard(card: card, scope: scope),
     'separator' => SeparatorCard(card: card, scope: scope),
@@ -270,6 +302,7 @@ class DashboardCardView extends StatelessWidget {
     'clock' => DigitalClockCard(card: card, scope: scope),
     'mini-media-player' => MiniMediaPlayerCard(card: card, scope: scope),
     'timers' => TimersCard(card: card, scope: scope),
+    'calendar' => CalendarCard(card: card, scope: scope),
     'markdown' => MarkdownCard(card: card, scope: scope),
     'template' => TemplateCard(card: card, scope: scope),
     _ => CardShell(
@@ -362,6 +395,7 @@ class CardShell extends StatelessWidget {
     if (material != null) {
       SkinMaterialPainter.small = scope.manager.smallDevice;
       return SkinCardShell(
+        skin: scope.theme.id,
         material: material,
         radius: scope.metrics.radius,
         on: on,
@@ -610,13 +644,19 @@ String stateNumber(CardScope scope, EntityState s, {int? decimals}) {
 }
 
 /// The action a tap runs: the card's `tap_action`, else a toggle for what
-/// can be toggled or run and more info for the rest.
+/// can be toggled or run, the Calendar view for a Calendar card and more
+/// info for the rest.
 Map<String, Object?>? tapAction(DashboardCard card, String? entity) {
   final own = card.config['tap_action'];
   if (own is Map) return own.cast<String, Object?>();
   return switch (defaultTapKind(card.type, entity)) {
     null => null,
     'more-info' => const {'action': 'more-info'},
+    // The Calendar view, on the view the card names.
+    'calendar' => {
+      'action': 'navigate',
+      'navigation_path': calendarCardLink(card.config),
+    },
     // Its plugin's popup, with the card's settings. The card drawn in
     // that popup has none to open.
     'popup' =>
@@ -771,12 +811,16 @@ class _TileCard extends StatelessWidget {
             size: m.disc,
             fallback: icon,
           );
-    final name = Text(
-      card.name ?? s?.friendlyName ?? card.entity ?? '',
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: scope.titleText,
-    );
+    // No name with Show name off or a `name` of no text, as Home
+    // Assistant's tile draws `name: ""`: the state stands alone.
+    final name = !showsOwnName(card.config)
+        ? null
+        : Text(
+            card.name ?? scope.nameOf(s) ?? card.entity ?? '',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: scope.titleText,
+          );
     final info = secondary == null
         ? null
         : Text(
@@ -794,11 +838,12 @@ class _TileCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 disc,
-                SizedBox(height: m.gap),
-                DefaultTextStyle.merge(
-                  textAlign: TextAlign.center,
-                  child: name,
-                ),
+                if (name != null || info != null) SizedBox(height: m.gap),
+                if (name != null)
+                  DefaultTextStyle.merge(
+                    textAlign: TextAlign.center,
+                    child: name,
+                  ),
                 if (info != null)
                   DefaultTextStyle.merge(
                     textAlign: TextAlign.center,
@@ -815,7 +860,7 @@ class _TileCard extends StatelessWidget {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [name, ?info],
+                  children: [?name, ?info],
                 ),
               ),
             ],
@@ -1089,11 +1134,16 @@ class FeatureSlider extends StatefulWidget {
     this.gradient,
     this.unset = false,
     this.enabled = true,
+    this.describe,
   });
   final CardScope scope;
 
   /// From 0 to 1.
   final double value;
+
+  /// What a screen reader says for a value from 0 to 1, a percent of the
+  /// bar unless set, such as the volume a part of the range sets.
+  final String Function(double value)? describe;
   final Color color;
   final ValueChanged<double> onSet;
 
@@ -1143,7 +1193,7 @@ class _FeatureSliderState extends State<FeatureSlider> {
           double at(Offset p) => (p.dx / box.maxWidth).clamp(0, 1).toDouble();
           return Semantics(
             slider: true,
-            value: '${(value * 100).round()}%',
+            value: widget.describe?.call(value) ?? '${(value * 100).round()}%',
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onHorizontalDragStart: !widget.enabled
@@ -1344,7 +1394,7 @@ class _ButtonCard extends StatelessWidget {
     final nameWidget = card.config['show_name'] == false
         ? null
         : Text(
-            card.name ?? s?.friendlyName ?? '',
+            card.name ?? scope.nameOf(s) ?? '',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: horizontal ? TextAlign.start : TextAlign.center,
@@ -1481,7 +1531,7 @@ class _SensorCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                  card.name ?? s?.friendlyName ?? '',
+                  card.name ?? scope.nameOf(s) ?? '',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: scope.secondaryText,
@@ -1619,10 +1669,14 @@ class _EntitiesCard extends StatelessWidget {
                                   ),
                                 SizedBox(width: m.inset - 2),
                                 Expanded(
+                                  // No name with the row's Show name
+                                  // off: its icon and its state stay.
                                   child: Text(
-                                    textOf(row['name']) ??
-                                        s?.friendlyName ??
-                                        '',
+                                    !showsOwnName(row)
+                                        ? ''
+                                        : textOf(row['name']) ??
+                                              scope.nameOf(s) ??
+                                              '',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: scope.bodyText,

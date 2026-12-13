@@ -1,8 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'ui/native_dashboard/dashboard_skins.dart';
-import 'ui/native_dashboard/skin_material.dart';
-import 'ui/native_dashboard/wood_material.dart';
+import 'ui/native_dashboard/skins_worn.dart';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
@@ -52,6 +51,7 @@ import 'managers/launcher/app_launcher_manager.dart';
 import 'managers/launcher/home_launcher_manager.dart';
 import 'managers/led/led_manager.dart';
 import 'managers/flashlight/flashlight_manager.dart';
+import 'managers/ground_control/face_light.dart';
 import 'managers/motion/motion_entity_manager.dart';
 import 'managers/motion/motion_manager.dart';
 import 'managers/motion/onvif_events_manager.dart';
@@ -61,8 +61,10 @@ import 'managers/fleet/fleet_sync_manager.dart';
 import 'managers/intercom/intercom_manager.dart';
 import 'managers/alarms/alarm_manager.dart';
 import 'managers/calendar/calendar_manager.dart';
+import 'managers/calendar/calendar_model.dart';
 import 'managers/camera/kiosk_cameras.dart';
 import 'managers/native_dashboards/dashboard_media.dart';
+import 'managers/native_dashboards/dashboard_calendar.dart';
 import 'managers/native_dashboards/dashboard_timers.dart';
 import 'managers/native_dashboards/native_dashboard_manager.dart';
 import 'managers/music_library/music_library_manager.dart';
@@ -152,6 +154,10 @@ class AppContainer {
     deviceCamera = DeviceCameraManager(bus, commands, log, settings);
     flashlight = FlashlightManager(bus, commands, log, settings);
     motion = MotionManager(bus, commands, log, settings);
+    // Vision Match > Face light: Ground Control says when a face is too
+    // dark to recognize, through the motion manager's vision socket.
+    faceLight = FaceLight(bus, commands, log, settings, flashlight);
+    motion.faceLight = faceLight;
     // It watches the motion sensor entity through homeAssistant.
     motionEntity = MotionEntityManager(
       bus,
@@ -329,6 +335,10 @@ class AppContainer {
       () => unawaited(alarms.screensaversChanged()),
     );
     calendar = CalendarManager(bus, commands, log, settings);
+    plugins.calendar = PluginCalendarFeed(
+      calendars: calendar.calendars,
+      hidden: calendar.hidden,
+    );
     nativeDashboards =
         NativeDashboardManager(
             bus,
@@ -341,6 +351,7 @@ class AppContainer {
           ..runKioskAction = gestures.runGestureAction
           ..media = kioskMedia
           ..timers = _KioskDashboardTimers(this)
+          ..calendar = _KioskDashboardCalendar(this)
           ..onFeedback = _nativeDashboardFeedback
           ..cameraStream = homeAssistant.cameraStreamUrl
           ..cameraSnapshot = homeAssistant.cameraSnapshotTarget
@@ -488,6 +499,7 @@ class AppContainer {
   late final ImmichManager immich;
   late final DeviceCameraManager deviceCamera;
   late final FlashlightManager flashlight;
+  late final FaceLight faceLight;
   late final MotionManager motion;
   late final MotionEntityManager motionEntity;
   late final ProximityManager proximity;
@@ -780,6 +792,8 @@ class AppContainer {
     // Before btProxy, whose first catalog lists the Flashlight switch only
     // where there is one, and before the remote admin reads its hidden rows.
     flashlight,
+    // After flashlight: it hides its Light choice where there is no flash.
+    faceLight,
     motion,
     // After screensaver, which takes its motion.
     motionEntity,
@@ -1112,10 +1126,9 @@ class AppContainer {
       if (e.key == navStyle.key) nativeDashboards.placeHome();
       if (e.key == nativeDashboardsTheme.key) {
         nativeDashboards.themeId.value = settings.get(nativeDashboardsTheme);
-        // Only the skin worn keeps its images and baked cards in memory.
-        forgetSkinImages();
-        SkinMaterialPainter.forgetBakes();
-        woodBoards.forget();
+        // Only the skins worn keep their images and baked cards in
+        // memory: a dashboard with a skin of its own keeps wearing it.
+        skinsWorn.sweep();
       }
       if (e.key.startsWith('dashboards.background')) {
         _followDashboardBackground();
@@ -1229,8 +1242,8 @@ class _KioskCameras implements KioskCameras {
   void releaseGo2rtcHls(String url) => c.camera.releaseNativeHls(url);
 
   @override
-  ({Uri uri, String token})? mjpegTarget(String id) =>
-      c.camera.nativeMjpegTarget(id);
+  CameraMjpegTarget? mjpegTarget(String id, {bool fullscreen = false}) =>
+      c.camera.nativeMjpegTarget(id, fullscreen: fullscreen);
 
   @override
   Future<String?> snapshotUrl(String id, {bool fullscreen = false}) async {
@@ -1274,6 +1287,50 @@ class _KioskDashboardTimers implements DashboardTimers {
   @override
   void setRemaining(String id, int seconds) =>
       c.voiceTimers.setRemaining(id, seconds);
+}
+
+class _KioskDashboardCalendar implements DashboardCalendar {
+  _KioskDashboardCalendar(this.c);
+
+  final AppContainer c;
+
+  @override
+  late final Listenable changes = Listenable.merge([
+    c.calendar.snapshot,
+    c.calendar.calendars,
+    c.calendar.hidden,
+    c.calendar.pictures,
+  ]);
+
+  @override
+  List<CalendarSource> get calendars => c.calendar.enabled;
+
+  @override
+  Set<String> get hidden => c.calendar.hidden.value;
+
+  @override
+  List<CalendarEvent> get events => c.calendar.snapshot.value.events;
+
+  @override
+  bool get clock24h => c.settings.get(calendarClock24h);
+
+  @override
+  ({String url, Map<String, String> headers})? picture(String entity) {
+    final person = c.calendar.source(entity)?.person ?? '';
+    final url = person.isEmpty ? null : c.calendar.pictures.value[person];
+    if (url == null) return null;
+    return (
+      url: url,
+      headers: {'Authorization': 'Bearer ${c.settings.get(haToken)}'},
+    );
+  }
+
+  @override
+  void watch(Object holder, DateTime from, DateTime to) =>
+      c.calendar.watch(holder, from, to);
+
+  @override
+  void unwatch(Object holder) => c.calendar.unwatch(holder);
 }
 
 class _KioskDashboardMedia implements DashboardMedia {
