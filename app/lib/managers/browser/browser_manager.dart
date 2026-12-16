@@ -367,6 +367,9 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
     // When the panel last woke, for the screenshot command: a capture
     // racing a fresh wake lands before the first real redraw and comes
     // back all black, so it waits the transition out (see the handler).
+    bus.on<BatterySaverChanged>().listen((_) {
+      unawaited(_syncBatterySaverWebView());
+    });
     bus.on<ScreenStateChanged>().listen((e) {
       if (e.on) _screenOnAt = DateTime.now();
       _screenIsOn = e.on;
@@ -378,6 +381,7 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
       // _wantFrozen for why a frozen page cannot survive a dark panel),
       // freeze again when it lights back up under a screensaver.
       _scheduleFreezeSync();
+      unawaited(_syncBatterySaverWebView());
     });
     // An overlay page is an opaque full-screen surface over the dashboard —
     // a tapped link, a rotation excursion, the Music Assistant shortcut — so
@@ -1249,7 +1253,29 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
   /// What the last sync wanted, so the next one can tell a thaw edge from
   /// a steady "not frozen" (see _syncFreeze).
   bool _wantedFrozen = false;
+  bool _batterySaverWebViewPaused = false;
   Timer? _freezeDelay;
+
+  Future<void> _syncBatterySaverWebView() async {
+    final want = _settings.batterySaverState.pauseWebView;
+    if (want == _batterySaverWebViewPaused) return;
+    final prefix = _origin(_currentUrl) ?? 'http';
+    if (want) {
+      _batterySaverWebViewPaused = true;
+      await WebViewFreeze.setHidden(hidden: true, urlPrefix: prefix);
+      await WebViewFreeze.setPaused(paused: true, urlPrefix: prefix);
+      log.info(name, 'dashboard WebView paused for Battery Saver Mode');
+    } else {
+      _batterySaverWebViewPaused = false;
+      await WebViewFreeze.setPaused(paused: false, urlPrefix: prefix);
+      if (!_wantFrozen) {
+        await WebViewFreeze.setHidden(hidden: false, urlPrefix: prefix);
+      }
+      log.info(name, 'dashboard WebView resumed after Battery Saver Mode');
+      _lastNetworkRepair = DateTime.fromMillisecondsSinceEpoch(0);
+      unawaited(onNetworkAvailable());
+    }
+  }
 
   /// Whether the dashboard should be hidden right now: covered by a
   /// screensaver overlay with the freeze optimization on, or covered by an
@@ -1290,7 +1316,12 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
   /// Dashboard screensaver. Their covers do not hold while it shows.
   static const _pagesUnderDashboardSaver = {
     'calendar',
+    'to-do',
     'music library',
+    'alarms',
+    'timers',
+    'app launcher',
+    'intercom',
     'compass menu',
     'native dashboard',
   };
@@ -1436,7 +1467,7 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
     _scheduleDashboardCameraSync();
     _freezeDelay?.cancel();
     final want = _wantFrozen;
-    if (want && !_frozen) {
+    if (want && !_frozen && _origin(_currentUrl) != null) {
       _freezeDelay = Timer(
         const Duration(seconds: 1),
         () => unawaited(_syncFreeze()),
@@ -2222,13 +2253,32 @@ return n;
     } catch (_) {}
   }
 
-  /// Evaluate JavaScript and return its stringified result — the REPL in
+  /// Evaluate JavaScript and return its stringified result, for the REPL in
   /// the console panels. Null when no WebView is attached.
   Future<String?> eval(String code) async {
     final controller = _controller;
     if (controller == null) return null;
     final result = await _eval(code).timeout(javaScriptTimeout);
     return '$result';
+  }
+
+  /// Whether [callAsync] has an attached WebView or test override to run on.
+  bool get canCallAsync => _controller != null || evalOverride != null;
+
+  /// Runs async [functionBody] in the current page and returns its resolved
+  /// value or null when no WebView is attached or the document changes.
+  Future<Object?> callAsync(
+    String functionBody, {
+    required Duration timeout,
+  }) async {
+    final override = evalOverride;
+    if (override != null) return override(functionBody).timeout(timeout);
+    final controller = _controller;
+    if (controller == null) return null;
+    final res = await controller
+        .callAsyncJavaScript(functionBody: functionBody)
+        .timeout(timeout);
+    return res?.error != null ? null : res?.value;
   }
 
   /// Force the Home Assistant frontend to re-establish its WebSocket.

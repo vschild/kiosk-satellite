@@ -87,7 +87,7 @@ A setting with a number has a minus and a plus button around it. Tap the number 
 | Group | Cards |
 | --- | --- |
 | Controls | Tile, Pill, Light, Thermostat, Cover, Button and Mini media player |
-| Information | Sensor, Statistic, Gauge, Entities, Mini graph, Clock and weather, Digital clock, Calendar, Camera, Glance, Badges, Map and Template |
+| Information | Sensor, Statistic, Gauge, Entities, Mini graph, Clock and weather, Digital clock, Calendar, To-do, Energy flow, Camera, Glance, Badges, Map and Template |
 | Layout | Heading, Separator, Navigation, Picture, Markdown, Stack, Grid, Swipe, Tabs and Popup |
 
 Cards from plugins join the group their plugin picks. Each card's settings follow Home Assistant's card of the same name where there is one. A Tile card has the same features as Home Assistant's, such as brightness or cover buttons. It also has the same **Vertical** layout.
@@ -122,11 +122,15 @@ If an alarm or a lock needs a code, a tap on its button opens a keypad to type i
 
 A Cover card's **Position slider** fills as the cover opens. Turn on **Invert slider** under it to fill it as the cover closes, so the fill shows how much of the window is covered, as for a roller shutter. The position sent to Home Assistant and read by a screen reader stays the same. In a dashboard's code the key is `invert_position`.
 
+A Thermostat card shows the target temperature on a ring, with a step down and a step up beside it. A thermostat that holds a range, as in heat and cool, shows its low and its high target on the ring instead, each with a knob of its own. Drag a knob to move that target, or tap the low or the high target in the middle of the ring to pick the one the step buttons move. The low target stops at the high one. The **Compact** layout and the thermostat's more info show both targets the same way.
+
 A fan's Tile card can show **Fan speed** under its name. A fan with four speeds or fewer gets a button for off and one for each speed, with the speed it runs at filled in. A fan with more speeds gets a bar to drag, which stops at the nearest speed. A fan's more info has the same bar and a power button. A fan with no speed control keeps its on and off toggle.
 
 A lock shows its state's color whether it is locked or not: green while locked, red while unlocked or jammed and orange while it locks or unlocks. A battery sensor is green from 70%, orange from 30% and red under that, and its icon follows the charge. Both apply in every theme and on Tile, Pill, Entities, Glance and Badges cards. [Colors by state](#colors-by-state) replaces these colors with others.
 
 The Mini media player card shows and controls the player the kiosk follows, the same one as the floating player and Now Playing. That is the kiosk's own player or an [external player](sendspin.md#following-another-player), such as a Music Assistant player, a Home Assistant media player or a Sonos speaker. It follows one player at a time.
+
+**Player** in the card's settings picks what the card shows. **This kiosk's player**, the default, is the player Now Playing shows on this kiosk. Pick a Home Assistant media player from the same list to show that player instead, such as a TV or a speaker in another room. The card then shows its track and its controls, and a tap on the artwork or the title opens its more info. A player that plays with no title, such as an Android TV app reported over ADB, shows the name of the app instead. An idle player that still reports its track, such as a Music Assistant player a while after a pause, stays on the card with its track, so the play button starts its queue again. The **Music Library** button is not available, because the library plays on the player the kiosk follows. Pick **This kiosk's player** at the top of the list to go back.
 
 The Clock and weather card lists the days of the weather entity's daily forecast. For an integration with no daily forecast, the days come from its twice daily forecast or else from its hourly one, as in the screensaver's [Weather forecast](screensavers.md#weather-forecast) widget.
 
@@ -286,6 +290,98 @@ A **Calendar** card, under **Information** in **Add card**, shows the coming eve
 
 In a dashboard's code the card is `type: calendar` with `layout` (`agenda`, `up-next`, `week` or `compact`), `calendars`, `days`, `events`, `show_location`, `title` and `calendar_view`.
 
+### To-do card
+
+A **To-do** card, under **Information** in **Add card**, shows the [to-do lists](todo.md) of Home Assistant as **Settings > To-do** names and colors them. A checkbox on the card checks an item off. A tap anywhere else opens the [To-do](todo.md) view on the card's list.
+
+**Layout** picks what the card shows:
+
+| Layout | What it shows |
+| --- | --- |
+| List | One list: its name with its count of open and overdue items, then the items with their checkboxes and due dates. |
+| Chips | One list's items as small pills, a tap on one checks it off. It suits a shopping list. |
+| Today | The overdue items and the ones due today from every list, each with a dot in its list's color. |
+| Lists | One row for each list with what is next on it and its count. A tap on a row opens that list. |
+| Compact | One list on one row, the size of a Tile card: what is next on it and its count. A card half a section wide shows the count alone. |
+| Count | One list's number of open items in large text, with how many are overdue and a ring that fills as items are completed. It starts half a section wide and two rows tall. |
+
+- **To-do list**, under **General**, picks the list for List, Chips, Compact and Count. **Lists**, under **Appearance**, picks the ones Today and Lists keep to, all of them at first.
+- **Items to show** sets the most items listed, from 1 to 30. It starts at 5, and at 8 in Chips. The rest are counted in a line such as **+3 more**.
+- **Completed items** also lists up to five completed items under the open ones of a List card.
+- **Due dates** off leaves the due dates out of a List card.
+- **Add button** off takes away the plus, which asks for a name and adds it to the list. The plus also goes with **Allow adding and editing items** off under **Settings > To-do** and on a list that takes no new items.
+- **Ask before checking off** asks before an item is checked off. Off, the item is checked at once and a toast offers **Undo** for a few seconds.
+- **Title** replaces the list's name, or the heading of Today and Lists.
+- List, Chips, Today and Lists are as tall as what they show. Compact is always one row and Count two.
+- A card whose list was never picked or is gone says **No list picked**. While Home Assistant is unreachable the card dims, says so and nothing can be checked.
+
+**Tap** under **Actions** starts at **Default (Open the to-do lists)**. Any other [action](#tap-and-hold) takes its place.
+
+In a dashboard's code the card is `type: todo` with `layout` (`list`, `chips`, `today`, `lists`, `compact` or `count`), `entity`, `lists`, `items`, `show_completed`, `show_due`, `add_button`, `confirm` and `title`.
+
+### Energy flow card
+
+An **Energy flow** card, under **Information** in **Add card**, shows live power between the grid, solar, a battery, your home and single devices. It reads power sensors in W or kW and needs at least one for the grid, solar or the battery. A part with no sensor is left out.
+
+The card also shows energy in place of power, as Home Assistant's energy distribution card does. **Period** under **Appearance** picks which:
+
+| Period | What the card shows |
+| --- | --- |
+| Now | What each sensor reads. With power sensors that is live power in W or kW. With energy sensors in Wh or kWh it is their reading in kWh, which suits meters that count one day on their own. |
+| Today, Yesterday, This week, Last week, This month, Last month, This year, Last year | What energy meters counted over that period, in kWh, from Home Assistant's long term statistics. |
+
+**Sensors** under **Appearance** picks where the card's meters come from:
+
+- **Set on this card** uses the sensors picked in the card's settings. Over a period each part takes energy meters that count up without end: the energy from the grid under **Energy** and the energy returned to it under **Energy to the grid**, solar's production, and the battery's energy out under **Energy** with its energy in under **Energy while charging**.
+- **Home Assistant's Energy settings** uses the grid, solar, battery, gas and water sources set under **Settings > Dashboards > Energy** in Home Assistant, so the card needs no sensor of its own. Several sources of one kind add up to one circle. The card then always has a period, which is **Today** until another is picked. Each part keeps its name, icon and colors in the card's settings. The card's own **Devices**, **Low-carbon** sensor, **Charge level** and **Outage sensor** still apply.
+
+Over a period the card works as Home Assistant's energy distribution card does:
+
+- It asks for the statistics in rows of an hour for up to three days, of a day for up to five weeks and of a month for whole months beyond that. It works out where the energy went in each row and adds the rows up. Solar that fed the grid at noon is then never counted as what charged the battery at night.
+- The numbers follow Home Assistant's long term statistics, which it writes once an hour, and are read again every 5 minutes.
+- The grid shows both directions when both counted something, and so does the battery. The battery's charge shows only for a period that has not ended.
+- Energy is always written in kWh, with two decimals under 10 kWh, one under 100 kWh and none from there on. **Decimals** shifts all three.
+- A dot moves faster the larger its line's share of all the energy on the card.
+
+**Layout** picks how the card shows:
+
+| Layout | What it shows |
+| --- | --- |
+| Flow | A diagram. Solar is on top, the grid on the left, home on the right and the battery under it. A dot moves along each line that carries power, faster as the power rises. Home's ring shows how much of its power comes from each source. |
+| List | The same readings as rows, for a narrow card. |
+| Compact | Home on one row, the size of a Tile card, with solar, the grid and the battery's charge beside it while they fit. |
+
+Each part has a group of its own in the card's settings:
+
+- **Grid** takes one **Power** sensor that reads above zero from the grid and below zero to it. A meter with a sensor for each direction takes the second under **Power to the grid**. **Flip direction** is for a sensor that reads the other way. An arrow in the circle points right while power comes from the grid and left while it goes to it. **Both directions** shows the two readings together.
+- **Outage sensor** under **Grid** shows the grid as out while that sensor has the state under **State in an outage**, which is `off` until set. The grid's icon changes, its ring turns red and its line stops.
+- **Solar** takes its **Power** sensor.
+- **Battery** takes one **Power** sensor that reads above zero while the battery discharges and below zero while it charges, or a second sensor under **Power while charging**. **Charge level** shows the charge in the circle and the icon follows it. An arrow points down while the battery charges and up while it discharges.
+- **Home** needs no sensor. It is the power that reaches it from the grid, solar and the battery. With a **Power** sensor of its own, home shows that reading.
+- **Low-carbon** takes a fossil fuel percentage sensor, such as the one the Electricity Maps integration adds, and shows how much of the grid's power is low-carbon. Turn on **Low-carbon percentage** for a sensor with the low-carbon share. Over a period Home Assistant works out the fossil part of each hour's energy from the grid, as it does for its own card.
+- **Gas** and **Water** each take a meter and stand by home, gas over it and water under it, with a line that runs into home. Water alone stands over home. They show their own unit, or kWh for a gas meter that counts energy. Devices move one column out to make room.
+- **Devices** lists up to 8 power sensors, such as an air conditioner or a car charger. A tap on a device opens its name, icon, color, **Hide at 0 W** and **Detail sensor**. The device using the most power comes first unless **Sort devices by power** is off.
+- A device whose sensor measures neither power nor energy, such as a second water meter in L, shows its own number and unit. Over a period it shows what the meter counted.
+- A device keeps what its own sensor measures: an energy meter on a card of power reads in kWh.
+
+Every part takes a **Name** and an **Icon**. The grid, solar, the battery, low-carbon, gas, water and each device take colors of their own. Home's icon takes the color of the source that gives it the most. A **Color** of its own under **Home** sets the color of home's icon and number. Home's ring stays split by what feeds it. **Detail sensor** adds the state of a second sensor in small text in the circle, such as the energy made today.
+
+In Flow the first two devices stand over and under home. Each two more take a column to the right while the card is wide enough, each with a line of its own from home, and the rest are listed as chips under the diagram. A card too narrow for the diagram draws the list.
+
+**Display** has how the card draws:
+
+- **Moving dots** off stops the dots. They are drawn 30 times a second while power moves, so turning them off saves that work on a slow panel.
+- **Lines with no power** draws those lines **Dimmed**, **Shown** in their color or **Hidden**.
+- **Line width** and **Circle width** set how thick the lines and the rings of the circles are, from 1 to 8 px. They start at 2 and 3. Lines that run side by side keep further apart as they get thicker.
+- **Show kW from** sets the watts from which a reading is written in kW. It starts at 1000 W. **Decimals** sets the decimals of a reading in kW or kWh.
+- **Fastest dots at** sets the power at which a dot moves its fastest. It starts at 2 kW, as in power-flow-card-plus. Raise it where the lines often carry more, so the dots still tell a little power from a lot. A card with a period does not have it.
+
+Flow and List are as tall as what they show, and Compact is always one row. With solar, the battery and the grid, Flow is 6 rows of the grid tall. **Rows** under **Size** make the card taller and the circles spread to fill it. A sensor that is unavailable grays its circle and shows no number.
+
+A tap on a circle or a row opens more info for its sensor. A **Tap** action of the card's own under **Actions** runs on a tap anywhere on the card in its place, such as a link to a view with more energy cards.
+
+In a dashboard's code the card is `type: energy-flow` with `layout` (`flow`, `list` or `compact`), `title`, `period` (written as the Statistic card's, such as `calendar: {period: day}` for today, and left out for now), `source` (`energy` for Home Assistant's Energy settings, left out for the card's own sensors), the objects `grid`, `solar`, `battery`, `home`, `low_carbon`, `gas` and `water`, the list `devices`, and `dots`, `idle_lines`, `line_width`, `circle_width`, `sort_devices`, `kilo_from`, `kw_decimals` and `max_power`. Each part's sensor is its `entity`.
+
 ### Mini graphs
 
 A **Mini graph** draws the history of one or more sensors over **Hours to show**, all on one value scale. Two choices under **Show** add axes, both off by default:
@@ -314,6 +410,28 @@ The map fits everything in view when it opens. Drag it to pan, pinch or double t
 Tap an entity in the list to give its marker its own name, icon and color. A dashboard written by hand can also set a marker's `label`, the text in place of the initials, and `focus: false` to leave an entity out of the fit.
 
 The map comes from Home Assistant, which serves OpenStreetMap's map to its own map card since 2026.9, so the kiosk needs no internet of its own. With an older Home Assistant, the card shows the zones and markers on a plain background, unless **Custom** points it at a tile server.
+
+### Markdown and Template cards
+
+A **Markdown** card shows text written in Markdown and a **Template** card shows an icon with two lines. Both take Home Assistant templates. Home Assistant renders them and sends each new result to the kiosk:
+
+- A template that reads an entity changes as soon as the entity does.
+- A template that reads the time, such as one with `now()`, changes once a minute.
+
+**Refresh interval** renders the templates that read the time again every 1, 5, 10 or 30 seconds, for text such as the time left on a timer. **Auto** leaves it to Home Assistant.
+
+```yaml
+type: markdown
+refresh_interval: 1
+content: >-
+  {% set end = state_attr('timer.laundry', 'finishes_at') %}
+  {{ ((as_datetime(end) - now()).total_seconds() | int | timestamp_custom('%M:%S', false)) if end else 'Idle' }}
+```
+
+- Home Assistant renders the template again at each refresh, so set an interval only on the cards that need one.
+- The templates are refreshed only while the card is on screen.
+- A template that reads no time is not refreshed. It already changes as soon as its entities do.
+- In a dashboard's file the key is `refresh_interval`, in whole seconds from 1 to 60.
 
 ### Separators
 
@@ -370,7 +488,7 @@ Each card's **Tap** and **Hold** pick what it does:
 
 | Action | What it does |
 | --- | --- |
-| Default | What the card does on its own, shown in brackets. A light toggles on a tap and opens more info on a hold. A Clock and weather card opens its weather's more info. A Calendar card opens the calendar. |
+| Default | What the card does on its own, shown in brackets. A light toggles on a tap and opens more info on a hold. A Clock and weather card opens its weather's more info. A Calendar card opens the calendar. A Camera card opens its camera full screen, so you can turn off **Show full screen button** on a small card. An Energy flow card opens more info for the sensor of the part tapped. |
 | Toggle | Turns the entity on or off. |
 | More info | Opens the entity's details, with its controls. |
 | Perform action | Runs a Home Assistant action, with its target and data. |
@@ -600,12 +718,29 @@ In a fleet that shares native dashboards, the new dashboard is saved on the flee
 | Refresh image | For an image URL, the minutes between fetches of the image, such as a new photo from a service like Picsum. 0 fetches it only when the address is saved. |
 | UI scale | The size of the cards and everything in them. A view can have its own under **Sizing** in [View settings](#views). |
 | Text scale | The size of the text. A view can have its own under **Sizing** in [View settings](#views) and a card under **Size** in its settings. |
+| Enable dashboard carousel | Swipe on a dashboard to move between its views. See [Dashboard carousel](#dashboard-carousel). Off by default. |
+| Swipe direction | **Horizontal** to swipe left and right or **Vertical** to swipe up and down. |
 | Enable haptics | A short vibration on a tap, with its strength. |
 | Play tap sounds | A sound on a tap, with its volume. |
 
 The **Glass** skin draws its cards and the more info dialog as thick glass. A card frosts what lies behind it, bends it along its rim and catches light from the upper left. Its own background is graphite with ribbons of silk, lighter in the app's light theme and darker in its dark one. Pick a color or an image under **Background** and the glass frosts and bends that instead. It works the same on every device, with **Legacy renderer** on or off.
 
 The **Wood** skin draws its cards as panels of wood on a wooden page: walnut on a slightly darker page in the app's dark theme and pale maple on oak in its light one. Each card has its own stretch of grain, a soft shadow under it and a lit upper left edge. Buttons, sliders and switches are cut into the wood and fill with color when on. The more info dialog, popups and option lists are panels of the same wood over the page. Pick a color or an image under **Background** to put the wooden cards over that instead.
+
+### Dashboard carousel
+
+Turn on **Enable dashboard carousel** to move between a dashboard's views with a swipe. The view slides away with your finger and the next one slides in beside it. Let go past a third of the way or flick to land on it. A shorter swipe slides back. One swipe moves one view. It works with Classic and Compass navigation.
+
+**Swipe direction** sets where the views are: **Horizontal** puts them side by side and **Vertical** puts one under the other. Swipe left or up for the next view and swipe right or down for the previous one.
+
+- The views are in the order they have in the dashboard. A view hidden by its [visibility](#visibility) conditions is skipped.
+- Docks stay where they are while the views slide. A Navigation card highlights the view on screen after a swipe and its buttons still go straight to a view.
+- A swipe that starts on a slider, a media player's seek or volume bar, a dial, a map, a Swipe card or a row that scrolls inside a card stays with that control.
+- With **Vertical**, a view taller than the screen scrolls first. Swipe up at its bottom for the next view and swipe down at its top for the previous one.
+- Swipes wait in edit mode and while a popup, a more info dialog or a confirmation is open.
+- In Classic, a swipe from the left edge still opens the drawer menu.
+
+With [Compass](navigation.md#compass), a swipe past the first or last view moves to the Compass view on that side, with the Compass swipe animation. The swipe back lands on the view you left. A swipe across the carousel's direction moves between Compass views from any view of the dashboard. When you come back that way, the dashboard opens on its first view. A dashboard opened over the layout by a link moves between its own views only.
 
 ## Plugins
 
@@ -616,6 +751,8 @@ A plugin's card can be as tall as what it shows, such as a list that grows and s
 A plugin's card can also keep a list of its own in its settings, such as the doors a door card watches. Add, order and remove its rows there, and tap a row to change it. Each card keeps its own rows.
 
 Some plugin cards bring a popup of their own, such as the details behind a summary. A tap on the card opens it, with nothing to add to the dashboard. **Tap** under **Actions** shows it as **Default (Popup)**, and any other action there takes its place.
+
+A plugin's card can ask for a text, a date or a time before it does something, such as the name of a new to-do item or its due date. The dialog shows over the dashboard in the skin's look, with **Cancel** and **Confirm**. If nobody types or picks for a minute, it closes and nothing runs.
 
 ## Fleet
 

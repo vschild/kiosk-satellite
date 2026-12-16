@@ -16,8 +16,8 @@ internal object PluginHostPolicy {
         "detection.person", "detection.presence", "voice.interaction", "voice.state", "intercom.state",
         "wakeword.state", "wakeword.detected", "stopword.detected", "camera.view", "navigation.view", "browser.state",
         "audio.noise", "voice.text", "voice.level", "voice.overlay", "voice.skin", "voice.appearance",
-        "sendspin.player", "alarm.state", "timers.state", "face.recognition", "face.arrival",
-        "player.state", "player.queue", "dashboard.cards", "calendars.state",
+        "sendspin.player", "alarm.state", "timers.state", "vision.match", "vision.arrival", "voice.match",
+        "player.state", "player.queue", "dashboard.cards", "cards.settings", "calendars.state", "todo.state",
     )
 
     /** The key of a Home Assistant subscription event, `ha.subscription.KEY`, or null. */

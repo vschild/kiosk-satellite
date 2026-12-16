@@ -1,5 +1,6 @@
 import 'alarms_overlay.dart' show AlarmMusicSettingTile, AlarmsManageCard;
 import 'calendar_settings.dart';
+import 'todo_settings.dart';
 import '../l10n/fleet_messages.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -38,7 +39,8 @@ import '../managers/kiosk/drawer_items.dart';
 import '../managers/settings/definitions.dart';
 import '../managers/person/person_sensor_manager.dart' show LogAccess;
 import '../managers/sendspin/session_player.dart' show SessionPlayer;
-import '../managers/sendspin/sendspin_manager.dart' show SendspinManager;
+import '../managers/sendspin/sendspin_manager.dart'
+    show SendspinManager, SendspinPairingInfo;
 import '../managers/music_library/library_hidden.dart';
 import '../managers/music_library/library_model.dart' show LibrarySource;
 import '../managers/music_library/music_library_manager.dart'
@@ -165,8 +167,10 @@ List<Widget> _sectionedCards(
             subpage: def.subpage!,
           ),
         );
-        if (def.category == 'Device' &&
-            def.subpage == 'Remote Administration') {
+        final tlsAfter = container.settings.visible(batterySaverEnabled)
+            ? 'Battery Saver Mode'
+            : 'Remote Administration';
+        if (def.category == 'Device' && def.subpage == tlsAfter) {
           flush();
           buffer.add(
             _SubpageEntryTile(
@@ -237,6 +241,8 @@ const _voiceAlarmsDocsUrl =
     'https://kiosksatellite.com/docs/alarms/#setting-alarms-by-voice';
 const _voiceCalendarDocsUrl =
     'https://kiosksatellite.com/docs/calendar/#managing-the-calendar-by-voice';
+const _voiceTodoDocsUrl =
+    'https://kiosksatellite.com/docs/todo/#managing-lists-by-voice';
 const _voiceTimersDocsUrl =
     'https://kiosksatellite.com/docs/timers/#setting-timers-by-voice';
 const _voiceMusicDocsUrl =
@@ -249,6 +255,7 @@ const _voiceMusicDocsUrl =
 const _updateDocsUrl =
     'https://kiosksatellite.com/docs/updates/'
     '#custom-repository';
+const _batterySaverDocsUrl = 'https://kiosksatellite.com/docs/battery-saver/';
 
 /// (defs category, page title, icon, subtitle)
 // The icon is a Material [IconData], or the path of an SVG asset for a
@@ -337,6 +344,12 @@ const _categories = <(String, String, Object, String)>[
     'Calendar',
     Icons.calendar_month_outlined,
     'Family calendars from Home Assistant',
+  ),
+  (
+    'To-do',
+    'To-do',
+    Icons.checklist_rounded,
+    'To-do lists from Home Assistant',
   ),
   (
     'Timers',
@@ -593,6 +606,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         alarmsTextFor: (text) => settingsPageText(context, 'Alarms', text),
         timersTextFor: (text) => settingsPageText(context, 'Timers', text),
         calendarTextFor: (text) => settingsPageText(context, 'Calendar', text),
+        todoTextFor: (text) => settingsPageText(context, 'To-do', text),
         mediaTextFor: (text) => mediaText(context, text),
         cameraStreamsTextFor: (text) => cameraStreamsText(context, text),
         cameraTextFor: (text) => cameraText(context, text),
@@ -1838,6 +1852,13 @@ class _CategoryContentState extends State<_CategoryContent> {
         (_) => _pollBtAdapter(),
       );
     }
+    // The display rows show with a second display connected, read again
+    // each time the page opens (issue #1942).
+    if (widget.category == 'Launcher') {
+      widget.container.launcher.refreshDisplays().then((_) {
+        if (mounted) setState(() {});
+      });
+    }
     // Remote saves, fleet updates and manager writes use the same event.
     // Listen while this pane is open, including cross-category dependencies.
     // Flutter combines events in the same frame into one rebuild.
@@ -2536,6 +2557,42 @@ class _CategoryContentState extends State<_CategoryContent> {
             replace: _rowReplacements(container),
             after: _rowExtras(container),
           ),
+        ] else if (widget.category == 'To-do') ...[
+          // Open To-do, then the lists themselves (hand-built), then
+          // Display, Editing and Kiosk from the definitions, then Voice
+          // To-do. Mirrored on the remote's To-do page.
+          TodoOpenCard(container: container),
+          SectionHeading(l10n(context).todoLists),
+          TodoListsCard(container: container),
+          ..._sectionedCards(
+            container,
+            _inlineDefsFor('To-do'),
+            () => setState(() {}),
+            replace: _rowReplacements(container),
+            after: _rowExtras(container),
+          ),
+          // The lists by voice live in Home Assistant (the blueprint), so
+          // this group only points at the guide, as Voice Calendar does.
+          SectionHeading(l10n(context).todoVoiceSection),
+          SettingsCard(
+            children: [
+              SearchLandingTarget(
+                id: 'x:todo_voice',
+                child: SettingsRow(
+                  leading: const Icon(Icons.record_voice_over_outlined),
+                  title: Text(l10n(context).todoVoiceManage),
+                  subtitle: Text(l10n(context).todoVoiceHint),
+                  trailing: const Icon(Icons.open_in_new),
+                  onTap: () {
+                    Navigator.of(context).popUntil((route) => route.isFirst);
+                    container.commands.execute('showLinkPage', {
+                      'url': _voiceTodoDocsUrl,
+                    });
+                  },
+                ),
+              ),
+            ],
+          ),
         ] else if (widget.category == 'Calendar') ...[
           // Open calendar, then the calendars themselves (hand-built, the
           // Alarms list's twin), then Display and Kiosk from the
@@ -2844,6 +2901,22 @@ class _CategoryContentState extends State<_CategoryContent> {
             child: SettingsCard(
               children: [_HomeRoleTile(container: container)],
             ),
+          ),
+        ],
+        // A display for each launcher app (issue #1942), while a second
+        // display is connected. Mirrored on the remote (settings.js).
+        if (widget.category == 'Launcher' &&
+            container.settings.get(launcherEnabled) &&
+            container.launcher.severalDisplays &&
+            container.launcher.apps.isNotEmpty) ...[
+          SectionHeading(launcherText(context, 'Display per app')),
+          SettingsCard(
+            children: [
+              _LauncherAppDisplays(
+                container: container,
+                onChanged: () => setState(() {}),
+              ),
+            ],
           ),
         ],
         // Return automatically's grants (issue #317), only while it is on:
@@ -3510,8 +3583,13 @@ class _CategoryContentState extends State<_CategoryContent> {
     // Under Enable Face Recognition: start the guided capture here.
     if (container.settings.get(visionMatchFaceRecognition))
       visionMatchFaceRecognition.key: FaceEnrollRow(container: container),
-    if (widget.category == 'Sendspin')
+    if (widget.category == 'Sendspin') ...{
       sendspinDuckPercent.key: AlbumArtCacheRow(container: container),
+      sendspinMasterVolume.key: SearchLandingTarget(
+        id: 'x:sendspin_pairing_token',
+        child: _SendspinPairingTokenRow(container: container),
+      ),
+    },
     // Under the key's copy box: paste one from another kiosk or make a
     // new one. Mirrored on the remote (intercom.js).
     if (widget.category == 'Intercom')
@@ -4197,6 +4275,49 @@ class _CategoryContentState extends State<_CategoryContent> {
 
     if (widget.category == 'Device' && subpage == 'TLS') {
       return [TlsSettingsPanel(container: container)];
+    }
+
+    if (widget.category == 'Device' && subpage == 'Battery Saver Mode') {
+      final pageDefs = [
+        for (final def in _defsFor(widget.category))
+          if (def.subpage == subpage) def,
+      ];
+      return [
+        ...sectioned([
+          for (final def in pageDefs)
+            if (def.section == 'Battery Saver Mode') def,
+        ]),
+        if (container.settings.get(batterySaverEnabled))
+          _BatterySaverStatusCard(container: container),
+        ...sectioned([
+          for (final def in pageDefs)
+            if (def.section != 'Battery Saver Mode') def,
+        ]),
+        SettingsCard(
+          children: [
+            SearchLandingTarget(
+              id: 'x:battery_saver_docs',
+              child: ListTile(
+                title: Text(deviceText(context, 'Battery Saver Mode guide')),
+                subtitle: Text(
+                  deviceText(
+                    context,
+                    'Read how each lock and background option behaves across '
+                    'Android manufacturers.',
+                  ),
+                ),
+                trailing: const Icon(Icons.open_in_new),
+                onTap: () {
+                  Navigator.of(context).popUntil((route) => route.isFirst);
+                  container.commands.execute('showLinkPage', {
+                    'url': _batterySaverDocsUrl,
+                  });
+                },
+              ),
+            ),
+          ],
+        ),
+      ];
     }
 
     if (widget.category == 'Device' && subpage == 'Remote Administration') {
@@ -5192,6 +5313,79 @@ class _HomeRoleTileState extends State<_HomeRoleTile>
               : kioskText(context, "Set as default"),
         ),
       ),
+    );
+  }
+}
+
+/// The App Launcher's Display per app group (issue #1942): a row per
+/// launcher app, in the launcher's order, with the display it opens on.
+/// Default follows Open apps in this display.
+class _LauncherAppDisplays extends StatelessWidget {
+  const _LauncherAppDisplays({
+    required this.container,
+    required this.onChanged,
+  });
+
+  final AppContainer container;
+  final VoidCallback onChanged;
+
+  /// The dropdown's value for an app that follows the setting. A display
+  /// is its key after `d:`, so no display's name can read as this.
+  static const _follow = 'follow';
+
+  @override
+  Widget build(BuildContext context) {
+    final launcher = container.launcher;
+    final picks = launcher.appDisplays;
+    final displays = launcher.displays;
+    final own =
+        displays.where((d) => d.key.isEmpty).map((d) => d.name).firstOrNull ??
+        'Built-in Screen';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HintRow(
+          launcherText(context, 'Default follows the display picked above.'),
+        ),
+        for (final app in launcher.apps)
+          _row(context, app, picks[app.package], own),
+      ],
+    );
+  }
+
+  Widget _row(
+    BuildContext context,
+    LauncherApp app,
+    String? pick,
+    String own,
+  ) {
+    final displays = container.launcher.displays;
+    final missing =
+        pick != null &&
+        pick.isNotEmpty &&
+        !displays.any((d) => d.key == pick);
+    return DropdownRow<String>(
+      title: app.label,
+      description: missing
+          ? launcherText(context, launcherDisplayMissingNotice)
+          : app.package,
+      value: pick == null ? _follow : 'd:$pick',
+      options: [
+        (_follow, launcherText(context, 'Default')),
+        ('d:', own),
+        for (final display in displays)
+          if (display.key.isNotEmpty) ('d:${display.key}', display.key),
+        if (missing) ('d:$pick', pick),
+      ],
+      onChanged: (value) async {
+        if (value == null) return;
+        await container.launcher.setAppDisplay(
+          app.package,
+          value == _follow ? null : value.substring(2),
+        );
+        onChanged();
+      },
     );
   }
 }
@@ -6749,6 +6943,31 @@ class _WidgetsEditorState extends State<_WidgetsEditor> {
                               setDialogState(() => config['days'] = d ?? 1),
                         ),
                       ),
+                      // What it lists. One of the two stays on: switching
+                      // the last one off switches the other on.
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(l10n(context).calendarWidgetShowEvents),
+                        value:
+                            config['events'] != false ||
+                            config['todos'] != true,
+                        onChanged: (v) => setDialogState(() {
+                          config['events'] = v;
+                          if (!v) config['todos'] = true;
+                        }),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(l10n(context).calendarWidgetShowTodos),
+                        subtitle: Text(
+                          l10n(context).calendarWidgetShowTodosHint,
+                        ),
+                        value: config['todos'] == true,
+                        onChanged: (v) => setDialogState(() {
+                          config['todos'] = v;
+                          if (!v) config['events'] = true;
+                        }),
+                      ),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text(l10n(context).calendarWidgetAllDay),
@@ -8168,6 +8387,46 @@ String? _offlineNotice(BuildContext context, AppContainer container) {
       : sendspinOff
       ? strings.mediaOfflineSendspin(player)
       : strings.mediaOfflineAirplay(player);
+}
+
+/// Read-only copy box for the local Sendspin player's 107-char `SP:` pairing
+/// token, with live status when a server is paired. Mirrored on the remote
+/// (`updateSendspinPairingRow` in `panels.js`).
+class _SendspinPairingTokenRow extends StatelessWidget {
+  const _SendspinPairingTokenRow({required this.container});
+
+  final AppContainer container;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<SendspinPairingInfo>(
+      valueListenable: container.sendspin.pairing,
+      builder: (context, info, _) {
+        final subtitle = info.paired && info.serverName.isNotEmpty
+            ? l10n(context).mediaSendspinPairedServer(info.serverName)
+            : info.paired || info.hasPairingRecord
+            ? mediaText(
+                context,
+                'Paired. Paste into Reconfigure Player in Music Assistant to '
+                'pair another server.',
+              )
+            : mediaText(
+                context,
+                'Paste into Reconfigure Player in Music Assistant to pair '
+                'this player.',
+              );
+        return SettingsRow(
+          stack: true,
+          title: Text(mediaText(context, 'Pairing token')),
+          subtitle: Text(subtitle),
+          trailing: CopyBox(
+            value: info.pairingToken,
+            placeholder: mediaText(context, 'Generated on first start'),
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// Whether this device's AirPlay receiver is the pick: the surfaces follow
@@ -10167,7 +10426,9 @@ class _ServiceStatusTileState extends State<_ServiceStatusTile> {
         ),
         _row(
           deviceText(context, 'CPU wake lock'),
-          st['cpuAwake'] == false
+          st['cpuLockSuppressed'] == true
+              ? deviceText(context, 'Off: released by Battery Saver Mode.')
+              : st['cpuAwake'] == false
               ? deviceText(context, 'Off: the setting below is off.')
               : st['cpuLockHeld'] == true
               ? deviceText(context, 'Held: the screen is off.')
@@ -10177,7 +10438,9 @@ class _ServiceStatusTileState extends State<_ServiceStatusTile> {
         ),
         _row(
           deviceText(context, 'Wi-Fi lock'),
-          st['wifiLockHeld'] == true
+          st['wifiLockSuppressed'] == true
+              ? deviceText(context, 'Off: released by Battery Saver Mode.')
+              : st['wifiLockHeld'] == true
               ? deviceText(
                   context,
                   'Held: the radio stays out of power saving.',
@@ -10198,6 +10461,64 @@ class _ServiceStatusTileState extends State<_ServiceStatusTile> {
                 ),
         ),
       ]),
+    );
+  }
+}
+
+/// Live status card for Battery Saver Mode when enabled.
+class _BatterySaverStatusCard extends StatefulWidget {
+  const _BatterySaverStatusCard({required this.container});
+
+  final AppContainer container;
+
+  @override
+  State<_BatterySaverStatusCard> createState() =>
+      _BatterySaverStatusCardState();
+}
+
+class _BatterySaverStatusCardState extends State<_BatterySaverStatusCard> {
+  StreamSubscription<Object?>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = widget.container.bus.on<BatterySaverChanged>().listen((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = widget.container.batterySaver.state;
+    final paused = st.pausedWhilePlugged;
+    final levelSuffix = st.batteryLevel != null ? ' (${st.batteryLevel}%)' : '';
+    return SettingsCard(
+      children: [
+        ListTile(
+          leading: Icon(
+            paused ? Icons.power_outlined : Icons.battery_saver_outlined,
+          ),
+          title: Text(
+            '${deviceText(context, 'Battery Saver status')}$levelSuffix',
+          ),
+          subtitle: Text(
+            deviceText(
+              context,
+              paused
+                  ? 'Paused while plugged in at or above the minimum battery '
+                        'level.'
+                  : 'Active. Selected locks and background features follow '
+                        'Battery Saver Mode.',
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -12051,7 +12372,13 @@ class SettingTile extends StatelessWidget {
         );
         return DropdownRow<String>(
           title: def.localizedTitle(context),
-          description: def.localizedDescription(context),
+          // An unplugged display says so in place of the description
+          // (issue #1942). Mirrored on the remote (rows.js).
+          description:
+              def.key == launcherDisplay.key &&
+                  c.settings.launcherDisplayMissing
+              ? launcherText(context, launcherDisplayMissingNotice)
+              : def.localizedDescription(context),
           value: options.contains(current) ? current : options.first,
           options: [for (final option in options) (option, label(option))],
           onChanged: (v) async {

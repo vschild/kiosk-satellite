@@ -33,6 +33,12 @@ object SoftwareEcho {
     /** Each source's recent history, longer than any capture chunk. */
     private const val HISTORY = RATE * 400 / 1000
 
+    /** A gap this long without new samples from a source means a new sound started. */
+    private const val IDLE_GAP_NS = 250_000_000L
+
+    /** Played-level ring capacity (640 ms) so EchoCheck aligns to the echo delay. */
+    private const val PLAYED_RING = 64
+
     private val loaded: Boolean = try {
         System.loadLibrary("kiosk_echo")
         true
@@ -41,8 +47,39 @@ object SoftwareEcho {
         false
     }
 
-    /** LocalVQE's model, an asset copied to app storage on first use (the library loads from a path). */
-    private const val VQE_MODEL = "localvqe-pi-aec-v1-49k-f32.gguf"
+    /**
+     * LocalVQE models shipped as assets and copied to app storage on first use:
+     * 200K echo-only model on fast 64-bit ABIs (NEON FP32 + runtime ARMv8.2
+     * FP16 native engine: 0.69 ms/hop on Tab S8, 1.83 ms on Fire HD 10 A76,
+     * 5.70 ms on A55), with automatic startup + runtime fallback to 49K
+     * GTCRN-AEC on slow 64-bit CPUs or 32-bit ARMv7.
+     */
+    private const val VQE_MODEL_200K = "localvqe-v1.4-aec-200K-f32.gguf"
+    private const val VQE_MODEL_49K = "localvqe-pi-aec-v1-49k-f32.gguf"
+
+    /** Median hop budget (us) for accepting 200K at first load (50% of 16 ms hop). */
+    private const val VQE_200K_MAX_BENCH_US = 8_000
+    /** Consecutive active chunks exceeding 75% real-time before stepping down 200K -> 49K. */
+    private const val VQE_200K_SLOW_CHUNKS = 20
+
+    private val prefer200K: Boolean = loaded && try {
+        nativeVqePrefer200K()
+    } catch (_: UnsatisfiedLinkError) {
+        false
+    }
+
+    /** Null until first 200K load benchmarks this CPU; false if too slow for 200K. */
+    @Volatile private var vqe200KAllowed: Boolean? = null
+    @Volatile private var vqe200KBenchMs = Double.NaN
+    private var vqe49kPending = false
+    private var slowChunks = 0
+    private var slowChunkNs = 0L
+    private var slowChunkFrames = 0
+
+    @Volatile private var vqeModelName = ""
+
+    /** Last locked echo delay in samples on the current output, seeded across capture reopens. */
+    @Volatile private var rememberedDelaySamples = -1
 
     private var appContext: Context? = null
 
@@ -83,22 +120,23 @@ object SoftwareEcho {
      */
     private var vqeDelay = 0
 
-    /** The last frames' levels before the canceller and in the reference, for the gate after the delay. */
+    /** The last frames' levels before the canceller and in the reference, for EchoCheck after the delay. */
     private var heardRing = IntArray(1)
-    private var playedRing = IntArray(1)
-    private var ringAt = 0
+    private var heardAt = 0
+    private val playedRing = IntArray(PLAYED_RING)
+    private var playedAt = 0
 
-    private fun vqeModelFile(): File? {
+    private fun vqeModelFile(name: String): File? {
         val context = appContext ?: return null
-        val file = File(context.filesDir, "localvqe/$VQE_MODEL")
+        val file = File(context.filesDir, "localvqe/$name")
         if (file.isFile && file.length() > 0) return file
         return try {
             file.parentFile?.mkdirs()
             val tmp = File(file.path + ".tmp")
-            context.assets.open("localvqe/$VQE_MODEL").use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            context.assets.open("localvqe/$name").use { input -> tmp.outputStream().use { input.copyTo(it) } }
             if (!tmp.renameTo(file)) null else file
         } catch (e: Exception) {
-            Log.w(TAG, "LocalVQE model unavailable: ${e.message}")
+            Log.w(TAG, "LocalVQE model $name unavailable: ${e.message}")
             null
         }
     }
@@ -255,6 +293,7 @@ object SoftwareEcho {
         nativeVqeDestroy(vqe)
         vqe = 0L
         vqeDelay = 0
+        vqeModelName = ""
         handle = created
         usesPrototype = false
         report(
@@ -266,20 +305,76 @@ object SoftwareEcho {
         detected(AEC3)
     }
 
+    /** Step down from 200K to 49K between sounds if 200K sustained CPU overrun (under [lock]). */
+    private fun switchTo49K() {
+        vqe49kPending = false
+        val avgHopMs = if (slowChunkFrames > 0) (slowChunkNs / 1_000_000.0) * 1.6 / slowChunkFrames else 0.0
+        slowChunks = 0
+        slowChunkNs = 0L
+        slowChunkFrames = 0
+        val file = vqeModelFile(VQE_MODEL_49K) ?: return
+        val created = nativeVqeCreate(file.path)
+        if (created == 0L) return
+        nativeVqeDestroy(vqe)
+        vqe = created
+        vqeModelName = VQE_MODEL_49K
+        val seeded = rememberedDelaySamples
+        if (seeded >= 0) nativeVqeSeedDelay(created, seeded)
+        updateFastSettle()
+        report("echo cancellation: stepped down to LocalVQE 49K (200K sustained %.1f ms/hop)".format(avgHopMs))
+    }
+
     /** A LocalVQE canceller, or 0 when this device or build cannot run it. */
     private fun createVqe(): Long {
         vqeUnavailable?.let { vqeWhyNot = it; return 0L }
         if (customDuplex || customRealtime) { vqeWhyNot = "the echo prototype build uses AEC3"; return 0L }
-        val file = vqeModelFile() ?: run { vqeWhyNot = "the model could not be copied out of the APK"; return 0L }
-        var created = nativeVqeCreate(file.path)
-        if (created == 0L) {
-            // a damaged copy fails the library's checksum: copy it again once
-            file.delete()
-            val again = vqeModelFile() ?: run { vqeWhyNot = "the model could not be copied out of the APK"; return 0L }
-            created = nativeVqeCreate(again.path)
+        val try200K = prefer200K && vqe200KAllowed != false
+        val candidates = if (try200K) listOf(VQE_MODEL_200K, VQE_MODEL_49K) else listOf(VQE_MODEL_49K)
+        for (name in candidates) {
+            val file = vqeModelFile(name) ?: continue
+            var created = nativeVqeCreate(file.path)
+            if (created == 0L) {
+                // a damaged copy fails the library's checksum: copy it again once
+                file.delete()
+                val again = vqeModelFile(name) ?: continue
+                created = nativeVqeCreate(again.path)
+            }
+            if (created != 0L) {
+                if (name == VQE_MODEL_200K && vqe200KAllowed == null) {
+                    val hopUs = try {
+                        nativeVqeBenchHopUs(created)
+                    } catch (_: UnsatisfiedLinkError) {
+                        0
+                    }
+                    if (hopUs > VQE_200K_MAX_BENCH_US) {
+                        vqe200KAllowed = false
+                        nativeVqeDestroy(created)
+                        report(
+                            "LocalVQE 200K too slow for this CPU (%.1f ms/hop > %.1f ms), using 49K".format(
+                                hopUs / 1000.0,
+                                VQE_200K_MAX_BENCH_US / 1000.0,
+                            ),
+                        )
+                        continue
+                    }
+                    vqe200KAllowed = true
+                    vqe200KBenchMs = hopUs / 1000.0
+                }
+                vqeModelName = name
+                vqe49kPending = false
+                slowChunks = 0
+                slowChunkNs = 0L
+                slowChunkFrames = 0
+                val seeded = rememberedDelaySamples
+                if (seeded >= 0) {
+                    nativeVqeSeedDelay(created, seeded)
+                    report("GTCRN starting with previous ${seeded / 16} ms delay")
+                }
+                return created
+            }
         }
-        if (created == 0L) vqeWhyNot = "LocalVQE did not load the model"
-        return created
+        vqeWhyNot = "LocalVQE did not load the model"
+        return 0L
     }
 
     private val customDuplex = loaded && nativePrototypeAvailable(false)
@@ -336,10 +431,13 @@ object SoftwareEcho {
         var length = 0
         var end = 0L
         var endNs = 0L
+        var took = false
+        var drained = false
         val cursor = ReferenceCursor()
     }
 
     private val streams = HashMap<EchoReference.Source, Stream>()
+    private var streamsVersion = -1
 
     private val residualGate = ResidualEchoGate()
 
@@ -389,13 +487,51 @@ object SoftwareEcho {
     @Volatile var lastWhy = ""
         private set
 
+    @Volatile private var lastFastSettle = false
+
+    /** Notified when [isFastSettle] flips, so Dart can shorten realtime echo settling on locked 200K. */
+    @Volatile var onFastSettle: ((Boolean) -> Unit)? = null
+
+    /**
+     * True only while the verified 64-bit LocalVQE 200K model is actively running
+     * with a locked acoustic delay on the current output. False for AEC3, 32-bit
+     * 49K GTCRN, vendor/hardware AEC, Automatic testing, cold boot, and right after
+     * an output change.
+     */
+    fun isFastSettle(): Boolean =
+        enabled &&
+            lastEngine == GTCRN &&
+            lastWhy != "testing" &&
+            vqeModelName == VQE_MODEL_200K &&
+            rememberedDelaySamples >= 0 &&
+            !outputMoved
+
+    private fun updateFastSettle() {
+        val now = isFastSettle()
+        if (now == lastFastSettle) return
+        lastFastSettle = now
+        onFastSettle?.invoke(now)
+    }
+
     private fun ran(engine: String, why: String) {
         lastEngine = engine
         lastWhy = why
+        updateFastSettle()
     }
 
-    /** [lastEngine], [lastWhy] and whether a capture runs through it now. */
-    fun state(): Map<String, Any> = mapOf("engine" to lastEngine, "why" to lastWhy, "running" to enabled)
+    /** [lastEngine], [lastWhy], whether a capture runs through it now, and 200K fast-settle readiness. */
+    fun state(): Map<String, Any> = mapOf(
+        "engine" to lastEngine,
+        "why" to lastWhy,
+        "running" to enabled,
+        "model" to when {
+            lastEngine == GTCRN && vqeModelName == VQE_MODEL_200K -> "200k"
+            lastEngine == GTCRN && vqeModelName == VQE_MODEL_49K -> "49k"
+            else -> ""
+        },
+        "delayLocked" to (lastEngine == GTCRN && rememberedDelaySamples >= 0 && !outputMoved),
+        "fastSettle" to isFastSettle(),
+    )
 
     /**
      * On or off with the capture's settings, with the Echo cancellation
@@ -424,8 +560,9 @@ object SoftwareEcho {
                 if (vqe != 0L) {
                     vqeDelay = nativeVqeLatencyFrames()
                     heardRing = IntArray(vqeDelay + 1)
-                    playedRing = IntArray(vqeDelay + 1)
-                    ringAt = 0
+                    heardAt = 0
+                    playedRing.fill(0)
+                    playedAt = 0
                     enabled = true
                     checking = method == AUTO
                     loggedDelay = -1
@@ -434,12 +571,17 @@ object SoftwareEcho {
                     ran(GTCRN, if (checking) "testing" else if (method.startsWith(DETECTED)) "detected" else "picked")
                     EchoCheck.started()
                     val testing = if (checking) ", ${EchoCheck.progress()}" else ""
-                    report("echo cancellation: GTCRN (LocalVQE, $why$testing), capture ${vqeDelay * 10} ms late")
+                    val variant = if (vqeModelName == VQE_MODEL_200K) {
+                        if (vqe200KBenchMs.isNaN()) "LocalVQE 200K"
+                        else "LocalVQE 200K, %.1f ms/hop".format(vqe200KBenchMs)
+                    } else "LocalVQE 49K"
+                    report("echo cancellation: GTCRN ($variant, $why$testing), capture ${vqeDelay * 10} ms late")
                     return
                 }
                 val created = nativeCreate(RATE, RATE, false, residualGate.intercomOnly, residualGate.realtime)
                 if (created == 0L) return
                 handle = created
+                vqeModelName = ""
                 usesPrototype = (customDuplex && residualGate.intercomOnly) || (customRealtime && residualGate.realtime)
                 enabled = true
                 checking = false
@@ -462,7 +604,9 @@ object SoftwareEcho {
                 handle = 0L
                 usesPrototype = false
                 streams.clear()
+                streamsVersion = -1
                 residualGate.reset()
+                updateFastSettle()
                 report("echo cancellation: ${if (wasVqe) "GTCRN" else "AEC3"} off")
             }
         }
@@ -470,6 +614,7 @@ object SoftwareEcho {
 
     /** Each frame's level after the canceller and before the gate, for [MicLevels]. */
     private var levels = DoubleArray(0)
+    private var idleHeard = IntArray(0)
 
     /** One capture chunk of 16 kHz mono PCM16 whose last frame was heard at [heardNs], cleaned in place. */
     fun process(chunk: ByteArray, heardNs: Long) {
@@ -499,18 +644,48 @@ object SoftwareEcho {
         run {
             val h = if (vqe != 0L) vqe else handle
             if (h == 0L) return false
-            val sources = EchoReference.sources()
+            val sources = EchoReference.snapshot()
+            val refVersion = EchoReference.version
+            val frames = chunk.size / FRAME_BYTES
+            val need = frames * FRAME
             var fresh = false
+            if (streams.isNotEmpty()) {
+                for (stream in streams.values) {
+                    stream.took = false
+                    stream.drained = false
+                }
+            }
             for (source in sources) {
                 val takenNs = System.nanoTime()
-                source.take()?.let {
+                val taken = source.take()
+                val drained = source.drained
+                if (taken != null) {
                     val stream = streams.getOrPut(source) { Stream() }
-                    append(stream, it)
-                    stream.endNs = takenNs
+                    // Clear stale audio from a previous sound after an idle gap
+                    // so a new answer never replays the end of the last one.
+                    if (stream.endNs != 0L && takenNs - stream.endNs > IDLE_GAP_NS) {
+                        stream.length = 0
+                        stream.cursor.reset()
+                    }
+                    append(stream, taken)
+                    // Only stamp endNs = takenNs while the source is still actively
+                    // presenting: a drained final partial chunk finished earlier, and
+                    // stamping takenNs would yank ReferenceCursor backwards on stop/flush.
+                    if (!drained || taken.size >= need || stream.cursor.at == ReferenceCursor.UNPLACED) {
+                        stream.endNs = takenNs
+                    }
+                    stream.took = true
+                    stream.drained = drained
                     fresh = true
                 }
             }
-            streams.keys.retainAll(sources.toSet())
+            if (streams.isNotEmpty() && refVersion != streamsVersion) {
+                val iter = streams.keys.iterator()
+                while (iter.hasNext()) {
+                    if (!sources.contains(iter.next())) iter.remove()
+                }
+            }
+            streamsVersion = refVersion
             if (!EchoReference.playedWithin(TAIL_MS) && !fresh) {
                 stopWorking()
                 // AEC3 takes over between sounds, so it starts at the beginning
@@ -518,7 +693,11 @@ object SoftwareEcho {
                 // Echo Show 8 it found a delay of 0 to 16 ms against the real 96
                 // and let the answer through.
                 if (aec3Pending && vqe != 0L) switchToAec3()
-                if (vqe != 0L) idleThroughVqe(chunk)
+                else if (vqe49kPending && vqe != 0L) switchTo49K()
+                if (vqe != 0L) {
+                    idleThroughVqe(chunk, frames)
+                    return true
+                }
                 return false
             }
             if (!working) {
@@ -536,17 +715,20 @@ object SoftwareEcho {
                     report("GTCRN echo delay measured again: the sound moved to another output")
                 }
             }
-            val frames = chunk.size / FRAME_BYTES
-            val need = frames * FRAME
             if (levels.size < frames) levels = DoubleArray(frames)
             for (stream in streams.values) {
-                // The sample the speaker was presenting as the chunk's last
-                // frame was heard, and the chunk's worth before it.
-                val heard = stream.end - (stream.endNs - heardNs) * RATE / 1_000_000_000L
-                stream.cursor.place(heard - need)
+                // Only re-place from the clocks when fresh, non-drained samples
+                // arrived (or on first placement); a drained stream glides smoothly
+                // into silence without jumping backwards.
+                if (stream.took && (!stream.drained || stream.cursor.at == ReferenceCursor.UNPLACED)) {
+                    val heard = stream.end - (stream.endNs - heardNs) * RATE / 1_000_000_000L
+                    stream.cursor.place(heard - need)
+                }
             }
             var at = 0
             var switchTo = false
+            val watchCpu = vqe != 0L && vqeModelName == VQE_MODEL_200K && !vqe49kPending && !aec3Pending
+            val chunkStartNs = if (watchCpu) System.nanoTime() else 0L
             for (f in 0 until frames) {
                 mixFrame(f)
                 for (i in 0 until FRAME) {
@@ -559,10 +741,10 @@ object SoftwareEcho {
                 if (vqe != 0L) {
                     nativeVqeRender(h, mixBytes, 0)
                     nativeVqeCapture(h, chunk, at, true)
-                    // the frame that came back is vqeDelay frames old: gate it on its own levels
-                    val back = remember(heard, played)
-                    heard = heardRing[back]
-                    played = playedRing[back]
+                    // the frame that came back is vqeDelay frames old; align played
+                    // to the acoustic echo lag so EchoCheck measures real echo frames.
+                    heard = rememberHeard(heard)
+                    played = rememberPlayed(played)
                     if (played >= 100) {
                         when (EchoCheck.playing(heard, meanAbs(chunk, at), checking)) {
                             AEC3 -> switchTo = true
@@ -578,10 +760,29 @@ object SoftwareEcho {
                     nativeCapture(h, chunk, at)
                 }
                 levels[f] = MicLevels.meanSquare(chunk, at)
-                if (residualGate.suppress(heard, played, meanAbs(chunk, at), subtractionOnly = usesPrototype)) {
+                // ResidualEchoGate is for WebRTC AEC3 only: LocalVQE's neural mask
+                // already suppresses residual echo without hard-zeroing soft barge-in
+                // consonant onsets.
+                if (vqe == 0L && residualGate.suppress(heard, played, meanAbs(chunk, at), subtractionOnly = usesPrototype)) {
                     java.util.Arrays.fill(chunk, at, at + FRAME_BYTES, 0)
                 }
                 at += FRAME_BYTES
+            }
+            if (watchCpu && frames > 0) {
+                val elapsedNs = System.nanoTime() - chunkStartNs
+                if (elapsedNs > frames * 7_500_000L) {
+                    slowChunks++
+                    slowChunkNs += elapsedNs
+                    slowChunkFrames += frames
+                    if (slowChunks >= VQE_200K_SLOW_CHUNKS) {
+                        vqe200KAllowed = false
+                        vqe49kPending = true
+                    }
+                } else if (slowChunks > 0) {
+                    slowChunks = 0
+                    slowChunkNs = 0L
+                    slowChunkFrames = 0
+                }
             }
             for (stream in streams.values) stream.cursor.advance(need)
             if (vqe != 0L) reportDelay()
@@ -600,7 +801,9 @@ object SoftwareEcho {
     @Volatile private var outputMoved = false
 
     fun outputMoved() {
+        rememberedDelaySamples = -1
         outputMoved = true
+        updateFastSettle()
     }
 
     /** GTCRN's echo delay as last logged: the delay in samples, and whether it is kept. */
@@ -620,32 +823,43 @@ object SoftwareEcho {
         if (delay < 0 || (delay == loggedDelay && kept == loggedKept)) return
         loggedDelay = delay
         loggedKept = kept
+        if (kept) {
+            rememberedDelaySamples = delay
+            updateFastSettle()
+        }
         report("GTCRN echo delay %d ms (the echo is %d ms behind the reference)%s".format(
             delay / 16, delayInfo[1] / 16,
             if (kept) ", kept from here on" else ", still measuring (${delayInfo[3]} of 10 windows of sound)",
         ))
     }
 
-    /**
-     * Records this frame's levels and returns the ring slot of the frame
-     * [vqeDelay] frames back, the one LocalVQE hands out now.
-     */
-    private fun remember(heard: Int, played: Int): Int {
-        heardRing[ringAt] = heard
-        playedRing[ringAt] = played
-        ringAt = (ringAt + 1) % heardRing.size
-        return ringAt   // the oldest slot: vqeDelay frames before the one just written
+    /** Records this frame's raw mic level and returns the level [vqeDelay] frames back. */
+    private fun rememberHeard(heard: Int): Int {
+        heardRing[heardAt] = heard
+        heardAt = (heardAt + 1) % heardRing.size
+        return heardRing[heardAt]
     }
 
-    /** Nothing plays: the frames still pass LocalVQE's delay, as they are. */
-    private fun idleThroughVqe(chunk: ByteArray) {
-        var at = 0
-        while (at + FRAME_BYTES <= chunk.size) {
-            val level = meanAbs(chunk, at)
-            remember(level, 0)
+    /** Records this frame's reference level and returns the level aligned to the echo delay. */
+    private fun rememberPlayed(played: Int): Int {
+        playedRing[playedAt] = played
+        val lagFrames = (if (loggedDelay > 0) loggedDelay / FRAME else 0).coerceIn(0, PLAYED_RING - vqeDelay - 1)
+        val idx = (playedAt - vqeDelay - lagFrames + PLAYED_RING * 2) % PLAYED_RING
+        playedAt = (playedAt + 1) % PLAYED_RING
+        return playedRing[idx]
+    }
+
+    /** Nothing plays: pass the whole chunk through LocalVQE's delay in one JNI call. */
+    private fun idleThroughVqe(chunk: ByteArray, frames: Int) {
+        if (frames <= 0) return
+        if (idleHeard.size < frames) idleHeard = IntArray(frames)
+        if (levels.size < frames) levels = DoubleArray(frames)
+        nativeVqeIdleChunk(vqe, chunk, frames, idleHeard, levels)
+        for (f in 0 until frames) {
+            val level = idleHeard[f]
+            rememberHeard(level)
+            rememberPlayed(0)
             EchoCheck.idle(level)
-            nativeVqeCapture(vqe, chunk, at, false)
-            at += FRAME_BYTES
         }
     }
 
@@ -663,6 +877,7 @@ object SoftwareEcho {
     private fun mixFrame(f: Int) {
         java.util.Arrays.fill(mix, 0)
         for (stream in streams.values) {
+            if (stream.length == 0 || stream.cursor.at == ReferenceCursor.UNPLACED) continue
             val first = stream.end - stream.length
             val from = stream.cursor.at + f * FRAME
             for (i in 0 until FRAME) {
@@ -699,6 +914,11 @@ object SoftwareEcho {
         if (!working) return
         working = false
         residualGate.reset()
+        for (stream in streams.values) {
+            stream.length = 0
+            stream.endNs = 0L
+            stream.cursor.reset()
+        }
         val delayMs = when {
             vqe != 0L -> nativeVqeDelayMs(vqe)
             handle != 0L -> nativeStats(handle)[1]
@@ -726,13 +946,17 @@ object SoftwareEcho {
     @JvmStatic private external fun nativeDestroy(handle: Long)
     @JvmStatic private external fun nativeNsCreate(rate: Int): Long
     @JvmStatic private external fun nativeNsProcess(handle: Long, pcm: ByteArray, offset: Int)
+    @JvmStatic private external fun nativeVqePrefer200K(): Boolean
     @JvmStatic private external fun nativeVqeSupported(): Boolean
     @JvmStatic private external fun nativeVqeCreate(modelPath: String): Long
     @JvmStatic private external fun nativeVqeLatencyFrames(): Int
+    @JvmStatic private external fun nativeVqeBenchHopUs(handle: Long): Int
     @JvmStatic private external fun nativeVqeRender(handle: Long, pcm: ByteArray, offset: Int)
     @JvmStatic private external fun nativeVqeCapture(handle: Long, pcm: ByteArray, offset: Int, work: Boolean)
+    @JvmStatic private external fun nativeVqeIdleChunk(handle: Long, pcm: ByteArray, frames: Int, inMeanAbs: IntArray, outMeanSq: DoubleArray)
     @JvmStatic private external fun nativeVqeDelayMs(handle: Long): Double
     @JvmStatic private external fun nativeVqeDelayInfo(handle: Long, out: IntArray)
     @JvmStatic private external fun nativeVqeRelock(handle: Long)
+    @JvmStatic private external fun nativeVqeSeedDelay(handle: Long, delaySamples: Int)
     @JvmStatic private external fun nativeVqeDestroy(handle: Long)
 }

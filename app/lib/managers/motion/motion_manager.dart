@@ -128,6 +128,7 @@ class MotionManager extends Manager {
       'audio': _settings.get(defs.cameraRtspAudio),
       'dateTime': _settings.get(defs.cameraRtspDateTime),
       'dateTimeBackground': _settings.get(defs.cameraRtspDateTimeBackground),
+      'dateTime24h': _settings.get(defs.cameraRtspDateTime24h),
       'port': _settings
           .get(
             _settings.get(defs.cameraStreamingProtocol) == 'onvif'
@@ -151,10 +152,12 @@ class MotionManager extends Manager {
         mapEquals(
           Map.of(config)
             ..remove('dateTime')
-            ..remove('dateTimeBackground'),
+            ..remove('dateTimeBackground')
+            ..remove('dateTime24h'),
           Map.of(_lastRtspConfig!)
             ..remove('dateTime')
-            ..remove('dateTimeBackground'),
+            ..remove('dateTimeBackground')
+            ..remove('dateTime24h'),
         );
     _lastRtspConfig = config;
     if (!overlayOnly) {
@@ -846,6 +849,7 @@ class MotionManager extends Manager {
     });
     // The postpone leg follows the panel: a screen someone turned off has
     // no screensaver worth holding back, so the camera goes with it.
+    bus.on<BatterySaverChanged>().listen((_) => _sync());
     bus.on<ScreenStateChanged>().listen((e) {
       _selfLit();
       _screenOn = e.on;
@@ -1051,16 +1055,18 @@ class MotionManager extends Manager {
       !_scannerHeld &&
       ((_rtspDemand && _rtspEnabled) ||
           (_intercomVideo != null && _settings.get(defs.cameraEnabled)) ||
-          _plugin != null ||
-          _enrolling ||
-          _sensorEnabled ||
-          (_wantPalms && !_handsHeld) ||
-          _previewHolding ||
-          (_recognize && _screenOn) ||
-          _presenceSensors ||
-          (_screensaverActive
-              ? enabled || faceEnabled
-              : (_postponeEnabled || _postponeFaceEnabled) && _screenOn));
+          (!_settings.batterySaverState.pauseCamera &&
+              (_plugin != null ||
+                  _enrolling ||
+                  _sensorEnabled ||
+                  (_wantPalms && !_handsHeld) ||
+                  _previewHolding ||
+                  (_recognize && _screenOn) ||
+                  _presenceSensors ||
+                  (_screensaverActive
+                      ? enabled || faceEnabled
+                      : (_postponeEnabled || _postponeFaceEnabled) &&
+                            _screenOn))));
 
   void _sync() {
     if (_disposed) return;
@@ -1626,6 +1632,11 @@ class MotionManager extends Manager {
         if (p['id'] is String && p['color'] is String)
           p['id'] as String: p['color'] as String,
     };
+    final scores = <String, double>{
+      for (final p in [...people, ?person])
+        if (p['id'] is String && p['score'] is num)
+          p['id'] as String: (p['score'] as num).toDouble(),
+    };
     final key = '$id|${everyone.map((p) => p.id).join(',')}';
     if (key == _inViewKey) return;
     _inViewKey = key;
@@ -1653,6 +1664,7 @@ class MotionManager extends Manager {
       color: person?['color'] as String?,
       people: everyone,
       colors: colors,
+      scores: scores,
     );
     atKiosk.value = id == null ? null : event;
     bus.publish(event);

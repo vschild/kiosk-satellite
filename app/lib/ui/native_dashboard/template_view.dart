@@ -9,9 +9,11 @@ import 'package:intl/intl.dart';
 import '../../managers/calendar/calendar_model.dart';
 import '../../managers/native_dashboards/dashboard_media.dart';
 import '../../managers/native_dashboards/dashboard_model.dart';
+import '../../managers/native_dashboards/dashboard_todo.dart';
 import '../../managers/native_dashboards/entity_store.dart';
 import '../../managers/native_dashboards/native_dashboard_manager.dart';
 import '../../managers/native_dashboards/plugin_cards.dart';
+import '../../managers/todo/todo_model.dart';
 import '../compass/compass_touch_claims.dart';
 import '../mdi_icon.dart';
 import 'dashboard_cards.dart';
@@ -96,6 +98,19 @@ class _TemplateCardViewState extends State<TemplateCardView> {
   Listenable? _calendars;
   String? _calendarsDrawn;
 
+  /// Home Assistant's to-do lists, read while the template reads
+  /// `todo_lists`, and the list last drawn. Their items move it too.
+  DashboardTodo? _todo;
+  String? _todoDrawn;
+
+  /// The first expression that did not work in the last draw, with why,
+  /// which edit mode shows over the card.
+  final _failure = ValueNotifier<String?>(null);
+
+  /// The card types and expressions already in the app log, so one that
+  /// fails on every draw is there once.
+  static final _logged = <String>{};
+
   @override
   void initState() {
     super.initState();
@@ -143,8 +158,10 @@ class _TemplateCardViewState extends State<TemplateCardView> {
     _view?.removeListener(_changed);
     _player?.removeListener(_changed);
     _calendars?.removeListener(_calendarsChanged);
+    _releaseTodo();
     _releaseQueue();
     _tick?.cancel();
+    _failure.dispose();
     for (final w in _watched.values) {
       w.removeListener(_changed);
     }
@@ -167,6 +184,21 @@ class _TemplateCardViewState extends State<TemplateCardView> {
   String _calendarList() {
     final cal = widget.scope.manager.calendar;
     return cal == null ? '' : '${pluginCalendars(cal.calendars, cal.hidden)}';
+  }
+
+  void _todoChanged() {
+    if (_todoList() != _todoDrawn) _changed();
+  }
+
+  String _todoList() {
+    final todo = widget.scope.manager.todo;
+    return todo == null ? '' : '${pluginTodoLists(todo.all)}';
+  }
+
+  void _releaseTodo() {
+    _todo?.changes.removeListener(_todoChanged);
+    _todo?.unwatch(this);
+    _todo = null;
   }
 
   /// Follows what the build just read: its entities, the time and the
@@ -208,6 +240,15 @@ class _TemplateCardViewState extends State<TemplateCardView> {
       _calendars = calendars?..addListener(_calendarsChanged);
     }
     if (calendars != null) _calendarsDrawn = _calendarList();
+    final todo = s.todo ? widget.scope.manager.todo : null;
+    if (todo != _todo) {
+      _releaseTodo();
+      // The lists and none of their items.
+      _todo = todo
+        ?..changes.addListener(_todoChanged)
+        ..watch(this, entities: const {});
+    }
+    if (todo != null) _todoDrawn = _todoList();
     final queueOf = s.queue ? widget.scope.manager.media : null;
     if (queueOf != _queueOf) {
       _releaseQueue();
@@ -228,6 +269,38 @@ class _TemplateCardViewState extends State<TemplateCardView> {
           : widget.scope.manager.watchForecast(weather);
       _forecast?.addListener(_changed);
     }
+  }
+
+  /// Says which of the template's expressions did not work in the draw
+  /// [s] is of: each once in the app log and the first to edit mode.
+  void _report(_Scope s) {
+    final failures = s.failures;
+    if (failures == null) {
+      _failure.value = null;
+      return;
+    }
+    final manager = widget.scope.manager;
+    final type = widget.card.type;
+    final plugin = widget.plugin;
+    final from = isPluginCardType(type) || plugin == null
+        ? type
+        : '$type from the plugin $plugin';
+    for (final MapEntry(key: expression, value: why) in failures.entries) {
+      if (_logged.length >= 256 || !_logged.add('$from\n$expression')) continue;
+      manager.log.warn(
+        manager.name,
+        'The template of $from has an expression that does not work: '
+        '$expression ($why)',
+      );
+    }
+    _failure.value = _failureText(s);
+  }
+
+  /// The first expression that did not work in the draw [s] is of, over
+  /// why. Null when all of them worked.
+  static String? _failureText(_Scope s) {
+    final first = s.failures?.entries.firstOrNull;
+    return first == null ? null : '${first.key}\n${first.value}';
   }
 
   void _releaseQueue() {
@@ -272,7 +345,9 @@ class _TemplateCardViewState extends State<TemplateCardView> {
     final body = _Block(s, widget.asset).build(root);
     // Read after the build, which is when the scope learned what it reads.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _follow(s);
+      if (!mounted) return;
+      _follow(s);
+      _report(s);
     });
     Widget out = body;
     // The card's own tap and hold where the template sets none.
@@ -293,6 +368,52 @@ class _TemplateCardViewState extends State<TemplateCardView> {
       final content = out;
       out = reportCardHeight(card, content);
     }
+    // Edit mode names an expression that does not work, which otherwise
+    // reads as null and leaves the card as if it had no data. What this
+    // build met shows in the same draw, since an editor's preview is drawn
+    // once. What a drawing meets while it paints comes a frame later.
+    if (cardEditing(scope)) {
+      final met = _failureText(s);
+      out = Stack(
+        fit: StackFit.passthrough,
+        children: [
+          out,
+          Positioned.fill(
+            child: ValueListenableBuilder<String?>(
+              valueListenable: _failure,
+              builder: (context, later, _) {
+                final failure = met ?? later;
+                if (failure == null) return const SizedBox.shrink();
+                // Over the bottom of the card. On a short card it covers
+                // all of it and its first lines are the ones that stay.
+                return IgnorePointer(
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: ColoredBox(
+                        color: scope.theme.card,
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Text(
+                            failure,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: scope.secondaryText.copyWith(
+                              color: const Color(0xFFE5484D),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      );
+    }
     if (root['shell'] == false) return out;
     final state = entity == null ? null : scope.manager.entities[entity];
     return CardShell(
@@ -308,7 +429,7 @@ class _TemplateCardViewState extends State<TemplateCardView> {
 
 /// What a template's expressions read, recording what they read so the
 /// card follows it: entities, the time and the forecast.
-class _Scope implements TemplateScope {
+class _Scope implements TemplateScope, TemplateFailures {
   _Scope({
     required this.context,
     required this.card,
@@ -341,7 +462,18 @@ class _Scope implements TemplateScope {
   bool player = false;
   bool queue = false;
   bool calendars = false;
+  bool todo = false;
   String? forecastOf;
+
+  /// The expressions that did not work in this draw, each with why: the
+  /// first few, since one mistake in a repeated block fails once a row.
+  Map<String, String>? failures;
+
+  @override
+  void failed(String expression, String error) {
+    final all = _root.failures ??= {};
+    if (all.length < 8) all.putIfAbsent(expression, () => error);
+  }
 
   _Scope with_(Map<String, Object?> more) {
     final child = _Scope(
@@ -479,6 +611,10 @@ class _Scope implements TemplateScope {
         return cal == null
             ? const []
             : pluginCalendars(cal.calendars, cal.hidden);
+      case 'todo_lists':
+        _root.todo = true;
+        final todo = card.manager.todo;
+        return todo == null ? const [] : pluginTodoLists(todo.all);
     }
     return null;
   }
@@ -543,7 +679,7 @@ class _Scope implements TemplateScope {
         return switch (fn) {
           'minutes_until' => d.inMinutes,
           'hours_until' => d.inHours,
-          _ => DateTime(t.year, t.month, t.day).difference(_today()).inDays,
+          _ => calendarDaysBetween(DateTime.now(), t),
         };
     }
     return basicTemplateFunction(fn, a);
@@ -597,11 +733,6 @@ class _Scope implements TemplateScope {
       'state': st == null ? '' : stateText(card, st),
       'level': level?.clamp(0.0, 1.0),
     };
-  }
-
-  DateTime _today() {
-    final n = DateTime.now();
-    return DateTime(n.year, n.month, n.day);
   }
 
   String _locale() => Localizations.localeOf(context).toLanguageTag();
@@ -911,7 +1042,7 @@ class _Block {
       return (_Block(scope, asset).._bound = block).build(block);
     }
     if (block.containsKey('visible') && !truthy(v(block, 'visible'))) {
-      return const SizedBox.shrink();
+      return const _Hidden();
     }
     Widget w = switch (block['type']) {
       'box' => _box(block),
@@ -925,6 +1056,7 @@ class _Block {
       'progress' => _progress(block),
       'slider' => _slider(block),
       'toggle' => _toggle(block),
+      'checkbox' => _checkbox(block),
       'spacer' => SizedBox(width: n(block, 'size'), height: n(block, 'size')),
       'repeat' => _repeat(block),
       'vector' => _vector(block),
@@ -952,22 +1084,61 @@ class _Block {
   }
 
   Widget _actions(Map block, Widget w) {
-    Map<String, Object?>? action(String key) {
+    final entity = s.entityId;
+    VoidCallback? gesture(String key) {
       final a = block[key];
-      return a is Map ? _carded(_resolve(a).cast<String, Object?>()) : null;
+      if (a is! Map) return null;
+      // An action that asks for a text, a date or a time first is worked
+      // out once it has the answer, which it reads as `value`.
+      final input = a['input'];
+      if (input is Map) {
+        if (a['action'] == 'none') return null;
+        final rest = {...a}..remove('input');
+        return () => _ask(
+          _resolve(input).cast<String, Object?>(),
+          (value) => s.context.mounted
+              ? _Block(
+                  s.with_({'value': value}),
+                  asset,
+                )._resolve(rest).cast<String, Object?>()
+              : null,
+        );
+      }
+      return runCardAction(
+        s.card,
+        _carded(_resolve(a).cast<String, Object?>()),
+        entity,
+      );
     }
 
-    final tap = action('tap'), hold = action('hold');
-    final doubleTap = action('double_tap');
+    final tap = gesture('tap'), hold = gesture('hold');
+    final doubleTap = gesture('double_tap');
     if (tap == null && hold == null && doubleTap == null) return w;
-    final entity = s.entityId;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: runCardAction(s.card, tap, entity),
-      onLongPress: runCardAction(s.card, hold, entity),
-      onDoubleTap: runCardAction(s.card, doubleTap, entity),
+      onTap: tap,
+      onLongPress: hold,
+      onDoubleTap: doubleTap,
       child: w,
     );
+  }
+
+  /// Asks for what [input], an action's `input`, describes, then runs the
+  /// action [then] makes of the answer. Nothing runs when the dialog is
+  /// left or [then] gives no action, as for a card that has gone since.
+  void _ask(
+    Map<String, Object?> input,
+    Map<String, Object?>? Function(String? value) then,
+  ) {
+    final manager = s.card.manager, entity = s.entityId;
+    s.card.feedback(TouchFeedback.tap);
+    unawaited(() async {
+      final answer = await manager.askInput(input);
+      if (answer == null) return;
+      final action = then(answer.value);
+      if (action == null) return;
+      await manager.runAction(_carded(action), entity: entity);
+    }());
   }
 
   /// [action] with the card's settings when it is `popup`, which opens the
@@ -1071,15 +1242,24 @@ class _Block {
     final row = b['type'] == 'row';
     final gap = n(b, 'gap') ?? 0;
     final items = <Widget>[];
+    // A hidden child takes no room: no gap before it and no share of the
+    // room left. It keeps its place in the list, and its gap one of no
+    // size, so the children after it keep their state when it shows.
+    var shown = false;
     for (final child in (b['children'] as List? ?? const [])) {
       if (child is! Map) continue;
-      if (items.isNotEmpty && gap > 0) {
-        items.add(SizedBox(width: row ? gap : 0, height: row ? 0 : gap));
-      }
       final w = build(child);
+      final hidden = w is _Hidden;
+      if (items.isNotEmpty && gap > 0) {
+        final g = hidden || !shown ? 0.0 : gap;
+        items.add(SizedBox(width: row ? g : 0, height: row ? 0 : g));
+      }
+      shown = shown || !hidden;
       final flex = toNum(child['flex'])?.toInt();
       items.add(
-        flex != null && flex > 0
+        hidden
+            ? w
+            : flex != null && flex > 0
             ? Expanded(flex: flex, child: w)
             : child['type'] == 'spacer' && child['size'] == null
             ? const Spacer()
@@ -1413,6 +1593,30 @@ class _Block {
     );
   }
 
+  /// A checkbox the skin draws. Its `on_change` runs with the new
+  /// `value`. Without one it only shows its value, and a touch goes to
+  /// the block's own `tap` or to the card.
+  Widget _checkbox(Map b) {
+    final on = truthy(v(b, 'value'));
+    final change = b['on_change'];
+    return DashboardCheckbox(
+      scope: s.card,
+      value: on,
+      size: n(b, 'size'),
+      accent: c(b, 'color'),
+      onChanged: change is! Map
+          ? null
+          : (next) {
+              s.card.feedback(TouchFeedback.tap);
+              final action = _Block(
+                s.with_({'value': next}),
+                asset,
+              )._resolve(change).cast<String, Object?>();
+              unawaited(s.card.manager.runAction(action, entity: s.entityId));
+            },
+    );
+  }
+
   /// A drawing the app paints and animates itself: see [VectorView].
   Widget _vector(Map b) => SizedBox(
     width: n(b, 'width'),
@@ -1429,6 +1633,7 @@ class _Block {
           s.card.manager.runAction(_carded(action), entity: s.entityId),
         );
       },
+      ask: _ask,
     ),
   );
 
@@ -1461,14 +1666,25 @@ class _Block {
         _Block(s.with_({name: item, 'index': i}), asset).build(template),
     ];
     final gap = n(b, 'gap') ?? 0;
+    // An item whose template is hidden takes no room, as in a row or a
+    // column: the gap before it has no size.
+    final first = kids.indexWhere((k) => k is! _Hidden);
+    double before(int i) => i <= first || kids[i] is _Hidden ? 0 : gap;
     return switch (v(b, 'direction')) {
-      'wrap' => Wrap(spacing: gap, runSpacing: gap, children: kids),
+      'wrap' => Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final k in kids)
+            if (k is! _Hidden) k,
+        ],
+      ),
       'row' => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           for (final (i, k) in kids.indexed) ...[
-            if (i > 0) SizedBox(width: gap),
-            b['fill'] == true ? Expanded(child: k) : k,
+            if (i > 0) SizedBox(width: before(i)),
+            b['fill'] == true && k is! _Hidden ? Expanded(child: k) : k,
           ],
         ],
       ),
@@ -1477,13 +1693,19 @@ class _Block {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final (i, k) in kids.indexed) ...[
-            if (i > 0) SizedBox(height: gap),
+            if (i > 0) SizedBox(height: before(i)),
             k,
           ],
         ],
       ),
     };
   }
+}
+
+/// What a block with `visible` false builds: nothing. A row, a column and
+/// a repeat tell it from a block that is only empty and leave out its gap.
+class _Hidden extends SizedBox {
+  const _Hidden() : super.shrink();
 }
 
 /// An image under the plugin's assets, decoded once by the skins.

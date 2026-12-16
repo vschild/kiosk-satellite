@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -18,18 +19,24 @@ import 'card_picture.dart';
 /// Home Assistant renders it with [variables], kept current, and the rest
 /// as written. Plain words never reach Home Assistant. [builder] also gets
 /// the first error Home Assistant reported, for edit mode to show.
+///
+/// Home Assistant renders a template that reads the time once a minute.
+/// With [refreshSeconds] above 0 those are rendered again that often
+/// while the card shows, for a countdown that moves each second.
 class TemplatedBuilder extends StatefulWidget {
   const TemplatedBuilder({
     super.key,
     required this.manager,
     required this.fields,
     required this.variables,
+    this.refreshSeconds = 0,
     required this.builder,
   });
 
   final NativeDashboardManager manager;
   final Map<String, String> fields;
   final Map<String, Object?> variables;
+  final int refreshSeconds;
   final Widget Function(
     BuildContext context,
     Map<String, String> values,
@@ -47,10 +54,22 @@ class _TemplatedBuilderState extends State<TemplatedBuilder> {
       <String, ({String key, ValueListenable<TemplateResult?> value})>{};
   String _variables = '';
 
+  /// Asks for the templates again, every [TemplatedBuilder.refreshSeconds]
+  /// while the card shows.
+  Timer? _refresh;
+  bool _shown = true;
+
   @override
   void initState() {
     super.initState();
     _watch();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _shown = TickerMode.valuesOf(context).enabled;
+    _pace();
   }
 
   @override
@@ -61,12 +80,35 @@ class _TemplatedBuilderState extends State<TemplatedBuilder> {
       _release();
       _watch();
     }
+    if (old.refreshSeconds != widget.refreshSeconds) {
+      _refresh?.cancel();
+      _refresh = null;
+    }
+    _pace();
   }
 
   @override
   void dispose() {
+    _refresh?.cancel();
     _release();
     super.dispose();
+  }
+
+  /// Runs the refresh while the card shows, has an interval and holds a
+  /// template, and stops it otherwise.
+  void _pace() {
+    final seconds = widget.refreshSeconds;
+    if (!_shown || seconds <= 0 || _watched.isEmpty) {
+      _refresh?.cancel();
+      _refresh = null;
+      return;
+    }
+    _refresh ??= Timer.periodic(Duration(seconds: seconds), (_) {
+      // Once each: two fields of a card can hold the same template.
+      for (final key in {for (final w in _watched.values) w.key}) {
+        widget.manager.refreshTemplate(key);
+      }
+    });
   }
 
   void _watch() {
@@ -113,7 +155,7 @@ class _TemplatedBuilderState extends State<TemplatedBuilder> {
 }
 
 /// Whether a card's edit mode is on, where a template's error shows.
-bool _editing(CardScope scope) =>
+bool cardEditing(CardScope scope) =>
     scope.preview || scope.manager.editor.value != null;
 
 /// Home Assistant's Markdown card: an optional `title` over `content`,
@@ -142,6 +184,7 @@ class MarkdownCard extends StatelessWidget {
       manager: scope.manager,
       fields: {'content': '${config['content'] ?? ''}'},
       variables: {'config': config},
+      refreshSeconds: scope.preview ? 0 : templateRefreshSeconds(config),
       builder: (context, values, error) {
         // An icon tag becomes an inline image of the mdi scheme, which
         // the image builder draws as the icon. Blank lines around the text
@@ -174,7 +217,7 @@ class MarkdownCard extends StatelessWidget {
                 },
                 imageBuilder: (uri, _, alt) => _image(uri, alt),
               ),
-              if (error != null && _editing(scope)) ...[
+              if (error != null && cardEditing(scope)) ...[
                 SizedBox(height: m.gap),
                 Text(
                   error,
@@ -210,15 +253,18 @@ class MarkdownCard extends StatelessWidget {
       builder: (context) {
         final ratio = MediaQuery.devicePixelRatioOf(context);
         final screen = MediaQuery.sizeOf(context) * ratio;
-        return Image(
-          image: SizedImage.network(
-            at.uri.toString(),
-            headers: at.headers,
-            width: screen.width.ceil(),
-            height: screen.height.ceil(),
-            cover: false,
+        return allowAnimatedImage(
+          context,
+          Image(
+            image: SizedImage.network(
+              at.uri.toString(),
+              headers: at.headers,
+              width: screen.width.ceil(),
+              height: screen.height.ceil(),
+              cover: false,
+            ),
+            errorBuilder: (_, _, _) => Text(alt ?? ''),
           ),
-          errorBuilder: (_, _, _) => Text(alt ?? ''),
         );
       },
     );
@@ -304,20 +350,21 @@ class ReportHeight extends SingleChildRenderObjectWidget {
 /// Reports [card]'s height at the width it is laid out at to
 /// [measuredCardHeights], for a card sized to its content.
 Widget reportCardHeight(DashboardCard card, Widget child) => LayoutBuilder(
-  builder: (context, box) => ClipRect(
-    child: ReportHeight(
-      measure: (measureKey(card), box.maxWidth.round()),
-      onHeight: (h) => measuredCardHeights.report(card, box.maxWidth, h),
-      child: child,
-    ),
+  builder: (context, box) => ReportHeight(
+    measure: (measureKey(card), box.maxWidth.round()),
+    onHeight: (h) => measuredCardHeights.report(card, box.maxWidth, h),
+    child: child,
   ),
 );
+
+final _leadingBlankLines = RegExp(r'^(?:[ \t]*\r?\n)+');
 
 class _RenderReportHeight extends RenderProxyBox {
   _RenderReportHeight(this.onHeight, this._measure);
 
   ValueChanged<double> onHeight;
   double? _told;
+  final _clipLayer = LayerHandle<ClipRectLayer>();
 
   Object? _measure;
   set measure(Object? value) {
@@ -325,6 +372,12 @@ class _RenderReportHeight extends RenderProxyBox {
     _measure = value;
     _told = null;
     markNeedsLayout();
+  }
+
+  @override
+  void dispose() {
+    _clipLayer.layer = null;
+    super.dispose();
   }
 
   @override
@@ -345,13 +398,35 @@ class _RenderReportHeight extends RenderProxyBox {
       onHeight(h);
     }
   }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final child = this.child;
+    if (child == null) {
+      _clipLayer.layer = null;
+      return;
+    }
+    // Only clip while the grid has not yet grown to the reported height.
+    if (child.size.height > size.height + .5) {
+      _clipLayer.layer = context.pushClipRect(
+        needsCompositing,
+        offset,
+        Offset.zero & size,
+        super.paint,
+        oldLayer: _clipLayer.layer,
+      );
+    } else {
+      _clipLayer.layer = null;
+      super.paint(context, offset);
+    }
+  }
 }
 
 /// A Markdown card's text without the blank lines before it and the
 /// whitespace after it. Spaces at its start stay: they can open a code
 /// block.
 String markdownText(String content) =>
-    content.replaceFirst(RegExp(r'^(?:[ \t]*\r?\n)+'), '').trimRight();
+    content.replaceFirst(_leadingBlankLines, '').trimRight();
 
 /// The height a Markdown card takes sized to its text: what it measured
 /// once drawn, or before that a guess from the lines it was given.
@@ -403,6 +478,7 @@ class TemplateCard extends StatelessWidget {
             f: config[f] as String,
       },
       variables: {'config': config, 'entity': ?entity},
+      refreshSeconds: scope.preview ? 0 : templateRefreshSeconds(config),
       builder: (context, v, error) {
         final m = scope.metrics, t = scope.theme;
         final iconColor = cardColor(t, v['icon_color']);
@@ -484,7 +560,7 @@ class TemplateCard extends StatelessWidget {
               textAlign: align,
               style: scope.secondaryText,
             ),
-          if (error != null && _editing(scope))
+          if (error != null && cardEditing(scope))
             Text(
               error,
               maxLines: 2,

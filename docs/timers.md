@@ -90,6 +90,8 @@ Each kiosk has its own list. The bedroom kiosk can share with the office, the ki
 
 On the kiosks picked, the timer shows in the Timers view or as a pill, with the name of the kiosk it comes from. The countdown and the alert stay in step with the kiosk that owns the timer. Pause, Cancel and Dismiss work from any of them and apply everywhere. Mute timer alerts, Silence after, Speak when a timer ends, **Show timers as** and the pill settings are each kiosk's own. **Dismiss after** follows the kiosk that owns the timer: when it dismisses the timer, the alert closes on every kiosk.
 
+On a device with status lights, such as an Echo Dot, a shared timer shows on the lights like one of its own: they pulse while it rings and count it down with **Show the countdown** on. See [LED Control](led-control.md).
+
 The timer stays in Home Assistant as before. Voice commands, the `vs_` actions, the timer sensors and the `esphome.kiosk_satellite_timer` event work only on the kiosk that owns it.
 
 Requirements:
@@ -98,7 +100,8 @@ Requirements:
 - **Show shared timers**, on by default, must be on for the kiosks picked. Shared timers are refused on a kiosk with it off.
 - The sharing kiosk runs Voice Satellite in the app. The kiosks picked do not need Voice Satellite.
 
-> **Note:** Shared timers need no password or key. Any device on the network can send a timer to a kiosk while **Show shared timers** is on. Turn it off for a kiosk on a network you do not trust.
+> [!NOTE]
+> Shared timers need no password or key. Any device on the network can send a timer to a kiosk while **Show shared timers** is on. Turn it off for a kiosk on a network you do not trust.
 
 The timer list is sent again every 30 seconds while timers run, which covers an update that got lost. Timers from a kiosk that sends nothing for 100 seconds are dropped.
 
@@ -151,7 +154,7 @@ The kiosk's timers reach Home Assistant three ways:
 
 Home Assistant 2026.12 and later also add a **Timers** entity to the kiosk's device. Its `timer_list` actions start, pause, resume, cancel, finish and add or remove time from the kiosk's timers. The kiosk shows each change right away. Removing a finished timer there does not dismiss its alert on the kiosk. Changes from the kiosk go through this entity, so two timers with the same name or duration can each be changed on their own. Older versions change a timer by its name or starting duration.
 
-Home Assistant sends no timer changes while the kiosk is not connected to it. When the kiosk connects again, it checks its timers against the ones Home Assistant holds. A timer that finished in the meantime rings if it finished at most 15 minutes ago. An older one is removed without a ring. A timer that was cancelled is removed. A paused or changed timer shows its new time. After an app restart, the timers Home Assistant still holds come back on screen. Home Assistant forgets its timers when it restarts, so the kiosk removes them as well, apart from any that finished in the last 15 minutes, which ring.
+Home Assistant sends no timer changes while the kiosk is not connected to it. When the kiosk connects again, it checks its timers against the ones Home Assistant holds. A timer that finished in the meantime rings if it finished at most 15 minutes ago. An older one is removed without a ring. A timer that was cancelled is removed. A paused or changed timer shows its new time. After an app restart, the timers Home Assistant still holds come back on screen. Home Assistant forgets its timers when it restarts, so the kiosk removes them as well, apart from any that finished in the last 15 minutes, which ring. If Home Assistant does not answer the check yet, the kiosk tries again for the next few minutes. A change to a timer that Home Assistant no longer has removes it from the kiosk.
 
 ## Fleets
 

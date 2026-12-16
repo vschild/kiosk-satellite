@@ -2091,6 +2091,61 @@
       ]
     }
   },
+  "calendarWidgetShowEvents": "Показывать события календаря",
+  "@calendarWidgetShowEvents": {
+    "context": "Screensaver > Widgets > Up next",
+    "description": "Switch of the Up next screensaver widget: it lists the coming calendar events.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Widgets > Up next"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Widgets > Up next"
+      ]
+    }
+  },
+  "calendarWidgetShowTodos": "Показывать элементы списков дел",
+  "@calendarWidgetShowTodos": {
+    "context": "Screensaver > Widgets > Up next",
+    "description": "Switch of the Up next screensaver widget: it adds one line that says how many to-do items from the Home Assistant to-do lists are due today.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Widgets > Up next"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Widgets > Up next"
+      ]
+    }
+  },
+  "calendarWidgetShowTodosHint": "Строка с числом элементов на сегодня и просроченных.",
+  "@calendarWidgetShowTodosHint": {
+    "context": "Screensaver > Widgets > Up next",
+    "description": "Help text under the Show to-do items switch: the widget gets one more line with the number of to-do items due today and the number of overdue ones.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Widgets > Up next"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Widgets > Up next"
+      ]
+    }
+  },
+  "calendarWidgetTodoToday": "Дел на сегодня: {count}",
+  "@calendarWidgetTodoToday": {
+    "context": "Screensaver > Up next widget",
+    "description": "The line of the Up next screensaver widget that says how many to-do items are due today, the overdue ones counted in. Followed by a dot and the overdue count when there is one.",
+    "x-locations": {
+      "device": [
+        "Screensaver > Up next widget"
+      ]
+    },
+    "placeholders": {
+      "count": {
+        "type": "String",
+        "description": "How many items are due today."
+      }
+    }
+  },
   "calendarVoiceSection": "Голосовой календарь",
   "@calendarVoiceSection": {
     "context": "Settings > Calendar",
@@ -4051,6 +4106,26 @@
   "@drawerHoldOn": {
     "context": "Device:Drawer",
     "description": "Pauses screensaver and timers to keep the current view on screen.",
+    "x-locations": {
+      "device": [
+        "Swipe from the left edge > drawer menu"
+      ]
+    }
+  },
+  "drawerBatterySaverOff": "Выключить режим энергосбережения",
+  "@drawerBatterySaverOff": {
+    "context": "Device:Drawer",
+    "description": "Turns off Battery Saver Mode so system locks and background features resume.",
+    "x-locations": {
+      "device": [
+        "Swipe from the left edge > drawer menu"
+      ]
+    }
+  },
+  "drawerBatterySaverOn": "Включить режим энергосбережения",
+  "@drawerBatterySaverOn": {
+    "context": "Device:Drawer",
+    "description": "Turns on Battery Saver Mode using the options configured in Settings > Device > Battery Saver Mode.",
     "x-locations": {
       "device": [
         "Swipe from the left edge > drawer menu"
@@ -12582,6 +12657,32 @@
       ]
     }
   },
+  "settingLibraryProviderIconsTitle": "Значки провайдеров",
+  "@settingLibraryProviderIconsTitle": {
+    "context": "Music Library",
+    "description": "Setting label: show the small logo of the music provider, such as Spotify or a music folder, on each entry of the library.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Music Library"
+      ],
+      "remoteAdmin": [
+        "Media Player > Music Library"
+      ]
+    }
+  },
+  "settingLibraryProviderIconsDescription": "Показывает, от какого провайдера каждый альбом, исполнитель, трек и плейлист Music Assistant.",
+  "@settingLibraryProviderIconsDescription": {
+    "context": "Music Library",
+    "description": "Setting description. A provider is a music service or a music folder set up in Music Assistant. Its logo shows on each entry.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Music Library"
+      ],
+      "remoteAdmin": [
+        "Media Player > Music Library"
+      ]
+    }
+  },
   "settingLibraryGridDensityTitle": "Плотность сетки",
   "@settingLibraryGridDensityTitle": {
     "context": "Music Library",
@@ -12599,6 +12700,32 @@
   "@settingLibraryGridDensityDescription": {
     "context": "Music Library",
     "description": "Setting description. Compact is one of the options.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Music Library"
+      ],
+      "remoteAdmin": [
+        "Media Player > Music Library"
+      ]
+    }
+  },
+  "settingLibraryListViewTitle": "Вид списком",
+  "@settingLibraryListViewTitle": {
+    "context": "Music Library",
+    "description": "Setting label: show the library's lists as rows, one entry per line, instead of a grid of tiles.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Music Library"
+      ],
+      "remoteAdmin": [
+        "Media Player > Music Library"
+      ]
+    }
+  },
+  "settingLibraryListViewDescription": "Показывает списки библиотеки и результаты поиска строками вместо плиток.",
+  "@settingLibraryListViewDescription": {
+    "context": "Music Library",
+    "description": "Setting description. The library lists are Artists, Albums, Playlists and the like.",
     "x-locations": {
       "device": [
         "Settings > Media Player > Music Library"
@@ -18696,6 +18823,72 @@
       ]
     }
   },
+  "overviewBatterySaver": "Энергосбережение",
+  "@overviewBatterySaver": {
+    "context": "Remote admin > Overview > Quick controls",
+    "description": "Quick control tile label when Battery Saver Mode is off.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Overview > Quick controls"
+      ]
+    }
+  },
+  "overviewBatterySaverOn": "Энергосбережение включено",
+  "@overviewBatterySaverOn": {
+    "context": "Remote admin > Overview > Quick controls",
+    "description": "Quick control tile label when Battery Saver Mode is on.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Overview > Quick controls"
+      ]
+    }
+  },
+  "overviewBatterySaverEnable": "Включить",
+  "@overviewBatterySaverEnable": {
+    "context": "Remote admin > Overview > Quick controls",
+    "description": "Button that confirms enabling Battery Saver Mode from Remote Administration.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Overview > Quick controls"
+      ]
+    }
+  },
+  "overviewBatterySaverWarnBoth": "Удержание Wi-Fi и wake lock ЦП включены в режиме энергосбережения. Удалённое управление может стать недоступным при выключенном экране, так как Wi-Fi может отключиться или процессор перейдёт в глубокий сон.",
+  "@overviewBatterySaverWarnBoth": {
+    "context": "Remote admin > Overview > Quick controls",
+    "description": "Confirmation message before turning on Battery Saver Mode remotely when both Wi-Fi lock and CPU wake lock release are enabled.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Overview > Quick controls"
+      ]
+    }
+  },
+  "overviewBatterySaverWarnWifi": "Удержание Wi-Fi включено в режиме энергосбережения. Удалённое управление может стать недоступным при выключенном экране, так как Wi-Fi может перейти в энергосбережение или отключиться.",
+  "@overviewBatterySaverWarnWifi": {
+    "context": "Remote admin > Overview > Quick controls",
+    "description": "Confirmation message before turning on Battery Saver Mode remotely when Wi-Fi lock release is enabled.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Overview > Quick controls"
+      ]
+    }
+  },
+  "overviewBatterySaverWarnCpu": "Wake lock ЦП включён в режиме энергосбережения. Удалённое управление может стать недоступным при выключенном экране, так как процессор может перейти в глубокий сон.",
+  "@overviewBatterySaverWarnCpu": {
+    "context": "Remote admin > Overview > Quick controls",
+    "description": "Confirmation message before turning on Battery Saver Mode remotely when CPU wake lock release is enabled.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Overview > Quick controls"
+      ]
+    }
+  },
   "overviewSnapshot": "Сделать снимок",
   "@overviewSnapshot": {
     "context": "Remote admin > Overview > Quick controls",
@@ -20344,6 +20537,84 @@
       ],
       "remoteAdmin": [
         "App Launcher > Apps"
+      ]
+    }
+  },
+  "settingLauncherDisplayTitle": "Открывать приложения на этом дисплее",
+  "@settingLauncherDisplayTitle": {
+    "context": "Settings > App Launcher",
+    "description": "Setting label. A list of the screens connected to the device follows.",
+    "x-locations": {
+      "device": [
+        "Settings > App Launcher > Open apps in this display"
+      ],
+      "remoteAdmin": [
+        "App Launcher > Open apps in this display"
+      ]
+    }
+  },
+  "settingLauncherDisplayDescription": "Дисплей, на котором открываются приложения.",
+  "@settingLauncherDisplayDescription": {
+    "context": "Settings > App Launcher",
+    "description": "Help below this setting.",
+    "x-locations": {
+      "device": [
+        "Settings > App Launcher > Open apps in this display"
+      ],
+      "remoteAdmin": [
+        "App Launcher > Open apps in this display"
+      ]
+    }
+  },
+  "launcherDisplayMissing": "Этот дисплей не подключён. Приложения открываются на дисплее киоска.",
+  "@launcherDisplayMissing": {
+    "context": "Settings > App Launcher",
+    "description": "Shown below Open apps in this display while the screen saved there is unplugged.",
+    "x-locations": {
+      "device": [
+        "Settings > App Launcher > Open apps in this display"
+      ],
+      "remoteAdmin": [
+        "App Launcher > Open apps in this display"
+      ]
+    }
+  },
+  "launcherDisplayPerApp": "Дисплей для каждого приложения",
+  "@launcherDisplayPerApp": {
+    "context": "Settings > App Launcher",
+    "description": "Heading of the group that lists each launcher app with the screen it opens on.",
+    "x-locations": {
+      "device": [
+        "Settings > App Launcher > Display per app"
+      ],
+      "remoteAdmin": [
+        "App Launcher > Display per app"
+      ]
+    }
+  },
+  "launcherDisplayPerAppHint": "«По умолчанию» использует дисплей, выбранный выше.",
+  "@launcherDisplayPerAppHint": {
+    "context": "Settings > App Launcher > Display per app",
+    "description": "Hint at the top of the group. Default is the first choice of each app's list, and the display picked above is the Open apps in this display setting.",
+    "x-locations": {
+      "device": [
+        "Settings > App Launcher > Display per app"
+      ],
+      "remoteAdmin": [
+        "App Launcher > Display per app"
+      ]
+    }
+  },
+  "launcherDisplayDefault": "По умолчанию",
+  "@launcherDisplayDefault": {
+    "context": "Settings > App Launcher > Display per app",
+    "description": "First choice in an app's list of screens: the app opens on the screen picked in Open apps in this display.",
+    "x-locations": {
+      "device": [
+        "Settings > App Launcher > Display per app"
+      ],
+      "remoteAdmin": [
+        "App Launcher > Display per app"
       ]
     }
   },
@@ -22983,8 +23254,8 @@
       ]
     }
   },
-  "settingCameraRtspDateTimeDescription": "Показывать дату и время устройства в левом верхнем углу видео в его формате даты и настройке 12/24 часов.",
-  "@settingCameraRtspDateTimeDescription": {
+  "settingCameraRtspDateTimeFormatDescription": "Показывать дату и время устройства в левом верхнем углу видео в его формате даты.",
+  "@settingCameraRtspDateTimeFormatDescription": {
     "context": "Settings > Camera > RTSP & ONVIF Streaming > Overlays",
     "description": "Help for the setting.",
     "x-locations": {
@@ -24910,6 +25181,448 @@
       ],
       "remoteAdmin": [
         "Device > Kiosk Satellite Analytics"
+      ]
+    }
+  },
+  "settingBatterySaverEnabledTitle": "Включить режим энергосбережения",
+  "@settingBatterySaverEnabledTitle": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverEnabledDescription": "Применять выбранные ниже параметры экономии заряда батареи.",
+  "@settingBatterySaverEnabledDescription": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverDisableWhenPluggedTitle": "Отключать при питании от сети",
+  "@settingBatterySaverDisableWhenPluggedTitle": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverDisableWhenPluggedDescription": "Выключать режим энергосбережения, пока устройство подключено к внешнему питанию и заряжено не ниже указанного уровня.",
+  "@settingBatterySaverDisableWhenPluggedDescription": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverPluggedMinLevelTitle": "Минимальный уровень заряда",
+  "@settingBatterySaverPluggedMinLevelTitle": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverPluggedMinLevelDescription": "Процент заряда батареи при подключении к питанию, начиная с которого режим энергосбережения выключается.",
+  "@settingBatterySaverPluggedMinLevelDescription": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverMulticastLockTitle": "Удержание multicast",
+  "@settingBatterySaverMulticastLockTitle": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverMulticastLockDescription": "Освобождает multicast-блокировки Wi-Fi и приостанавливает mDNS-объявления при выключенном экране. Останавливает объявления в парке устройств, разрешение адресов .local и автообнаружение ESPHome, AirPlay, Sendspin и ONVIF на большинстве устройств Android.",
+  "@settingBatterySaverMulticastLockDescription": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverWifiLockTitle": "Удержание Wi-Fi",
+  "@settingBatterySaverWifiLockTitle": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverWifiLockDescription": "Освобождает высокопроизводительную блокировку Wi-Fi. В зависимости от производителя при выключенном экране Wi-Fi может переходить в энергосбережение или разрывать соединение, прерывая работу Home Assistant, ESPHome и удаленного управления.",
+  "@settingBatterySaverWifiLockDescription": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverCpuLockTitle": "Wake lock ЦП",
+  "@settingBatterySaverCpuLockTitle": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverCpuLockDescription": "Освобождает частичный wake lock ЦП при выключенном экране, позволяя процессору уходить в глубокий сон. На многих устройствах таймеры проверки связи замирают во сне, из-за чего соединение ESPHome или Home Assistant может обрываться до пробуждения.",
+  "@settingBatterySaverCpuLockDescription": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverAudioLockTitle": "Блокировка аудио",
+  "@settingBatterySaverAudioLockTitle": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverAudioLockDescription": "Закрывает микрофон при выключенном экране или поверх открытом другом приложении, снимая системный wake lock AudioIn. Останавливает фоновое прослушивание для Voice Satellite, жестов хлопками и адаптивной громкости.",
+  "@settingBatterySaverAudioLockDescription": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverBluetoothScanTitle": "Сканирование Bluetooth",
+  "@settingBatterySaverBluetoothScanTitle": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverBluetoothScanDescription": "Приостанавливает сканирование Bluetooth-прокси при выключенном экране. Ближайшие Bluetooth-устройства не обновляются через этот киоск до включения экрана.",
+  "@settingBatterySaverBluetoothScanDescription": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverLocationTitle": "Геолокация GPS",
+  "@settingBatterySaverLocationTitle": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverLocationDescription": "Приостанавливает обновление координат GPS при выключенном экране. Home Assistant сохраняет последние переданные координаты до пробуждения экрана.",
+  "@settingBatterySaverLocationDescription": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverWebviewTitle": "WebView панели",
+  "@settingBatterySaverWebviewTitle": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverWebviewDescription": "Приостанавливает отрисовку панели и таймеры JavaScript при выключенном экране. Веб-панели и интеграция Voice Satellite приостанавливаются до пробуждения экрана.",
+  "@settingBatterySaverWebviewDescription": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverCameraTitle": "Обнаружение камерой",
+  "@settingBatterySaverCameraTitle": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverCameraDescription": "Приостанавливает захват с камеры при выключенном экране. Распознавание движения, лиц и жестов рукой прекращается в темноте и не может разбудить экран.",
+  "@settingBatterySaverCameraDescription": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverEsphomeTitle": "Соединение ESPHome",
+  "@settingBatterySaverEsphomeTitle": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverEsphomeDescription": "Останавливает сервер ESPHome при выключенном экране, чтобы пинги Home Assistant не будили радиомодуль. До пробуждения экрана соединения ESPHome с Home Assistant не будет.",
+  "@settingBatterySaverEsphomeDescription": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "deviceBatterySaverPage": "Режим энергосбережения",
+  "@deviceBatterySaverPage": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Subpage title on Settings > Device.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "deviceBatterySaverHint": "Освобождать блокировки и приостанавливать фоновую работу для экономии батареи",
+  "@deviceBatterySaverHint": {
+    "context": "Settings:Device",
+    "description": "Subpage subtitle on Settings > Device for Battery Saver Mode.",
+    "x-locations": {
+      "device": [
+        "Settings > Device"
+      ],
+      "remoteAdmin": [
+        "Device"
+      ]
+    }
+  },
+  "deviceBatterySaverStatus": "Состояние энергосбережения",
+  "@deviceBatterySaverStatus": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Status row label on Battery Saver Mode.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "deviceBatterySaverActive": "Активен",
+  "@deviceBatterySaverActive": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Status badge when Battery Saver Mode is active.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "deviceBatterySaverPaused": "Приостановлен",
+  "@deviceBatterySaverPaused": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Status badge when Battery Saver Mode is paused on external power.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "deviceBatterySaverActiveHelp": "Активен. Выбранные блокировки и фоновые функции подчиняются режиму энергосбережения.",
+  "@deviceBatterySaverActiveHelp": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Explanation below Battery Saver status while active.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "deviceBatterySaverPausedHelp": "Приостановлен при подключении к питанию с уровнем заряда не ниже минимального.",
+  "@deviceBatterySaverPausedHelp": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Explanation below Battery Saver status while paused on external power.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "deviceBatterySaverGuide": "Руководство по энергосбережению",
+  "@deviceBatterySaverGuide": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Documentation link title on Battery Saver Mode.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "deviceBatterySaverGuideHelp": "Узнайте, как каждая блокировка и фоновая опция работает у разных производителей Android.",
+  "@deviceBatterySaverGuideHelp": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Documentation link subtitle on Battery Saver Mode.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "deviceLockReleasedByBatterySaver": "Выкл.: освобождено режимом энергосбережения.",
+  "@deviceLockReleasedByBatterySaver": {
+    "context": "Settings:Device:Kiosk Satellite Service",
+    "description": "Shown on Kiosk Satellite Service status when Battery Saver Mode releases a lock.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Kiosk Satellite Service"
+      ],
+      "remoteAdmin": [
+        "Device > Kiosk Satellite Service"
       ]
     }
   },
@@ -32186,6 +32899,32 @@
       ]
     }
   },
+  "settingNotificationsAlarmStreamTitle": "Игнорировать общую громкость",
+  "@settingNotificationsAlarmStreamTitle": {
+    "context": "Settings > ESPHome > Notifications",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > Notifications"
+      ],
+      "remoteAdmin": [
+        "ESPHome > Notifications"
+      ]
+    }
+  },
+  "settingNotificationsAlarmStreamDescription": "Звук уведомления играет через поток будильника. Общая громкость тогда на него не влияет.",
+  "@settingNotificationsAlarmStreamDescription": {
+    "context": "Settings > ESPHome > Notifications",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > Notifications"
+      ],
+      "remoteAdmin": [
+        "ESPHome > Notifications"
+      ]
+    }
+  },
   "esphomeNotifications": "Уведомления",
   "@esphomeNotifications": {
     "context": "Settings > ESPHome > Notifications",
@@ -37463,6 +38202,32 @@
       ]
     }
   },
+  "settingKioskAllowBatterySaverTitle": "Режим энергосбережения",
+  "@settingKioskAllowBatterySaverTitle": {
+    "context": "Settings > Kiosk Mode > Allowed Actions",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Kiosk Mode > Allowed Actions > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Kiosk Mode > Allowed Actions > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingKioskAllowBatterySaverDescription": "Включить или выключить режим энергосбережения.",
+  "@settingKioskAllowBatterySaverDescription": {
+    "context": "Settings > Kiosk Mode > Allowed Actions",
+    "description": "Help below this setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Kiosk Mode > Allowed Actions > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Kiosk Mode > Allowed Actions > Battery Saver Mode"
+      ]
+    }
+  },
   "settingKioskAllowThemeTitle": "Выбор темы",
   "@settingKioskAllowThemeTitle": {
     "context": "Settings > Kiosk Mode > Allowed Actions",
@@ -41878,6 +42643,89 @@
       ]
     }
   },
+  "settingSendspinRequirePairingTitle": "Требовать сопряжение",
+  "@settingSendspinRequirePairingTitle": {
+    "context": "Settings > Media Player > Sendspin Player",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Sendspin Player"
+      ],
+      "remoteAdmin": [
+        "Media Player > Sendspin Player"
+      ]
+    }
+  },
+  "settingSendspinRequirePairingDescription": "Воспроизводить на этом устройстве могут только сопряжённые серверы Sendspin. Сопрягите плеер в Music Assistant перед включением этой настройки.",
+  "@settingSendspinRequirePairingDescription": {
+    "context": "Settings > Media Player > Sendspin Player",
+    "description": "Help below this setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Sendspin Player"
+      ],
+      "remoteAdmin": [
+        "Media Player > Sendspin Player"
+      ]
+    }
+  },
+  "mediaSendspinPairingTokenTitle": "Токен сопряжения",
+  "@mediaSendspinPairingTokenTitle": {
+    "context": "Settings > Media Player > Sendspin Player",
+    "description": "Label for the read-only copyable Sendspin pairing token.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Sendspin Player"
+      ],
+      "remoteAdmin": [
+        "Media Player > Sendspin Player"
+      ]
+    }
+  },
+  "mediaSendspinPairingTokenHint": "Вставьте в Reconfigure Player в Music Assistant, чтобы сопрячь этот плеер.",
+  "@mediaSendspinPairingTokenHint": {
+    "context": "Settings > Media Player > Sendspin Player",
+    "description": "Help below the Sendspin pairing token before any server is paired.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Sendspin Player"
+      ],
+      "remoteAdmin": [
+        "Media Player > Sendspin Player"
+      ]
+    }
+  },
+  "mediaSendspinPairingTokenStored": "Сопряжено. Вставьте в Reconfigure Player в Music Assistant, чтобы сопрячь другой сервер.",
+  "@mediaSendspinPairingTokenStored": {
+    "context": "Settings > Media Player > Sendspin Player",
+    "description": "Help below the Sendspin pairing token when a pairing record is stored.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Sendspin Player"
+      ],
+      "remoteAdmin": [
+        "Media Player > Sendspin Player"
+      ]
+    }
+  },
+  "mediaSendspinPairedServer": "Сопряжено с {server}.",
+  "@mediaSendspinPairedServer": {
+    "context": "Settings > Media Player > Sendspin Player",
+    "description": "Status below the Sendspin pairing token when connected to a paired server.",
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    },
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Sendspin Player"
+      ],
+      "remoteAdmin": [
+        "Media Player > Sendspin Player"
+      ]
+    }
+  },
   "settingSendspinSonosGroupVolumeTitle": "Регулировать громкость группы",
   "@settingSendspinSonosGroupVolumeTitle": {
     "context": "Settings > Media Player > Sonos > Adjust the group volume",
@@ -43859,6 +44707,16 @@
       ]
     }
   },
+  "compassBatterySaver": "Режим энергосбережения",
+  "@compassBatterySaver": {
+    "context": "Device:Compass",
+    "description": "Name of the Battery Saver Mode switch in the Quick Controls view.",
+    "x-locations": {
+      "device": [
+        "Compass navigation > Menu"
+      ]
+    }
+  },
   "settingsMenuGroundControl": "Ground Control",
   "@settingsMenuGroundControl": {
     "context": "Settings:Menu",
@@ -45269,6 +46127,19 @@
   "@nativeDashboardsAutoAdvance": {
     "context": "Native Dashboards:Editor",
     "description": "Swipe card setting: moves to the next page on its own every so many seconds. Off keeps it still.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsRefreshInterval": "Интервал обновления",
+  "@nativeDashboardsRefreshInterval": {
+    "context": "Native Dashboards:Editor",
+    "description": "Markdown and Template card setting: how often Home Assistant renders the card's templates that read the time again, picked from a list of seconds. Auto leaves it to Home Assistant, once a minute.",
     "x-locations": {
       "device": [
         "Native dashboard in edit mode"
@@ -47541,6 +48412,695 @@
       }
     }
   },
+  "nativeDashboardsEnergyFlow": "Поток энергии",
+  "@nativeDashboardsEnergyFlow": {
+    "context": "Native Dashboards:Editor",
+    "description": "Name of a native dashboard card, in the Add card picker and as the title of its settings. The Energy flow card of a native dashboard draws live electrical power in watts between the power grid, solar panels, a home battery, the home and single devices.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyFlowHint": "Текущая мощность между сетью, солнечными панелями, аккумулятором и вашим домом",
+  "@nativeDashboardsEnergyFlowHint": {
+    "context": "Native Dashboards:Editor",
+    "description": "What the Energy flow card shows, under its name in the Add card picker. The Energy flow card of a native dashboard draws live electrical power in watts between the power grid, solar panels, a home battery, the home and single devices.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyLayoutFlow": "Схема",
+  "@nativeDashboardsEnergyLayoutFlow": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Energy flow card's Layout setting: a diagram of circles joined by lines, with a dot moving along each line that carries power.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyLayoutList": "Список",
+  "@nativeDashboardsEnergyLayoutList": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Energy flow card's Layout setting: the same readings as rows, one under the other.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyGrid": "Сеть",
+  "@nativeDashboardsEnergyGrid": {
+    "context": "Native Dashboards:Editor",
+    "description": "The power grid, the utility's electricity network. Name of a circle on the Energy flow card and of the group of its settings. Not a layout grid.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyBattery": "Аккумулятор",
+  "@nativeDashboardsEnergyBattery": {
+    "context": "Native Dashboards:Editor",
+    "description": "A home battery that stores electricity. Name of a circle on the Energy flow card and of the group of its settings. Not the battery of a phone or tablet.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergySolar": "Солнце",
+  "@nativeDashboardsEnergySolar": {
+    "context": "Native Dashboards:Editor",
+    "description": "Solar panels. Name of a circle on the Energy flow card and of the group of its settings.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyHome": "Дом",
+  "@nativeDashboardsEnergyHome": {
+    "context": "Native Dashboards:Editor",
+    "description": "The home and the power it uses. Name of a circle on the Energy flow card and of the group of its settings.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyLowCarbon": "Низкоуглеродная",
+  "@nativeDashboardsEnergyLowCarbon": {
+    "context": "Native Dashboards:Editor",
+    "description": "The share of the grid's power that comes from low-carbon sources such as wind, solar, hydro and nuclear. Name of a circle on the Energy flow card and of the group of its settings.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyDevices": "Устройства",
+  "@nativeDashboardsEnergyDevices": {
+    "context": "Native Dashboards:Editor",
+    "description": "Group of Energy flow card settings: the appliances or circuits whose power the card shows, such as an air conditioner or a car charger.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyDevice": "Устройство",
+  "@nativeDashboardsEnergyDevice": {
+    "context": "Native Dashboards:Editor",
+    "description": "Title of the settings of one device of the Energy flow card: an appliance or a circuit whose power the card shows. Not the kiosk itself.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyPower": "Мощность",
+  "@nativeDashboardsEnergyPower": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of an Energy flow card setting that picks the sensor of electrical power, in watts, for the grid, solar, the battery, the home or a device.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyGridNote": "Мощность больше нуля, когда энергия поступает из сети, и меньше нуля, когда уходит в сеть. «Изменить направление» нужно для датчика, который показывает наоборот. Если у счётчика отдельный датчик для каждого направления, второй укажите в поле «Мощность в сеть».",
+  "@nativeDashboardsEnergyGridNote": {
+    "context": "Native Dashboards:Editor",
+    "description": "Note under the Grid settings of the Energy flow card. Power, Flip direction and Power to the grid are the names of settings in the same group, keep them as translated there.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyReturnPower": "Мощность в сеть",
+  "@nativeDashboardsEnergyReturnPower": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of an Energy flow card setting that picks a second sensor, for the power sent back to the grid, when the meter has one sensor for each direction.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyFlip": "Изменить направление",
+  "@nativeDashboardsEnergyFlip": {
+    "context": "Native Dashboards:Editor",
+    "description": "Switch of the Energy flow card for a grid or battery sensor that reads below zero where the card expects above zero.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyColorFromGrid": "Цвет из сети",
+  "@nativeDashboardsEnergyColorFromGrid": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of an Energy flow card setting: the color of the grid's circle and lines while power comes from the grid.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyColorToGrid": "Цвет в сеть",
+  "@nativeDashboardsEnergyColorToGrid": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of an Energy flow card setting: the color of the grid's circle and lines while power goes to the grid.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyBothDirections": "Оба направления",
+  "@nativeDashboardsEnergyBothDirections": {
+    "context": "Native Dashboards:Editor",
+    "description": "Switch of the Energy flow card: the grid's circle shows the power coming from the grid and the power going to it at the same time, in place of the larger of the two.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyDetail": "Дополнительный датчик",
+  "@nativeDashboardsEnergyDetail": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of an Energy flow card setting that picks a second sensor whose state shows in small text inside a circle, such as the energy made today.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyOutageSensor": "Датчик отключения",
+  "@nativeDashboardsEnergyOutageSensor": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of an Energy flow card setting that picks the sensor that tells a power outage of the grid.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyOutageState": "Состояние при отключении",
+  "@nativeDashboardsEnergyOutageState": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of an Energy flow card setting: the state the outage sensor has while the grid is out, such as off.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyBatteryNote": "Мощность больше нуля, когда аккумулятор разряжается, и меньше нуля, когда заряжается. «Изменить направление» нужно для датчика, который показывает наоборот. Если у аккумулятора отдельный датчик для каждого направления, второй укажите в поле «Мощность при зарядке».",
+  "@nativeDashboardsEnergyBatteryNote": {
+    "context": "Native Dashboards:Editor",
+    "description": "Note under the Battery settings of the Energy flow card. Power, Flip direction and Power while charging are the names of settings in the same group, keep them as translated there.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyChargingPower": "Мощность при зарядке",
+  "@nativeDashboardsEnergyChargingPower": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of an Energy flow card setting that picks a second sensor, for the power going into the battery, when the battery has one sensor for each direction.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyChargeLevel": "Уровень заряда",
+  "@nativeDashboardsEnergyChargeLevel": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of an Energy flow card setting that picks the sensor of the battery's state of charge, in percent.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyColorDischarging": "Цвет при разрядке",
+  "@nativeDashboardsEnergyColorDischarging": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of an Energy flow card setting: the color of the battery's circle and lines while the battery gives power.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyColorCharging": "Цвет при зарядке",
+  "@nativeDashboardsEnergyColorCharging": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of an Energy flow card setting: the color of the battery's circle and lines while the battery takes power.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyHomeNote": "Без датчика дом показывает мощность, которая поступает к нему из сети, от солнца и аккумулятора.",
+  "@nativeDashboardsEnergyHomeNote": {
+    "context": "Native Dashboards:Editor",
+    "description": "Note under the Home settings of the Energy flow card: a sensor for the home is optional, since the card can add up what the home uses.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyFossilSensor": "Доля ископаемого топлива",
+  "@nativeDashboardsEnergyFossilSensor": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of an Energy flow card setting that picks the sensor of how much of the grid's power comes from fossil fuels, in percent.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyLowCarbonNote": "Нужен датчик доли ископаемого топлива, например тот, что добавляет Electricity Maps. Включите «Низкоуглеродная доля» для датчика, который показывает низкоуглеродную долю.",
+  "@nativeDashboardsEnergyLowCarbonNote": {
+    "context": "Native Dashboards:Editor",
+    "description": "Note under the Low-carbon settings of the Energy flow card. Electricity Maps is the name of a Home Assistant integration, keep it. Low-carbon percentage is the name of the switch under it, keep it as translated there.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyLowCarbonPercentage": "Низкоуглеродная доля",
+  "@nativeDashboardsEnergyLowCarbonPercentage": {
+    "context": "Native Dashboards:Editor",
+    "description": "Switch of the Energy flow card: the sensor picked reads the low-carbon share of the grid's power, not the fossil fuel share.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyHideAtZero": "Скрывать при 0 W",
+  "@nativeDashboardsEnergyHideAtZero": {
+    "context": "Native Dashboards:Editor",
+    "description": "Switch of a device of the Energy flow card: the device is left off the card while it uses no power. W is watts.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyDots": "Движущиеся точки",
+  "@nativeDashboardsEnergyDots": {
+    "context": "Native Dashboards:Editor",
+    "description": "Switch of the Energy flow card: a dot moves along each line that carries power, faster as the power rises.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyIdleLines": "Линии без мощности",
+  "@nativeDashboardsEnergyIdleLines": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of an Energy flow card setting: how the lines of the diagram that carry no power right now are drawn. Its options are Shown, Dimmed and Hidden.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyIdleShown": "Показаны",
+  "@nativeDashboardsEnergyIdleShown": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Energy flow card's Lines with no power setting: those lines keep their color.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyIdleDimmed": "Приглушены",
+  "@nativeDashboardsEnergyIdleDimmed": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Energy flow card's Lines with no power setting: those lines are drawn faint and gray.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyIdleHidden": "Скрыты",
+  "@nativeDashboardsEnergyIdleHidden": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Energy flow card's Lines with no power setting: those lines are not drawn.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergySortDevices": "Сортировать устройства по мощности",
+  "@nativeDashboardsEnergySortDevices": {
+    "context": "Native Dashboards:Editor",
+    "description": "Switch of the Energy flow card: the device using the most power comes first, in place of the order of the list.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyCircleWidth": "Толщина круга",
+  "@nativeDashboardsEnergyCircleWidth": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of an Energy flow card setting: how thick the ring around each circle of the diagram is drawn, in pixels. It sits under Line width, which sets how thick the lines between the circles are.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyKiloFrom": "Показывать kW от",
+  "@nativeDashboardsEnergyKiloFrom": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of an Energy flow card setting: the power in watts from which a reading is written in kilowatts, such as 1.2 kW in place of 1200 W.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyMaxPower": "Самые быстрые точки при",
+  "@nativeDashboardsEnergyMaxPower": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of an Energy flow card setting: the power at which the moving dot of a line reaches its fastest pace.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergySetup": "Добавьте датчик сети, солнца или аккумулятора",
+  "@nativeDashboardsEnergySetup": {
+    "context": "Native Dashboards:Editor",
+    "description": "Shown on an Energy flow card that has no sensor yet: it needs a power sensor for the grid, solar or the battery before it can draw.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyPeriodNow": "Сейчас",
+  "@nativeDashboardsEnergyPeriodNow": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Energy flow card's Period setting, beside Today, Yesterday and This week: the card shows what each sensor reads at this moment and adds up no period. The Energy flow card of a native dashboard draws electricity between the power grid, solar panels, a home battery, the home and single devices: live power in watts, or energy in kWh over a period.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyPeriodNote": "«Сейчас» показывает текущие показания каждого датчика. Любой другой период показывает, сколько датчики энергии в Wh или kWh насчитали за него.",
+  "@nativeDashboardsEnergyPeriodNote": {
+    "context": "Native Dashboards:Editor",
+    "description": "Note under the Energy flow card's Period setting. Now is the name of that setting's first option and must match its translation. An energy sensor is a meter that counts energy in Wh or kWh, as opposed to a power sensor in W. Keep Wh and kWh as they are. The Energy flow card of a native dashboard draws electricity between the power grid, solar panels, a home battery, the home and single devices: live power in watts, or energy in kWh over a period.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyGas": "Газ",
+  "@nativeDashboardsEnergyGas": {
+    "context": "Native Dashboards:Editor",
+    "description": "Natural gas used for heating and cooking, read from a gas meter. Name of a circle on the Energy flow card and of the group of its settings. The Energy flow card of a native dashboard draws electricity between the power grid, solar panels, a home battery, the home and single devices: live power in watts, or energy in kWh over a period.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyWater": "Вода",
+  "@nativeDashboardsEnergyWater": {
+    "context": "Native Dashboards:Editor",
+    "description": "Tap water, read from a water meter. Name of a circle on the Energy flow card and of the group of its settings. The Energy flow card of a native dashboard draws electricity between the power grid, solar panels, a home battery, the home and single devices: live power in watts, or energy in kWh over a period.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergySensors": "Датчики",
+  "@nativeDashboardsEnergySensors": {
+    "context": "Native Dashboards:Editor",
+    "description": "Setting of the Energy flow card that picks where the card takes its sensors from: the ones set on the card itself, or the ones of Home Assistant's Energy settings. The Energy flow card of a native dashboard draws electricity between the power grid, solar panels, a home battery, the home and single devices: live power in watts, or energy in kWh over a period.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergySourceCard": "Заданы в этой карточке",
+  "@nativeDashboardsEnergySourceCard": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Energy flow card's Sensors setting: the card uses the sensors picked in its own settings. The Energy flow card of a native dashboard draws electricity between the power grid, solar panels, a home battery, the home and single devices: live power in watts, or energy in kWh over a period.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergySourceEnergy": "Настройки «Энергия» в Home Assistant",
+  "@nativeDashboardsEnergySourceEnergy": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Energy flow card's Sensors setting: the card uses the energy sources configured in Home Assistant's own Energy settings page, with nothing to pick on the card. Energy is the name of that page in Home Assistant. The Energy flow card of a native dashboard draws electricity between the power grid, solar panels, a home battery, the home and single devices: live power in watts, or energy in kWh over a period.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergySourceNote": "Использует источники сети, солнца, аккумулятора, газа и воды из настроек «Энергия» в Home Assistant.",
+  "@nativeDashboardsEnergySourceNote": {
+    "context": "Native Dashboards:Editor",
+    "description": "Note under the Energy flow card's Sensors setting while it is set to Home Assistant's Energy settings. Grid is the power grid. The Energy flow card of a native dashboard draws electricity between the power grid, solar panels, a home battery, the home and single devices: live power in watts, or energy in kWh over a period.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyNoSources": "В настройках «Энергия» в Home Assistant пока нет источников",
+  "@nativeDashboardsEnergyNoSources": {
+    "context": "Native Dashboards:Editor",
+    "description": "Shown on an Energy flow card that takes its sensors from Home Assistant's Energy settings while nothing is configured there. The Energy flow card of a native dashboard draws electricity between the power grid, solar panels, a home battery, the home and single devices: live power in watts, or energy in kWh over a period.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyEnergy": "Энергия",
+  "@nativeDashboardsEnergyEnergy": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of the sensor of a part of the Energy flow card (the grid, solar, the battery, the home or a device) while the card shows energy over a period: an energy meter in kWh. It takes the place of the label Power. The Energy flow card of a native dashboard draws electricity between the power grid, solar panels, a home battery, the home and single devices: live power in watts, or energy in kWh over a period.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyReturnEnergy": "Энергия в сеть",
+  "@nativeDashboardsEnergyReturnEnergy": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of the Energy flow card's sensor for the energy returned to the power grid, in kWh, while the card shows energy over a period. It takes the place of the label Power to the grid. The Energy flow card of a native dashboard draws electricity between the power grid, solar panels, a home battery, the home and single devices: live power in watts, or energy in kWh over a period.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsEnergyChargingEnergy": "Энергия при зарядке",
+  "@nativeDashboardsEnergyChargingEnergy": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of the Energy flow card's sensor for the energy that went into the home battery, in kWh, while the card shows energy over a period. It takes the place of the label Power while charging. The Energy flow card of a native dashboard draws electricity between the power grid, solar panels, a home battery, the home and single devices: live power in watts, or energy in kWh over a period.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
   "nativeDashboardsQuickTimers": "Быстрые таймеры",
   "@nativeDashboardsQuickTimers": {
     "context": "Native Dashboards:Editor",
@@ -47622,6 +49182,32 @@
   "@nativeDashboardsLibraryButton": {
     "context": "Native Dashboards:Editor",
     "description": "Setting of the Mini media player card: shows a button that opens the Music Library.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsKioskPlayer": "Плеер этого киоска",
+  "@nativeDashboardsKioskPlayer": {
+    "context": "Native Dashboards:Editor",
+    "description": "Choice in the Player setting of the Mini media player card, listed first in its picker above the Home Assistant media players: the card shows the player this kiosk's Now Playing view shows.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsKioskPlayerHint": "Плеер, который показывает «Сейчас играет» на этом киоске.",
+  "@nativeDashboardsKioskPlayerHint": {
+    "context": "Native Dashboards:Editor",
+    "description": "Explains This kiosk's player, under the Player setting of the Mini media player card and under the choice in its picker. Now Playing is the app's full screen player view.",
     "x-locations": {
       "device": [
         "Native dashboard in edit mode"
@@ -47971,6 +49557,71 @@
   "@nativeDashboardsSizing": {
     "context": "Settings:Native Dashboards:User Interface",
     "description": "Heading of the group with UI scale and Text scale in Settings > Native Dashboards > User Interface.",
+    "x-locations": {
+      "device": [
+        "Settings > Native Dashboards > User Interface"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards > User Interface"
+      ]
+    }
+  },
+  "nativeDashboardsCarousel": "Карусель панели",
+  "@nativeDashboardsCarousel": {
+    "context": "Settings:Native Dashboards:User Interface",
+    "description": "Heading of the group with Enable dashboard carousel and Swipe direction in Settings > Native Dashboards > User Interface. The carousel is the swipe that moves a native dashboard to its next or previous view, the same word as the dashboard carousel of the Home Assistant dashboard.",
+    "x-locations": {
+      "device": [
+        "Settings > Native Dashboards > User Interface"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards > User Interface"
+      ]
+    }
+  },
+  "settingNativeDashboardsCarouselDescription": "Свайп по нативной панели перемещает между её видами. Свайпы по ползункам, регуляторам, картам и прокручиваемым карточкам не трогаются.",
+  "@settingNativeDashboardsCarouselDescription": {
+    "context": "Settings:Native Dashboards:User Interface",
+    "description": "Help below Enable dashboard carousel in Settings > Native Dashboards > User Interface.",
+    "x-locations": {
+      "device": [
+        "Settings > Native Dashboards > User Interface"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards > User Interface"
+      ]
+    }
+  },
+  "settingNativeDashboardsCarouselDirectionTitle": "Направление свайпа",
+  "@settingNativeDashboardsCarouselDirectionTitle": {
+    "context": "Settings:Native Dashboards:User Interface",
+    "description": "Setting under Dashboard carousel in Settings > Native Dashboards > User Interface: whether a swipe left and right or a swipe up and down moves between the views of a native dashboard. Its choices are Horizontal and Vertical.",
+    "x-locations": {
+      "device": [
+        "Settings > Native Dashboards > User Interface"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards > User Interface"
+      ]
+    }
+  },
+  "settingNativeDashboardsCarouselDirectionDescription": "Свайп влево и вправо или вверх и вниз меняет вид.",
+  "@settingNativeDashboardsCarouselDirectionDescription": {
+    "context": "Settings:Native Dashboards:User Interface",
+    "description": "Help below Swipe direction in Settings > Native Dashboards > User Interface.",
+    "x-locations": {
+      "device": [
+        "Settings > Native Dashboards > User Interface"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards > User Interface"
+      ]
+    }
+  },
+  "nativeDashboardsUserInterfaceCarouselHint": "Облик, размеры, карусель, вибрация и звуки нажатий",
+  "@nativeDashboardsUserInterfaceCarouselHint": {
+    "context": "Settings:Native Dashboards:User Interface",
+    "description": "What the User Interface page of Settings > Native Dashboards holds, under its name in the list. Skin is the look of native dashboards, sizing their UI scale and Text scale, carousel the swipe between a dashboard's views.",
     "x-locations": {
       "device": [
         "Settings > Native Dashboards > User Interface"
@@ -64073,6 +65724,201 @@
       ]
     }
   },
+  "settingTodoOpenOnTitle": "Начальный список",
+  "@settingTodoOpenOnTitle": {
+    "context": "Settings > To-do",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do > Open on"
+      ],
+      "remoteAdmin": [
+        "To-do > Open on"
+      ]
+    }
+  },
+  "settingTodoOpenOnDescription": "Список, с которого открывается вид.",
+  "@settingTodoOpenOnDescription": {
+    "context": "Settings > To-do",
+    "description": "Setting description.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do > Open on"
+      ],
+      "remoteAdmin": [
+        "To-do > Open on"
+      ]
+    }
+  },
+  "todoOpenOnFirst": "Первый список",
+  "@todoOpenOnFirst": {
+    "context": "Settings > To-do > Open on",
+    "description": "Choice: the view starts on the first list of Settings.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do > Open on"
+      ],
+      "remoteAdmin": [
+        "To-do > Open on"
+      ]
+    }
+  },
+  "todoOpenOnLast": "Последний открытый список",
+  "@todoOpenOnLast": {
+    "context": "Settings > To-do > Open on",
+    "description": "Choice: the view starts on the list it showed last.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do > Open on"
+      ],
+      "remoteAdmin": [
+        "To-do > Open on"
+      ]
+    }
+  },
+  "settingTodoAddAgainDescription": "Предлагает ранее выполненные элементы при добавлении.",
+  "@settingTodoAddAgainDescription": {
+    "context": "Settings > To-do",
+    "description": "Setting description.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do > Add again"
+      ],
+      "remoteAdmin": [
+        "To-do > Add again"
+      ]
+    }
+  },
+  "settingTodoAllowEditTitle": "Разрешить добавлять и изменять элементы",
+  "@settingTodoAllowEditTitle": {
+    "context": "Settings > To-do",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do > Allow adding and editing items"
+      ],
+      "remoteAdmin": [
+        "To-do > Allow adding and editing items"
+      ]
+    }
+  },
+  "settingTodoAllowEditDescription": "Добавляет поле добавления и редактор элементов.",
+  "@settingTodoAllowEditDescription": {
+    "context": "Settings > To-do",
+    "description": "Setting description.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do > Allow adding and editing items"
+      ],
+      "remoteAdmin": [
+        "To-do > Allow adding and editing items"
+      ]
+    }
+  },
+  "settingTodoAllowDeleteTitle": "Разрешить удалять элементы",
+  "@settingTodoAllowDeleteTitle": {
+    "context": "Settings > To-do",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do > Allow deleting items"
+      ],
+      "remoteAdmin": [
+        "To-do > Allow deleting items"
+      ]
+    }
+  },
+  "settingTodoAllowDeleteDescription": "Добавляет действия Удалить и Очистить выполненные.",
+  "@settingTodoAllowDeleteDescription": {
+    "context": "Settings > To-do",
+    "description": "Setting description.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do > Allow deleting items"
+      ],
+      "remoteAdmin": [
+        "To-do > Allow deleting items"
+      ]
+    }
+  },
+  "settingTodoFaceFocusDescription": "Открывает список человека, распознанного у киоска.",
+  "@settingTodoFaceFocusDescription": {
+    "context": "Settings > To-do",
+    "description": "Setting description.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do > Focus on who is at the kiosk"
+      ],
+      "remoteAdmin": [
+        "To-do > Focus on who is at the kiosk"
+      ]
+    }
+  },
+  "settingKioskAllowTodoDescription": "Открывать списки дел из меню киоска.",
+  "@settingKioskAllowTodoDescription": {
+    "context": "Settings > Kiosk Mode > Allowed Actions",
+    "description": "Setting description.",
+    "x-locations": {
+      "device": [
+        "Settings > Kiosk Mode > Allowed Actions > To-do"
+      ],
+      "remoteAdmin": [
+        "Kiosk Mode > Allowed Actions > To-do"
+      ]
+    }
+  },
+  "settingsMenuTodoSummary": "Списки дел из Home Assistant",
+  "@settingsMenuTodoSummary": {
+    "context": "Settings menu",
+    "description": "What the To-do settings page holds, under its name in the settings menu.",
+    "x-locations": {
+      "device": [
+        "Settings"
+      ],
+      "remoteAdmin": [
+        "To-do"
+      ]
+    }
+  },
+  "fleetTheListsHiddenOnAKiosk": "списки, скрытые на киоске",
+  "@fleetTheListsHiddenOnAKiosk": {
+    "context": "Fleet Management > a profile",
+    "description": "What the To-do category leaves on each kiosk, in the list of what stays local.",
+    "x-locations": {
+      "device": [
+        "Settings > Fleet Management"
+      ],
+      "remoteAdmin": [
+        "Fleet Management"
+      ]
+    }
+  },
+  "settingVisionMatchLinkTodoFocusDescription": "Списки дел > Ground Control Vision Match",
+  "@settingVisionMatchLinkTodoFocusDescription": {
+    "context": "Settings > Ground Control > Vision Match > Used in other settings",
+    "description": "Where the setting is, as a path of page names. Use the translated name of the To-do page. Ground Control and Vision Match are names: keep them unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Ground Control > Vision Match > Used in other settings"
+      ],
+      "remoteAdmin": [
+        "Ground Control > Vision Match > Used in other settings"
+      ]
+    }
+  },
+  "gestureOpenTodo": "Открыть списки дел",
+  "@gestureOpenTodo": {
+    "context": "Gestures > an action",
+    "description": "Gesture action that opens the To-do view.",
+    "x-locations": {
+      "device": [
+        "Settings > Gestures"
+      ],
+      "remoteAdmin": [
+        "Gestures"
+      ]
+    }
+  },
   "voiceAppearanceHint": "Облик наложения, тема, полоса активности, размер текста",
   "@voiceAppearanceHint": {
     "context": "Settings > Voice Satellite > Appearance",
@@ -71158,6 +73004,1077 @@
         "Intercom > Answer > Ring sound",
         "ESPHome > Notifications > Notification sound",
         "ESPHome > Announcements > Chime sound"
+      ]
+    }
+  },
+  "todoTitle": "Списки дел",
+  "@todoTitle": {
+    "context": "To-do",
+    "description": "Name of the to-do feature: the kiosk menu entry, the view's eyebrow and the settings page.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do",
+        "Settings > To-do"
+      ],
+      "remoteAdmin": [
+        "To-do"
+      ]
+    }
+  },
+  "todoToday": "Сегодня",
+  "@todoToday": {
+    "context": "To-do view",
+    "description": "The list of every item due today or overdue, and the card layout that shows it.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoUpcoming": "Ближайшие",
+  "@todoUpcoming": {
+    "context": "To-do view",
+    "description": "The list of every item due in the next seven days.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoLists": "Списки",
+  "@todoLists": {
+    "context": "To-do view",
+    "description": "Heading over the household's to-do lists in the view, and the section of Settings > To-do that holds them.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do",
+        "Settings > To-do"
+      ],
+      "remoteAdmin": [
+        "To-do"
+      ]
+    }
+  },
+  "todoAddItem": "Добавить элемент",
+  "@todoAddItem": {
+    "context": "To-do view",
+    "description": "Placeholder of the field that adds an item to the list in hand.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoAddForToday": "Добавить элемент на сегодня",
+  "@todoAddForToday": {
+    "context": "To-do view",
+    "description": "Placeholder of the add field on the Today list. The new item is due today.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoAddListLabel": "Список для нового элемента",
+  "@todoAddListLabel": {
+    "context": "To-do view",
+    "description": "Accessibility label of the dropdown beside the add field that picks which list a new item goes on.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoAddAgain": "Добавить снова",
+  "@todoAddAgain": {
+    "context": "To-do view",
+    "description": "Label before the names of items completed before, which a tap adds again. Also the setting that turns the row on.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do",
+        "Settings > To-do > Add again"
+      ],
+      "remoteAdmin": [
+        "To-do > Add again"
+      ]
+    }
+  },
+  "todoCompletedCount": "Выполнено · {count}",
+  "@todoCompletedCount": {
+    "context": "To-do view",
+    "description": "Heading over the completed items of a list.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    },
+    "placeholders": {
+      "count": {
+        "type": "String",
+        "description": "How many items are completed."
+      }
+    }
+  },
+  "todoOverdueCount": "Просрочено · {count}",
+  "@todoOverdueCount": {
+    "context": "To-do view",
+    "description": "Heading over the items whose due date has passed.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    },
+    "placeholders": {
+      "count": {
+        "type": "String",
+        "description": "How many items are overdue."
+      }
+    }
+  },
+  "todoDueTodayCount": "На сегодня · {count}",
+  "@todoDueTodayCount": {
+    "context": "To-do view",
+    "description": "Heading over the items due today.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    },
+    "placeholders": {
+      "count": {
+        "type": "String",
+        "description": "How many items are due today."
+      }
+    }
+  },
+  "todoOpenCount": "Открыто: {count}",
+  "@todoOpenCount": {
+    "context": "To-do view",
+    "description": "How many items of a list are not completed yet, under its name.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    },
+    "placeholders": {
+      "count": {
+        "type": "String",
+        "description": "How many items are open."
+      }
+    }
+  },
+  "todoOverdueShort": "Просрочено: {count}",
+  "@todoOverdueShort": {
+    "context": "To-do view",
+    "description": "How many open items are past their due date, after the open count.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    },
+    "placeholders": {
+      "count": {
+        "type": "String",
+        "description": "How many items are overdue."
+      }
+    }
+  },
+  "todoToDoCount": "Осталось: {count}",
+  "@todoToDoCount": {
+    "context": "To-do view",
+    "description": "How many items the Today list holds, under its name and on the Today card.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    },
+    "placeholders": {
+      "count": {
+        "type": "String",
+        "description": "How many items are left today."
+      }
+    }
+  },
+  "todoAllDone": "Всё выполнено",
+  "@todoAllDone": {
+    "context": "To-do view",
+    "description": "A list whose items are all completed, under its name and as the message in place of the items.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoAllDoneHint": "В этом списке ничего не осталось.",
+  "@todoAllDoneHint": {
+    "context": "To-do view",
+    "description": "Under All done, in place of the open items.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoEmpty": "Пусто",
+  "@todoEmpty": {
+    "context": "To-do view",
+    "description": "Under the name of a list that has no items at all.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoEmptyTitle": "Здесь пока ничего нет",
+  "@todoEmptyTitle": {
+    "context": "To-do view",
+    "description": "Message in a list with no items.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoEmptyHint": "Добавьте элемент выше или попросите голосового ассистента.",
+  "@todoEmptyHint": {
+    "context": "To-do view",
+    "description": "Under Nothing here yet, in a list that takes new items.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoNothingDue": "Ничего не запланировано",
+  "@todoNothingDue": {
+    "context": "To-do view",
+    "description": "Message on the Today and Upcoming lists when no item has a date in their span.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoNothingDueHint": "Здесь показываются элементы со сроком.",
+  "@todoNothingDueHint": {
+    "context": "To-do view",
+    "description": "Under Nothing due.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoNoLists": "Списков дел пока нет",
+  "@todoNoLists": {
+    "context": "To-do view",
+    "description": "Message when Home Assistant has no to-do list, or all are hidden on this kiosk.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoNoListsHint": "Создайте список дел в Home Assistant, и он появится здесь.",
+  "@todoNoListsHint": {
+    "context": "To-do view",
+    "description": "Under No to-do lists yet.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoOfflineTitle": "Home Assistant недоступен.",
+  "@todoOfflineTitle": {
+    "context": "To-do view",
+    "description": "Bold start of the banner while the lists cannot be read.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoOfflineHint": "Это последние полученные элементы.",
+  "@todoOfflineHint": {
+    "context": "To-do view",
+    "description": "Rest of the banner while Home Assistant is unreachable.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoDueToday": "Сегодня",
+  "@todoDueToday": {
+    "context": "To-do due dates",
+    "description": "An item due today.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoDueTomorrow": "Завтра",
+  "@todoDueTomorrow": {
+    "context": "To-do due dates",
+    "description": "An item due tomorrow.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoDueTodayAt": "Сегодня в {time}",
+  "@todoDueTodayAt": {
+    "context": "To-do due dates",
+    "description": "An item due today at a time of day.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    },
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "description": "A time like 6:00 PM."
+      }
+    }
+  },
+  "todoDueOverdue": "Просрочено · {date}",
+  "@todoDueOverdue": {
+    "context": "To-do due dates",
+    "description": "An item whose due date has passed. {date} is a weekday for the last week, else a date.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    },
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "description": "A day like Mon or Dec 3."
+      }
+    }
+  },
+  "todoDueDateAt": "{date} {time}",
+  "@todoDueDateAt": {
+    "context": "To-do due dates",
+    "description": "A due date with its time of day.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    },
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "description": "A day like Sat, Dec 19."
+      },
+      "time": {
+        "type": "String",
+        "description": "A time like 6:00 PM."
+      }
+    }
+  },
+  "todoMore": "Ещё",
+  "@todoMore": {
+    "context": "To-do view",
+    "description": "Accessibility label of the view's menu button.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoSortBy": "Сортировка",
+  "@todoSortBy": {
+    "context": "To-do menu",
+    "description": "Heading over the three orders in the view's menu.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoSortManual": "Мой порядок",
+  "@todoSortManual": {
+    "context": "To-do menu",
+    "description": "The order the items have in Home Assistant, which dragging changes.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoSortDue": "Срок",
+  "@todoSortDue": {
+    "context": "To-do menu",
+    "description": "Order by due date, the soonest first. Also the due date row of the item editor.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoSortName": "Название",
+  "@todoSortName": {
+    "context": "To-do menu",
+    "description": "Order by name. Also the name field of the item editor and of a list in Settings.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do",
+        "Settings > To-do"
+      ],
+      "remoteAdmin": [
+        "To-do"
+      ]
+    }
+  },
+  "todoShowCompleted": "Показывать выполненные",
+  "@todoShowCompleted": {
+    "context": "To-do menu",
+    "description": "Switch for the Completed section under the open items.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoClearCompleted": "Очистить выполненные",
+  "@todoClearCompleted": {
+    "context": "To-do menu",
+    "description": "Removes every completed item of the list. Also the title of the question that asks first.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoClearCompletedConfirm": "Удалить выполненные ({count})?",
+  "@todoClearCompletedConfirm": {
+    "context": "To-do menu",
+    "description": "Asked before the completed items are removed.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    },
+    "placeholders": {
+      "count": {
+        "type": "String",
+        "description": "How many items are removed."
+      }
+    }
+  },
+  "todoMarkedDone": "Выполнено",
+  "@todoMarkedDone": {
+    "context": "To-do view",
+    "description": "Under the item's name in the toast shown after it is checked off.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoUndo": "Отменить",
+  "@todoUndo": {
+    "context": "To-do view",
+    "description": "Button on the toast that opens the item again.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoChangeFailed": "Home Assistant не принял изменение",
+  "@todoChangeFailed": {
+    "context": "To-do view",
+    "description": "Toast when adding, checking, editing, moving or removing an item fails.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoMarkDone": "Отметить {name} как выполненное",
+  "@todoMarkDone": {
+    "context": "To-do view",
+    "description": "Accessibility label of an open item's checkbox.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    },
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "description": "The item's name."
+      }
+    }
+  },
+  "todoReopen": "Вернуть {name} в открытые",
+  "@todoReopen": {
+    "context": "To-do view",
+    "description": "Accessibility label of a completed item's checkbox.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    },
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "description": "The item's name."
+      }
+    }
+  },
+  "todoEditItem": "Изменить элемент",
+  "@todoEditItem": {
+    "context": "To-do editor",
+    "description": "Title of the dialog or page that edits one item.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoFieldNotes": "Заметки",
+  "@todoFieldNotes": {
+    "context": "To-do editor",
+    "description": "Field for the item's description.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoFieldTime": "Время",
+  "@todoFieldTime": {
+    "context": "To-do editor",
+    "description": "Row for the time of day an item is due.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoOptional": "Необязательно",
+  "@todoOptional": {
+    "context": "To-do editor",
+    "description": "Under Time: the item can be due on its day with no time.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoNone": "Нет",
+  "@todoNone": {
+    "context": "To-do editor",
+    "description": "Shown in the date or time box of an item with none, and for a list with no person.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do",
+        "Settings > To-do"
+      ],
+      "remoteAdmin": [
+        "To-do"
+      ]
+    }
+  },
+  "todoRemoveDueDate": "Убрать срок",
+  "@todoRemoveDueDate": {
+    "context": "To-do editor",
+    "description": "Accessibility label of the button that clears the due date.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoRemoveTime": "Убрать время",
+  "@todoRemoveTime": {
+    "context": "To-do editor",
+    "description": "Accessibility label of the button that clears the time.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoDeleteTitle": "Удалить этот элемент?",
+  "@todoDeleteTitle": {
+    "context": "To-do editor",
+    "description": "Title of the question before an item is deleted.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    }
+  },
+  "todoDeleteMessage": "Элемент {name} будет удалён из списка.",
+  "@todoDeleteMessage": {
+    "context": "To-do editor",
+    "description": "Body of the question before an item is deleted.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > To-do"
+      ]
+    },
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "description": "The item's name."
+      }
+    }
+  },
+  "todoEditColor": "Цвет",
+  "@todoEditColor": {
+    "context": "Settings > To-do > a list",
+    "description": "Label over the color swatches of a list.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do"
+      ],
+      "remoteAdmin": [
+        "To-do"
+      ]
+    }
+  },
+  "todoEditIcon": "Значок",
+  "@todoEditIcon": {
+    "context": "Settings > To-do > a list",
+    "description": "Row that picks the list's icon.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do"
+      ],
+      "remoteAdmin": [
+        "To-do"
+      ]
+    }
+  },
+  "todoEditIconHint": "Для списка без человека",
+  "@todoEditIconHint": {
+    "context": "Settings > To-do > a list",
+    "description": "Under Icon: a list with a person shows their picture instead.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do"
+      ],
+      "remoteAdmin": [
+        "To-do"
+      ]
+    }
+  },
+  "todoEditPerson": "Человек",
+  "@todoEditPerson": {
+    "context": "Settings > To-do > a list",
+    "description": "Row that links the list to a Home Assistant person. Also the title of the picker it opens.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do"
+      ],
+      "remoteAdmin": [
+        "To-do"
+      ]
+    }
+  },
+  "todoEditPersonHint": "Показывает его фото",
+  "@todoEditPersonHint": {
+    "context": "Settings > To-do > a list",
+    "description": "Under Person.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do"
+      ],
+      "remoteAdmin": [
+        "To-do"
+      ]
+    }
+  },
+  "todoEditHide": "Скрыть на этом киоске",
+  "@todoEditHide": {
+    "context": "Settings > To-do > a list",
+    "description": "Switch that hides the list on this kiosk only.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do"
+      ],
+      "remoteAdmin": [
+        "To-do"
+      ]
+    }
+  },
+  "todoEditHideHint": "Остаётся на других киосках",
+  "@todoEditHideHint": {
+    "context": "Settings > To-do > a list",
+    "description": "Under Hide on this kiosk.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do"
+      ],
+      "remoteAdmin": [
+        "To-do"
+      ]
+    }
+  },
+  "todoHiddenHere": "Скрыто на этом киоске",
+  "@todoHiddenHere": {
+    "context": "Settings > To-do > Lists",
+    "description": "Under a list's name in place of its entity, when it is hidden on this kiosk.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do"
+      ],
+      "remoteAdmin": [
+        "To-do"
+      ]
+    }
+  },
+  "todoNotInHa": "Нет в Home Assistant",
+  "@todoNotInHa": {
+    "context": "Settings > To-do > Lists",
+    "description": "Under the name of a saved list that Home Assistant no longer has.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do"
+      ],
+      "remoteAdmin": [
+        "To-do"
+      ]
+    }
+  },
+  "todoOpenRow": "Открыть списки дел",
+  "@todoOpenRow": {
+    "context": "Settings > To-do",
+    "description": "Row that opens the To-do view on this kiosk.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do"
+      ]
+    }
+  },
+  "todoOpenRowHint": "Показать списки на этом киоске.",
+  "@todoOpenRowHint": {
+    "context": "Settings > To-do",
+    "description": "Under Open To-do.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do"
+      ]
+    }
+  },
+  "todoShowList": "Показывать {name}",
+  "@todoShowList": {
+    "context": "Settings > To-do > Lists",
+    "description": "Accessibility label of a list's switch.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do"
+      ],
+      "remoteAdmin": [
+        "To-do"
+      ]
+    },
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "description": "The list's name."
+      }
+    }
+  },
+  "recognitionCardTodoFocused": "Список дел выделен",
+  "@recognitionCardTodoFocused": {
+    "context": "Kiosk screen > recognition card",
+    "description": "Next to the person's picture on the small card on the kiosk screen: the To-do view showed the person's list because their face was recognized (Settings > To-do > Focus on who is at the kiosk). Keep it to two or three words.",
+    "x-locations": {
+      "device": [
+        "Kiosk screen > recognition card"
+      ]
+    }
+  },
+  "todoVoiceSection": "Голосовые списки дел",
+  "@todoVoiceSection": {
+    "context": "Settings > To-do",
+    "description": "Heading of the group about managing the to-do lists by voice.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do"
+      ],
+      "remoteAdmin": [
+        "To-do"
+      ]
+    }
+  },
+  "todoVoiceManage": "Управление списками дел через Voice Satellite",
+  "@todoVoiceManage": {
+    "context": "Settings > To-do",
+    "description": "Row that opens the guide to adding, reading and checking off to-do items by voice. Keep Voice Satellite unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do"
+      ],
+      "remoteAdmin": [
+        "To-do"
+      ]
+    }
+  },
+  "todoVoiceHint": "Требуются Blueprint списков дел Kiosk Satellite и диалоговый LLM-агент в Home Assistant.",
+  "@todoVoiceHint": {
+    "context": "Settings > To-do",
+    "description": "Description under that row. Keep Kiosk Satellite and Home Assistant unchanged. A blueprint is a Home Assistant template for a script.",
+    "x-locations": {
+      "device": [
+        "Settings > To-do"
+      ],
+      "remoteAdmin": [
+        "To-do"
+      ]
+    }
+  },
+  "todoOverdue": "Просрочено",
+  "@todoOverdue": {
+    "context": "To-do card",
+    "description": "An item past its due date, beside its name on a card.",
+    "x-locations": {
+      "device": [
+        "Native dashboard > To-do card"
+      ]
+    }
+  },
+  "todoOpenLabel": "открыто",
+  "@todoOpenLabel": {
+    "context": "To-do card",
+    "description": "After the large number of a Count card: how many items are open. Lower case, it follows a number.",
+    "x-locations": {
+      "device": [
+        "Native dashboard > To-do card"
+      ]
+    }
+  },
+  "todoAddTo": "Добавить в {name}",
+  "@todoAddTo": {
+    "context": "To-do card",
+    "description": "Title of the dialog a card's plus opens to type a new item.",
+    "x-locations": {
+      "device": [
+        "Native dashboard > To-do card"
+      ]
+    },
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "description": "The list's name."
+      }
+    }
+  },
+  "todoConfirmDone": "Отметить {name} как выполненное?",
+  "@todoConfirmDone": {
+    "context": "To-do card",
+    "description": "Asked before an item is checked off on a card set to ask first.",
+    "x-locations": {
+      "device": [
+        "Native dashboard > To-do card"
+      ]
+    },
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "description": "The item's name."
+      }
+    }
+  },
+  "todoConfirmReopen": "Вернуть {name} в открытые?",
+  "@todoConfirmReopen": {
+    "context": "To-do card",
+    "description": "Asked before a completed item is opened again on a card set to ask first.",
+    "x-locations": {
+      "device": [
+        "Native dashboard > To-do card"
+      ]
+    },
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "description": "The item's name."
+      }
+    }
+  },
+  "todoCardNoList": "Список не выбран",
+  "@todoCardNoList": {
+    "context": "To-do card",
+    "description": "A card whose list was never picked or is gone.",
+    "x-locations": {
+      "device": [
+        "Native dashboard > To-do card"
+      ]
+    }
+  },
+  "todoCardNoListHint": "Выберите его в настройках карточки",
+  "@todoCardNoListHint": {
+    "context": "To-do card",
+    "description": "Under No list picked.",
+    "x-locations": {
+      "device": [
+        "Native dashboard > To-do card"
+      ]
+    }
+  },
+  "todoCardNothing": "Здесь пока ничего нет",
+  "@todoCardNothing": {
+    "context": "To-do card",
+    "description": "In place of the items of an empty list on a card.",
+    "x-locations": {
+      "device": [
+        "Native dashboard > To-do card"
+      ]
+    }
+  },
+  "todoAddItemTo": "Добавить элемент в {name}",
+  "@todoAddItemTo": {
+    "context": "To-do card",
+    "description": "Accessibility label of a card's plus button.",
+    "x-locations": {
+      "device": [
+        "Native dashboard > To-do card"
+      ]
+    },
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "description": "The list's name."
+      }
+    }
+  },
+  "nativeDashboardsTodoHint": "Списки дел Home Assistant с флажками",
+  "@nativeDashboardsTodoHint": {
+    "context": "Native dashboard editor > Add card",
+    "description": "What the To-do card is, under its name in the list of cards.",
+    "x-locations": {
+      "device": [
+        "Native dashboard editor > Add card"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards > the editor > Add card"
+      ]
+    }
+  },
+  "todoLayoutList": "Список",
+  "@todoLayoutList": {
+    "context": "Native dashboard editor > To-do > Layout",
+    "description": "Layout: one list with its checkboxes and due dates.",
+    "x-locations": {
+      "device": [
+        "Native dashboard editor > To-do"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards > the editor > To-do"
+      ]
+    }
+  },
+  "todoLayoutChips": "Плашки",
+  "@todoLayoutChips": {
+    "context": "Native dashboard editor > To-do > Layout",
+    "description": "Layout: one list's items as small pills, for a shopping list.",
+    "x-locations": {
+      "device": [
+        "Native dashboard editor > To-do"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards > the editor > To-do"
+      ]
+    }
+  },
+  "todoLayoutCount": "Счётчик",
+  "@todoLayoutCount": {
+    "context": "Native dashboard editor > To-do > Layout",
+    "description": "Layout: one list's number of open items, large.",
+    "x-locations": {
+      "device": [
+        "Native dashboard editor > To-do"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards > the editor > To-do"
+      ]
+    }
+  },
+  "todoCardList": "Список дел",
+  "@todoCardList": {
+    "context": "Native dashboard editor > To-do",
+    "description": "Row that picks the list a card shows.",
+    "x-locations": {
+      "device": [
+        "Native dashboard editor > To-do"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards > the editor > To-do"
+      ]
+    }
+  },
+  "todoCardItems": "Показывать элементов",
+  "@todoCardItems": {
+    "context": "Native dashboard editor > To-do",
+    "description": "How many items a card lists before it counts the rest as more.",
+    "x-locations": {
+      "device": [
+        "Native dashboard editor > To-do"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards > the editor > To-do"
+      ]
+    }
+  },
+  "todoCardCompleted": "Выполненные элементы",
+  "@todoCardCompleted": {
+    "context": "Native dashboard editor > To-do",
+    "description": "Switch: a List card also shows completed items, under the open ones.",
+    "x-locations": {
+      "device": [
+        "Native dashboard editor > To-do"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards > the editor > To-do"
+      ]
+    }
+  },
+  "todoCardDue": "Сроки",
+  "@todoCardDue": {
+    "context": "Native dashboard editor > To-do",
+    "description": "Switch: a List card shows each item's due date.",
+    "x-locations": {
+      "device": [
+        "Native dashboard editor > To-do"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards > the editor > To-do"
+      ]
+    }
+  },
+  "todoCardAdd": "Кнопка добавления",
+  "@todoCardAdd": {
+    "context": "Native dashboard editor > To-do",
+    "description": "Switch: the plus that adds an item.",
+    "x-locations": {
+      "device": [
+        "Native dashboard editor > To-do"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards > the editor > To-do"
+      ]
+    }
+  },
+  "todoCardConfirm": "Спрашивать перед отметкой",
+  "@todoCardConfirm": {
+    "context": "Native dashboard editor > To-do",
+    "description": "Switch: a check asks first. Off, the item is checked at once and a toast offers Undo.",
+    "x-locations": {
+      "device": [
+        "Native dashboard editor > To-do"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards > the editor > To-do"
       ]
     }
   },

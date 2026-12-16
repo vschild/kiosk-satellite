@@ -8,15 +8,16 @@ import 'package:flutter/widgets.dart'
     show WidgetsBinding, WidgetsBindingObserver;
 
 import 'package:http/http.dart' as http;
-import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../core/command_registry.dart';
 import '../../core/ha_http_overrides.dart';
 import '../../core/events.dart';
+import '../../core/json_worker.dart';
 import '../../core/manager.dart';
 import '../browser/rotation_fade_script.dart';
 import '../settings/definitions.dart' as defs;
 import '../settings/settings_manager.dart';
+import '../voice/ha_socket.dart';
 import 'camera_signaling.dart';
 import 'custom_icons.dart';
 import 'custom_pages.dart';
@@ -24,6 +25,7 @@ import 'dashboard_list.dart';
 import 'entity_list.dart';
 import 'entity_list_script.dart';
 import 'forecast.dart';
+import 'ha_connection_hub.dart';
 import 'plugin_entities.dart';
 import 'package:kiosk_satellite/core/lifecycle.dart';
 
@@ -39,6 +41,18 @@ class HomeAssistantManager extends Manager {
   });
 
   final SettingsManager _settings;
+  late final HaConnectionHub _hub = HaConnectionHub(
+    baseUrl: () => configured ? baseUrl : '',
+    token: () => _settings.get(defs.haToken),
+    heartbeatInterval: () => GlanceSubscription.heartbeat,
+    pongTimeout: () => GlanceSubscription.pongTimeout,
+    connectTimeout: () => GlanceSubscription.subscribeTimeout,
+  );
+
+  /// Creates an isolated [HaSocket] client handle backed by this manager's
+  /// shared WebSocket connection.
+  HaSocket createSocketClient() => _hub.createClient();
+
   late final _pluginEntities = HaPluginEntities(
     baseUrl: () => baseUrl,
     token: () => _settings.get(defs.haToken),
@@ -204,6 +218,7 @@ class HomeAssistantManager extends Manager {
     bus.on<SettingChanged>().listen((e) {
       if (e.key == defs.haUrl.key || e.key == defs.haToken.key) {
         _pluginEntities.restart();
+        unawaited(_hub.reset());
         connectionOk.value = false;
         // Another server may speak another language.
         _language = null;
@@ -513,12 +528,23 @@ class HomeAssistantManager extends Manager {
           description:
               'Navigate the kiosk to a dashboard view path, dismissing the '
               'screensaver and any overlays so the view is actually seen.',
-          params: const {'path': 'the navigation path ("url_path/view-route")'},
+          params: const {
+            'path': 'the navigation path ("url_path/view-route")',
+            'linkPage':
+                'true shows the view in the link page, with its close '
+                'button, when the kiosk has no dashboard page to move',
+          },
           handler: (p) async {
             final path = normalizeViewPath('${p['path'] ?? ''}');
             if (path.isEmpty) return const CommandResult.fail('no path');
             if (!configured) {
               return const CommandResult.fail('Home Assistant not configured');
+            }
+            // No page to move, as with a native start dashboard. An action
+            // someone runs at the kiosk still has to show the view, so it
+            // opens in the link page over what is on screen (issue #1934).
+            if (!pageInUse() && p['linkPage'] == true) {
+              return _showInLinkPage(path);
             }
             // No page to show the view in: the kiosk is left as it is,
             // screensaver and all.
@@ -530,10 +556,15 @@ class HomeAssistantManager extends Manager {
               return const CommandResult.fail('no dashboard page');
             }
             await commands.execute('stopScreensaver', const {});
-            await commands.execute('hideCameraView', const {});
             // A commanded view should not instantly rotate away: give it the
             // same grace window a touch gets.
             if (_rotationTimer != null) _pauseRotationForTouch();
+            // Under Compass the page is one view among others. Moved under
+            // the Timers view, say, it was never seen, and the way back to
+            // the center moved it off the view again (issue #1909).
+            final shown = await compassNavigate?.call(path);
+            if (shown != null) return CommandResult.ok(shown);
+            await commands.execute('hideCameraView', const {});
             final moved = await navigateToViewPath(path);
             // A native dashboard opened over the page hides the view, so
             // it closes once the page is on it. It stays up when the page
@@ -1267,6 +1298,14 @@ class HomeAssistantManager extends Manager {
   /// Where Return to home dashboard view lands right now.
   String? _returnHomePath() => returnHomeOverride?.call() ?? homeViewPath();
 
+  /// Compass navigation's turn at haNavigate: it moves the page to the
+  /// path, takes the kiosk to the dashboard view that shows it and puts
+  /// every other view away, then answers what [navigateToViewPath] did.
+  /// Null, or no answer, leaves the move to the command: Compass is off,
+  /// its layout holds no dashboard view, or the kiosk is on that view
+  /// already with nothing over it.
+  Future<String?> Function(String path)? compassNavigate;
+
   /// (Re)start the idle countdown, or stop it while it cannot apply: every
   /// activity edge and every gate change lands here.
   void _configureReturnHome() {
@@ -1557,6 +1596,27 @@ class HomeAssistantManager extends Manager {
   /// Whether the dashboard page exists (BrowserManager.pageNeeded). Without
   /// it no navigation is tried. Wired at the composition root.
   bool Function() pageInUse = () => true;
+
+  /// Shows the view or custom page at [viewPath] in the link page, for a
+  /// kiosk with no dashboard page to move (issue #1934). The link page
+  /// floats over every view under Compass. In Classic it sits under a
+  /// native dashboard opened over the start dashboard, which closes so the
+  /// page is seen, as it does when the dashboard page moves.
+  Future<CommandResult> _showInLinkPage(String viewPath) async {
+    final url = viewPathUrl(baseUrl, viewPath);
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      return const CommandResult.fail('no dashboard page');
+    }
+    log.info(name, 'no dashboard page in use: $viewPath opens over the view');
+    await commands.execute('stopScreensaver', const {});
+    await commands.execute('hideCameraView', const {});
+    final shown = await commands.execute('showLinkPage', {'url': url});
+    if (!shown.ok) return shown;
+    if (_settings.get(defs.navStyle) != 'compass') {
+      await commands.execute('closeNativeDashboard', const {});
+    }
+    return const CommandResult.ok('link-page');
+  }
 
   /// evalJs in the dashboard page, or a failure without running anything
   /// while there is no page.
@@ -1958,268 +2018,243 @@ class HomeAssistantManager extends Manager {
     void Function(Object? forecast)? onForecast,
   }) async {
     if (!configured || entityIds.isEmpty) return null;
-    final wsBase = baseUrl
-        .replaceFirst('https://', 'wss://')
-        .replaceFirst('http://', 'ws://');
-    // Which forecast to ask for is settled before the socket opens. Home
-    // Assistant refuses a type the entity lacks, and the ids here are fixed
-    // and must rise, so a second forecast command after a refusal has no
-    // id to go out with.
+    // Which forecast to ask for is settled before subscribing. Home Assistant
+    // refuses a type the entity lacks.
     final forecastType = forecastEntity != null && onForecast != null
         ? await _daysForecastType(forecastEntity)
         : 'daily';
+    final subscription = GlanceSubscription._(_hub).._expectSubscribed();
+    unawaited(
+      _attachSubscription(
+        subscription,
+        entityIds: entityIds,
+        onState: onState,
+        onPrecision: onPrecision,
+        domain: onTranslations != null ? translationDomain : null,
+        onTranslations: onTranslations,
+        onStateLabels: onStateLabels,
+        forecastEntity: forecastEntity,
+        forecastType: forecastType,
+        onForecast: onForecast,
+      ),
+    );
+    return subscription;
+  }
+
+  Future<void> _attachSubscription(
+    GlanceSubscription subscription, {
+    required List<String> entityIds,
+    required void Function(String entityId, Map<String, Object?> state) onState,
+    required void Function(Map<String, int> precisions)? onPrecision,
+    required String? domain,
+    required void Function(Map<String, String> translations)? onTranslations,
+    required void Function(EntityStateLabels labels)? onStateLabels,
+    required String? forecastEntity,
+    required String forecastType,
+    required void Function(Object? forecast)? onForecast,
+  }) async {
     try {
-      final channel = WebSocketChannel.connect(
-        Uri.parse('$wsBase/api/websocket'),
+      await _hub.ensure(timeout: GlanceSubscription.subscribeTimeout);
+      if (subscription.isClosed) return;
+
+      final subFuture = _hub.subscribeRaw(
+        {'type': 'subscribe_entities', 'entity_ids': entityIds},
+        (event) {
+          if (!subscription.isClosed) _handleEntityEvent(event, onState);
+        },
+        timeout: GlanceSubscription.subscribeTimeout,
       );
-      // A failed connect also fails `ready`. The stream below reports it,
-      // so the future must not surface it again as an uncaught error.
-      unawaited(channel.ready.catchError((_) {}));
-      final subscription = GlanceSubscription._(channel).._expectSubscribed();
-      final domain = onTranslations != null ? translationDomain : null;
-      void askTranslations(String language) {
-        if (domain == null) return;
-        if (language.toLowerCase().startsWith('en')) {
-          onTranslations!(_stateTranslations[domain] = const {});
-          return;
-        }
-        channel.sink.add(
-          jsonEncode({
-            'id': 6,
-            'type': 'frontend/get_translations',
-            'language': language,
-            'category': 'entity_component',
-            'integration': [domain],
-          }),
+
+      final Future<(int, void Function())>? forecastFuture =
+          forecastEntity != null && onForecast != null
+          ? _hub.subscribeRaw(
+              {
+                'type': 'weather/subscribe_forecast',
+                'entity_id': forecastEntity,
+                'forecast_type': forecastType,
+              },
+              (event) {
+                if (!subscription.isClosed) {
+                  onForecast(forecastDays(forecastType, event['forecast']));
+                }
+              },
+              timeout: GlanceSubscription.subscribeTimeout,
+            )
+          : null;
+
+      final Future<Object?>? entriesFuture =
+          onPrecision != null || onStateLabels != null
+          ? _hub.request({
+              'type': 'config/entity_registry/get_entries',
+              'entity_ids': entityIds,
+            })
+          : null;
+
+      final cachedTranslations = domain != null
+          ? _stateTranslations[domain]
+          : null;
+      if (cachedTranslations != null) onTranslations!(cachedTranslations);
+
+      final needLanguage =
+          (domain != null && cachedTranslations == null) ||
+          onStateLabels != null;
+      final Future<String?>? languageFuture = needLanguage
+          ? (_language != null ? Future.value(_language) : _resolveLanguage())
+          : null;
+
+      final (_, unsubEntities) = await subFuture;
+      if (subscription.isClosed) {
+        unsubEntities();
+        return;
+      }
+      subscription
+        .._addUnsubscribe(unsubEntities)
+        .._markSubscribed();
+
+      if (forecastFuture != null) {
+        unawaited(
+          forecastFuture.then(
+            (pair) {
+              final (_, unsubForecast) = pair;
+              if (subscription.isClosed) {
+                unsubForecast();
+              } else {
+                subscription._addUnsubscribe(unsubForecast);
+              }
+            },
+            onError: (Object e) {
+              log.warn(name, 'forecast subscription ignored: $e');
+            },
+          ),
         );
       }
 
-      // State labels need the registry (which integration and translation
-      // key each entity has) and the language before they can be asked
-      // for. Whatever is already cached is not asked again.
       Map<String, (String, String)>? labelEntries;
-      String? labelLanguage;
-      // What each lookup asked for, so an integration with no wording at
-      // all still caches as empty instead of being asked every time.
-      final labelsAsked = <int, List<String>>{};
-      void deliverLabels() {
-        if (labelsAsked.isNotEmpty) return;
-        final resources = <String, String>{};
-        for (final id in entityIds) {
-          final cached =
-              _stateLabels['$labelLanguage/entity_component/${id.split('.').first}'];
-          if (cached != null) resources.addAll(cached);
+      if (entriesFuture != null) {
+        try {
+          final entries = await entriesFuture;
+          if (!subscription.isClosed) {
+            onPrecision?.call(_displayPrecisions(entries));
+          }
+          if (onStateLabels != null) {
+            labelEntries = _translationKeys(entries);
+          }
+        } catch (_) {
+          if (onStateLabels != null) labelEntries = const {};
         }
-        for (final (platform, _) in labelEntries!.values) {
-          final cached = _stateLabels['$labelLanguage/entity/$platform'];
-          if (cached != null) resources.addAll(cached);
-        }
-        onStateLabels!(EntityStateLabels(resources, labelEntries!));
       }
 
-      void askLabels() {
-        if (onStateLabels == null) return;
-        final language = labelLanguage;
-        if (language == null || labelEntries == null) return;
-        final domains = {for (final id in entityIds) id.split('.').first}
-            .where(
-              (d) => !_stateLabels.containsKey('$language/entity_component/$d'),
-            )
-            .toList();
-        final platforms = {for (final (p, _) in labelEntries!.values) p}
-            .where((p) => !_stateLabels.containsKey('$language/entity/$p'))
-            .toList();
-        for (final (id, category, integrations) in [
-          (7, 'entity_component', domains),
-          (8, 'entity', platforms),
-        ]) {
-          if (integrations.isEmpty) continue;
-          labelsAsked[id] = integrations;
-          channel.sink.add(
-            jsonEncode({
-              'id': id,
-              'type': 'frontend/get_translations',
-              'language': language,
-              'category': category,
-              'integration': integrations,
-            }),
-          );
-        }
-        deliverLabels();
-      }
-
-      void labelsArrived(int id, Object? result) {
-        final category = id == 7 ? 'entity_component' : 'entity';
-        final language = labelLanguage;
-        final integrations = labelsAsked.remove(id) ?? const [];
-        if (result != null && language != null) {
-          final parsed = parseStateLabels(result);
-          for (final integration in integrations) {
-            _stateLabels['$language/$category/$integration'] =
-                parsed[integration] ?? const {};
+      if (languageFuture != null) {
+        final language = await languageFuture;
+        if (language != null && !subscription.isClosed) {
+          if (domain != null && !_stateTranslations.containsKey(domain)) {
+            unawaited(_loadDomainTranslations(subscription, domain, language, onTranslations!));
+          }
+          if (onStateLabels != null && labelEntries != null) {
+            unawaited(_loadStateLabels(subscription, entityIds, labelEntries, language, onStateLabels));
           }
         }
-        deliverLabels();
       }
-
-      void languageKnown(String language) {
-        if (domain != null && !_stateTranslations.containsKey(domain)) {
-          askTranslations(language);
-        }
-        labelLanguage = language;
-        askLabels();
-      }
-
-      channel.stream.listen(
-        (raw) {
-          try {
-            final msg = jsonDecode(raw as String) as Map<String, dynamic>;
-            switch (msg['type']) {
-              case 'auth_required':
-                channel.sink.add(
-                  jsonEncode({
-                    'type': 'auth',
-                    'access_token': _settings.get(defs.haToken),
-                  }),
-                );
-              case 'auth_ok':
-                channel.sink.add(
-                  jsonEncode({
-                    'id': 1,
-                    'type': 'subscribe_entities',
-                    'entity_ids': entityIds,
-                  }),
-                );
-                if (forecastEntity != null && onForecast != null) {
-                  channel.sink.add(
-                    jsonEncode({
-                      'id': 2,
-                      'type': 'weather/subscribe_forecast',
-                      'entity_id': forecastEntity,
-                      'forecast_type': forecastType,
-                    }),
-                  );
-                }
-                if (onPrecision != null || onStateLabels != null) {
-                  channel.sink.add(
-                    jsonEncode({
-                      'id': 3,
-                      'type': 'config/entity_registry/get_entries',
-                      'entity_ids': entityIds,
-                    }),
-                  );
-                }
-                final cached = domain != null
-                    ? _stateTranslations[domain]
-                    : null;
-                if (cached != null) onTranslations!(cached);
-                if ((domain != null && cached == null) ||
-                    onStateLabels != null) {
-                  final language = _language;
-                  if (language != null) {
-                    languageKnown(language);
-                  } else {
-                    // The user's profile language comes first, as on the
-                    // dashboard. The server's own language only applies
-                    // when the user never picked one.
-                    channel.sink.add(
-                      jsonEncode({
-                        'id': 4,
-                        'type': 'frontend/get_user_data',
-                        'key': 'language',
-                      }),
-                    );
-                  }
-                }
-              case 'auth_invalid':
-                log.warn(name, 'glance subscription rejected: bad token');
-                subscription.close();
-              case 'result':
-                // The subscribe command confirms itself here too; only the
-                // registry lookup's reply carries anything to read. A failure
-                // (an old Home Assistant without get_entries) just leaves
-                // states unrounded, which is what the row always did. A
-                // failed translation lookup caches nothing, so the next
-                // connection asks again.
-                if (msg['success'] != true) {
-                  // Without the registry the labels still come, by device
-                  // class and domain. A failed label lookup delivers what
-                  // the other one brought.
-                  if (msg['id'] == 3 && onStateLabels != null) {
-                    labelEntries = const {};
-                    askLabels();
-                  } else if (msg['id'] == 7 || msg['id'] == 8) {
-                    labelsArrived(msg['id'] as int, null);
-                  } else if (msg['id'] == 4) {
-                    channel.sink.add(
-                      jsonEncode({'id': 5, 'type': 'get_config'}),
-                    );
-                  }
-                  break;
-                }
-                switch (msg['id']) {
-                  case 1:
-                    subscription._startHeartbeat();
-                  case 3:
-                    onPrecision?.call(_displayPrecisions(msg['result']));
-                    if (onStateLabels != null) {
-                      labelEntries = _translationKeys(msg['result']);
-                      askLabels();
-                    }
-                  case 5:
-                    final config = msg['result'];
-                    final language = config is Map
-                        ? '${config['language'] ?? ''}'.trim()
-                        : '';
-                    languageKnown(
-                      _language = language.isEmpty ? 'en' : language,
-                    );
-                  case 6:
-                    onTranslations!(
-                      _stateTranslations[domain!] = parseStateTranslations(
-                        msg['result'],
-                        domain,
-                      ),
-                    );
-                  case 4:
-                    final language = userLanguage(msg['result']);
-                    if (language != null) {
-                      languageKnown(_language = language);
-                    } else {
-                      channel.sink.add(
-                        jsonEncode({'id': 5, 'type': 'get_config'}),
-                      );
-                    }
-                  case 7 || 8:
-                    labelsArrived(msg['id'] as int, msg['result']);
-                }
-              case 'pong':
-                subscription._pong();
-              case 'event' when msg['id'] == 2:
-                final event = msg['event'];
-                final forecast = event is Map ? event['forecast'] : null;
-                onForecast!(forecastDays(forecastType, forecast));
-              case 'event':
-                _handleEntityEvent(msg['event'], onState);
-            }
-          } catch (e) {
-            log.warn(name, 'glance frame ignored: $e');
-          }
-        },
-        // cancelOnError skips onDone after an error, so the error itself
-        // has to count as the close, or the owner never reopens.
-        onError: (Object e) {
-          log.warn(name, 'glance socket error: $e');
-          subscription._lost();
-        },
-        onDone: subscription._markClosed,
-        cancelOnError: true,
-      );
-      return subscription;
     } catch (e) {
-      log.warn(name, 'glance subscription failed: $e');
+      log.warn(name, 'glance socket error: $e');
+      subscription._markClosed();
+    }
+  }
+
+  Future<String?> _resolveLanguage() async {
+    try {
+      final userData = await _hub.request({
+        'type': 'frontend/get_user_data',
+        'key': 'language',
+      });
+      final picked = userLanguage(userData);
+      if (picked != null) return _language = picked;
+    } catch (_) {}
+    try {
+      final config = await _hub.request({'type': 'get_config'});
+      final serverLang = config is Map
+          ? '${config['language'] ?? ''}'.trim()
+          : '';
+      return _language = serverLang.isEmpty ? 'en' : serverLang;
+    } catch (_) {
       return null;
     }
+  }
+
+  Future<void> _loadDomainTranslations(
+    GlanceSubscription subscription,
+    String domain,
+    String language,
+    void Function(Map<String, String> translations) onTranslations,
+  ) async {
+    if (language.toLowerCase().startsWith('en')) {
+      if (!subscription.isClosed) {
+        onTranslations(_stateTranslations[domain] = const {});
+      }
+      return;
+    }
+    try {
+      final res = await _hub.request({
+        'type': 'frontend/get_translations',
+        'language': language,
+        'category': 'entity_component',
+        'integration': [domain],
+      });
+      final parsed = parseStateTranslations(res, domain);
+      _stateTranslations[domain] = parsed;
+      if (!subscription.isClosed) onTranslations(parsed);
+    } catch (e) {
+      log.warn(name, 'glance translation lookup failed: $e');
+    }
+  }
+
+  Future<void> _loadStateLabels(
+    GlanceSubscription subscription,
+    List<String> entityIds,
+    Map<String, (String, String)> labelEntries,
+    String language,
+    void Function(EntityStateLabels labels) onStateLabels,
+  ) async {
+    final domains = {for (final id in entityIds) id.split('.').first}
+        .where((d) => !_stateLabels.containsKey('$language/entity_component/$d'))
+        .toList();
+    final platforms = {for (final (p, _) in labelEntries.values) p}
+        .where((p) => !_stateLabels.containsKey('$language/entity/$p'))
+        .toList();
+    await Future.wait([
+      for (final (category, integrations) in [
+        ('entity_component', domains),
+        ('entity', platforms),
+      ])
+        if (integrations.isNotEmpty)
+          _hub
+              .request({
+                'type': 'frontend/get_translations',
+                'language': language,
+                'category': category,
+                'integration': integrations,
+              })
+              .then((res) {
+                final parsed = parseStateLabels(res);
+                for (final integration in integrations) {
+                  _stateLabels['$language/$category/$integration'] =
+                      parsed[integration] ?? const {};
+                }
+              })
+              .catchError((Object _) {}),
+    ]);
+    if (subscription.isClosed) return;
+    final resources = <String, String>{};
+    for (final id in entityIds) {
+      final cached =
+          _stateLabels['$language/entity_component/${id.split('.').first}'];
+      if (cached != null) resources.addAll(cached);
+    }
+    for (final (platform, _) in labelEntries.values) {
+      final cached = _stateLabels['$language/entity/$platform'];
+      if (cached != null) resources.addAll(cached);
+    }
+    onStateLabels(EntityStateLabels(resources, labelEntries));
   }
 
   /// The compressed `subscribe_entities` payload: `a` is the full state of
@@ -2676,7 +2711,7 @@ class HomeAssistantManager extends Manager {
         log.warn(name, 'states fetch failed: HTTP ${response.statusCode}');
         return null;
       } else {
-        decoded = jsonDecode(response.body);
+        decoded = await JsonWorker.decode(response.body);
       }
       if (decoded is! List) return null;
       return [
@@ -3408,8 +3443,9 @@ class HomeAssistantManager extends Manager {
 
   /// The RTCConfiguration Home Assistant asks WebRTC clients to use for
   /// [entityId] (`camera/webrtc/get_client_config`): ICE servers, which
-  /// matter beyond the LAN (cloud TURN). Null when unavailable — the
-  /// caller streams with browser defaults, which is what LAN needs.
+  /// matter beyond the LAN (cloud TURN), and `dataChannel` for a camera
+  /// whose offer has to carry one. Null when unavailable: the caller
+  /// streams with the defaults, which is what a LAN needs.
   Future<Map<String, Object?>?> webRtcClientConfig(String entityId) async {
     if (!configured) return null;
     try {
@@ -3459,49 +3495,10 @@ class HomeAssistantManager extends Manager {
   final _stateLabels = <String, Map<String, String>>{};
 
   Future<Object?> _wsCommand(Map<String, Object?> command) async {
-    final wsBase = baseUrl
-        .replaceFirst('https://', 'wss://')
-        .replaceFirst('http://', 'ws://');
-    final wsUrl = '$wsBase/api/websocket';
-    final channel = WebSocketChannel.connect(Uri.parse(wsUrl));
-    StreamSubscription<dynamic>? sub;
     try {
-      final completer = Completer<Object?>();
-      sub = channel.stream.listen(
-        (raw) {
-          if (completer.isCompleted) return;
-          final msg = jsonDecode(raw as String) as Map<String, dynamic>;
-          switch (msg['type']) {
-            case 'auth_required':
-              channel.sink.add(
-                jsonEncode({
-                  'type': 'auth',
-                  'access_token': _settings.get(defs.haToken),
-                }),
-              );
-            case 'auth_ok':
-              channel.sink.add(jsonEncode({'id': 1, ...command}));
-            case 'auth_invalid':
-              completer.completeError(StateError('auth invalid'));
-            case 'result':
-              if (msg['success'] == true) {
-                completer.complete(msg['result']);
-              } else {
-                completer.completeError(HaWsError('${msg['error']}'));
-              }
-          }
-        },
-        onError: (Object e, StackTrace s) {
-          // Guarded: an error after the result (or a second result frame)
-          // must not throw "Future already completed" into the stream zone.
-          if (!completer.isCompleted) completer.completeError(e, s);
-        },
-      );
-
-      return await completer.future.timeout(const Duration(seconds: 10));
-    } finally {
-      await sub?.cancel();
-      await channel.sink.close();
+      return await _hub.request(command, timeout: const Duration(seconds: 10));
+    } on HaError catch (e) {
+      throw HaWsError('${e.rawError ?? e.message}');
     }
   }
 
@@ -3546,6 +3543,7 @@ class HomeAssistantManager extends Manager {
   @override
   Future<void> dispose() async {
     await _remoteObservers?.cancel();
+    await _hub.close();
     _pluginEntities.dispose();
     _themeTimer?.cancel();
     _revalidateTimer?.cancel();
@@ -3658,9 +3656,11 @@ class HaWsError extends StateError {
 
 /// A live entity subscription, closed by whoever opened it.
 class GlanceSubscription {
-  GlanceSubscription._(this._channel);
+  GlanceSubscription._(this._hub) {
+    _hub.addDropListener(_onHubDropped);
+  }
 
-  /// How often a live subscription pings Home Assistant, and how long it
+  /// How often a live subscription pings Home Assistant and how long it
   /// waits for the pong.
   @visibleForTesting
   static Duration heartbeat = const Duration(seconds: 30);
@@ -3672,81 +3672,61 @@ class GlanceSubscription {
   @visibleForTesting
   static Duration subscribeTimeout = const Duration(seconds: 20);
 
-  final WebSocketChannel _channel;
+  final HaConnectionHub _hub;
+  final _unsubscribes = <void Function()>[];
   bool _closed = false;
-  Timer? _heartbeat, _deadline, _connecting;
-  // Ids 1 to 8 are the subscribe, forecast, registry, language and
-  // translation commands, numbered in the order they go out. Home Assistant
-  // rejects an id lower than one it already saw, so a ping that reused 7
-  // got no pong and the row reconnected every 40 seconds (issue #1131).
-  int _pingId = 9;
+  Timer? _connecting;
 
   bool get isClosed => _closed;
 
-  /// Fired when the socket dies underneath us (server gone, network drop) —
-  /// NOT on a deliberate [close]. The owner uses it to reopen; without it a
-  /// subscription that died after establishing stayed dead until the
-  /// screensaver cycled.
+  /// Fired when the socket dies underneath us (server gone, network drop) and
+  /// never on a deliberate [close]. The owner uses it to reopen.
   void Function()? onClosed;
 
-  /// A connection that dies without closing, such as one a router drops
-  /// while the device sleeps, delivers nothing and never reports it. Home
-  /// Assistant answers every ping, so a missed pong counts as a close and
-  /// the owner reopens. Without it Weather Mood kept last night's sun and
-  /// weather at noon.
-  /// A connection attempt that neither fails nor finishes, or fails before
-  /// the heartbeat starts, would otherwise leave the owner waiting on a
-  /// subscription that never delivers. Weather Mood kept 02:20's weather
-  /// all morning after a reconnect ran into a Wi-Fi drop.
   void _expectSubscribed() {
-    _connecting = Timer(subscribeTimeout, _lost);
+    _connecting = Timer(subscribeTimeout, _onSubscribeTimeout);
   }
 
-  void _startHeartbeat() {
+  void _markSubscribed() {
     _connecting?.cancel();
     _connecting = null;
-    _heartbeat?.cancel();
-    _heartbeat = Timer.periodic(heartbeat, (_) {
-      if (_closed) return;
-      try {
-        _channel.sink.add(jsonEncode({'id': _pingId++, 'type': 'ping'}));
-      } catch (_) {}
-      _deadline ??= Timer(pongTimeout, _lost);
-    });
   }
 
-  void _pong() {
-    _deadline?.cancel();
-    _deadline = null;
+  void _addUnsubscribe(void Function() unsub) {
+    _unsubscribes.add(unsub);
   }
 
-  void _lost() {
+  void _onSubscribeTimeout() {
     if (_closed) return;
+    _hub.dropIfConnecting();
     _markClosed();
-    unawaited(_channel.sink.close().catchError((_) {}));
   }
 
-  void _stopHeartbeat() {
-    _heartbeat?.cancel();
-    _deadline?.cancel();
-    _connecting?.cancel();
-    _heartbeat = _deadline = _connecting = null;
-  }
+  void _onHubDropped(Object _) => _markClosed();
 
   void _markClosed() {
     if (_closed) return;
     _closed = true;
-    _stopHeartbeat();
+    _connecting?.cancel();
+    _connecting = null;
+    _hub.removeDropListener(_onHubDropped);
+    for (final unsub in _unsubscribes) {
+      unsub();
+    }
+    _unsubscribes.clear();
     onClosed?.call();
   }
 
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
-    _stopHeartbeat();
-    try {
-      await _channel.sink.close();
-    } catch (_) {}
+    _connecting?.cancel();
+    _connecting = null;
+    _hub.removeDropListener(_onHubDropped);
+    for (final unsub in _unsubscribes) {
+      unsub();
+    }
+    _unsubscribes.clear();
   }
 }
 

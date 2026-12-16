@@ -38,7 +38,7 @@ The action chooser groups options into three categories: Kiosk Satellite, Androi
 
 | Action | Notes |
 | --- | --- |
-| Go to a dashboard view | Select from a dynamic list of your instance's dashboards and views. |
+| Go to a dashboard view | Select from a dynamic list of your instance's dashboards and views. If the kiosk shows no Home Assistant page, as with a native default dashboard, the view opens in an overlay with a close button. |
 | Open a web page | Opens an external URL in an overlay (the same type used for dashboard links), complete with a close button. |
 | Refresh the dashboard | Reloads the page, like pull to refresh without its cache clearing. Handy when **Browser > Enable pull to refresh** is off. |
 | Show a camera view | Displays any configured camera view. This action toggles: performing the exact same gesture again will close the view it just opened. A separate, dedicated close action exists if you simply want to close whatever view is currently visible. |
@@ -58,6 +58,7 @@ The action chooser groups options into three categories: Kiosk Satellite, Androi
 | Open the next alarm | Opens the alarm that rings next, snoozed alarms included, on its details page. Opens the alarm list when no alarm is set. |
 | Open the timers | Opens the full screen [timers](timers.md) view. |
 | Open the calendar | Opens the full screen [calendar](calendar.md) on its default view. Like the other actions, it works even with Calendar unchecked in [Drawer menu items](drawer-menu.md). |
+| Open the to-do lists | Opens the full screen [To-do](todo.md) view. Like the other actions, it works even with To-do unchecked in [Drawer menu items](drawer-menu.md). |
 | Open Music Library | Opens the [Music Library](music-library.md). It works even with Music Library unchecked in [Drawer menu items](drawer-menu.md), once a source is set up. |
 | Start a voice command | Starts listening for a command, as if the wake word had been heard. Requires the native [Voice Satellite](voice-satellite.md). |
 | Stop the voice assistant | Dismisses a ringing timer, or ends the voice turn or the answer, the same as the stop word. |

@@ -91,6 +91,7 @@ Settings that scale the UI, control screen brightness, or manage volume often de
 | `screensaver.clock_background` Clock background photo | Clock screensaver |
 | `notifications.chime_file` Notification sound | Notifications |
 | `launcher.apps` Apps, which carries `kiosk.allowed_apps` Allowed Apps | App Launcher |
+| `launcher.display` Open apps in this display, which carries `launcher.app_displays` Display per app | App Launcher |
 | `motion.sensitivity`, `motion.fps` | Camera |
 | `face.sensitivity` | Face Detection |
 | `camera.snapshot_resolution` | Camera |
@@ -162,14 +163,16 @@ Certain settings remain unique to each kiosk regardless of the profile configura
 
 | Group | Keys |
 | --- | --- |
-| Identity | `device.name`, `device.hostname`, `esphome.node_name`, `esphome.mac_override`, `esphome.real_mac`, `btproxy.key`, `sendspin.client_id`, `sendspin.local_player_name`, `airplay.name`, `ha.satellite_entity` |
+| Identity | `device.name`, `device.hostname`, `esphome.node_name`, `esphome.mac_override`, `esphome.real_mac`, `btproxy.key`, `sendspin.client_id`, `sendspin.identity_state`, `sendspin.require_pairing`, `sendspin.local_player_name`, `airplay.name`, `ha.satellite_entity` |
 | Shizuku | `shizuku.install_updates` |
 | Interface language | `ui.language` |
 | Remote admin & fleet | `remote.enabled`, `remote.port`, `remote.tls`, `remote.password`, `remote.fleet_discovery`, `remote.admin_url`, `fleet.*` |
+| Battery Saver Mode | `battery_saver.enabled`, `battery_saver.disable_when_plugged`, `battery_saver.plugged_min_level`, `battery_saver.multicast_lock`, `battery_saver.wifi_lock`, `battery_saver.cpu_lock`, `battery_saver.audio_lock`, `battery_saver.bluetooth_scan`, `battery_saver.location`, `battery_saver.webview`, `battery_saver.camera`, `battery_saver.esphome` |
 | Intercom encryption, hang up button, call buttons and camera on auto answer | `intercom.tls`, `intercom.hangup_key`, `intercom.hangup_key_ringing`, `intercom.call_buttons`, `intercom.auto_answer_camera` |
 | Alarms | `alarms.list`, `alarms.runtime` |
 | Shared timers | `voice.timers_share_with` |
 | Calendar | `calendar.hidden` |
+| To-do | `todo.hidden`, `todo.sort`, `todo.show_completed`, `todo.last_list` |
 | Hold mode and Lockdown Mode | `ha.hold_mode`, `lockdown.enabled` |
 | Flashlight | `camera.flashlight` |
 | Face light | `screensaver.face_light`, `screensaver.face_light_source`, `screensaver.face_light_brightness`, `screensaver.face_light_fade` |
@@ -196,6 +199,8 @@ The Voice Satellite selects Home Assistant keeps for each kiosk travel with the 
 The Alarms category carries the alarm defaults (the volume, the tone, snooze, Silence after and sunrise lengths). The [alarms](alarms.md) themselves, and a ring or snooze in progress, stay on each kiosk.
 
 The Calendar category carries the [calendars](calendar.md) with their names, colors and people, and the Display and Kiosk settings. The calendars hidden with their chips stay on each kiosk.
+
+The To-do category carries the [to-do lists](todo.md) with their order, names, colors, icons, people and switches, and the Display, Editing and Kiosk settings. The lists hidden with **Hide on this kiosk**, the sort order, **Show completed** and the list that was open last stay on each kiosk.
 
 The Timers category carries the [timer settings](timers.md#timer-settings): Enable timers, Show timers as, the pill settings, what a finished timer does, Share timers and Show shared timers. The kiosks picked in Share with and the timer sound stay on each kiosk. These settings used to sync with Voice Satellite, so add Timers to a profile that should keep pushing them.
 

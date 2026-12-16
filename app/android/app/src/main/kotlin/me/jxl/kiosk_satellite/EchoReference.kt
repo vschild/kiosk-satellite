@@ -5,7 +5,6 @@ import android.media.AudioTrack
 import android.os.SystemClock
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * What the kiosk is playing, for [SoftwareEcho]: every player that writes
@@ -25,30 +24,69 @@ object EchoReference {
     interface Source {
         /** 16 kHz mono samples presented since the last call, volume applied. */
         fun take(): ShortArray?
+
+        /**
+         * True when the last [take] drained all queued audio and tail, so the
+         * final sample may have ended before [take] was called rather than at
+         * the exact instant of [take].
+         */
+        val drained: Boolean get() = false
     }
 
-    private val sources = CopyOnWriteArrayList<Source>()
+    private val sourcesLock = Any()
+    private val sourcesList = ArrayList<Source>()
+
+    /** Immutable snapshot published on add or remove for zero-allocation mic reads. */
+    @Volatile private var snapshotArray: Array<Source> = emptyArray()
+
+    /** Monotonic counter incremented whenever the source set changes. */
+    @Volatile internal var version = 0
+        private set
 
     /** When a source last had something playing, for the canceller's tail. */
     @Volatile private var lastAudibleMs = 0L
 
+    /** Last time [onAudible] fired, debounced so 50 Hz audio writes stay quiet. */
+    @Volatile private var lastNotifiedMs = -500L
+
+    /** Notified at most twice a second while audio enters the reference. */
+    @Volatile var onAudible: (() -> Unit)? = null
+
     fun add(source: Source) {
-        sources.addIfAbsent(source)
+        synchronized(sourcesLock) {
+            if (!sourcesList.contains(source)) {
+                sourcesList.add(source)
+                snapshotArray = sourcesList.toTypedArray()
+                version++
+            }
+        }
     }
 
     fun remove(source: Source) {
-        sources.remove(source)
+        synchronized(sourcesLock) {
+            if (sourcesList.remove(source)) {
+                snapshotArray = sourcesList.toTypedArray()
+                version++
+            }
+        }
     }
 
     /**
-     * A copy, read in one step. The mic thread must not walk the live list:
-     * Kotlin's toSet reads a one item list by size and then get(0), and a
-     * player stopping between the two threw on that thread.
+     * An immutable snapshot view. The mic thread must not walk a live mutable
+     * list because Kotlin's toSet reads a one-item list by size and then get(0),
+     * and a player stopping between the two threw on that thread.
      */
-    fun sources(): List<Source> = ArrayList(sources)
+    fun sources(): List<Source> = snapshotArray.asList()
+
+    internal fun snapshot(): Array<Source> = snapshotArray
 
     fun audible() {
-        lastAudibleMs = SystemClock.elapsedRealtime()
+        val now = SystemClock.elapsedRealtime()
+        lastAudibleMs = now
+        if (now - lastNotifiedMs >= 500L) {
+            lastNotifiedMs = now
+            onAudible?.invoke()
+        }
     }
 
     /** The output device the last tapped track played to, 0 before the first. */
@@ -119,6 +157,9 @@ abstract class PresentedQueue(rate: Int) : EchoReference.Source {
 
     /** Closed by its player: it leaves [EchoReference] once its tail is handed out. */
     @Volatile private var closed = false
+
+    @Volatile private var isDrained = false
+    override val drained: Boolean get() = isDrained
 
     /** Source frames written since the stream (re)started. */
     protected var written = 0L
@@ -258,7 +299,10 @@ abstract class PresentedQueue(rate: Int) : EchoReference.Source {
         val due = dueLocked(nowNs)
         val presented16 = presented * EchoReference.RATE / rate
         val upto = if (queuedLength == 0) 0 else (presented16 - queuedFrom).coerceIn(0L, queuedLength.toLong()).toInt()
-        if (due + upto == 0) return null
+        if (due + upto == 0) {
+            isDrained = queuedLength == 0 && tailGiven >= tailLength
+            return null
+        }
         val out = ShortArray(due + upto)
         System.arraycopy(tail, tailGiven, out, 0, due)
         tailGiven += due
@@ -268,6 +312,7 @@ abstract class PresentedQueue(rate: Int) : EchoReference.Source {
         System.arraycopy(queued, upto, queued, 0, queuedLength - upto)
         queuedLength -= upto
         queuedFrom += upto
+        isDrained = queuedLength == 0 && tailGiven >= tailLength
         return out
     }
 

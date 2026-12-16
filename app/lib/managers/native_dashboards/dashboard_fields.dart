@@ -17,6 +17,7 @@ library;
 import '../settings/definitions.dart'
     show isPluginDashboardSkin, nativeDashboardsTheme;
 import 'dashboard_editing.dart' show cardEntityDomains, cardNeedsEntity;
+import 'dashboard_energy.dart';
 import 'dashboard_model.dart';
 import 'dashboard_yaml.dart';
 import 'plugin_cards.dart';
@@ -365,12 +366,39 @@ const commonCardFields = <String, Field>{
   'tab_icon': _icon,
 };
 
+/// Home Assistant's period, over which a Statistic card and an Energy
+/// flow card ask for statistics: a calendar one, as the settings write
+/// it, or a fixed or a rolling one written by hand.
+const _period = Field(
+  'm',
+  shape: {
+    'calendar': Field(
+      'm',
+      needs: ['period'],
+      shape: {
+        'period': Field('s', values: ['hour', 'day', 'week', 'month', 'year']),
+        'offset': Field('i'),
+      },
+    ),
+    'fixed_period': Field('m', shape: {'start_time': _text, 'end_time': _text}),
+    'rolling_window': Field('m'),
+  },
+);
+
 const _tapAndHold = <String, Field>{
   'tap_action': _action,
   'hold_action': _action,
 };
 
 const _fits = Field('s', values: ['cover', 'contain', 'fill']);
+
+/// The seconds between renders of a Markdown or Template card's
+/// templates that read the time.
+const _templateRefresh = Field(
+  'i',
+  min: templateRefreshLeast,
+  max: templateRefreshMost,
+);
 const _ends = Field('s', values: ['start', 'center', 'end']);
 const _clockFormat = Field('sn', values: ['12', '24'], numbersToo: true);
 
@@ -476,29 +504,7 @@ final Map<String, Map<String, Field>> cardFields = {
   'statistic': const {
     'entity': _entity,
     'stat_type': Field('s', values: statisticTypes),
-    // Home Assistant's period: a calendar one, as the settings write it,
-    // or a fixed or a rolling one written by hand.
-    'period': Field(
-      'm',
-      shape: {
-        'calendar': Field(
-          'm',
-          needs: ['period'],
-          shape: {
-            'period': Field(
-              's',
-              values: ['hour', 'day', 'week', 'month', 'year'],
-            ),
-            'offset': Field('i'),
-          },
-        ),
-        'fixed_period': Field(
-          'm',
-          shape: {'start_time': _text, 'end_time': _text},
-        ),
-        'rolling_window': Field('m'),
-      },
-    ),
+    'period': _period,
     'unit': _text,
     ..._tapAndHold,
   },
@@ -573,6 +579,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'title': _textOrNumber,
     'content': _textOrNumber,
     'text_only': _flag,
+    'refresh_interval': _templateRefresh,
   },
   'template': const {
     'entity': _entity,
@@ -587,6 +594,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'badge_color': _text,
     'layout': Field('s', values: ['horizontal', 'vertical']),
     'multiline_secondary': _flag,
+    'refresh_interval': _templateRefresh,
     'double_tap_action': _action,
     ..._tapAndHold,
   },
@@ -804,6 +812,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'icon_size': Field('n', min: 12, max: 64),
   },
   'mini-media-player': const {
+    'entity': _entity,
     'artwork': Field('s', values: ['cover']),
     'show_volume': _flag,
     'show_library': _flag,
@@ -823,6 +832,134 @@ final Map<String, Map<String, Field>> cardFields = {
     'events': Field('i', min: 1, max: 12),
     'show_location': _flag,
     'calendar_view': Field('s', values: ['day', 'week', 'month', 'schedule']),
+    ..._tapAndHold,
+  },
+  'todo': const {
+    'title': _textOrNumber,
+    'layout': Field(
+      's',
+      values: ['list', 'chips', 'today', 'lists', 'compact', 'count'],
+    ),
+    'entity': Field('s', format: 'entity'),
+    'lists': Field('l', items: Field('s', format: 'entity')),
+    'items': Field('i', min: 1, max: 30),
+    'show_completed': _flag,
+    'show_due': _flag,
+    'add_button': _flag,
+    'confirm': _flag,
+    ..._tapAndHold,
+  },
+  // Each part of the diagram is an object of its own, with its sensor
+  // under `entity`.
+  'energy-flow': const {
+    'title': _textOrNumber,
+    'layout': Field('s', values: energyLayouts),
+    // With none the card shows what each sensor reads now.
+    'period': _period,
+    'source': Field('s', values: energySources),
+    'grid': Field(
+      'm',
+      shape: {
+        'entity': _entity,
+        'return_entity': _entity,
+        'invert': _flag,
+        'name': _textOrNumber,
+        'icon': _icon,
+        'color': _color,
+        'return_color': _color,
+        'both_directions': _flag,
+        'detail': _entity,
+        'outage_entity': _entity,
+        'outage_state': Field('snb'),
+      },
+    ),
+    'solar': Field(
+      'm',
+      shape: {
+        'entity': _entity,
+        'name': _textOrNumber,
+        'icon': _icon,
+        'color': _color,
+        'detail': _entity,
+      },
+    ),
+    'battery': Field(
+      'm',
+      shape: {
+        'entity': _entity,
+        'charging_entity': _entity,
+        'level_entity': _entity,
+        'invert': _flag,
+        'name': _textOrNumber,
+        'icon': _icon,
+        'color': _color,
+        'charging_color': _color,
+        'detail': _entity,
+      },
+    ),
+    'home': Field(
+      'm',
+      shape: {
+        'entity': _entity,
+        'name': _textOrNumber,
+        'icon': _icon,
+        'color': _color,
+        'detail': _entity,
+      },
+    ),
+    'low_carbon': Field(
+      'm',
+      shape: {
+        'entity': _entity,
+        'invert': _flag,
+        'name': _textOrNumber,
+        'icon': _icon,
+        'color': _color,
+      },
+    ),
+    'gas': Field(
+      'm',
+      shape: {
+        'entity': _entity,
+        'name': _textOrNumber,
+        'icon': _icon,
+        'color': _color,
+        'detail': _entity,
+      },
+    ),
+    'water': Field(
+      'm',
+      shape: {
+        'entity': _entity,
+        'name': _textOrNumber,
+        'icon': _icon,
+        'color': _color,
+        'detail': _entity,
+      },
+    ),
+    'devices': Field(
+      'l',
+      items: Field(
+        'm',
+        needs: ['entity'],
+        shape: {
+          'entity': _entity,
+          'name': _textOrNumber,
+          'icon': _icon,
+          'color': _color,
+          'hide_at_zero': _flag,
+          'detail': _entity,
+        },
+      ),
+    ),
+    'dots': _flag,
+    'idle_lines': Field('s', values: energyIdleLines),
+    'sort_devices': _flag,
+    'kilo_from': Field('n', min: 0, max: 100000),
+    'kw_decimals': Field('i', min: 0, max: 3),
+    'max_power': Field('n', min: 100, max: 100000),
+    'line_width': Field('n', min: 1, max: 8),
+    'circle_width': Field('n', min: 1, max: 8),
     ..._tapAndHold,
   },
 };

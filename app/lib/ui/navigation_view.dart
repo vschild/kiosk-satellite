@@ -38,6 +38,7 @@ class NavigationViewTracker {
     c.camera.activeViewId,
     c.musicLibrary.visible,
     c.calendar.visible,
+    c.todo.visible,
     c.alarms.visible,
     c.voiceTimers.visible,
     c.intercom.rosterVisible,
@@ -46,6 +47,9 @@ class NavigationViewTracker {
     c.screensaver.activeView,
     c.screensaver.nowPlayingCovers,
     c.sendspin.fullscreenLayout,
+    c.dlna.media,
+    c.dlna.transportState,
+    c.dlna.pending,
     compass.menuVisible,
     compass.current,
     compass.overlaysHidden,
@@ -98,6 +102,7 @@ class NavigationViewTracker {
     }
     if (c.musicLibrary.visible.value) return at('music_library');
     if (c.calendar.visible.value) return at('calendar');
+    if (c.todo.visible.value) return at('todo');
     if (c.voiceTimers.visible.value) return at('timers');
     if (c.alarms.visible.value) return at('alarms');
     if (c.intercom.rosterVisible.value) return at('intercom');
@@ -126,6 +131,7 @@ class NavigationViewTracker {
     if (compass.overlaysHidden.value) return true;
     if (now.view == 'menu') return true;
     if (drawer.status != AnimationStatus.dismissed) return true;
+    if (c.dlna.coversScreen) return true;
     if (!c.screensaver.isActive) return false;
     return !(compass.enabled &&
         now.view == 'now_playing' &&

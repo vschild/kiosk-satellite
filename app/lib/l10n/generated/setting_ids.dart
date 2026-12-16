@@ -1296,6 +1296,10 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingSendspinMasterVolumeTitle",
     "description": "settingSendspinMasterVolumeDescription",
   },
+  "sendspin.require_pairing": {
+    "title": "settingSendspinRequirePairingTitle",
+    "description": "settingSendspinRequirePairingDescription",
+  },
   "airplay.enabled": {
     "title": "settingAirplayEnabledTitle",
     "description": "settingAirplayEnabledDescription",
@@ -1624,6 +1628,10 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingKioskAllowLockdownTitle",
     "description": "settingKioskAllowLockdownDescription",
   },
+  "kiosk.allow_battery_saver": {
+    "title": "settingKioskAllowBatterySaverTitle",
+    "description": "settingKioskAllowBatterySaverDescription",
+  },
   "kiosk.allow_theme": {
     "title": "settingKioskAllowThemeTitle",
     "description": "settingKioskAllowThemeDescription",
@@ -1651,6 +1659,10 @@ const settingMessageIds = <String, Map<String, String>>{
   "launcher.apps": {
     "title": "settingKioskAllowAppsTitle",
     "description": "settingLauncherAppsDescription",
+  },
+  "launcher.display": {
+    "title": "settingLauncherDisplayTitle",
+    "description": "settingLauncherDisplayDescription",
   },
   "launcher.auto_return": {
     "title": "settingLauncherAutoReturnTitle",
@@ -1760,6 +1772,10 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingNotificationsVolumeTitle",
     "description": "settingNotificationsVolumeDescription",
   },
+  "notifications.alarm_stream": {
+    "title": "settingNotificationsAlarmStreamTitle",
+    "description": "settingNotificationsAlarmStreamDescription",
+  },
   "announcements.enabled": {
     "title": "settingAnnouncementsEnabledTitle",
     "description": "settingAnnouncementsEnabledDescription",
@@ -1842,11 +1858,15 @@ const settingMessageIds = <String, Map<String, String>>{
   },
   "camera.rtsp.datetime": {
     "title": "settingCameraRtspDateTimeTitle",
-    "description": "settingCameraRtspDateTimeDescription",
+    "description": "settingCameraRtspDateTimeFormatDescription",
   },
   "camera.rtsp.datetime_background": {
     "title": "settingCameraRtspDateTimeBackgroundTitle",
     "description": "settingCameraRtspDateTimeBackgroundDescription",
+  },
+  "camera.rtsp.datetime_24h": {
+    "title": "settingScreensaverClock24hTitle",
+    "description": "settingScreensaverClock24hDescription",
   },
   "screensaver.screen_off_black": {
     "title": "settingScreensaverScreenOffBlackTitle",
@@ -2852,9 +2872,17 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingLibrarySquareArtworkTitle",
     "description": "settingLibrarySquareArtworkDescription",
   },
+  "library.provider_icons": {
+    "title": "settingLibraryProviderIconsTitle",
+    "description": "settingLibraryProviderIconsDescription",
+  },
   "library.grid_density": {
     "title": "settingLibraryGridDensityTitle",
     "description": "settingLibraryGridDensityDescription",
+  },
+  "library.list_view": {
+    "title": "settingLibraryListViewTitle",
+    "description": "settingLibraryListViewDescription",
   },
   "library.navigation": {
     "title": "settingLibraryNavigationTitle",
@@ -3140,6 +3168,10 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingCalendarFaceFocusTitle",
     "description": "settingVisionMatchLinkCalendarFocusDescription",
   },
+  "vision_match.link_todo_focus": {
+    "title": "settingCalendarFaceFocusTitle",
+    "description": "settingVisionMatchLinkTodoFocusDescription",
+  },
   "voice.companion_mode": {
     "title": "settingVoiceCompanionModeTitle",
     "description": "settingVoiceCompanionModeDescription",
@@ -3147,6 +3179,14 @@ const settingMessageIds = <String, Map<String, String>>{
   "dashboards.haptics": {
     "title": "settingHaHapticsTitle",
     "description": "settingNativeDashboardsHapticsDescription",
+  },
+  "dashboards.carousel": {
+    "title": "settingHaDashboardCarouselTitle",
+    "description": "settingNativeDashboardsCarouselDescription",
+  },
+  "dashboards.carousel_direction": {
+    "title": "settingNativeDashboardsCarouselDirectionTitle",
+    "description": "settingNativeDashboardsCarouselDirectionDescription",
   },
   "dashboards.haptics_strength": {
     "title": "settingHaHapticsStrengthTitle",
@@ -3159,5 +3199,89 @@ const settingMessageIds = <String, Map<String, String>>{
   "dashboards.tap_sound_volume": {
     "title": "settingHaTapSoundVolumeTitle",
     "description": "settingScreensaverGlanceTapSoundVolumeDescription",
+  },
+  "battery_saver.enabled": {
+    "title": "settingBatterySaverEnabledTitle",
+    "description": "settingBatterySaverEnabledDescription",
+  },
+  "battery_saver.menu": {
+    "title": "settingShowInKioskMenuTitle",
+    "description": "settingUiDrawerItemsDescription",
+  },
+  "battery_saver.disable_when_plugged": {
+    "title": "settingBatterySaverDisableWhenPluggedTitle",
+    "description": "settingBatterySaverDisableWhenPluggedDescription",
+  },
+  "battery_saver.plugged_min_level": {
+    "title": "settingBatterySaverPluggedMinLevelTitle",
+    "description": "settingBatterySaverPluggedMinLevelDescription",
+  },
+  "battery_saver.multicast_lock": {
+    "title": "settingBatterySaverMulticastLockTitle",
+    "description": "settingBatterySaverMulticastLockDescription",
+  },
+  "battery_saver.wifi_lock": {
+    "title": "settingBatterySaverWifiLockTitle",
+    "description": "settingBatterySaverWifiLockDescription",
+  },
+  "battery_saver.cpu_lock": {
+    "title": "settingBatterySaverCpuLockTitle",
+    "description": "settingBatterySaverCpuLockDescription",
+  },
+  "battery_saver.audio_lock": {
+    "title": "settingBatterySaverAudioLockTitle",
+    "description": "settingBatterySaverAudioLockDescription",
+  },
+  "battery_saver.bluetooth_scan": {
+    "title": "settingBatterySaverBluetoothScanTitle",
+    "description": "settingBatterySaverBluetoothScanDescription",
+  },
+  "battery_saver.location": {
+    "title": "settingBatterySaverLocationTitle",
+    "description": "settingBatterySaverLocationDescription",
+  },
+  "battery_saver.webview": {
+    "title": "settingBatterySaverWebviewTitle",
+    "description": "settingBatterySaverWebviewDescription",
+  },
+  "battery_saver.camera": {
+    "title": "settingBatterySaverCameraTitle",
+    "description": "settingBatterySaverCameraDescription",
+  },
+  "battery_saver.esphome": {
+    "title": "settingBatterySaverEsphomeTitle",
+    "description": "settingBatterySaverEsphomeDescription",
+  },
+  "todo.open_on": {
+    "title": "settingTodoOpenOnTitle",
+    "description": "settingTodoOpenOnDescription",
+  },
+  "todo.add_again": {
+    "title": "todoAddAgain",
+    "description": "settingTodoAddAgainDescription",
+  },
+  "todo.allow_edit": {
+    "title": "settingTodoAllowEditTitle",
+    "description": "settingTodoAllowEditDescription",
+  },
+  "todo.allow_delete": {
+    "title": "settingTodoAllowDeleteTitle",
+    "description": "settingTodoAllowDeleteDescription",
+  },
+  "todo.face_focus": {
+    "title": "settingCalendarFaceFocusTitle",
+    "description": "settingTodoFaceFocusDescription",
+  },
+  "todo.menu": {
+    "title": "settingShowInKioskMenuTitle",
+    "description": "settingUiDrawerItemsDescription",
+  },
+  "todo.idle_close_minutes": {
+    "title": "settingCalendarIdleCloseMinutesTitle",
+    "description": "settingIdleCloseCompassDescription",
+  },
+  "kiosk.allow_todo": {
+    "title": "todoTitle",
+    "description": "settingKioskAllowTodoDescription",
   },
 };

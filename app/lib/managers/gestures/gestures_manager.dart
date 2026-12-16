@@ -98,6 +98,7 @@ class GesturesManager extends Manager {
   StreamSubscription<PluginTriggerFired>? _pluginSub;
   StreamSubscription<Uint8List>? _micSub;
   StreamSubscription<SettingChanged>? _settingsSub;
+  StreamSubscription<BatterySaverChanged>? _batterySaverSub;
   StreamSubscription<WakeWordStateChanged>? _wakeStateSub;
   StreamSubscription<ScreenStateChanged>? _screenSub;
   StreamSubscription<FaceInViewChanged>? _facesSub;
@@ -204,6 +205,10 @@ class GesturesManager extends Manager {
       if (!e.on) _resetHand();
     });
 
+    _batterySaverSub = bus.on<BatterySaverChanged>().listen((_) {
+      _syncClapper();
+    });
+
     _facesSub = bus.on<FaceInViewChanged>().listen((e) {
       _inView = {for (final p in e.people) p.id, ?e.id};
     });
@@ -215,6 +220,7 @@ class GesturesManager extends Manager {
   Future<void> dispose() async {
     _micRetry?.cancel();
     await _settingsSub?.cancel();
+    await _batterySaverSub?.cancel();
     await _wakeStateSub?.cancel();
     await _screensaverSub?.cancel();
     await _screenSub?.cancel();
@@ -306,6 +312,7 @@ class GesturesManager extends Manager {
   bool get _clapsWanted =>
       _detectorTargets().isNotEmpty &&
       !_wakeMuted &&
+      !_settings.batterySaverState.pauseBackgroundAudio &&
       !_settings.get(defs.lockdownEnabled) &&
       !(_settings.get(defs.kioskEnabled) &&
           _settings.get(defs.kioskDisableGestures));
@@ -486,7 +493,9 @@ class GesturesManager extends Manager {
           'command': a['command'],
         });
       case 'navigate':
-        return _run('haNavigate', {'path': a['path']});
+        // Someone at the kiosk asked for the view, so a kiosk with no
+        // dashboard page shows it in the link page (issue #1934).
+        return _run('haNavigate', {'path': a['path'], 'linkPage': true});
       case 'url':
         return _run('showLinkPage', {'url': a['url']});
       case 'refresh':
@@ -536,9 +545,10 @@ class GesturesManager extends Manager {
         // Do not disturb ends the call with the reason on the card.
         return _run('intercomCall', {'id': a['kioskId'] ?? ''});
       case 'intercom_video_call':
-        // Only the dashboard WebView runs ks://intercom/<id>/video, and
-        // only for a tap (issue #1350). A gesture, a plugin or a mapping
-        // written over the remote admin never turns the camera on.
+        // Only a tap on a dashboard runs ks://intercom/<id>/video (issue
+        // #1350): the WebView and native dashboards call the command
+        // themselves. A gesture, a plugin or a mapping written over the
+        // remote admin never turns the camera on.
         log.warn(name, 'a video call runs only from a dashboard tap');
         return const CommandResult.fail('needs a tap on the kiosk');
       case 'intercom_open':
@@ -623,6 +633,9 @@ class GesturesManager extends Manager {
         return _run('openCalendar', {
           if (a['view'] is String) 'view': a['view'],
         });
+      case 'todo':
+        // Opened by a ks://todo link, on the list the link names.
+        return _run('openTodo', {if (a['list'] is String) 'list': a['list']});
       case 'music_library':
         // Like the calendar, not behind the kiosk menu's switches. It
         // fails with nothing to browse: no source is set up.

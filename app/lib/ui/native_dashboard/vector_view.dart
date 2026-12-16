@@ -57,6 +57,7 @@ class VectorView extends StatefulWidget {
     required this.block,
     required this.scope,
     required this.run,
+    this.ask,
     this.asset,
     this.small = false,
     this.fontFamily,
@@ -70,6 +71,15 @@ class VectorView extends StatefulWidget {
 
   /// Runs a tap's, hold's or drag's action, its expressions worked out.
   final void Function(Map<String, Object?> action) run;
+
+  /// Asks for what a tap's or hold's `input` describes, then runs the
+  /// action the second argument makes of the answer. Null for a drawing
+  /// whose actions ask nothing: an `input` is then left aside.
+  final void Function(
+    Map<String, Object?> input,
+    Map<String, Object?>? Function(String? value) then,
+  )?
+  ask;
   final String Function(String name)? asset;
 
   /// A device with about 1 GB of memory: glows are left out.
@@ -249,7 +259,22 @@ class _VectorViewState extends State<VectorView>
   void _tap(Offset at, String kind) {
     final hit = _hits.at(at, (h) => h.op[kind] is Map);
     if (hit == null) return;
-    widget.run(_resolve(hit.op[kind] as Map, hit.scope));
+    final action = hit.op[kind] as Map;
+    // An action that asks for a text, a date or a time first is worked
+    // out once it has the answer, which it reads as `value`.
+    final input = action['input'];
+    final ask = widget.ask;
+    if (input is Map && ask != null) {
+      final rest = {...action}..remove('input');
+      final scope = hit.scope;
+      ask(
+        _resolve(input, scope),
+        (value) =>
+            mounted ? _resolve(rest, _Locals(scope, {'value': value})) : null,
+      );
+      return;
+    }
+    widget.run(_resolve(action, hit.scope));
   }
 
   void _dragStart(Offset at) {
@@ -422,10 +447,15 @@ class _VectorViewState extends State<VectorView>
 
 /// The card's scope with each name read once per build, since a drawing
 /// reads the same names every frame.
-class _Memo implements TemplateScope {
+class _Memo implements TemplateScope, TemplateFailures {
   _Memo(this.parent);
   final TemplateScope parent;
   final _names = <String, Object?>{};
+
+  @override
+  void failed(String expression, String error) {
+    if (parent case final TemplateFailures to) to.failed(expression, error);
+  }
 
   @override
   Object? name(String name) => _names.containsKey(name)
@@ -438,10 +468,15 @@ class _Memo implements TemplateScope {
 
 /// [parent] with [locals] over it: a repeat's item, a frame's channels or
 /// a drag's value.
-class _Locals implements TemplateScope {
+class _Locals implements TemplateScope, TemplateFailures {
   _Locals(this.parent, this.locals);
   final TemplateScope parent;
   final Map<String, Object?> locals;
+
+  @override
+  void failed(String expression, String error) {
+    if (parent case final TemplateFailures to) to.failed(expression, error);
+  }
 
   @override
   Object? name(String name) =>

@@ -6,6 +6,8 @@ library;
 
 import 'dart:typed_data';
 
+import '../managers/battery_saver/battery_saver_state.dart';
+
 sealed class AppEvent {
   const AppEvent();
 
@@ -302,6 +304,20 @@ class LocationChanged extends AppEvent {
 class PowerChanged extends AppEvent {
   const PowerChanged({required this.charging});
   final bool charging;
+}
+
+/// External power or battery charge percentage changed. Emitted on startup
+/// and whenever Android broadcasts a battery update that moves either value.
+class BatteryStateUpdated extends AppEvent {
+  const BatteryStateUpdated({required this.charging, required this.level});
+  final bool charging;
+  final int? level;
+}
+
+/// Battery Saver Mode's effective state changed.
+class BatterySaverChanged extends AppEvent {
+  const BatterySaverChanged(this.state);
+  final BatterySaverState state;
 }
 
 // ── Network ────────────────────────────────────────────────────────────
@@ -940,6 +956,7 @@ class FaceInViewChanged extends AppEvent {
     this.color,
     this.people = const [],
     this.colors = const {},
+    this.scores = const {},
   });
   final String? id;
   final String name;
@@ -952,6 +969,10 @@ class FaceInViewChanged extends AppEvent {
   /// The colors of everyone in view, by person id, for the recognition
   /// cards.
   final Map<String, String> colors;
+
+  /// How close each face in view was to the person's when Ground Control
+  /// placed it, 0 to 1, by person id.
+  final Map<String, double> scores;
 }
 
 /// Vision Match > Presence sensors: someone is in front of the kiosk
@@ -992,6 +1013,16 @@ class FaceCalendarFocused extends AppEvent {
   final String name;
 }
 
+/// To-do > Focus on who is at the kiosk showed [name]'s list: the view
+/// opened on it or moved to it for them, for the first time since it
+/// opened or since someone else was the person at the kiosk. [id] is their
+/// Ground Control person id, for the action card.
+class FaceTodoFocused extends AppEvent {
+  const FaceTodoFocused({required this.id, required this.name});
+  final String id;
+  final String name;
+}
+
 /// At a Glance > Detect faces on Chosen people let a tap action run
 /// because this person is recognized at the kiosk. The recognition cards
 /// show it as an action.
@@ -1010,19 +1041,39 @@ class FaceRecognitionChanged extends AppEvent {
   final Map<String, Object?> state;
 }
 
+/// Who Vision Match sees at the kiosk changed, in the shape plugins with
+/// the vision.match capability and Home Assistant and custom pages read it
+/// (GroundControlManager.visionMatchState). No wireName, like
+/// [FaceRecognitionChanged].
+class VisionMatchChanged extends AppEvent {
+  const VisionMatchChanged(this.state);
+  final Map<String, Object?> state;
+}
+
+/// Who Voice Match placed in this kiosk's voice turn changed, in the shape
+/// plugins with the voice.match capability and Home Assistant and custom
+/// pages read it (GroundControlManager.voiceMatchState). No wireName.
+class VoiceMatchChanged extends AppEvent {
+  const VoiceMatchChanged(this.state);
+  final Map<String, Object?> state;
+}
+
 /// [FaceArrived] or [FaceLeft] with the person's Home Assistant person,
 /// as the `esphome.kiosk_satellite_face` event carries them, for plugins
-/// and pages. [type] is `arrived` or `left`. No wireName, like
-/// [FaceRecognitionChanged].
+/// and pages. [type] is `arrived` or `left`. [who] is the person as
+/// vision.arrival carries them (GroundControlManager.who). No wireName,
+/// like [FaceRecognitionChanged].
 class FaceArrivalReported extends AppEvent {
   const FaceArrivalReported({
     required this.type,
     required this.name,
     required this.person,
+    this.who = const {},
   });
   final String type;
   final String name;
   final String person;
+  final Map<String, Object?> who;
 
   @override
   Map<String, Object?> toJson() => {

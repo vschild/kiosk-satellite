@@ -16,6 +16,7 @@ import 'package:kiosk_satellite/managers/plugins/plugin_host_api.dart';
 import 'package:kiosk_satellite/managers/sendspin/plugin_ma_socket.dart';
 import 'package:kiosk_satellite/managers/settings/definitions.dart' as defs;
 import 'package:kiosk_satellite/managers/settings/settings_manager.dart';
+import 'package:kiosk_satellite/managers/todo/todo_model.dart';
 import 'package:kiosk_satellite/managers/voice/assist_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1796,13 +1797,115 @@ void main() {
     });
   });
 
+  test('a plugin reads what its cards are set to', () async {
+    PluginCard card(String plugin, String key) => PluginCard.fromManifest(
+      plugin,
+      {
+        'key': key,
+        'name': 'List',
+        'settings': [
+          {
+            'key': 'entity',
+            'type': 'entity',
+            'name': 'Entity',
+            'domains': ['todo'],
+          },
+          {'key': 'done', 'type': 'switch', 'name': 'Done', 'default': false},
+          {'key': 'title', 'type': 'text', 'name': 'Title'},
+        ],
+      },
+      const {'type': 'text', 'text': 'x'},
+    )!;
+    final list = card('example', 'list'), meter = card('example', 'meter');
+    final theirs = card('other', 'list');
+    dashboardPluginCards.replaceAll({
+      list.type: list,
+      meter.type: meter,
+      theirs.type: theirs,
+    });
+    addTearDown(() {
+      dashboardPluginCards.replaceAll(const {});
+      pluginCardPresence.setCards(const {});
+    });
+    // No card on a dashboard yet: each of its cards has none to name.
+    expect((await read('getCardSettings'))['data'], {
+      'cards': {'list': <Object?>[], 'meter': <Object?>[]},
+    });
+    subscribe('cards.settings');
+    pluginCardPresence.setCards({
+      list.type: [
+        {
+          'type': list.type,
+          'entity': 'todo.chores',
+          'title': 'Chores',
+          // What belongs to the dashboard is none of the plugin's.
+          'grid_options': {'columns': 12, 'rows': 'auto'},
+          'tap_action': {'action': 'none'},
+          'visibility': [
+            {'condition': 'state', 'entity': 'person.sam', 'state': 'home'},
+          ],
+        },
+        {'type': list.type, 'entity': 'todo.shopping', 'done': true},
+      ],
+      theirs.type: [
+        {'type': theirs.type, 'entity': 'todo.secret'},
+      ],
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 180));
+    // The event names no settings: the plugin reads them again.
+    expect(sent.single['event'], 'cards.settings');
+    expect((sent.single['payload'] as Map).keys, ['time']);
+    expect((await read('getCardSettings'))['data'], {
+      'cards': {
+        // Each setting as the card's template reads it, defaults included.
+        'list': [
+          {'entity': 'todo.chores', 'done': false, 'title': 'Chores'},
+          {'entity': 'todo.shopping', 'done': true},
+        ],
+        'meter': <Object?>[],
+      },
+    });
+    sent.clear();
+    // The same cards again, and another plugin's card set to something
+    // else, are no news.
+    pluginCardPresence.setCards({
+      list.type: [
+        {'type': list.type, 'entity': 'todo.chores', 'title': 'Chores'},
+        {'type': list.type, 'entity': 'todo.shopping', 'done': true},
+      ],
+      theirs.type: [
+        {'type': theirs.type, 'entity': 'todo.other'},
+      ],
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 180));
+    expect(sent, isEmpty);
+    // A card set to another list is.
+    pluginCardPresence.setCards({
+      list.type: [
+        {'type': list.type, 'entity': 'todo.garden', 'title': 'Chores'},
+        {'type': list.type, 'entity': 'todo.shopping', 'done': true},
+      ],
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 180));
+    expect(sent.single['event'], 'cards.settings');
+    final cards =
+        ((await read('getCardSettings'))['data'] as Map)['cards'] as Map;
+    expect((cards['list'] as List).first, {
+      'entity': 'todo.garden',
+      'done': false,
+      'title': 'Chores',
+    });
+    // The counts follow the same cards.
+    expect(((await read('getCardState'))['data'] as Map)['placed'], 2);
+  });
+
   test('a plugin hears where its cards are', () async {
     final holder = Object(), other = Object();
     addTearDown(() {
       pluginCardPresence
         ..shown(holder, 'plugin:example/meter', false)
         ..shown(other, 'plugin:example/meter', false)
-        ..setPlaced(const {});
+        ..setCards(const {});
     });
     expect((await read('getCardState'))['data'], {
       'placed': 0,
@@ -1811,9 +1914,9 @@ void main() {
     });
     subscribe('dashboard.cards');
     // On a dashboard, then on screen twice, then off it again.
-    pluginCardPresence.setPlaced({
-      'plugin:example/meter': 2,
-      'plugin:other/clock': 1,
+    pluginCardPresence.setCards({
+      'plugin:example/meter': [{}, {}],
+      'plugin:other/clock': [{}],
     });
     await Future<void>.delayed(const Duration(milliseconds: 180));
     expect(sent.single['event'], 'dashboard.cards');
@@ -1829,9 +1932,9 @@ void main() {
     });
     sent.clear();
     // Another plugin's cards are none of its business.
-    pluginCardPresence.setPlaced({
-      'plugin:example/meter': 2,
-      'plugin:other/clock': 3,
+    pluginCardPresence.setCards({
+      'plugin:example/meter': [{}, {}],
+      'plugin:other/clock': [{}, {}, {}],
     });
     await Future<void>.delayed(const Duration(milliseconds: 180));
     expect(sent, isEmpty);
@@ -2579,6 +2682,146 @@ void main() {
     });
   });
 
+  group('To-do lists', () {
+    late ValueNotifier<List<TodoList>> lists;
+    late Set<Object> following;
+    var reads = 0;
+
+    setUp(() async {
+      await api.dispose();
+      reads = 0;
+      following = {};
+      lists = ValueNotifier(const [
+        TodoList(
+          entity: 'todo.leo',
+          name: 'Leo',
+          color: '76,111,165',
+          person: 'person.leo',
+          open: 3,
+        ),
+        TodoList(
+          entity: 'todo.groceries',
+          name: 'Groceries',
+          color: '72,130,132',
+          icon: 'mdi:cart-outline',
+          hiddenHere: true,
+          open: 9,
+        ),
+        TodoList(
+          entity: 'todo.work',
+          name: 'Work',
+          color: '192,97,58',
+          on: false,
+        ),
+        // Saved in Settings and gone from Home Assistant.
+        TodoList(
+          entity: 'todo.old',
+          name: 'Old',
+          color: '168,122,31',
+          known: false,
+        ),
+      ]);
+      api = PluginHostApi(
+        commands,
+        bus,
+        (event) async => sent.add(event),
+        todo: PluginTodoFeed(
+          lists: lists,
+          read: () async {
+            reads++;
+            return lists.value;
+          },
+          follow: following.add,
+          unfollow: following.remove,
+        ),
+      );
+      api.open({
+        ...session,
+        'capabilities': ['host.read'],
+      });
+    });
+
+    test('getTodoLists reads the ones that are on, in order', () async {
+      expect((await read('getTodoLists'))['data'], {
+        'lists': [
+          {
+            'entity': 'todo.leo',
+            'name': 'Leo',
+            'color': '#4c6fa5',
+            'icon': 'mdi:format-list-checks',
+            'person': 'person.leo',
+            'hidden': false,
+            'open': 3,
+          },
+          {
+            'entity': 'todo.groceries',
+            'name': 'Groceries',
+            'color': '#488284',
+            'icon': 'mdi:cart-outline',
+            'person': null,
+            'hidden': true,
+            'open': 9,
+          },
+        ],
+      });
+      // Read from Home Assistant for the call.
+      expect(reads, 1);
+      final api = (await read('getHostApi'))['data'] as Map;
+      expect(api['commands'], contains('getTodoLists'));
+      expect(api['events'], contains('todo.state'));
+    });
+
+    test('todo.state follows the lists and their counts, once', () async {
+      // The lists stay read from Home Assistant while a plugin follows.
+      expect(following, isEmpty);
+      subscribe('todo.state');
+      expect(following, hasLength(1));
+      TodoList leo({int open = 3, String color = '76,111,165'}) => TodoList(
+        entity: 'todo.leo',
+        name: 'Leo',
+        color: color,
+        person: 'person.leo',
+        open: open,
+      );
+      lists.value = [leo(open: 2), ...lists.value.skip(1)];
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      expect(sent.single['event'], 'todo.state');
+      final list = (sent.single['payload'] as Map)['lists'] as List;
+      expect(list.map((l) => (l as Map)['open']), [2, 9]);
+      sent.clear();
+      // The same lists again send nothing.
+      lists.value = [leo(open: 2), ...lists.value.skip(1)];
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      expect(sent, isEmpty);
+      // A new color does.
+      lists.value = [leo(open: 2, color: '0,0,0'), ...lists.value.skip(1)];
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      final first =
+          ((sent.single['payload'] as Map)['lists'] as List).first as Map;
+      expect(first['color'], '#000000');
+      // A plugin that stops following lets go of the lists.
+      subscribe('todo.state', subscribed: false);
+      expect(following, isEmpty);
+    });
+
+    test('a closed plugin lets go of the lists', () async {
+      subscribe('todo.state');
+      expect(following, hasLength(1));
+      api.close(session);
+      expect(following, isEmpty);
+    });
+
+    test('without the lists the read fails', () async {
+      await api.dispose();
+      api = PluginHostApi(commands, bus, (event) async => sent.add(event));
+      api.open({
+        ...session,
+        'capabilities': ['host.read'],
+      });
+      expect((await read('getTodoLists'))['ok'], isFalse);
+    });
+  });
+
   group('Timers (issue #1814)', () {
     Map<String, Object?> status({
       int now = 1000,
@@ -2765,47 +3008,73 @@ void main() {
       ...PluginHostApi.eventNames,
       ...PluginHostApi.noiseEventNames,
       ...PluginHostApi.voiceTextEventNames,
-      ...PluginHostApi.faceEventNames,
+      ...PluginHostApi.visionMatchEventNames,
+      ...PluginHostApi.voiceMatchEventNames,
     });
   });
 
-  group('Face Recognition', () {
+  group('Vision Match and Voice Match', () {
     const ana = {
-      'enabled': true,
+      'id': 'a1',
       'name': 'Ana',
-      'person': 'person.ana',
       'color': '#3366ff',
-      'people': [
-        {'name': 'Ana', 'person': 'person.ana', 'color': '#3366ff'},
-        {'name': 'Leo', 'person': '', 'color': null},
-      ],
+      'person': 'person.ana',
+      'personName': 'Ana Larrea',
+      'user': 'u-ana',
+      'score': 0.82,
+    };
+    const leo = {
+      'id': 'l1',
+      'name': 'Leo',
+      'color': null,
+      'person': '',
+      'personName': '',
+      'user': null,
+      'score': 0.7,
+    };
+    const vision = {
+      'enabled': true,
+      'atKiosk': ana,
+      'people': [ana, leo],
       'present': true,
       'looking': true,
+    };
+    const voice = {
+      'enabled': true,
+      'show': true,
+      'state': 'recognized',
+      'speaker': {...ana, 'by': 'voice'},
     };
 
     Future<void> settle([int ms = 150]) =>
         Future<void>.delayed(Duration(milliseconds: ms));
 
     setUp(() {
-      register(
-        'faceRecognitionState',
-        (_) async => const CommandResult.ok(ana),
-      );
+      register('visionMatchState', (_) async => const CommandResult.ok(vision));
+      register('voiceMatchState', (_) async => const CommandResult.ok(voice));
     });
 
-    test('who is at the kiosk needs its own capability', () async {
+    test('each needs its own capability', () async {
       final plain = (await read('getHostApi'))['data'] as Map;
-      expect(plain['commands'], isNot(contains('getFaceRecognition')));
-      expect(plain['events'], isNot(contains('face.recognition')));
-      expect((await read('getFaceRecognition'))['ok'], false);
-      subscribe('face.recognition');
-      subscribe('face.arrival');
-      bus.publish(const FaceRecognitionChanged(ana));
+      for (final name in ['getVisionMatch', 'getVoiceMatch']) {
+        expect(plain['commands'], isNot(contains(name)));
+        expect((await read(name))['ok'], false);
+      }
+      expect(
+        plain['events'],
+        isNot(anyOf(contains('vision.match'), contains('voice.match'))),
+      );
+      subscribe('vision.match');
+      subscribe('vision.arrival');
+      subscribe('voice.match');
+      bus.publish(const VisionMatchChanged(vision));
+      bus.publish(const VoiceMatchChanged(voice));
       bus.publish(
         const FaceArrivalReported(
           type: 'arrived',
           name: 'Ana',
           person: 'person.ana',
+          who: ana,
         ),
       );
       await settle();
@@ -2813,62 +3082,97 @@ void main() {
 
       api.open({
         ...session,
+        'capabilities': ['host.read', 'vision.match'],
+      });
+      var catalog = (await read('getHostApi'))['data'] as Map;
+      expect(catalog['capabilities'], ['host.read', 'vision.match']);
+      expect(catalog['commands'], contains('getVisionMatch'));
+      expect(catalog['commands'], isNot(contains('getVoiceMatch')));
+      expect(
+        catalog['events'],
+        containsAll(['vision.match', 'vision.arrival']),
+      );
+      expect(catalog['events'], isNot(contains('voice.match')));
+      expect((await read('getVisionMatch'))['data'], vision);
+      expect((await read('getVoiceMatch'))['ok'], false);
+
+      api.open({
+        ...session,
+        'capabilities': ['host.read', 'voice.match'],
+      });
+      catalog = (await read('getHostApi'))['data'] as Map;
+      expect(catalog['capabilities'], ['host.read', 'voice.match']);
+      expect(catalog['events'], contains('voice.match'));
+      expect((await read('getVoiceMatch'))['data'], voice);
+      expect((await read('getVisionMatch'))['ok'], false);
+
+      // Without host.read the capabilities open nothing.
+      api.open({
+        ...session,
+        'capabilities': ['host.control', 'vision.match', 'voice.match'],
+      });
+      expect((await read('getVisionMatch'))['ok'], false);
+      expect((await read('getVoiceMatch'))['ok'], false);
+    });
+
+    test('face.recognition opens nothing anymore', () async {
+      api.open({
+        ...session,
         'capabilities': ['host.read', 'face.recognition'],
       });
       final catalog = (await read('getHostApi'))['data'] as Map;
-      expect(catalog['capabilities'], ['host.read', 'face.recognition']);
-      expect(catalog['commands'], contains('getFaceRecognition'));
-      expect(
-        catalog['events'],
-        containsAll(['face.recognition', 'face.arrival']),
-      );
-      expect((await read('getFaceRecognition'))['data'], ana);
-
-      // Without host.read the capability opens nothing.
-      api.open({
-        ...session,
-        'capabilities': ['host.control', 'face.recognition'],
-      });
+      expect(catalog['capabilities'], ['host.read']);
       expect((await read('getFaceRecognition'))['ok'], false);
+      expect((await read('getVisionMatch'))['ok'], false);
     });
 
-    test('changes and arrivals reach a subscribed plugin, each arrival on '
-        'its own', () async {
+    test('changes, speakers and arrivals reach a subscribed plugin, each '
+        'arrival on its own', () async {
       api.open({
         ...session,
-        'capabilities': ['host.read', 'face.recognition'],
+        'capabilities': ['host.read', 'vision.match', 'voice.match'],
       });
-      subscribe('face.recognition');
-      subscribe('face.arrival');
-      bus.publish(const FaceRecognitionChanged(ana));
+      subscribe('vision.match');
+      subscribe('vision.arrival');
+      subscribe('voice.match');
+      bus.publish(const VisionMatchChanged(vision));
+      bus.publish(const VoiceMatchChanged(voice));
       bus.publish(
         const FaceArrivalReported(
           type: 'arrived',
           name: 'Ana',
           person: 'person.ana',
+          who: ana,
         ),
       );
       bus.publish(
-        const FaceArrivalReported(type: 'left', name: 'Leo', person: ''),
+        const FaceArrivalReported(
+          type: 'left',
+          name: 'Leo',
+          person: '',
+          who: leo,
+        ),
       );
       await settle();
-      final state = sent.firstWhere((e) => e['event'] == 'face.recognition');
-      expect((state['payload'] as Map)['name'], 'Ana');
+      final state = sent.firstWhere((e) => e['event'] == 'vision.match');
+      expect((state['payload'] as Map)['atKiosk'], ana);
       expect((state['payload'] as Map)['people'], hasLength(2));
+      final speaker = sent.firstWhere((e) => e['event'] == 'voice.match');
+      expect((speaker['payload'] as Map)['speaker'], {...ana, 'by': 'voice'});
       final arrivals = [
         for (final e in sent)
-          if (e['event'] == 'face.arrival') e['payload'] as Map,
+          if (e['event'] == 'vision.arrival') e['payload'] as Map,
       ];
       expect(arrivals.map((a) => a['event']), ['arrived', 'left']);
-      expect(arrivals.first['person'], 'person.ana');
+      expect(arrivals.first['who'], ana);
+      expect(arrivals.last['who'], leo);
     });
 
     test('only the documented fields go out', () {
-      final state = PluginHostApi.faceRecognition({
-        ...ana,
-        'id': 'gc-secret-id',
-        'score': 0.9,
-        'color': 'red',
+      final state = PluginHostApi.visionMatch({
+        ...vision,
+        'secret': 'x',
+        'atKiosk': {...ana, 'color': 'red', 'score': 3, 'frames': 'no'},
         'people': [
           for (var i = 0; i < 20; i++)
             {'name': 'P$i', 'person': 'person.p$i', 'id': 'x$i'},
@@ -2877,22 +3181,55 @@ void main() {
       })!;
       expect(state.keys, [
         'enabled',
-        'name',
-        'person',
-        'color',
+        'atKiosk',
         'people',
         'present',
         'looking',
       ]);
-      expect(state['color'], isNull);
+      expect(state['atKiosk'], {...ana, 'color': null, 'score': 1.0});
       expect(state['present'], isNull);
-      expect(state['people'], hasLength(PluginHostApi.maxFacesInView));
+      expect(state['people'], hasLength(PluginHostApi.maxPeopleInView));
       expect((state['people'] as List).first, {
+        'id': 'x0',
         'name': 'P0',
-        'person': 'person.p0',
         'color': null,
+        'person': 'person.p0',
+        'personName': '',
+        'user': null,
+        'score': null,
       });
-      expect(PluginHostApi.faceRecognition('nope'), isNull);
+      expect(PluginHostApi.visionMatch('nope'), isNull);
+    });
+
+    test('a voice nobody enrolled and unknown values are plain', () {
+      final state = PluginHostApi.voiceMatch({
+        'enabled': true,
+        'show': 'yes',
+        'state': 'shouting',
+        'speaker': {'name': '', 'score': 0.31, 'by': 'magic', 'extra': 1},
+      })!;
+      expect(state, {
+        'enabled': true,
+        'show': false,
+        'state': 'none',
+        'speaker': {
+          'id': null,
+          'name': '',
+          'color': null,
+          'person': '',
+          'personName': '',
+          'user': null,
+          'score': 0.31,
+          'by': null,
+        },
+      });
+      expect(PluginHostApi.voiceMatch({'state': 'matching'}), {
+        'enabled': false,
+        'show': false,
+        'state': 'matching',
+        'speaker': null,
+      });
+      expect(PluginHostApi.voiceMatch(null), isNull);
     });
   });
 }
