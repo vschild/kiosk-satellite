@@ -11,6 +11,7 @@
 #include <cstring>
 #include <mutex>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 #include <memory>
@@ -284,6 +285,19 @@ void vqeFrame(Vqe* v, int16_t* block, bool work) {
 
 }  // namespace
 
+// Whether this ABI is eligible to try LocalVQE's 200K echo-only model
+// (0.69 ms/hop on Cortex-A710, 1.83 ms on Fire HD 10 A76, 5.70 ms on A55
+// with the NEON FP16 native engine; SoftwareEcho also micro-benchmarks it
+// on first load and falls back to 49K if a slow 64-bit CPU exceeds 8 ms/hop).
+extern "C" JNIEXPORT jboolean JNICALL
+Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqePrefer200K(JNIEnv*, jclass) {
+#if defined(__aarch64__) || defined(__x86_64__)
+    return JNI_TRUE;
+#else
+    return JNI_FALSE;
+#endif
+}
+
 // Whether this CPU can run the canceller: 32-bit ARM needs VFPv4 (the build
 // uses its fused multiply-add for ggml's NEON path).
 extern "C" JNIEXPORT jboolean JNICALL
@@ -327,6 +341,32 @@ Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeLatencyFrames(JNIEnv*, jclass
     return kLatency / kFrame;
 }
 
+// Micro-benchmark 8 hops (after 2 warmup hops) on a newly created canceller
+// and reset its state before returning the median hop time in microseconds.
+extern "C" JNIEXPORT jint JNICALL
+Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeBenchHopUs(JNIEnv*, jclass, jlong handle) {
+    auto* v = vqe(handle);
+    std::lock_guard<std::mutex> guard(v->lock);
+    float mic[kHop] = {}, ref[kHop] = {}, out[kHop] = {};
+    for (int i = 0; i < kHop; ++i) {
+        ref[i] = 0.05f * std::sin(i * 0.1f);
+        mic[i] = 0.04f * std::sin(i * 0.1f);
+    }
+    constexpr int kWarmup = 2, kRuns = 8;
+    int64_t times[kRuns];
+    for (int i = 0; i < kWarmup + kRuns; ++i) {
+        auto t0 = std::chrono::steady_clock::now();
+        localvqe_process_frame_f32(v->ctx, mic, ref, kHop, out);
+        auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+                      std::chrono::steady_clock::now() - t0)
+                      .count();
+        if (i >= kWarmup) times[i - kWarmup] = us;
+    }
+    localvqe_reset(v->ctx);
+    std::sort(times, times + kRuns);
+    return static_cast<jint>(times[kRuns / 2]);
+}
+
 // One 10 ms reference frame for the next capture frame.
 extern "C" JNIEXPORT void JNICALL
 Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeRender(
@@ -350,6 +390,53 @@ Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeCapture(
         vqeFrame(v, block, work == JNI_TRUE);
     }
     env->SetByteArrayRegion(pcm, offset, kFrame * 2, reinterpret_cast<const jbyte*>(block));
+}
+
+// Idle capture batch: shift [frames] 10 ms microphone frames through the
+// canceller's kLatency delay in one JNI call and one lock acquisition,
+// writing each incoming frame's mean |sample| into [inMeanAbs] and each
+// delayed outgoing frame's mean square (0..1) into [outMeanSq].
+extern "C" JNIEXPORT void JNICALL
+Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeIdleChunk(
+    JNIEnv* env, jclass, jlong handle, jbyteArray pcm, jint frames,
+    jintArray inMeanAbs, jdoubleArray outMeanSq) {
+    if (frames <= 0) return;
+    auto* v = vqe(handle);
+    constexpr int kBatch = 16;
+    int16_t buf[kBatch * kFrame];
+    jint absBuf[kBatch];
+    jdouble sqBuf[kBatch];
+    constexpr double kSqScale = 1.0 / (static_cast<double>(kFrame) * 32768.0 * 32768.0);
+    int done = 0;
+    while (done < frames) {
+        const int n = (frames - done < kBatch) ? (frames - done) : kBatch;
+        env->GetByteArrayRegion(
+            pcm, done * kFrame * 2, n * kFrame * 2, reinterpret_cast<jbyte*>(buf));
+        {
+            std::lock_guard<std::mutex> guard(v->lock);
+            for (int f = 0; f < n; ++f) {
+                int16_t* block = buf + f * kFrame;
+                int32_t sumAbs = 0;
+                for (int i = 0; i < kFrame; ++i) {
+                    const int32_t s = block[i];
+                    sumAbs += s < 0 ? -s : s;
+                }
+                absBuf[f] = sumAbs / kFrame;
+                vqeFrame(v, block, false);
+                int64_t sumSq = 0;
+                for (int i = 0; i < kFrame; ++i) {
+                    const int64_t s = block[i];
+                    sumSq += s * s;
+                }
+                sqBuf[f] = static_cast<double>(sumSq) * kSqScale;
+            }
+        }
+        env->SetByteArrayRegion(
+            pcm, done * kFrame * 2, n * kFrame * 2, reinterpret_cast<const jbyte*>(buf));
+        env->SetIntArrayRegion(inMeanAbs, done, n, absBuf);
+        env->SetDoubleArrayRegion(outMeanSq, done, n, sqBuf);
+        done += n;
+    }
 }
 
 // The echo delay the canceller found in ms, NaN while it has none.
@@ -386,6 +473,15 @@ Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeRelock(JNIEnv*, jclass, jlong
     auto* v = vqe(handle);
     std::lock_guard<std::mutex> guard(v->lock);
     localvqe_relock(v->ctx);
+}
+
+// Seed the bulk echo delay (samples at 16 kHz) from a previous capture on the
+// same output device, without locking it so GCC still verifies over 10 windows.
+extern "C" JNIEXPORT void JNICALL
+Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeSeedDelay(JNIEnv*, jclass, jlong handle, jint delaySamples) {
+    auto* v = vqe(handle);
+    std::lock_guard<std::mutex> guard(v->lock);
+    localvqe_seed_delay(v->ctx, delaySamples);
 }
 
 extern "C" JNIEXPORT void JNICALL

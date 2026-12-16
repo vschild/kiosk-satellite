@@ -88,6 +88,7 @@ class KioskDrawer extends StatelessWidget {
       'timers' =>
         allowed(defs.kioskAllowTimers) && c.settings.get(defs.timersEnabled),
       'calendar' => allowed(defs.kioskAllowCalendar),
+      'todo' => allowed(defs.kioskAllowTodo),
       // Once some source is set up to browse.
       'music_library' =>
         allowed(defs.kioskAllowMusicLibrary) &&
@@ -106,6 +107,7 @@ class KioskDrawer extends StatelessWidget {
       'screensaver' => allowed(defs.kioskAllowScreensaver),
       'lockdown' => allowed(defs.kioskAllowLockdown),
       'hold' => allowed(defs.kioskAllowHold),
+      'battery_saver' => allowed(defs.kioskAllowBatterySaver),
       // With the launcher enabled and apps actually whitelisted. The
       // restricted menu needs an app the locked kiosk allows.
       'apps' =>
@@ -520,6 +522,13 @@ class KioskDrawer extends StatelessWidget {
           strings.calendarTitle,
           () => run('openCalendar'),
         );
+      // The to-do lists, the same way.
+      case 'todo':
+        return item(
+          Icons.checklist_rounded,
+          strings.todoTitle,
+          () => run('openTodo'),
+        );
       case 'music_library':
         return item(
           Icons.library_music_outlined,
@@ -552,6 +561,8 @@ class KioskDrawer extends StatelessWidget {
         });
       case 'hold':
         return _holdItem(context, divided: divided);
+      case 'battery_saver':
+        return _batterySaverItem(context, divided: divided);
       case 'apps':
         return item(Icons.apps_outlined, strings.drawerApps, () {
           onClose();
@@ -702,6 +713,30 @@ class KioskDrawer extends StatelessWidget {
           () {
             onClose();
             unawaited(c.settings.set(defs.haHoldMode, !on));
+          },
+        );
+      },
+    );
+  }
+
+  Widget _batterySaverItem(BuildContext context, {required bool divided}) {
+    return StreamBuilder<SettingChanged>(
+      stream: c.bus.on<SettingChanged>().where(
+        (e) => e.key == defs.batterySaverEnabled.key,
+      ),
+      builder: (context, _) {
+        final on = c.settings.get(defs.batterySaverEnabled);
+        return _item(
+          divided: divided,
+          context,
+          Icons.battery_saver,
+          on
+              ? l10n(context).drawerBatterySaverOff
+              : l10n(context).drawerBatterySaverOn,
+          id: 'battery_saver',
+          () {
+            onClose();
+            unawaited(c.settings.set(defs.batterySaverEnabled, !on));
           },
         );
       },
@@ -1316,6 +1351,9 @@ extension _MenuView on KioskDrawer {
       case 'hold':
         on = c.settings.get(defs.haHoldMode);
         name = strings.compassHoldMode;
+      case 'battery_saver':
+        on = c.settings.get(defs.batterySaverEnabled);
+        name = strings.compassBatterySaver;
     }
     return _MenuPill(
       icon: icon,
@@ -1339,6 +1377,7 @@ const _menuOpens = [
   'alarms',
   'timers',
   'calendar',
+  'todo',
   'music_library',
   'music_assistant',
   'now_playing',

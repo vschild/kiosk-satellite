@@ -23,6 +23,8 @@ import 'package:kiosk_satellite/managers/native_dashboards/dashboard_fields.dart
 import 'package:kiosk_satellite/managers/native_dashboards/dashboard_model.dart';
 import 'package:kiosk_satellite/managers/voice_timers/voice_timer_manager.dart';
 import 'package:kiosk_satellite/managers/native_dashboards/dashboard_timers.dart';
+import 'package:kiosk_satellite/managers/native_dashboards/dashboard_todo.dart';
+import 'package:kiosk_satellite/managers/todo/todo_model.dart';
 import 'package:kiosk_satellite/managers/native_dashboards/dashboard_socket.dart';
 import 'package:kiosk_satellite/managers/native_dashboards/entity_store.dart';
 import 'package:kiosk_satellite/managers/native_dashboards/native_dashboard_manager.dart';
@@ -339,15 +341,23 @@ class _FakeSocket extends DashboardHaSocket {
       final template = '${message['template']}';
       templates[template] = (onEvent, onError);
       _templateOf[handle] = template;
+      templateAsks.add(template);
     }
     return handle;
   }
+
+  /// Every template subscribed to, in order, one entry each time.
+  final templateAsks = <String>[];
 
   @override
   void unsubscribe(int handle) {
     unsubscribed.add(handle);
     final template = _templateOf.remove(handle);
-    if (template != null) templates.remove(template);
+    // A template asked again is subscribed to anew before the
+    // subscription it had closes.
+    if (template != null && !_templateOf.containsValue(template)) {
+      templates.remove(template);
+    }
   }
 
   @override
@@ -1430,7 +1440,84 @@ void main() {
     ).paint(Canvas(short), const Size(400, 48));
     short.endRecording().dispose();
     expect(labels, ['17', '23']);
+    // Threshold fills paint without error and skip repaints for equal inputs.
+    final thresholdPainterA = GraphPainter(
+      lines: [
+        (
+          color: const Color(0xFF03A9F4),
+          points: points,
+          thresholds: const [
+            (18.0, Color(0xFF4CAF50)),
+            (22.0, Color(0xFFE74C3C)),
+          ],
+        ),
+      ],
+      width: 5,
+      smooth: true,
+      fill: true,
+    );
+    final thresholdPainterB = GraphPainter(
+      lines: [
+        (
+          color: const Color(0xFF03A9F4),
+          points: points,
+          thresholds: const [
+            (18.0, Color(0xFF4CAF50)),
+            (22.0, Color(0xFFE74C3C)),
+          ],
+        ),
+      ],
+      width: 5,
+      smooth: true,
+      fill: true,
+    );
+    final rec = ui.PictureRecorder();
+    thresholdPainterA.paint(Canvas(rec), const Size(400, 120));
+    rec.endRecording().dispose();
+    expect(thresholdPainterB.shouldRepaint(thresholdPainterA), isFalse);
   });
+
+  test(
+    'EntityStore skips notifications when compressed deltas change nothing',
+    () {
+      final store = EntityStore();
+      var notifications = 0;
+      store.watch('sensor.grid').addListener(() => notifications++);
+      store.applyCompressed({
+        'a': {
+          'sensor.grid': {
+            's': '3200',
+            'a': {'unit_of_measurement': 'W'},
+            'lc': 1700000000,
+          },
+        },
+      });
+      expect(notifications, 1);
+      final attrsBefore = store['sensor.grid']!.attributes;
+      // A timestamp-only lu update or unchanged attribute delta notifies nobody.
+      store.applyCompressed({
+        'c': {
+          'sensor.grid': {
+            '+': {
+              'lu': 1700000005,
+              'a': {'unit_of_measurement': 'W'},
+            },
+          },
+        },
+      });
+      expect(notifications, 1);
+      // A state-only update reuses the immutable attributes map without copying.
+      store.applyCompressed({
+        'c': {
+          'sensor.grid': {
+            '+': {'s': '3215'},
+          },
+        },
+      });
+      expect(notifications, 2);
+      expect(identical(store['sensor.grid']!.attributes, attrsBefore), isTrue);
+    },
+  );
 
   group('the screen', () {
     late Directory dir;
@@ -3513,6 +3600,112 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a Mini media player shows a Home Assistant media player', (
+      tester,
+    ) async {
+      final media = _FakeMedia();
+      manager.media = media;
+      media.nowPlaying.value = {'title': 'On the kiosk', 'playing': true};
+      final doc = officeDoc();
+      final view = (doc['views'] as List).first as Map;
+      ((view['sections'] as List).first as Map)['cards'] = [
+        {'type': 'mini-media-player', 'entity': 'media_player.den'},
+      ];
+      await tester.runAsync(() => manager.put(doc));
+      expect(manager.open('office'), isTrue);
+      seedStates();
+      // Pause, volume set, mute, previous and next, and play.
+      Map<String, Object?> den(String state, {bool mute = true}) => {
+        's': state,
+        'a': {
+          'friendly_name': 'Den speaker',
+          'supported_features': 1 | 4 | (mute ? 8 : 0) | 16 | 32 | 16384,
+          'media_title': 'Teardrop',
+          'media_artist': 'Massive Attack',
+          'volume_level': .3,
+          'is_volume_muted': false,
+        },
+      };
+      manager.entities.applyCompressed({
+        'a': {'media_player.den': den('playing')},
+      });
+      await pumpScreen(tester, const Size(1280, 800));
+      // The entity's track, not the kiosk's, and no way into the library.
+      expect(find.text('Teardrop'), findsOneWidget);
+      expect(find.text('On the kiosk'), findsNothing);
+      expect(find.text('Den speaker'), findsOneWidget);
+      expect(find.bySemanticsLabel('Music Library'), findsNothing);
+      await tester.tap(find.bySemanticsLabel('Pause'));
+      await tester.tap(find.bySemanticsLabel('Next track'));
+      await tester.tap(find.bySemanticsLabel('Mute'));
+      await tester.pump();
+      expect(media.commands, isEmpty);
+      expect(socket.calls, [
+        'media_player.media_pause media_player.den',
+        'media_player.media_next_track media_player.den',
+        'media_player.volume_mute media_player.den {is_volume_muted: true}',
+      ]);
+      // A tap on the track opens its more info.
+      await tester.tap(find.text('Teardrop'));
+      await tester.pump();
+      expect(manager.moreInfo.value, 'media_player.den');
+      manager.closeMoreInfo();
+      // A player that cannot mute keeps its volume and loses the button.
+      manager.entities.applyCompressed({
+        'a': {'media_player.den': den('paused', mute: false)},
+      });
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Play'), findsOneWidget);
+      expect(find.bySemanticsLabel('Volume'), findsOneWidget);
+      expect(find.bySemanticsLabel('Mute'), findsNothing);
+      // Playing with no title, it goes by its app's name. Idle, it does
+      // not, as nothing plays.
+      Map<String, Object?> app(String state) => {
+        's': state,
+        'a': {
+          'friendly_name': 'Den speaker',
+          'supported_features': 1 | 16384,
+          'app_name': 'Spotify',
+        },
+      };
+      manager.entities.applyCompressed({
+        'a': {'media_player.den': app('playing')},
+      });
+      await tester.pump();
+      expect(find.text('Spotify'), findsOneWidget);
+      expect(find.bySemanticsLabel('Pause'), findsOneWidget);
+      manager.entities.applyCompressed({
+        'a': {'media_player.den': app('idle')},
+      });
+      await tester.pump();
+      expect(find.text('Spotify'), findsNothing);
+      expect(find.text('Nothing playing'), findsOneWidget);
+      // Idle with its track still there, as a Music Assistant player is a
+      // while after a pause, it keeps the track and play starts it again.
+      manager.entities.applyCompressed({
+        'a': {'media_player.den': den('idle')},
+      });
+      await tester.pump();
+      expect(find.text('Teardrop'), findsOneWidget);
+      expect(find.text('Nothing playing'), findsNothing);
+      socket.calls.clear();
+      await tester.tap(find.bySemanticsLabel('Play'));
+      await tester.pump();
+      expect(socket.calls, ['media_player.media_play media_player.den']);
+      // Off, it says nothing plays.
+      manager.entities.applyCompressed({
+        'a': {
+          'media_player.den': {
+            's': 'off',
+            'a': {'friendly_name': 'Den speaker'},
+          },
+        },
+      });
+      await tester.pump();
+      expect(find.text('Nothing playing'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets(
       'a Markdown card shows what Home Assistant renders and sizes to it',
       (tester) async {
@@ -3563,6 +3756,96 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets('a Markdown card with a refresh interval asks again for a '
+        'template that reads the time', (tester) async {
+      const clock = "{{ (as_timestamp(now()) % 60) | int }} s";
+      const lights = "{{ states('light.office_cove_lights') }}";
+      final doc = officeDoc();
+      final view = (doc['views'] as List).first as Map;
+      ((view['sections'] as List).first as Map)['cards'] = [
+        {'type': 'markdown', 'content': clock, 'refresh_interval': 5},
+        {'type': 'markdown', 'content': lights, 'refresh_interval': 5},
+        // A template that reads the time on a card with no interval is
+        // left to Home Assistant.
+        {'type': 'markdown', 'content': '$clock '},
+      ];
+      await tester.runAsync(() => manager.put(doc));
+      expect(manager.open('office'), isTrue);
+      socket.connected.value = true;
+      addTearDown(() => socket.connected.value = false);
+      await pumpScreen(tester, const Size(1280, 800));
+      expect(socket.templateAsks, [clock, lights, '$clock ']);
+      bool shows(String words) => find
+          .byWidgetPredicate(
+            (w) => w is RichText && w.text.toPlainText().contains(words),
+          )
+          .evaluate()
+          .isNotEmpty;
+      // Home Assistant says with each result whether the template reads
+      // the time.
+      socket.templates[clock]!.$1({
+        'result': '12 s',
+        'listeners': {
+          'all': false,
+          'domains': [],
+          'entities': [],
+          'time': true,
+        },
+      });
+      socket.templates['$clock ']!.$1({
+        'result': '12 s',
+        'listeners': {
+          'all': false,
+          'domains': [],
+          'entities': [],
+          'time': true,
+        },
+      });
+      socket.templates[lights]!.$1({
+        'result': 'on',
+        'listeners': {
+          'all': false,
+          'domains': [],
+          'entities': ['light.office_cove_lights'],
+          'time': false,
+        },
+      });
+      await tester.pump();
+      expect(shows('12 s'), isTrue);
+      // Not before the interval has passed.
+      await tester.pump(const Duration(seconds: 4));
+      expect(socket.templateAsks.length, 3);
+      await tester.pump(const Duration(seconds: 1));
+      // Only the clock template of the card with an interval: the new
+      // subscription opens, then the one before it closes.
+      expect(socket.templateAsks, [clock, lights, '$clock ', clock]);
+      expect(socket.unsubscribed.length, 1);
+      expect(socket.templates.containsKey(clock), isTrue);
+      socket.templates[clock]!.$1({
+        'result': '17 s',
+        'listeners': {
+          'all': false,
+          'domains': [],
+          'entities': [],
+          'time': true,
+        },
+      });
+      await tester.pump();
+      expect(shows('17 s'), isTrue);
+      await tester.pump(const Duration(seconds: 5));
+      expect(socket.templateAsks.where((t) => t == clock).length, 3);
+      // Nothing is asked while Home Assistant cannot be reached.
+      socket.connected.value = false;
+      await tester.pump(const Duration(seconds: 10));
+      expect(socket.templateAsks.where((t) => t == clock).length, 3);
+      socket.connected.value = true;
+      // A card taken off the screen stops asking.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+      expect(socket.templateAsks.where((t) => t == clock).length, 3);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('a Template card draws its templates and opens more info', (
       tester,
@@ -5094,6 +5377,129 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Swipe, Tabs and stack cards follow their cards\' conditions', (
+      tester,
+    ) async {
+      void setTest(String state) => manager.entities.applyCompressed({
+        'c': {
+          'input_boolean.test': {
+            '+': {'s': state},
+          },
+        },
+      });
+      manager.entities.applyCompressed({
+        'a': {
+          'input_boolean.test': {'s': 'on', 'a': {}},
+          'light.a': {
+            's': 'on',
+            'a': {'friendly_name': 'Lamp A'},
+          },
+          'light.b': {
+            's': 'on',
+            'a': {'friendly_name': 'Lamp B'},
+          },
+        },
+      });
+      const shown = [
+        {'condition': 'state', 'entity': 'input_boolean.test', 'state': 'on'},
+      ];
+      int dots() => tester
+          .widgetList<AnimatedContainer>(find.byType(AnimatedContainer))
+          .length;
+
+      // The pages are as tall as each other, so the card keeps its size
+      // when the first one hides: it has to follow it on its own.
+      await pumpCard(tester, {
+        'type': 'swipe',
+        'loop': true,
+        'cards': [
+          {
+            'type': 'tile',
+            'entity': 'light.a',
+            'name': 'First',
+            'visibility': shown,
+          },
+          {'type': 'tile', 'entity': 'light.b', 'name': 'Second'},
+        ],
+      });
+      expect(find.text('First'), findsOneWidget);
+      expect(dots(), 2);
+      setTest('off');
+      await tester.pumpAndSettle();
+      expect(find.text('First'), findsNothing);
+      expect(find.text('Second'), findsOneWidget);
+      expect(dots(), 0);
+      // And back, the first page can be swiped to again.
+      setTest('on');
+      await tester.pumpAndSettle();
+      expect(dots(), 2);
+      final on = find.text('Second').evaluate().isEmpty ? 'First' : 'Second';
+      await tester.dragFrom(
+        tester.getCenter(find.text(on)),
+        const Offset(-500, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(on == 'First' ? 'Second' : 'First'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      setTest('on');
+      await pumpCard(tester, {
+        'type': 'tabs',
+        'cards': [
+          {
+            'type': 'tile',
+            'entity': 'light.a',
+            'name': 'Sofa lamp',
+            'tab_name': 'Living',
+            'visibility': shown,
+          },
+          {
+            'type': 'tile',
+            'entity': 'light.b',
+            'name': 'Desk lamp',
+            'tab_name': 'Office',
+          },
+        ],
+      });
+      expect(find.text('Living'), findsOneWidget);
+      expect(find.text('Sofa lamp'), findsOneWidget);
+      setTest('off');
+      await tester.pumpAndSettle();
+      expect(find.text('Living'), findsNothing);
+      expect(find.text('Desk lamp'), findsOneWidget);
+      setTest('on');
+      await tester.pumpAndSettle();
+      expect(find.text('Living'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      setTest('on');
+      await pumpCard(tester, {
+        'type': 'horizontal-stack',
+        'cards': [
+          {
+            'type': 'tile',
+            'entity': 'light.a',
+            'name': 'Left',
+            'visibility': shown,
+          },
+          {'type': 'tile', 'entity': 'light.b', 'name': 'Right'},
+        ],
+      });
+      final half = tester.getSize(find.byType(DashboardCardView).last).width;
+      setTest('off');
+      await tester.pumpAndSettle();
+      expect(find.text('Left'), findsNothing);
+      // The card left takes the whole row.
+      expect(
+        tester.getSize(find.byType(DashboardCardView).last).width,
+        greaterThan(half * 1.5),
+      );
+      setTest('on');
+      await tester.pumpAndSettle();
+      expect(find.text('Left'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a separator draws a line, a titled line or a space', (
       tester,
     ) async {
@@ -5178,6 +5584,105 @@ void main() {
         }).readOnly,
         isTrue,
       );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a slider holds where it was let go until the state arrives', (
+      tester,
+    ) async {
+      void brightness(int b) => manager.entities.applyCompressed({
+        'c': {
+          'light.desk': {
+            '+': {
+              'a': {'brightness': b},
+            },
+          },
+        },
+      });
+      manager.entities.applyCompressed({
+        'a': {
+          'light.desk': {
+            's': 'on',
+            'a': {'brightness': 64, 'friendly_name': 'Desk'},
+          },
+        },
+      });
+
+      // A Tile brightness bar.
+      await pumpCard(tester, {
+        'type': 'tile',
+        'entity': 'light.desk',
+        'features': [
+          {'type': 'light-brightness'},
+        ],
+      });
+      String? shown() => tester
+          .widget<Semantics>(
+            find.descendant(
+              of: find.byType(FeatureSlider),
+              matching: find.byWidgetPredicate(
+                (w) => w is Semantics && w.properties.slider == true,
+              ),
+            ),
+          )
+          .properties
+          .value;
+      expect(shown(), '25%');
+      final bar = tester.getRect(find.byType(FeatureSlider));
+      await tester.dragFrom(
+        Offset(bar.left + bar.width * .25, bar.center.dy),
+        Offset(bar.width * .5, 0),
+      );
+      await tester.pump();
+      expect(socket.calls.last, contains('brightness_pct: 75'));
+      // Lifted before Home Assistant reports it: still where it was let go.
+      expect(shown(), '75%');
+      brightness(191);
+      await tester.pump();
+      expect(shown(), '75%');
+      // A pick the state never takes lets go after 5 s.
+      await tester.tapAt(Offset(bar.left + bar.width * .9, bar.center.dy));
+      await tester.pump();
+      expect(shown(), '90%');
+      await tester.pump(const Duration(seconds: 5));
+      expect(shown(), '75%');
+      // The state moving anywhere else shows at once.
+      await tester.tapAt(Offset(bar.left + bar.width * .9, bar.center.dy));
+      await tester.pump();
+      brightness(102);
+      await tester.pump();
+      expect(shown(), '40%');
+
+      // A Pill slider, its fill held the same way.
+      brightness(64);
+      await pumpCard(tester, {
+        'type': 'pill',
+        'entity': 'light.desk',
+        'button_type': 'slider',
+      });
+      double fill() =>
+          tester
+              .widget<TweenAnimationBuilder<double>>(
+                find.descendant(
+                  of: find.byType(PillCard),
+                  matching: find.byType(TweenAnimationBuilder<double>),
+                ),
+              )
+              .tween
+              .end ??
+          0;
+      expect(fill(), closeTo(64 / 255, .01));
+      final box = tester.getRect(find.byType(PillCard));
+      await tester.dragFrom(
+        Offset(box.left + box.width * .25, box.center.dy - 60),
+        Offset(box.width * .5, 0),
+      );
+      await tester.pump();
+      expect(socket.calls.last, startsWith('light.turn_on light.desk'));
+      expect(fill(), closeTo(.75, .02));
+      brightness(191);
+      await tester.pumpAndSettle();
+      expect(fill(), closeTo(191 / 255, .01));
       expect(tester.takeException(), isNull);
     });
 
@@ -7832,6 +8337,72 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets(
+      'a camera card serving an animated GIF fetches unresized and refreshes once a minute',
+      (tester) async {
+        final gif = base64Decode(
+          'R0lGODlhQABAAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACg'
+          'AAACwAAAAAQABAAAAIaQABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFixgzatzIsaPH'
+          'jyBDihxJsqTJkyhTqlzJsqXLlzBjypxJs6bNmzhz6tzJs6fPn0CDCh1KtKjRo0iTKl'
+          '3KtKnTp1CjSp1KtarVq1izagUQEAAh+QQBCgABACwAAAAAQABAAIEAgP8AAAAAAAAA'
+          'AAAIaQABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFixgzatzIsaPHjyBDihxJsqTJky'
+          'hTqlzJsqXLlzBjypxJs6bNmzhz6tzJs6fPn0CDCh1KtKjRo0iTKl3KtKnTp1CjSp1K'
+          'tarVq1izagUQEAA7',
+        );
+        final prevFetch = SizedImage.fetch;
+        final asked = <String>[];
+        SizedImage.fetch = (url, headers) async {
+          asked.add(url);
+          return gif;
+        };
+        addTearDown(() {
+          SizedImage.fetch = prevFetch;
+          SizedImage.resetAnimationState();
+          PaintingBinding.instance.imageCache.clear();
+        });
+        manager.cameraSnapshot = (id) => (
+          uri: Uri.parse('http://ha.local/api/camera_proxy/$id'),
+          token: 't',
+        );
+        manager.entities.applyCompressed({
+          'a': {
+            'camera.radar': {
+              's': 'idle',
+              'a': {'friendly_name': 'Radar'},
+            },
+          },
+        });
+        await pumpCard(tester, {
+          'type': 'picture-entity',
+          'entity': 'camera.radar',
+          'show_state': false,
+        });
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 40)),
+        );
+        await tester.pump();
+        expect(asked, ['http://ha.local/api/camera_proxy/camera.radar?ks=1']);
+
+        // Five 10-second ticks pass without cutting the animation loop short.
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(seconds: 10));
+        }
+        expect(asked, ['http://ha.local/api/camera_proxy/camera.radar?ks=1']);
+
+        // At 60 seconds the animated camera refreshes, still without width/height.
+        await tester.pump(const Duration(seconds: 10));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 40)),
+        );
+        await tester.pump();
+        expect(asked, [
+          'http://ha.local/api/camera_proxy/camera.radar?ks=1',
+          'http://ha.local/api/camera_proxy/camera.radar?ks=2',
+        ]);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     testWidgets('a vertical tile stacks its icon over its name', (
       tester,
     ) async {
@@ -7895,6 +8466,53 @@ void main() {
         socket.calls.last,
         'climate.set_hvac_mode climate.office {hvac_mode: off}',
       );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a climate entity with a range steps the target picked', (
+      tester,
+    ) async {
+      manager.open('office');
+      manager.entities.applyCompressed({
+        'a': {
+          'climate.office': {
+            's': 'heat_cool',
+            'a': {
+              'friendly_name': 'Office',
+              'target_temp_low': 20.0,
+              'target_temp_high': 24.0,
+              'current_temperature': 22.5,
+              'target_temp_step': 0.5,
+              'hvac_modes': ['off', 'heat_cool'],
+            },
+          },
+        },
+      });
+      await pumpScreen(tester, const Size(1280, 800));
+      manager.showMoreInfo('climate.office');
+      await tester.pumpAndSettle();
+      expect(find.text('20.0°'), findsOneWidget);
+      expect(find.text('24.0°'), findsOneWidget);
+      expect(find.text('Lower target temperature'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.add));
+      await tester.pump();
+      expect(find.text('20.5°'), findsOneWidget);
+      // The high target takes the steps once tapped, and both ends go to
+      // Home Assistant in one call.
+      await tester.tap(find.text('24.0°'));
+      await tester.pump();
+      expect(find.text('Upper target temperature'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.add));
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.add));
+      await tester.pump();
+      expect(find.text('25.0°'), findsOneWidget);
+      expect(socket.calls, isEmpty);
+      await tester.pump(const Duration(seconds: 1));
+      expect(socket.calls, [
+        'climate.set_temperature climate.office '
+            '{target_temp_low: 20.5, target_temp_high: 25.0}',
+      ]);
       expect(tester.takeException(), isNull);
     });
 
@@ -8436,6 +9054,236 @@ void main() {
       },
     );
 
+    // A thermostat in heat and cool: no single target, a low and a high.
+    void seedRange() => manager.entities.applyCompressed({
+      'a': {
+        'climate.office': {
+          's': 'heat_cool',
+          'a': {
+            'friendly_name': 'Office',
+            'temperature': null,
+            'target_temp_low': 20.0,
+            'target_temp_high': 24.0,
+            'current_temperature': 22.5,
+            'target_temp_step': 0.5,
+            'min_temp': 7,
+            'max_temp': 35,
+            'hvac_action': 'idle',
+            'hvac_modes': ['off', 'heat', 'cool', 'heat_cool'],
+          },
+        },
+      },
+    });
+
+    testWidgets('the thermostat card holds a low and a high target', (
+      tester,
+    ) async {
+      await tester.runAsync(() => manager.put(dialsDoc()));
+      manager.open('dials');
+      seedDials();
+      seedRange();
+      await pumpScreen(tester, const Size(1280, 1000));
+      final card = find.byType(ThermostatCard);
+      Finder shown(String text) =>
+          find.descendant(of: card, matching: find.text(text));
+      final plus = find.descendant(of: card, matching: find.byIcon(Icons.add));
+      final minus = find.descendant(
+        of: card,
+        matching: find.byIcon(Icons.remove),
+      );
+      expect(shown('20.0°'), findsOneWidget);
+      expect(shown('24.0°'), findsOneWidget);
+      expect(shown('22.5°'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Lower target temperature 20.0°'),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel('Upper target temperature 24.0°'),
+        findsOneWidget,
+      );
+      // The steps move the low target to begin with, and both go to Home
+      // Assistant.
+      await tester.tap(plus);
+      await tester.pump();
+      expect(shown('20.5°'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      // A tap on the high target gives it the steps.
+      await tester.tap(shown('24.0°'));
+      await tester.pump();
+      await tester.tap(minus);
+      await tester.pump();
+      expect(shown('23.5°'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      expect(socket.calls, [
+        'climate.set_temperature climate.office '
+            '{target_temp_low: 20.5, target_temp_high: 24.0}',
+        'climate.set_temperature climate.office '
+            '{target_temp_low: 20.5, target_temp_high: 23.5}',
+      ]);
+      // The low target stops at the high one.
+      socket.calls.clear();
+      await tester.tap(shown('20.5°'));
+      await tester.pump();
+      for (var i = 0; i < 9; i++) {
+        await tester.tap(plus);
+        await tester.pump();
+      }
+      expect(shown('23.5°'), findsNWidgets(2));
+      await tester.pump(const Duration(seconds: 1));
+      expect(socket.calls, [
+        'climate.set_temperature climate.office '
+            '{target_temp_low: 23.5, target_temp_high: 23.5}',
+      ]);
+      // A touch on the ring moves the nearer target, here the high one to
+      // 28°, three quarters of the way from 7° to 35°.
+      socket.calls.clear();
+      final dial = tester.getRect(
+        find.descendant(
+          of: card,
+          matching: find.byWidgetPredicate(
+            (w) => w is CustomPaint && w.painter is DialPainter,
+          ),
+        ),
+      );
+      final angle = (135 + 270 * .75) * math.pi / 180;
+      await tester.tapAt(
+        dial.center +
+            Offset(math.cos(angle), math.sin(angle)) * (dial.width / 2 - 12),
+      );
+      await tester.pump(const Duration(milliseconds: 10));
+      expect(socket.calls, [
+        'climate.set_temperature climate.office '
+            '{target_temp_low: 23.5, target_temp_high: 28.0}',
+      ]);
+      expect(tester.takeException(), isNull);
+    });
+
+    // A compact card with no features is one row of the grid tall, and one
+    // with a dropdown has a taller row than one with buttons.
+    for (final size in const [Size(787, 393), Size(1280, 1000)]) {
+      for (final features in const [
+        <Map<String, Object?>>[],
+        [
+          {'type': 'climate-hvac-modes'},
+        ],
+        [
+          {'type': 'climate-hvac-modes'},
+          {'type': 'climate-fan-modes', 'style': 'icons'},
+        ],
+      ]) {
+        testWidgets(
+          'a compact thermostat with ${features.length} features fits at $size',
+          (tester) async {
+            final doc = (jsonDecode(jsonEncode(dialsDoc())) as Map)
+                .cast<String, Object?>();
+            final cards =
+                ((((doc['views'] as List).first as Map)['sections'] as List)
+                            .first
+                        as Map)['cards']
+                    as List;
+            cards[1] = <String, Object?>{
+              'type': 'thermostat',
+              'entity': 'climate.office',
+              'layout': 'compact',
+              'features': features,
+            };
+            await tester.runAsync(() => manager.put(doc));
+            manager.open('dials');
+            seedDials();
+            manager.entities.applyCompressed({
+              'a': {
+                'climate.office': {
+                  's': 'heat',
+                  'a': {
+                    'friendly_name': 'Office',
+                    'temperature': 21.0,
+                    'current_temperature': 19.5,
+                    'hvac_modes': ['off', 'heat'],
+                    'fan_modes': ['auto', 'low'],
+                    'fan_mode': 'auto',
+                  },
+                },
+              },
+            });
+            await pumpScreen(tester, size);
+            expect(tester.takeException(), isNull);
+            if (features.isEmpty) {
+              // Its one row sits in the middle of the card.
+              final card = tester.getRect(find.byType(ThermostatCard));
+              final minus = tester.getRect(
+                find.descendant(
+                  of: find.byType(ThermostatCard),
+                  matching: find.byIcon(Icons.remove),
+                ),
+              );
+              expect(minus.center.dy, closeTo(card.center.dy, .01));
+            }
+          },
+        );
+      }
+    }
+
+    testWidgets('a compact thermostat holds a low and a high target', (
+      tester,
+    ) async {
+      final doc = (jsonDecode(jsonEncode(dialsDoc())) as Map)
+          .cast<String, Object?>();
+      final cards =
+          ((((doc['views'] as List).first as Map)['sections'] as List).first
+                  as Map)['cards']
+              as List;
+      cards[1] = <String, Object?>{
+        'type': 'thermostat',
+        'entity': 'climate.office',
+        'layout': 'compact',
+        'features': [
+          {'type': 'climate-hvac-modes', 'style': 'icons'},
+        ],
+      };
+      await tester.runAsync(() => manager.put(doc));
+      manager.open('dials');
+      seedDials();
+      seedRange();
+      await pumpScreen(tester, const Size(1280, 1000));
+      final card = find.byType(ThermostatCard);
+      Finder shown(String text) =>
+          find.descendant(of: card, matching: find.text(text));
+      expect(shown('20.0°'), findsOneWidget);
+      expect(shown('24.0°'), findsOneWidget);
+      await tester.tap(shown('24.0°'));
+      await tester.pump();
+      await tester.tap(
+        find.descendant(of: card, matching: find.byIcon(Icons.add)),
+      );
+      await tester.pump();
+      expect(shown('24.5°'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      expect(socket.calls, [
+        'climate.set_temperature climate.office '
+            '{target_temp_low: 20.0, target_temp_high: 24.5}',
+      ]);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final size in const [
+      Size(787, 393),
+      Size(390, 844),
+      Size(1280, 800),
+    ]) {
+      testWidgets('a thermostat with a range fits at $size', (tester) async {
+        await tester.runAsync(() => manager.put(dialsDoc()));
+        manager.open('dials');
+        seedDials();
+        seedRange();
+        await pumpScreen(tester, size);
+        expect(find.byType(ThermostatCard), findsOneWidget);
+        manager.showMoreInfo('climate.office');
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     for (final size in const [
       Size(787, 393),
       Size(390, 844),
@@ -8688,6 +9536,491 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets('a card action asks for a text, a date or a time first', (
+      tester,
+    ) async {
+      final card = PluginCard.fromManifest(
+        'lists',
+        {'key': 'todo', 'name': 'To-do'},
+        {
+          'type': 'column',
+          'children': [
+            {
+              'type': 'repeat',
+              'items': '=data.items',
+              'template': {
+                'type': 'row',
+                'children': [
+                  // A plain action runs at once, as before.
+                  {
+                    'type': 'text',
+                    'text': '="check " + item.uid',
+                    'tap': {
+                      'action': 'perform-action',
+                      'perform_action': 'todo.update_item',
+                      'target': {'entity_id': '=config.entity'},
+                      'data': {'item': '=item.uid', 'status': 'completed'},
+                    },
+                  },
+                  {
+                    'type': 'text',
+                    'text': '="due " + item.uid',
+                    'tap': {
+                      'action': 'perform-action',
+                      'perform_action': 'todo.update_item',
+                      'target': {'entity_id': '=config.entity'},
+                      'data': {'item': '=item.uid', 'due_date': '=value'},
+                      'input': {
+                        'type': 'date',
+                        'title': '="Due date of " + item.summary',
+                        'value': '=item.due',
+                        'clear': true,
+                      },
+                    },
+                    'hold': {
+                      'action': 'navigate',
+                      'navigation_path':
+                          '="ks://plugin/lists/rename/" + item.uid + "/" + encode(value)',
+                      'input': {'type': 'text', 'value': '=item.summary'},
+                    },
+                  },
+                ],
+              },
+            },
+            {
+              'type': 'vector',
+              'view_box': [100, 20],
+              'height': 20,
+              'ops': [
+                {
+                  'type': 'hit',
+                  'x': 0,
+                  'y': 0,
+                  'w': 100,
+                  'h': 20,
+                  'tap': {
+                    'action': 'perform-action',
+                    'perform_action': 'todo.add_item',
+                    'target': {'entity_id': '=config.entity'},
+                    'data': {'item': '=value'},
+                    'input': {'type': 'text', 'placeholder': 'New item'},
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      )!;
+      dashboardPluginCards.replaceAll({card.type: card});
+      addTearDown(() => dashboardPluginCards.replaceAll(const {}));
+      pluginCardData.set('lists', {
+        'items': [
+          {'uid': 'a1', 'summary': 'Hook for dustpan', 'due': '2026-01-08'},
+          {'uid': 'b2', 'summary': 'Green gobbler', 'due': null},
+        ],
+      });
+      addTearDown(() => pluginCardData.set('lists', const {}));
+      // A link to a command of the plugin runs it with the link's parts
+      // after the command, not as a gesture, which carries none.
+      final ran = <Map<String, Object?>>[];
+      final gestures = <Map<String, Object?>>[];
+      manager.runKioskAction = (a) async {
+        gestures.add(a);
+        return const CommandResult.ok();
+      };
+      commands.register(
+        Command(
+          name: 'runPluginCommand',
+          description: '',
+          handler: (p) async {
+            ran.add(Map.of(p));
+            return const CommandResult.ok();
+          },
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(Brightness.light),
+          home: Builder(
+            builder: (c) => Center(
+              child: SizedBox(
+                width: 400,
+                height: 300,
+                child: DashboardCardView(
+                  card: DashboardCard.fromJson({
+                    'type': card.type,
+                    'entity': 'todo.chores',
+                  }, 'card'),
+                  scope: CardScope(
+                    manager,
+                    DashboardTheme.of(c),
+                    DashboardMetrics.of(ScreenClass.regular),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      socket.calls.clear();
+      await tester.tap(find.text('check a1'));
+      await tester.pump();
+      expect(manager.confirmation.value, isNull);
+      expect(socket.calls.single, contains('todo.update_item todo.chores'));
+      expect(socket.calls.single, contains('status: completed'));
+      socket.calls.clear();
+      // A date: asked with the row's own title and day, run with the day
+      // picked as `value`.
+      await tester.tap(find.text('due a1'));
+      await tester.pump();
+      var question = manager.confirmation.value!;
+      expect(question.text, 'Due date of Hook for dustpan');
+      expect(question.input!.type, 'date');
+      expect(question.input!.value, '2026-01-08');
+      expect(question.input!.clear, isTrue);
+      expect(socket.calls, isEmpty);
+      manager.answerConfirmation(true, question, '2026-12-20');
+      await tester.pump();
+      expect(
+        socket.calls.single,
+        'todo.update_item todo.chores {item: a1, due_date: 2026-12-20}',
+      );
+      socket.calls.clear();
+      // Cleared: the action runs with a `value` of null.
+      await tester.tap(find.text('due b2'));
+      await tester.pump();
+      question = manager.confirmation.value!;
+      expect(question.input!.value, isNull);
+      manager.answerConfirmation(true, question);
+      await tester.pump();
+      expect(
+        socket.calls.single,
+        'todo.update_item todo.chores {item: b2, due_date: null}',
+      );
+      socket.calls.clear();
+      // Left: nothing runs.
+      await tester.tap(find.text('due b2'));
+      await tester.pump();
+      manager.answerConfirmation(false);
+      await tester.pump();
+      expect(socket.calls, isEmpty);
+      // A text on a hold, sent to the plugin's own code as part of a link.
+      await tester.longPress(find.text('due a1'));
+      await tester.pump();
+      question = manager.confirmation.value!;
+      expect(question.input!.isText, isTrue);
+      expect(question.input!.value, 'Hook for dustpan');
+      manager.answerConfirmation(true, question, 'Hooks/2 for dustpan?');
+      await tester.pump();
+      expect(ran.single, {
+        'id': 'lists',
+        'command': 'rename',
+        'args': ['a1', 'Hooks/2 for dustpan?'],
+      });
+      expect(gestures, isEmpty);
+      // A place to touch in a drawing asks too.
+      await tester.tap(find.byType(VectorView));
+      await tester.pump();
+      question = manager.confirmation.value!;
+      expect(question.input!.placeholder, 'New item');
+      manager.answerConfirmation(true, question, 'Buy hooks');
+      await tester.pump();
+      expect(
+        socket.calls.single,
+        'todo.add_item todo.chores {item: Buy hooks}',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a hidden block takes no gap and no room in a row, a column '
+        'or a repeat', (tester) async {
+      Map<String, Object?> cell(String name, {Object? visible, int? flex}) => {
+        'type': 'box',
+        'width': 20,
+        'height': 20,
+        'visible': ?visible,
+        'flex': ?flex,
+        'child': {'type': 'text', 'text': name, 'size': 10},
+      };
+      final card = PluginCard.fromManifest(
+        'gaps',
+        {'key': 'gaps', 'name': 'Gaps'},
+        {
+          'type': 'column',
+          'gap': 10,
+          'align': 'start',
+          'children': [
+            cell('first', visible: '=data.first'),
+            cell('a'),
+            cell('b', visible: '=data.show'),
+            cell('c'),
+            {
+              'type': 'row',
+              'gap': 10,
+              'fill': true,
+              'children': [
+                cell('r1', visible: '=data.show'),
+                cell('r2'),
+                cell('r3', visible: '=data.show', flex: 1),
+                cell('r4'),
+              ],
+            },
+            {
+              'type': 'repeat',
+              'items': '=data.items',
+              'gap': 10,
+              'template': {
+                'type': 'row',
+                'visible': '=item.on',
+                'children': [
+                  {'type': 'text', 'text': '=item.name', 'size': 10},
+                ],
+              },
+            },
+          ],
+        },
+      )!;
+      dashboardPluginCards.replaceAll({card.type: card});
+      addTearDown(() => dashboardPluginCards.replaceAll(const {}));
+      addTearDown(() => pluginCardData.set('gaps', const {}));
+      void publish({required bool show}) => pluginCardData.set('gaps', {
+        'first': false,
+        'show': show,
+        'items': [
+          {'name': 'x', 'on': true},
+          {'name': 'y', 'on': show},
+          {'name': 'z', 'on': true},
+        ],
+      });
+      publish(show: true);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(Brightness.dark),
+          home: Builder(
+            builder: (c) => Center(
+              child: SizedBox(
+                width: 300,
+                height: 400,
+                child: DashboardCardView(
+                  card: DashboardCard.fromJson({'type': card.type}, 'card'),
+                  scope: CardScope(
+                    manager,
+                    DashboardTheme.of(c, id: 'default'),
+                    DashboardMetrics.of(ScreenClass.regular),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.takeException(), isNull);
+      double down(String from, String to) =>
+          tester.getCenter(find.text(to)).dy -
+          tester.getCenter(find.text(from)).dy;
+      double across(String from, String to) =>
+          tester.getCenter(find.text(to)).dx -
+          tester.getCenter(find.text(from)).dx;
+      final rowLeft = tester.getCenter(find.text('r1')).dx;
+      final rowRight = tester.getCenter(find.text('r4')).dx;
+
+      // Everything shows: a gap between each two.
+      expect(down('a', 'b'), 30);
+      expect(down('b', 'c'), 30);
+      expect(across('r1', 'r2'), 30);
+      expect(rowRight - rowLeft, greaterThan(100));
+      expect(down('x', 'y'), down('y', 'z'));
+      final step = down('x', 'y');
+
+      // Hidden: the ones after move up by the block and its gap, a hidden
+      // first child leaves no gap and a hidden child with `flex` no room.
+      publish(show: false);
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.takeException(), isNull);
+      expect(find.text('b'), findsNothing);
+      expect(find.text('first'), findsNothing);
+      expect(down('a', 'c'), 30);
+      expect(tester.getCenter(find.text('r2')).dx, rowLeft);
+      expect(across('r2', 'r4'), 30);
+      expect(find.text('y'), findsNothing);
+      expect(down('x', 'z'), step);
+    });
+
+    testWidgets('a checkbox block is drawn by the skin and runs its action', (
+      tester,
+    ) async {
+      final card = PluginCard.fromManifest(
+        'lists',
+        {'key': 'checks', 'name': 'Checks'},
+        {
+          'type': 'column',
+          'gap': 12,
+          'children': [
+            {
+              'type': 'repeat',
+              'items': '=data.items',
+              'gap': 12,
+              'template': {
+                'type': 'row',
+                'gap': 12,
+                'children': [
+                  {
+                    'type': 'checkbox',
+                    'value': '=item.status == "completed"',
+                    'size': 28,
+                    'on_change': {
+                      'action': 'perform-action',
+                      'perform_action': 'todo.update_item',
+                      'target': {'entity_id': '=config.entity'},
+                      'data': {
+                        'item': '=item.uid',
+                        'status': '=value ? "completed" : "needs_action"',
+                      },
+                    },
+                  },
+                  {'type': 'text', 'text': '=item.summary'},
+                ],
+              },
+            },
+            // With no action of its own it only shows, and the touch
+            // goes to the block's tap.
+            {
+              'type': 'checkbox',
+              'value': true,
+              'color': 'red',
+              'tap': {
+                'action': 'perform-action',
+                'perform_action': 'todo.remove_completed_items',
+                'target': {'entity_id': '=config.entity'},
+              },
+            },
+          ],
+        },
+      )!;
+      dashboardPluginCards.replaceAll({card.type: card});
+      addTearDown(() => dashboardPluginCards.replaceAll(const {}));
+      pluginCardData.set('lists', {
+        'items': [
+          {
+            'uid': 'a1',
+            'summary': 'Hook for dustpan',
+            'status': 'needs_action',
+          },
+          {'uid': 'b2', 'summary': 'Green gobbler', 'status': 'completed'},
+        ],
+      });
+      addTearDown(() => pluginCardData.set('lists', const {}));
+      // Set KS_CHECKBOX_REVIEW_DIR to keep a picture of it in each skin.
+      final review = Platform.environment['KS_CHECKBOX_REVIEW_DIR'];
+      if (review != null) {
+        await tester.runAsync(() async {
+          await (FontLoader(
+            'Rubik',
+          )..addFont(rootBundle.load('assets/fonts/Rubik.ttf'))).load();
+        });
+      }
+      final key = GlobalKey();
+      for (final skin in const ['default', 'glass', 'notebook', 'wood']) {
+        for (final brightness in Brightness.values) {
+          await tester.pumpWidget(
+            MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: buildTheme(brightness),
+              home: Builder(
+                builder: (c) {
+                  final t = DashboardTheme.of(c, id: skin);
+                  return RepaintBoundary(
+                    key: key,
+                    child: ColoredBox(
+                      color: t.background,
+                      child: Center(
+                        child: SizedBox(
+                          width: 300,
+                          height: 170,
+                          child: DashboardCardView(
+                            card: DashboardCard.fromJson({
+                              'type': card.type,
+                              'entity': 'todo.chores',
+                            }, 'card'),
+                            scope: CardScope(
+                              manager,
+                              t,
+                              DashboardMetrics.of(ScreenClass.regular),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          );
+          await tester.pump(const Duration(seconds: 1));
+          expect(tester.takeException(), isNull, reason: skin);
+          final boxes = find.byType(DashboardCheckbox);
+          expect(boxes, findsNWidgets(3));
+          expect(tester.getSize(boxes.first), const Size(28, 28));
+          expect(
+            tester.getSemantics(boxes.at(1)),
+            matchesSemantics(
+              hasCheckedState: true,
+              isChecked: true,
+              hasEnabledState: true,
+              isEnabled: true,
+              hasTapAction: true,
+            ),
+          );
+          if (review != null) {
+            await tester.runAsync(() async {
+              final image =
+                  await (key.currentContext!.findRenderObject()!
+                          as RenderRepaintBoundary)
+                      .toImage(pixelRatio: 2);
+              final data = await image.toByteData(
+                format: ui.ImageByteFormat.png,
+              );
+              await File(
+                '$review/$skin-${brightness.name}.png',
+              ).writeAsBytes(data!.buffer.asUint8List());
+              image.dispose();
+            });
+          }
+        }
+      }
+      socket.calls.clear();
+      final boxes = find.byType(DashboardCheckbox);
+      // Ticked: its action runs with the new value.
+      await tester.tap(boxes.first);
+      await tester.pump();
+      expect(
+        socket.calls.single,
+        'todo.update_item todo.chores {item: a1, status: completed}',
+      );
+      await tester.tap(boxes.at(1));
+      await tester.pump();
+      expect(
+        socket.calls.last,
+        'todo.update_item todo.chores {item: b2, status: needs_action}',
+      );
+      // New data ticks the box.
+      pluginCardData.set('lists', {
+        'items': [
+          {'uid': 'a1', 'summary': 'Hook for dustpan', 'status': 'completed'},
+        ],
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.widget<DashboardCheckbox>(boxes.first).value, isTrue);
+      // The one with no action leaves the touch to its block.
+      await tester.tap(boxes.last);
+      await tester.pump();
+      expect(socket.calls.last, 'todo.remove_completed_items todo.chores');
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('a texture card shows its renderer surface and feeds it', (
       tester,
@@ -9652,6 +10985,109 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('edit mode and the log name an expression that does not work', (
+      tester,
+    ) async {
+      PluginCard make(String key, String monitors, String row) =>
+          PluginCard.fromManifest(
+            'uptime',
+            {'key': key, 'name': 'Uptime'},
+            {
+              'type': 'column',
+              'let': {'monitors': monitors},
+              'children': [
+                {'type': 'text', 'text': 'Monitors'},
+                {
+                  'type': 'repeat',
+                  'items': '=[1, 2, 3]',
+                  'template': {'type': 'text', 'text': row},
+                },
+              ],
+            },
+          )!;
+      // The language has lists and no maps. The row's sum has no end.
+      final broken = make('broken', '=data.uptime ?? {}', '=item +');
+      final fine = make('fine', '=data.uptime ?? []', "='Row ' + item");
+      dashboardPluginCards.replaceAll({broken.type: broken, fine.type: fine});
+      addTearDown(() => dashboardPluginCards.replaceAll(const {}));
+      Future<void> draw(
+        PluginCard card, {
+        bool preview = false,
+        double height = 200,
+        bool again = true,
+      }) async {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildTheme(Brightness.light),
+            home: Builder(
+              builder: (c) => SizedBox(
+                width: 300,
+                height: height,
+                child: DashboardCardView(
+                  card: DashboardCard.fromJson({'type': card.type}, 'card'),
+                  scope: CardScope(
+                    manager,
+                    DashboardTheme.of(c),
+                    DashboardMetrics.of(ScreenClass.regular),
+                    preview: preview,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        // The log has what failed once the card has drawn.
+        if (again) await tester.pump();
+      }
+
+      final said = find.textContaining('=data.uptime ?? {}');
+      List<String> logged() => [
+        for (final entry in manager.log.recent)
+          if (entry.message.contains('does not work')) entry.message,
+      ];
+      // On the dashboard the card draws what it can and says nothing.
+      await draw(broken);
+      expect(find.text('Monitors'), findsOneWidget);
+      expect(said, findsNothing);
+      // The log has each expression once, with the card it is on, however
+      // many rows and draws it failed in.
+      await draw(broken);
+      expect(logged(), hasLength(2));
+      expect(
+        logged().first,
+        allOf(
+          contains('plugin:uptime/broken'),
+          contains('=data.uptime ?? {}'),
+          contains('Unexpected "{"'),
+        ),
+      );
+      expect(logged().last, contains('=item + (Ends too soon)'));
+      // Edit mode shows the first of them over the card, with why.
+      await draw(broken, preview: true);
+      expect(said, findsOneWidget);
+      expect(
+        tester.widget<Text>(said).data,
+        '=data.uptime ?? {}\nUnexpected "{"',
+      );
+      expect(logged(), hasLength(2));
+      // It is there in the card's first draw, which is all an editor's
+      // preview picture gets. On a card too short for all of it the
+      // expression is the line that stays.
+      await draw(broken, preview: true, height: 48, again: false);
+      expect(said, findsOneWidget);
+      expect(
+        tester.getTopLeft(said).dy,
+        greaterThanOrEqualTo(tester.getTopLeft(find.byType(CardShell)).dy),
+      );
+      // A template that works shows nothing there and logs nothing.
+      await draw(fine, preview: true);
+      expect(find.text('Row 2'), findsOneWidget);
+      expect(find.textContaining('Unexpected'), findsNothing);
+      expect(logged(), hasLength(2));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a plugin card shows and steers the kiosk\'s player', (
       tester,
     ) async {
@@ -9844,6 +11280,126 @@ void main() {
       await tester.pump();
       expect(find.text('Calendars 1'), findsOneWidget);
       expect(find.textContaining('Home'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a plugin card lists the kiosk\'s to-do lists', (tester) async {
+      final card = PluginCard.fromManifest(
+        'chores',
+        {'key': 'chores', 'name': 'Chores'},
+        {
+          'type': 'column',
+          'children': [
+            {'type': 'text', 'text': '="Lists " + len(todo_lists)'},
+            // The example of docs/dashboard-cards.md in the plugins repo.
+            {
+              'type': 'repeat',
+              'items': '=filter(todo_lists, l => !l.hidden)',
+              'template': {
+                'type': 'row',
+                'gap': 8,
+                'tap': {
+                  'action': 'navigate',
+                  'navigation_path': "='ks://todo/' + item.entity",
+                },
+                'children': [
+                  {
+                    'type': 'icon',
+                    'icon': '=item.icon',
+                    'color': '=item.color',
+                  },
+                  {'type': 'text', 'text': '="Row " + item.name', 'flex': 1},
+                  {'type': 'text', 'text': "=item.open ?? ''"},
+                ],
+              },
+            },
+            {
+              'type': 'repeat',
+              'items': '=todo_lists',
+              'template': {
+                'type': 'text',
+                'text':
+                    '=item.name + " " + item.entity + " " + item.color + " " + '
+                    'item.icon + " " + (item.person ?? "nobody") + " " + '
+                    'item.open + (item.hidden ? " hidden" : "")',
+              },
+            },
+          ],
+        },
+      )!;
+      dashboardPluginCards.replaceAll({card.type: card});
+      addTearDown(() => dashboardPluginCards.replaceAll(const {}));
+      Future<void> draw() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildTheme(Brightness.light),
+            home: Builder(
+              builder: (c) => Center(
+                child: SizedBox(
+                  width: 400,
+                  height: 600,
+                  child: DashboardCardView(
+                    card: DashboardCard.fromJson({'type': card.type}, 'card'),
+                    scope: CardScope(
+                      manager,
+                      DashboardTheme.of(c),
+                      DashboardMetrics.of(ScreenClass.regular),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+      }
+
+      // A kiosk without the lists has none.
+      await draw();
+      expect(find.text('Lists 0'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      final todo = _FakeTemplateTodo();
+      manager.todo = todo;
+      addTearDown(() => manager.todo = null);
+      await draw();
+      expect(find.text('Lists 2'), findsOneWidget);
+      expect(
+        find.text('Leo todo.leo #4c6fa5 mdi:format-list-checks person.leo 3'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Groceries todo.groceries #488284 mdi:cart-outline nobody 9'),
+        findsOneWidget,
+      );
+      expect(find.text('Row Leo'), findsOneWidget);
+      expect(find.text('Row Groceries'), findsOneWidget);
+      expect(find.text('9'), findsOneWidget);
+      // The card keeps the lists read from Home Assistant, with no items.
+      expect(todo.watching.values.single, isEmpty);
+      // It follows the count of open items and a list hidden on the kiosk.
+      todo.all = [
+        todo.all.first,
+        const TodoList(
+          entity: 'todo.groceries',
+          name: 'Groceries',
+          color: '72,130,132',
+          icon: 'mdi:cart-outline',
+          hiddenHere: true,
+          open: 8,
+        ),
+      ];
+      todo.changed();
+      await tester.pump();
+      expect(
+        find.text(
+          'Groceries todo.groceries #488284 mdi:cart-outline nobody 8 hidden',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Row Groceries'), findsNothing);
+      // A card off the screen lets go of the lists.
+      await tester.pumpWidget(const SizedBox());
+      expect(todo.watching, isEmpty);
       expect(tester.takeException(), isNull);
     });
 
@@ -10743,6 +12299,44 @@ class _FakeTimers implements DashboardTimers {
 
 /// The calendars of Settings > Calendar as a plugin card's template reads
 /// them, Home with no person.
+class _FakeTemplateTodo extends ChangeNotifier implements DashboardTodo {
+  @override
+  Listenable get changes => this;
+
+  @override
+  List<TodoList> all = const [
+    TodoList(
+      entity: 'todo.leo',
+      name: 'Leo',
+      color: '76,111,165',
+      person: 'person.leo',
+      open: 3,
+    ),
+    TodoList(
+      entity: 'todo.groceries',
+      name: 'Groceries',
+      color: '72,130,132',
+      icon: 'mdi:cart-outline',
+      open: 9,
+    ),
+    TodoList(entity: 'todo.work', name: 'Work', color: '0,0,0', on: false),
+  ];
+
+  final watching = <Object, Set<String>?>{};
+
+  @override
+  void watch(Object holder, {Set<String>? entities}) =>
+      watching[holder] = entities;
+
+  @override
+  void unwatch(Object holder) => watching.remove(holder);
+
+  void changed() => notifyListeners();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _FakeTemplateCalendar extends ChangeNotifier
     implements DashboardCalendar {
   @override

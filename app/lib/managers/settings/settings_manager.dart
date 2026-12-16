@@ -9,6 +9,7 @@ import '../../core/events.dart';
 import '../../core/headless.dart';
 import '../../core/tls_identity.dart';
 import '../../core/manager.dart';
+import '../battery_saver/battery_saver_state.dart';
 import '../device_camera/camera_resolutions.dart';
 import '../kiosk/drawer_items.dart';
 import '../wake_word/pryon/pryon_catalog.dart';
@@ -72,6 +73,41 @@ class SettingsManager extends Manager {
     _cameraStreamResolutions = sizes == null ? null : List.unmodifiable(sizes);
     bus.publish(SettingOptionsChanged(cameraRtspResolution.key));
   }
+
+  /// The displays apps can open on (issue #1942): the kiosk's own first,
+  /// under the empty key, then each connected one under its name. Set by
+  /// AppLauncherManager at start and whenever one is plugged or unplugged.
+  List<({String key, String name})> _launcherDisplays = const [];
+
+  void updateLauncherDisplays(List<({String key, String name})> displays) {
+    final was = _launcherDisplays.map((d) => '${d.key}\n${d.name}').join('\n');
+    final now = displays.map((d) => '${d.key}\n${d.name}').join('\n');
+    _launcherDisplays = List.unmodifiable(displays);
+    if (was != now) bus.publish(SettingOptionsChanged(launcherDisplay.key));
+  }
+
+  /// Whether the display saved for the App Launcher is not connected, so
+  /// apps open on the kiosk's own.
+  bool get launcherDisplayMissing {
+    final current = get(launcherDisplay);
+    return current.isNotEmpty &&
+        !_launcherDisplays.any((d) => d.key == current);
+  }
+
+  /// The kiosk's own display, each connected one, and the one saved when
+  /// it is unplugged.
+  List<String> _launcherDisplayOptions() {
+    final current = get(launcherDisplay);
+    return [
+      '',
+      for (final display in _launcherDisplays)
+        if (display.key.isNotEmpty) display.key,
+      if (launcherDisplayMissing) current,
+    ];
+  }
+
+  /// Latest Battery Saver Mode snapshot, updated by BatterySaverManager.
+  BatterySaverState batterySaverState = BatterySaverState.inactive;
 
   /// Each realtime provider's models and voices: fetched from it when the
   /// kiosk talks to it directly, else the ones built in (VoiceManager).
@@ -147,6 +183,8 @@ class SettingsManager extends Manager {
       ? PryonCatalog.locales
       : def.key == micEchoCancellationMethod.key
       ? _echoMethodOptions()
+      : def.key == launcherDisplay.key
+      ? _launcherDisplayOptions()
       : _realtimeOptions(def) ??
             [
               for (final option in def.options ?? const <String>[])
@@ -182,6 +220,15 @@ class SettingsManager extends Manager {
       ? cameraResolutionLabel(value)
       : def.key == voiceAmazonLocale.key
       ? PryonCatalog.localeLabel(value)
+      // A display reads as Android names it, the kiosk's own included.
+      : def.key == launcherDisplay.key
+      ? (value.isNotEmpty
+            ? value
+            : _launcherDisplays
+                      .where((d) => d.key.isEmpty)
+                      .map((d) => d.name)
+                      .firstOrNull ??
+                  'Built-in Screen')
       // Model ids read as they are; voices are names.
       : _realtimeLists[def.key] != null && value.isNotEmpty
       ? (_realtimeLists[def.key]!.$2
@@ -522,10 +569,15 @@ class SettingsManager extends Manager {
         'Voice Satellite runtime set to ${assigned ? 'dashboard' : 'native'}',
       );
     }
-    // The calendar and alarms used to follow Android's clock. They keep
-    // what they showed and are the user's to change from here on. Written
-    // once, so a fresh install starts on the device's clock too.
-    for (final clock in [calendarClock24h, alarmsClock24h]) {
+    // The calendar, alarms and the camera stream's time used to follow
+    // Android's clock. They keep what they showed and are the user's to
+    // change from here on. Written once, so a fresh install starts on the
+    // device's clock too.
+    for (final clock in [
+      calendarClock24h,
+      alarmsClock24h,
+      cameraRtspDateTime24h,
+    ]) {
       if (_prefs.get(_prefix + clock.key) == null) {
         await _prefs.setBool(
           _prefix + clock.key,
@@ -1148,6 +1200,8 @@ class SettingsManager extends Manager {
               (optionsFor(def).contains(value) ||
                   (def.key == cameraRtspResolution.key &&
                       isCameraStreamResolution(value)) ||
+                  // A display by name, connected right now or not.
+                  def.key == launcherDisplay.key ||
                   (def.key == screensaverMode.key &&
                       isPluginScreensaver(value)) ||
                   (isVoiceSkinSetting(def.key) && isPluginVoiceSkin(value)) ||
@@ -1225,9 +1279,14 @@ class SettingsManager extends Manager {
         if (def.options != null) 'options': optionsFor(def),
         if (def.key == cameraRtspResolution.key)
           'notice': cameraResolutionNotice,
+        if (def.key == launcherDisplay.key && launcherDisplayMissing)
+          'notice': launcherDisplayMissingNotice,
         if (def.optionLabels != null)
           'optionLabels': {
             ...?def.optionLabels,
+            if (def.key == launcherDisplay.key)
+              for (final option in optionsFor(def))
+                option: optionLabel(def, option)!,
             if (def.key == cameraRtspResolution.key)
               for (final size in optionsFor(def))
                 size: cameraResolutionLabel(size),
@@ -1313,6 +1372,8 @@ class SettingsManager extends Manager {
     }
     final importedName = map.remove(deviceName.key);
     final importedPlayer = map.remove(sendspinClientId.key);
+    final importedSendspinIdentity = map.remove(sendspinIdentityState.key);
+    map.remove(sendspinRequirePairing.key);
     final importedNode = map.remove(esphomeNodeName.key);
     final importedHost = map.remove(deviceHostname.key);
     if (importedName is String &&
@@ -1320,10 +1381,17 @@ class SettingsManager extends Manager {
         get(deviceName) == importedName) {
       await set(deviceName, '');
     }
-    if (importedPlayer is String &&
-        importedPlayer.isNotEmpty &&
-        get(sendspinClientId) == importedPlayer) {
+    final inheritedSendspin =
+        (importedPlayer is String &&
+            importedPlayer.isNotEmpty &&
+            get(sendspinClientId) == importedPlayer) ||
+        (importedSendspinIdentity is String &&
+            importedSendspinIdentity.isNotEmpty &&
+            get(sendspinIdentityState) == importedSendspinIdentity);
+    if (inheritedSendspin) {
       await set(sendspinClientId, '');
+      await set(sendspinIdentityState, '');
+      await set(sendspinRequirePairing, false);
     }
     if (importedNode is String &&
         importedNode.isNotEmpty &&

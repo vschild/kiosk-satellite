@@ -72,7 +72,7 @@ own login card shows first if its password differs.
 | Saved fleet members | Accepted members remain listed without multicast. Leaders store their followers and send the member directory to each follower. Discovery refreshes known addresses. Opening another kiosk still requires a reachable admin endpoint. |
 | HTTPS with an imported certificate | A kiosk serving HTTPS with an imported certificate also announces the first DNS name that certificate covers, skipping wildcard and `.local` names. The switcher opens it by that name instead of its IP address, so the browser accepts the certificate. The name has to resolve to the kiosk on your network. A kiosk with only a wildcard certificate or the generated one is opened by its IP address. |
 | Behind a reverse proxy | **Admin URL** under Settings → Device → Remote Administration takes an address such as `https://kiosk.example.com`, with an optional port and no path. The kiosk announces it, and the switcher opens it ahead of the certificate's name and the IP address. Blank by default. Fleet sync and the intercom keep using the IP address. It never syncs from a fleet leader. |
-| Switch | **Find other kiosks** under Settings → Device → Remote Administration, on by default. Off, the kiosk neither announces nor listens, and the dropdown stays plain text. |
+| Switch | **Find other kiosks** under Settings → Device → Remote Administration, on by default. Off, the kiosk neither announces nor listens, and the dropdown stays plain text. The [intercom](intercom.md), [shared timers](timers.md) and [companion screens](voice-satellite.md) need it on. |
 | Command | `fleet` answers the same list: `{enabled, devices: [{id, name, version, address, port, url, self}]}`, plus `adminUrl` on a kiosk that has one. The WebSocket carries a `fleet` event on every change. |
 | Port 5353 | Hearing the others needs the mDNS port. Where something on the device holds it exclusively the kiosk still announces, and the log says the others will not be heard. |
 
@@ -126,7 +126,7 @@ is administrable here by construction.
 |---|---|---|
 | `/api/login` | POST | `{password}` → `{token}`. Optional `ttl_days` for a long-lived automation token (max 3650) |
 | `/api/info` | GET | Device info, app version, battery, screen, current URL |
-| `/api/health` | GET | The Device Info tab's Hardware section as one JSON object: identity, addresses, battery (null on a device without one), screen (`width`, `height`, `density`, `orientation` and `rotation` in degrees from the panel's natural orientation), RAM, storage, CPU usage, clock (`cpu.clock`, MHz) and temperature, the system WebView (`webview.package` and `webview.version`), the network link and uptimes. `link.type` is `ethernet`, `wifi`, `cellular`, `vpn` or `other`, and on Wi-Fi `link` adds `rssi` (dBm), `speedMbps` and `frequencyMhz`, each null when Android does not know it. `link` is null while offline and never carries the network name, which needs a location permission. `uptime.app`, `uptime.device` and `uptime.network` are in seconds since the app started, the device booted and the network came up. `network` is null while offline and starts counting at app start at the earliest. `leader` is true when the kiosk leads a fleet, and `follows` is the name of the leader it follows, null when it follows none. Meant for external monitoring to poll, so it is the one endpoint that needs no token. Any web page can read it, so a page of your own can list your kiosks by name and version |
+| `/api/health` | GET | The Device Info tab's Hardware section as one JSON object: identity, addresses, battery (null on a device without one), screen (`width`, `height`, `density`, `orientation` and `rotation` in degrees from the panel's natural orientation), RAM, storage (`storage.wear` and `storage.health` are the eMMC's wear in percent and `Normal`, `Warning` or `Urgent`, null except on the Kiosk Satellite Edition images for the Echo devices with an eMMC 5.0 or newer), CPU usage, clock (`cpu.clock`, MHz) and temperature, the system WebView (`webview.package` and `webview.version`), the network link and uptimes. `link.type` is `ethernet`, `wifi`, `cellular`, `vpn` or `other`, and on Wi-Fi `link` adds `rssi` (dBm), `speedMbps` and `frequencyMhz`, each null when Android does not know it. `link` is null while offline and never carries the network name, which needs a location permission. `uptime.app`, `uptime.device` and `uptime.network` are in seconds since the app started, the device booted and the network came up. `network` is null while offline and starts counting at app start at the earliest. `leader` is true when the kiosk leads a fleet, and `follows` is the name of the leader it follows, null when it follows none. Meant for external monitoring to poll, so it is the one endpoint that needs no token. Any web page can read it, so a page of your own can list your kiosks by name and version |
 | `/api/settings` | GET | All setting definitions + current values |
 | `/api/settings` | PATCH | `{key: value, ...}` partial update |
 | `/api/settings/export` | GET | Full config as JSON (for provisioning) |
@@ -179,8 +179,15 @@ result says whether anything stepped),
 focusedCameraId}`), `cameraGetConfig`, `restartApp`, `rebootDevice`
 (restart the whole device; only as device owner or through a granted
 Shizuku connection, which `getDeviceRebootSupport` reports as
-`{supported, route, reason}`), `tts {text}`,
-`launchApp {package}` (open another Android app over the kiosk),
+`{supported, route, reason}`), `getBatterySaverStatus` (`{enabled, active,
+disableWhenPlugged, minPluggedLevel, pausedWhilePlugged, charging,
+batteryLevel, screenOn, onScreen, suppressed}` for [Battery Saver Mode](battery-saver.md)), `tts {text}`,
+`launchApp {package, display}` (open another Android app over the kiosk;
+the optional `display` is a `key` from `displays`, the name of the display,
+and without it the app opens on the display picked for it under
+**Settings > App Launcher**), `displays` (the displays an app
+can open on as `[{key, name, id, width, height, default}]`, the kiosk's
+own first with an empty `key`),
 `showLinkPage {url, hold}` / `hideOverlayPage` (a web page with a close
 button over the dashboard, the surface a tapped dashboard link gets;
 `hold: true` turns hold mode on with the page and off when it goes; the
@@ -205,8 +212,9 @@ name (`mdi:washing-machine`) in place of the one the type picks,
 `chime_file` names a file in the kiosk's sounds folder (`leak.mp3`, see
 [esphome.md](esphome.md#notifications)) to play in place of the one
 picked in the kiosk's settings, and `volume` sets how loud it plays, 0
-to 1, apart from the media and assistant volumes, with 0 or omitted
-meaning the Notification volume setting, and `image` puts a picture
+to 1, apart from the media and assistant volumes (and from the master
+volume with Ignore master volume on in the kiosk's settings), with 0 or
+omitted meaning the Notification volume setting, and `image` puts a picture
 under the text, an http(s) URL or a path on the Home Assistant server
 such as `/api/camera_proxy/camera.doorbell`, fetched with the kiosk's
 own Home Assistant token. `showNotification` answers

@@ -62,9 +62,12 @@ import 'managers/intercom/intercom_manager.dart';
 import 'managers/alarms/alarm_manager.dart';
 import 'managers/calendar/calendar_manager.dart';
 import 'managers/calendar/calendar_model.dart';
+import 'managers/todo/todo_manager.dart';
+import 'managers/todo/todo_model.dart';
 import 'managers/camera/kiosk_cameras.dart';
 import 'managers/native_dashboards/dashboard_media.dart';
 import 'managers/native_dashboards/dashboard_calendar.dart';
+import 'managers/native_dashboards/dashboard_todo.dart';
 import 'managers/native_dashboards/dashboard_timers.dart';
 import 'managers/native_dashboards/native_dashboard_manager.dart';
 import 'managers/music_library/music_library_manager.dart';
@@ -101,6 +104,7 @@ import 'managers/ground_control/mine.dart';
 import 'managers/ground_control/recognition_cards.dart';
 import 'managers/voice_timers/shared_timers_manager.dart';
 import 'managers/companion/companion_manager.dart';
+import 'managers/battery_saver/battery_saver_manager.dart';
 import 'managers/voice_timers/voice_timer_manager.dart';
 import 'managers/wake_word/wake_word_manager.dart';
 
@@ -112,6 +116,14 @@ class AppContainer {
     settings = SettingsManager(bus, commands, log);
     device = DeviceManager(bus, commands, log, settings);
     screen = ScreenManager(bus, commands, log, settings);
+    batterySaver = BatterySaverManager(
+      bus,
+      commands,
+      log,
+      settings,
+      readBattery: device.batteryStatus,
+      readScreenOn: () => screen.isScreenOn,
+    );
     service = ServiceManager(bus, commands, log, settings);
     proxy = ProxyManager(bus, commands, log, settings);
     browser = BrowserManager(bus, commands, log, settings);
@@ -232,7 +244,15 @@ class AppContainer {
     files = FilesManager(bus, commands, log);
     sound = SoundManager(bus, commands, log, settings: settings);
     voiceTimers = VoiceTimerManager(bus, commands, log, settings: settings);
-    voice = VoiceManager(bus, commands, log, settings, btProxy, wakeWord);
+    voice = VoiceManager(
+      bus,
+      commands,
+      log,
+      settings,
+      btProxy,
+      wakeWord,
+      haSocket: homeAssistant.createSocketClient(),
+    );
     notifications = NotificationManager(bus, commands, log, settings);
     update = UpdateManager(
       bus,
@@ -326,18 +346,44 @@ class AppContainer {
     companion = CompanionManager(bus, commands, log, settings, voice)
       ..ducks = (() => sendspin.duckTargets);
     sendspin.companionDucks = () => companion.activeDucks;
-    alarms = AlarmManager(bus, commands, log, settings)
-      ..screensaverModeOverride = (() => screensaver.modeOverride.value)
-      ..screensaverTakesAlarms = plugins.screensaverAlarms;
+    alarms =
+        AlarmManager(
+            bus,
+            commands,
+            log,
+            settings,
+            haSocket: homeAssistant.createSocketClient(),
+          )
+          ..screensaverModeOverride = (() => screensaver.modeOverride.value)
+          ..screensaverTakesAlarms = plugins.screensaverAlarms;
     // A plugin screensaver showing an alarm that goes away hands the alarm
     // back to its own view.
     plugins.screensavers.addListener(
       () => unawaited(alarms.screensaversChanged()),
     );
-    calendar = CalendarManager(bus, commands, log, settings);
+    calendar = CalendarManager(
+      bus,
+      commands,
+      log,
+      settings,
+      socket: homeAssistant.createSocketClient(),
+    );
+    todo = TodoManager(
+      bus,
+      commands,
+      log,
+      settings,
+      socket: homeAssistant.createSocketClient(),
+    );
     plugins.calendar = PluginCalendarFeed(
       calendars: calendar.calendars,
       hidden: calendar.hidden,
+    );
+    plugins.todo = PluginTodoFeed(
+      lists: todo.lists,
+      read: todo.readLists,
+      follow: (holder) => todo.watch(holder, entities: const {}),
+      unfollow: todo.unwatch,
     );
     nativeDashboards =
         NativeDashboardManager(
@@ -352,6 +398,7 @@ class AppContainer {
           ..media = kioskMedia
           ..timers = _KioskDashboardTimers(this)
           ..calendar = _KioskDashboardCalendar(this)
+          ..todo = _KioskDashboardTodo(this)
           ..onFeedback = _nativeDashboardFeedback
           ..cameraStream = homeAssistant.cameraStreamUrl
           ..cameraSnapshot = homeAssistant.cameraSnapshotTarget
@@ -383,11 +430,13 @@ class AppContainer {
       commands,
       log,
       settings,
+      ha: homeAssistant.createSocketClient(),
       nowPlaying: sendspin.nowPlaying,
       playerArtwork: sendspin.loadArtwork,
     );
-    // The library is opaque and full screen too, and so are the calendar
-    // and Now Playing when it does not share the screen.
+    // The library is opaque and full screen too, as are the calendar,
+    // alarms, timers, app launcher, intercom roster and Now Playing when it
+    // does not share the screen.
     musicLibrary.visible.addListener(
       () => browser.setCovered(
         'music library',
@@ -396,6 +445,22 @@ class AppContainer {
     );
     calendar.visible.addListener(
       () => browser.setCovered('calendar', covered: calendar.visible.value),
+    );
+    todo.visible.addListener(
+      () => browser.setCovered('to-do', covered: todo.visible.value),
+    );
+    alarms.visible.addListener(
+      () => browser.setCovered('alarms', covered: alarms.visible.value),
+    );
+    voiceTimers.visible.addListener(
+      () => browser.setCovered('timers', covered: voiceTimers.visible.value),
+    );
+    launcher.visible.addListener(
+      () => browser.setCovered('app launcher', covered: launcher.visible.value),
+    );
+    intercom.rosterVisible.addListener(
+      () =>
+          browser.setCovered('intercom', covered: intercom.rosterVisible.value),
     );
     // A native dashboard opened over the page hides it too. With the page
     // left drawing under it, Flutter composites through an image view on
@@ -420,13 +485,28 @@ class AppContainer {
         covered: intercom.videoOnScreen.value,
       ),
     );
-    voiceRequests = VoiceRequestsManager(bus, commands, log, settings);
+    voiceRequests = VoiceRequestsManager(
+      bus,
+      commands,
+      log,
+      settings,
+      socket: homeAssistant.createSocketClient(),
+    );
     groundControl = GroundControlManager(bus, commands, log, settings);
     recognitionCards = RecognitionCards(bus, commands, log, settings);
     voiceRequests.speaking = () => groundControl.speaking;
     // The calendar finds the people at the kiosk's calendars from what
     // Ground Control keeps for them, as voice finds "my calendar".
     calendar.personThings = (id) => thingsOf(id, groundControl.people);
+    todo.personThings = (id) => thingsOf(id, groundControl.people);
+    // Voice's "my list" for someone Ground Control keeps no list for: the
+    // one Settings > To-do links to their person or names after them.
+    groundControl.mineFallback = (thing, speaker) => thing == 'todo_list'
+        ? todo.listFor(speaker, everywhere: true)?.entity
+        : null;
+    groundControl.mineOthers = (thing) =>
+        thing == 'todo_list' &&
+        todo.lists.value.any((l) => l.on && l.person.isNotEmpty);
     // It follows what the managers above are doing, through the bus and
     // the media players' own states.
     leds = LedManager(
@@ -483,6 +563,7 @@ class AppContainer {
   late final DeviceManager device;
   late final AdaptiveLightManager adaptiveLight;
   late final ScreenManager screen;
+  late final BatterySaverManager batterySaver;
   late final ServiceManager service;
   late final ProxyManager proxy;
   late final BrowserManager browser;
@@ -538,6 +619,7 @@ class AppContainer {
   late final CompanionManager companion;
   late final AlarmManager alarms;
   late final CalendarManager calendar;
+  late final TodoManager todo;
   late final NativeDashboardManager nativeDashboards;
 
   /// The player Now Playing shows, as native dashboards and plugins read
@@ -774,6 +856,7 @@ class AppContainer {
     // adaptive brightness from its reading.
     adaptiveLight,
     screen,
+    batterySaver,
     service,
     proxy,
     browser,
@@ -868,6 +951,8 @@ class AppContainer {
     alarms,
     // Nothing reaches Home Assistant until a screen watches some days.
     calendar,
+    // Nor until a screen watches a list.
+    todo,
     nativeDashboards,
     // Nothing connects until the library opens. Its plays go through the
     // Sendspin manager's commands.
@@ -953,6 +1038,20 @@ class AppContainer {
       if (e.key == nativeDashboardsUiScale.key ||
           e.key == nativeDashboardsTextScale.key) {
         followScales();
+      }
+    });
+    // Settings > Native Dashboards > User Interface > Dashboard carousel.
+    void followCarousel() {
+      nativeDashboards.carousel.value = settings.get(nativeDashboardsCarousel);
+      nativeDashboards.carouselVertical.value =
+          settings.get(nativeDashboardsCarouselDirection) == 'vertical';
+    }
+
+    followCarousel();
+    bus.on<SettingChanged>().listen((e) {
+      if (e.key == nativeDashboardsCarousel.key ||
+          e.key == nativeDashboardsCarouselDirection.key) {
+        followCarousel();
       }
     });
     _followDashboardBackground();
@@ -1331,6 +1430,64 @@ class _KioskDashboardCalendar implements DashboardCalendar {
 
   @override
   void unwatch(Object holder) => c.calendar.unwatch(holder);
+}
+
+class _KioskDashboardTodo implements DashboardTodo {
+  _KioskDashboardTodo(this.c);
+
+  final AppContainer c;
+
+  @override
+  late final Listenable changes = Listenable.merge([
+    c.todo.lists,
+    c.todo.items,
+    c.todo.link,
+    c.todo.pictures,
+  ]);
+
+  @override
+  List<TodoList> get lists => c.todo.shown;
+
+  @override
+  List<TodoList> get all => c.todo.lists.value;
+
+  @override
+  TodoList? list(String entity) => c.todo.list(entity);
+
+  @override
+  List<TodoItem>? items(String entity) => c.todo.items.value[entity];
+
+  @override
+  bool get offline => c.todo.link.value == TodoLink.offline;
+
+  @override
+  bool get allowEdit => c.todo.allowEdit;
+
+  @override
+  ({String url, Map<String, String> headers})? picture(String entity) {
+    final person = c.todo.list(entity)?.person ?? '';
+    final url = person.isEmpty ? null : c.todo.pictures.value[person];
+    if (url == null) return null;
+    return (
+      url: url,
+      headers: {'Authorization': 'Bearer ${c.settings.get(haToken)}'},
+    );
+  }
+
+  @override
+  void watch(Object holder, {Set<String>? entities}) =>
+      c.todo.watch(holder, entities: entities);
+
+  @override
+  void unwatch(Object holder) => c.todo.unwatch(holder);
+
+  @override
+  Future<void> setDone(String entity, TodoItem item, bool done) =>
+      c.todo.setDone(entity, item, done);
+
+  @override
+  Future<void> addItem(String entity, String summary) =>
+      c.todo.addItem(entity, summary);
 }
 
 class _KioskDashboardMedia implements DashboardMedia {

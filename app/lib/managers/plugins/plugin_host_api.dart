@@ -18,6 +18,7 @@ import '../kiosk/kiosk_link.dart';
 import '../sendspin/plugin_ma_socket.dart';
 import '../settings/definitions.dart' as defs;
 import '../settings/settings_manager.dart';
+import '../todo/todo_model.dart';
 import '../voice/assist_view.dart';
 import '../voice_timers/voice_timer_manager.dart';
 
@@ -42,6 +43,27 @@ class PluginCalendarFeed {
 
   final ValueListenable<List<CalendarSource>> calendars;
   final ValueListenable<Set<String>> hidden;
+}
+
+/// Home Assistant's to-do lists as Settings > To-do names, colors and
+/// orders them, for getTodoLists and todo.state.
+class PluginTodoFeed {
+  const PluginTodoFeed({
+    required this.lists,
+    required this.read,
+    required this.follow,
+    required this.unfollow,
+  });
+
+  /// The lists as the kiosk last read them.
+  final ValueListenable<List<TodoList>> lists;
+
+  /// Reads the lists from Home Assistant now.
+  final Future<List<TodoList>> Function() read;
+
+  /// Keeps [lists] read from Home Assistant while a holder follows them.
+  final void Function(Object holder) follow;
+  final void Function(Object holder) unfollow;
 }
 
 /// The screensaver mode plugins with the screensaver.mode capability read
@@ -109,6 +131,7 @@ class PluginHostApi {
     this.screensaver,
     this.player,
     this.calendar,
+    this.todo,
   }) {
     _events = bus.stream.listen(_onEvent);
     ha?.emit = _onHaEvent;
@@ -122,9 +145,13 @@ class PluginHostApi {
     player?.queue.addListener(_onQueue);
     player?.queueUpNext.addListener(_onQueue);
     pluginCardPresence.state.addListener(_onCards);
+    pluginCardPresence.cards.addListener(_onCardSettings);
+    dashboardPluginCards.addListener(_onCardSettings);
     calendar?.calendars.addListener(_onCalendars);
     calendar?.hidden.addListener(_onCalendars);
     _calendarsSent = jsonEncode(_calendars());
+    todo?.lists.addListener(_onTodo);
+    _todoSent = jsonEncode(_todoLists(todo?.lists.value));
   }
 
   final CommandRegistry commands;
@@ -153,6 +180,9 @@ class PluginHostApi {
 
   /// The calendars, for getCalendars and calendars.state.
   final PluginCalendarFeed? calendar;
+
+  /// The to-do lists, for getTodoLists and todo.state.
+  final PluginTodoFeed? todo;
   late final StreamSubscription<AppEvent> _events;
   final _sessions = <String, _HostSession>{};
   bool _disposed = false;
@@ -203,8 +233,10 @@ class PluginHostApi {
     'getLauncherApps',
     'getAlarmState',
     'getCardState',
+    'getCardSettings',
     'getTimers',
     'getCalendars',
+    'getTodoLists',
   ];
 
   /// The player Now Playing shows and its queue, read and steered here
@@ -277,11 +309,17 @@ class PluginHostApi {
   /// The longest command or answer a plugin gets, in characters.
   static const maxVoiceText = 16000;
 
-  /// Who Face Recognition sees at the kiosk, for sessions that also
-  /// declare the face.recognition capability: a plugin that learns who is
-  /// at the kiosk says so in its manifest.
-  static const faceCommandNames = ['getFaceRecognition'];
-  static const faceEventNames = ['face.recognition', 'face.arrival'];
+  /// Who Vision Match sees at the kiosk, for sessions that also declare
+  /// the vision.match capability: a plugin that learns who is at the kiosk
+  /// says so in its manifest.
+  static const visionMatchCommandNames = ['getVisionMatch'];
+  static const visionMatchEventNames = ['vision.match', 'vision.arrival'];
+
+  /// Who Voice Match placed in the voice turn, for sessions that also
+  /// declare the voice.match capability: a plugin that learns who is
+  /// speaking says so in its manifest.
+  static const voiceMatchCommandNames = ['getVoiceMatch'];
+  static const voiceMatchEventNames = ['voice.match'];
 
   /// Which screensaver shows, for sessions that declare the
   /// screensaver.mode capability. A plugin holds a mode in place of the
@@ -505,7 +543,9 @@ class PluginHostApi {
     'player.state',
     'player.queue',
     'dashboard.cards',
+    'cards.settings',
     'calendars.state',
+    'todo.state',
   ];
 
   /// The controls that run an alarm command. They answer with the reason
@@ -641,31 +681,48 @@ class PluginHostApi {
     };
   }
 
-  /// What plugins see of Face Recognition (the faceRecognitionState
-  /// command's answer): only these fields, as plain values, with at most
-  /// [maxFacesInView] people in view. Null for anything else.
-  static Map<String, Object?>? faceRecognition(Object? state) {
-    if (state is! Map) return null;
-    String text(Object? value) => value is String ? value : '';
-    String? color(Object? value) =>
-        value is String && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(value)
+  /// A person as plugins see them in vision.match, vision.arrival and
+  /// voice.match (GroundControlManager.who): only these fields, as plain
+  /// values. Null for anything else.
+  static Map<String, Object?>? who(Object? raw) {
+    if (raw is! Map) return null;
+    String text(Object? value, [int max = 255]) => value is String
+        ? (value.length > max ? value.substring(0, max) : value)
+        : '';
+    String? id(Object? value) =>
+        value is String && value.isNotEmpty && value.length <= 128
         ? value
         : null;
+    final color = raw['color'];
+    final score = raw['score'];
+    return {
+      'id': id(raw['id']),
+      'name': text(raw['name']),
+      'color': color is String && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(color)
+          ? color
+          : null,
+      'person': text(raw['person']),
+      'personName': text(raw['personName']),
+      'user': id(raw['user']),
+      'score': score is num && score.isFinite
+          ? score.clamp(0, 1).toDouble()
+          : null,
+    };
+  }
+
+  /// What plugins see of Vision Match (the visionMatchState command's
+  /// answer): only these fields, as plain values, with at most
+  /// [maxPeopleInView] people in view. Null for anything else.
+  static Map<String, Object?>? visionMatch(Object? state) {
+    if (state is! Map) return null;
     bool? flag(Object? value) => value is bool ? value : null;
     final people = state['people'];
     return {
       'enabled': state['enabled'] == true,
-      'name': text(state['name']),
-      'person': text(state['person']),
-      'color': color(state['color']),
+      'atKiosk': who(state['atKiosk']),
       'people': [
         if (people is List)
-          for (final p in people.whereType<Map>().take(maxFacesInView))
-            {
-              'name': text(p['name']),
-              'person': text(p['person']),
-              'color': color(p['color']),
-            },
+          for (final p in people.take(maxPeopleInView)) ?who(p),
       ],
       'present': flag(state['present']),
       'looking': flag(state['looking']),
@@ -674,7 +731,27 @@ class PluginHostApi {
 
   /// Ground Control names up to three faces at once. A few more leave room
   /// without letting the list grow unbounded.
-  static const maxFacesInView = 8;
+  static const maxPeopleInView = 8;
+
+  /// What plugins see of Voice Match (the voiceMatchState command's
+  /// answer): only these fields, as plain values. Null for anything else.
+  static Map<String, Object?>? voiceMatch(Object? state) {
+    if (state is! Map) return null;
+    const states = {'none', 'matching', 'recognized', 'unknown'};
+    const placedBy = {'voice', 'wake_word', 'only_person', 'face'};
+    final phase = state['state'];
+    final raw = state['speaker'];
+    final speaker = who(raw);
+    final by = raw is Map ? raw['by'] : null;
+    return {
+      'enabled': state['enabled'] == true,
+      'show': state['show'] == true,
+      'state': states.contains(phase) ? phase : 'none',
+      'speaker': speaker == null
+          ? null
+          : {...speaker, 'by': placedBy.contains(by) ? by : null},
+    };
+  }
 
   static const _fields = {
     'getLightLevel': ['present', 'lux', 'live', 'source'],
@@ -785,7 +862,8 @@ class PluginHostApi {
       canHa: capabilities.contains('ha'),
       canMa: capabilities.contains('ma'),
       canVoiceText: capabilities.contains('voice.text'),
-      canFaces: capabilities.contains('face.recognition'),
+      canVisionMatch: capabilities.contains('vision.match'),
+      canVoiceMatch: capabilities.contains('voice.match'),
       canScreensaverMode: capabilities.contains('screensaver.mode'),
       canScreensaver: capabilities.contains('screensaver'),
     );
@@ -801,6 +879,7 @@ class PluginHostApi {
   void _closeSession(_HostSession session) {
     session.close();
     player?.releaseQueue(session);
+    todo?.unfollow(session);
     unawaited(
       commands.execute('haPluginUnwatchEntity', {'owner': session.owner}),
     );
@@ -834,7 +913,8 @@ class PluginHostApi {
         (!eventNames.contains(name) &&
             !(session.canNoise && noiseEventNames.contains(name)) &&
             !(session.canVoiceText && voiceTextEventNames.contains(name)) &&
-            !(session.canFaces && faceEventNames.contains(name)) &&
+            !(session.canVisionMatch && visionMatchEventNames.contains(name)) &&
+            !(session.canVoiceMatch && voiceMatchEventNames.contains(name)) &&
             entityEventId(name) == null)) {
       return;
     }
@@ -849,8 +929,13 @@ class PluginHostApi {
       session.subscriptions.add(name);
       // A plugin that follows the queue keeps it fetched meanwhile.
       if (name == 'player.queue') player?.holdQueue(session);
+      // The to-do lists come from Home Assistant, read while followed.
+      if (name == 'todo.state') todo?.follow(session);
       if (name == 'dashboard.cards') {
         _cardsSent[session.token] = jsonEncode(cardState(session.id));
+      }
+      if (name == 'cards.settings') {
+        _cardSettingsSent[session.token] = jsonEncode(cardSettings(session.id));
       }
       if (entityId != null) {
         unawaited(
@@ -864,6 +949,7 @@ class PluginHostApi {
       session.subscriptions.remove(name);
       session.pending.remove(name);
       if (name == 'player.queue') player?.releaseQueue(session);
+      if (name == 'todo.state') todo?.unfollow(session);
       if (entityId != null) {
         unawaited(
           commands.execute('haPluginUnwatchEntity', {
@@ -897,8 +983,11 @@ class PluginHostApi {
                 session.canVoiceText &&
                 voiceTextCommandNames.contains(name)) &&
             !(session.canRead &&
-                session.canFaces &&
-                faceCommandNames.contains(name)) &&
+                session.canVisionMatch &&
+                visionMatchCommandNames.contains(name)) &&
+            !(session.canRead &&
+                session.canVoiceMatch &&
+                voiceMatchCommandNames.contains(name)) &&
             !(session.canScreensaverMode &&
                 screensaverModeCommandNames.contains(name)) &&
             !(session.canScreensaver &&
@@ -938,7 +1027,8 @@ class PluginHostApi {
           if (session.canHa && ha != null) 'ha',
           if (session.canMa && ma != null) 'ma',
           if (session.canRead && session.canVoiceText) 'voice.text',
-          if (session.canRead && session.canFaces) 'face.recognition',
+          if (session.canRead && session.canVisionMatch) 'vision.match',
+          if (session.canRead && session.canVoiceMatch) 'voice.match',
           if (session.canScreensaverMode && screensaverModes != null)
             'screensaver.mode',
         ],
@@ -948,7 +1038,10 @@ class PluginHostApi {
           if (session.canRead) ...playerCommandNames,
           if (session.canRead && session.canNoise) ...noiseCommandNames,
           if (session.canRead && session.canVoiceText) ...voiceTextCommandNames,
-          if (session.canRead && session.canFaces) ...faceCommandNames,
+          if (session.canRead && session.canVisionMatch)
+            ...visionMatchCommandNames,
+          if (session.canRead && session.canVoiceMatch)
+            ...voiceMatchCommandNames,
           if (session.canScreensaverMode && screensaverModes != null)
             ...screensaverModeCommandNames,
           if (session.canScreensaver && screensaver?.setTint != null)
@@ -960,7 +1053,9 @@ class PluginHostApi {
           if (session.canRead) ...eventNames,
           if (session.canRead && session.canNoise) ...noiseEventNames,
           if (session.canRead && session.canVoiceText) ...voiceTextEventNames,
-          if (session.canRead && session.canFaces) ...faceEventNames,
+          if (session.canRead && session.canVisionMatch)
+            ...visionMatchEventNames,
+          if (session.canRead && session.canVoiceMatch) ...voiceMatchEventNames,
         ],
       }).toJson();
     }
@@ -970,6 +1065,13 @@ class PluginHostApi {
     }
     if (name == 'getCardState') {
       return CommandResult.ok(cardState(session.id)).toJson();
+    }
+    if (name == 'getCardSettings') {
+      final settings = cardSettings(session.id);
+      if (utf8.encode(jsonEncode(settings)).length > 32768) {
+        return const CommandResult.fail('Read response is too large').toJson();
+      }
+      return CommandResult.ok(settings).toJson();
     }
     if (name == 'getNavigationView') {
       return CommandResult.ok(_navigationView.toJson()).toJson();
@@ -981,6 +1083,19 @@ class PluginHostApi {
           'KS could not complete this command. The feature may be unavailable.',
         ).toJson();
       }
+      if (utf8.encode(jsonEncode(state)).length > 32768) {
+        return const CommandResult.fail('Read response is too large').toJson();
+      }
+      return CommandResult.ok(state).toJson();
+    }
+    if (name == 'getTodoLists') {
+      final feed = todo;
+      if (feed == null) {
+        return const CommandResult.fail(
+          'KS could not complete this command. The feature may be unavailable.',
+        ).toJson();
+      }
+      final state = _todoLists(await feed.read())!;
       if (utf8.encode(jsonEncode(state)).length > 32768) {
         return const CommandResult.fail('Read response is too large').toJson();
       }
@@ -1042,17 +1157,22 @@ class PluginHostApi {
       modes.release(session.owner);
       return const CommandResult.ok().toJson();
     }
-    if (name == 'getFaceRecognition') {
+    if (name == 'getVisionMatch' || name == 'getVoiceMatch') {
+      final vision = name == 'getVisionMatch';
       try {
         final result = await commands
-            .execute('faceRecognitionState', const {})
+            .execute(vision ? 'visionMatchState' : 'voiceMatchState', const {})
             .timeout(const Duration(seconds: 8));
         if (_session(args) != session) {
           return const CommandResult.fail(
             'Plugin session is no longer active',
           ).toJson();
         }
-        final state = result.ok ? faceRecognition(result.data) : null;
+        final state = !result.ok
+            ? null
+            : vision
+            ? visionMatch(result.data)
+            : voiceMatch(result.data);
         return state == null
             ? const CommandResult.fail(
                 'KS could not complete this command. The feature may be unavailable.',
@@ -1908,7 +2028,46 @@ class PluginHostApi {
     return {'placed': placed, 'shown': shown, 'cards': cards};
   }
 
+  /// What plugin [id]'s cards on this kiosk's native dashboards are set
+  /// to: for each of its card keys, the settings of every such card a
+  /// dashboard holds, as the card's template reads them. A card set to
+  /// nothing is an empty map, so a key lists as many as `placed` counts.
+  static Map<String, Object?> cardSettings(String id) {
+    final prefix = 'plugin:$id/';
+    final kept = pluginCardPresence.cards.value;
+    return {
+      'cards': {
+        for (final card in dashboardPluginCards.all)
+          if (card.type.startsWith(prefix))
+            card.type.substring(prefix.length): [
+              for (final config in kept[card.type] ?? const [])
+                card.ownSettings(config),
+            ],
+      },
+    };
+  }
+
   final _cardsSent = <String, String>{};
+  final _cardSettingsSent = <String, String>{};
+
+  /// A plugin's card was added to a dashboard, removed from one or set to
+  /// something else, or a plugin's cards were read. The event names no
+  /// settings: a plugin reads them again with getCardSettings.
+  void _onCardSettings() {
+    for (final session in _sessions.values) {
+      if (!session.canRead ||
+          !session.subscriptions.contains('cards.settings')) {
+        continue;
+      }
+      final sig = jsonEncode(cardSettings(session.id));
+      if (_cardSettingsSent[session.token] == sig) continue;
+      _cardSettingsSent[session.token] = sig;
+      session.pending['cards.settings'] = {
+        'time': DateTime.now().toUtc().toIso8601String(),
+      };
+      _schedule(session);
+    }
+  }
 
   /// A plugin's cards came onto a dashboard or the screen, or left it.
   void _onCards() {
@@ -1955,6 +2114,33 @@ class PluginHostApi {
         continue;
       }
       session.pending['calendars.state'] = {
+        ...state,
+        'time': DateTime.now().toUtc().toIso8601String(),
+      };
+      _schedule(session);
+    }
+  }
+
+  /// What getTodoLists gives, or null without the lists.
+  Map<String, Object?>? _todoLists(List<TodoList>? lists) =>
+      lists == null ? null : {'lists': pluginTodoLists(lists)};
+
+  String? _todoSent;
+
+  /// A to-do list was added, renamed, recolored, turned off or hidden on
+  /// this kiosk, or its count of open items changed.
+  void _onTodo() {
+    final state = _todoLists(todo?.lists.value);
+    if (state == null) return;
+    final sig = jsonEncode(state);
+    if (sig == _todoSent) return;
+    _todoSent = sig;
+    if (utf8.encode(sig).length > 30000) return;
+    for (final session in _sessions.values) {
+      if (!session.canRead || !session.subscriptions.contains('todo.state')) {
+        continue;
+      }
+      session.pending['todo.state'] = {
         ...state,
         'time': DateTime.now().toUtc().toIso8601String(),
       };
@@ -2083,15 +2269,19 @@ class PluginHostApi {
       _onVoiceSkin();
       return;
     }
-    if (event is FaceRecognitionChanged) {
-      final state = faceRecognition(event.state);
+    if (event is VisionMatchChanged || event is VoiceMatchChanged) {
+      final vision = event is VisionMatchChanged;
+      final state = event is VisionMatchChanged
+          ? visionMatch(event.state)
+          : voiceMatch((event as VoiceMatchChanged).state);
       if (state == null) return;
+      final name = vision ? 'vision.match' : 'voice.match';
       for (final session in _sessions.values) {
-        if (!session.canFaces ||
-            !session.subscriptions.contains('face.recognition')) {
+        if (!(vision ? session.canVisionMatch : session.canVoiceMatch) ||
+            !session.subscriptions.contains(name)) {
           continue;
         }
-        session.pending['face.recognition'] = {
+        session.pending[name] = {
           ...state,
           'time': DateTime.now().toUtc().toIso8601String(),
         };
@@ -2101,18 +2291,21 @@ class PluginHostApi {
     }
     // Each arrival and leave counts, so none is merged into the next.
     if (event is FaceArrivalReported) {
+      final person = who(event.who);
+      if (person == null) return;
       for (final session in _sessions.values) {
-        if (!session.canFaces ||
-            !session.subscriptions.contains('face.arrival')) {
+        if (!session.canVisionMatch ||
+            !session.subscriptions.contains('vision.arrival')) {
           continue;
         }
         if (session.ordered.length >= _HostSession.maxOrdered) {
-          session.orderedDropped['face.arrival'] =
-              (session.orderedDropped['face.arrival'] ?? 0) + 1;
+          session.orderedDropped['vision.arrival'] =
+              (session.orderedDropped['vision.arrival'] ?? 0) + 1;
         } else {
           session.ordered.add(
-            MapEntry('face.arrival', {
-              ...event.toJson(),
+            MapEntry('vision.arrival', {
+              'event': event.type,
+              'who': person,
               'time': DateTime.now().toUtc().toIso8601String(),
             }),
           );
@@ -2262,10 +2455,14 @@ class PluginHostApi {
     player?.queue.removeListener(_onQueue);
     player?.queueUpNext.removeListener(_onQueue);
     pluginCardPresence.state.removeListener(_onCards);
+    pluginCardPresence.cards.removeListener(_onCardSettings);
+    dashboardPluginCards.removeListener(_onCardSettings);
     calendar?.calendars.removeListener(_onCalendars);
     calendar?.hidden.removeListener(_onCalendars);
+    todo?.lists.removeListener(_onTodo);
     for (final session in _sessions.values) {
       player?.releaseQueue(session);
+      todo?.unfollow(session);
     }
     await _events.cancel();
   }
@@ -2287,7 +2484,8 @@ class _HostSession {
     this.canHa = false,
     this.canMa = false,
     this.canVoiceText = false,
-    this.canFaces = false,
+    this.canVisionMatch = false,
+    this.canVoiceMatch = false,
     this.canScreensaverMode = false,
     this.canScreensaver = false,
   });
@@ -2303,8 +2501,11 @@ class _HostSession {
   final bool canMa;
   final bool canVoiceText;
 
-  /// face.recognition: who Face Recognition sees at the kiosk.
-  final bool canFaces;
+  /// vision.match: who Vision Match sees at the kiosk.
+  final bool canVisionMatch;
+
+  /// voice.match: who Voice Match placed in the voice turn.
+  final bool canVoiceMatch;
   final bool canScreensaverMode;
 
   /// The plugin publishes screensavers, so it may tint the widgets over

@@ -11,6 +11,18 @@ class _Scope implements TemplateScope {
       basicTemplateFunction(fn, args);
 }
 
+/// A scope that keeps what it is told failed. Its `broken` function
+/// throws.
+class _Told extends _Scope implements TemplateFailures {
+  _Told() : super({'x': 1});
+  final failures = <String, String>{};
+  @override
+  void failed(String expression, String error) => failures[expression] = error;
+  @override
+  Object? call(String fn, List<Object?> args) =>
+      fn == 'broken' ? throw StateError('no such thing') : super.call(fn, args);
+}
+
 void main() {
   final scope = _Scope({
     'entity': {
@@ -67,6 +79,13 @@ void main() {
     expect(v("=contains(['a', 'b'], 'b')"), isTrue);
     expect(v("=join(['a', 'b'], '-')"), 'a-b');
     expect(v("=pad(7, 2)"), '07');
+    // Text as one part of a link.
+    expect(v("=encode('a/b c?#')"), 'a%2Fb%20c%3F%23');
+    expect(
+      v("='ks://plugin/x/add/' + encode('Milk & eggs')"),
+      'ks://plugin/x/add/Milk%20%26%20eggs',
+    );
+    expect(v('=encode(null)'), '');
     expect(v("=slice([1, 2, 3, 4, 5], 1, 3)"), [2, 3]);
     expect(v("=slice([1, 2, 3, 4, 5], 2)"), [3, 4, 5]);
     expect(v("=slice([1, 2, 3, 4, 5], -2)"), [4, 5]);
@@ -141,5 +160,65 @@ void main() {
     expect(bad.of(scope), isNull);
     expect(TemplateValue("='open").error, isNotNull);
     expect(TemplateValue('=a b').error, isNotNull);
+  });
+
+  test('a scope that asks hears which expression failed and why', () {
+    final told = _Told();
+    // One that does not parse: the language has lists and no maps.
+    expect(TemplateValue('=x ?? {}').of(told), isNull);
+    expect(told.failures, {'=x ?? {}': 'Unexpected "{"'});
+    // One that threw while it was worked out, inside a list function too.
+    expect(TemplateValue('=broken()').of(told), isNull);
+    expect(told.failures['=broken()'], contains('no such thing'));
+    expect(TemplateValue('=count([1], d => broken())').of(told), isNull);
+    expect(told.failures, hasLength(3));
+    // Null for a name with no value is no failure. Neither is a value
+    // that is no expression.
+    expect(TemplateValue('=missing.name').of(told), isNull);
+    expect(TemplateValue('=x + 1').of(told), 2);
+    expect(TemplateValue('{').of(told), '{');
+    expect(told.failures, hasLength(3));
+    // A scope that does not ask still reads null.
+    expect(TemplateValue('=x ?? {}').of(scope), isNull);
+  });
+
+  test('calendarDaysBetween counts dates, not hours', () {
+    // The times of day do not matter.
+    expect(
+      calendarDaysBetween(
+        DateTime(2026, 12, 15, 23, 30),
+        DateTime(2026, 12, 16, 0, 15),
+      ),
+      1,
+    );
+    expect(
+      calendarDaysBetween(
+        DateTime(2026, 12, 16, 0, 15),
+        DateTime(2026, 12, 15, 23, 30),
+      ),
+      -1,
+    );
+    expect(
+      calendarDaysBetween(
+        DateTime(2026, 12, 15, 8),
+        DateTime(2026, 12, 15, 22),
+      ),
+      0,
+    );
+    expect(
+      calendarDaysBetween(DateTime(2026, 12, 31), DateTime(2027, 1, 1)),
+      1,
+    );
+    // Every day of a year against the days around it. In a time zone with
+    // summer time one local day has 23 hours and another 25, so run this
+    // with TZ=America/Chicago to cover both. The difference of two local
+    // midnights gave a day less across the short one.
+    for (var day = 1; day <= 365; day++) {
+      final from = DateTime(2027, 1, day, 9);
+      for (final span in [-7, -2, -1, 0, 1, 2, 7]) {
+        final to = DateTime(2027, 1, day + span, 18);
+        expect(calendarDaysBetween(from, to), span, reason: '$from to $to');
+      }
+    }
   });
 }

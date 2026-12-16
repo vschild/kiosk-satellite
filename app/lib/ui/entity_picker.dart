@@ -382,6 +382,7 @@ PickSpec drawerItemSpec(BuildContext context, AppContainer container) {
     'alarms': (strings.alarmsTitle, 'mdi:alarm'),
     'timers': (strings.voiceTimersViewTitle, 'mdi:timer-outline'),
     'calendar': (strings.calendarTitle, 'mdi:calendar-month-outline'),
+    'todo': (strings.todoTitle, 'mdi:format-list-checks'),
     'music_library': (strings.libraryTitle, 'mdi:music-box-multiple-outline'),
     'music_assistant': (strings.drawerMusicAssistant, 'mdi:music'),
     'player': (
@@ -394,6 +395,10 @@ PickSpec drawerItemSpec(BuildContext context, AppContainer container) {
     'hold': (
       kioskAllowHold.localizedTitle(context),
       'mdi:pause-circle-outline',
+    ),
+    'battery_saver': (
+      kioskAllowBatterySaver.localizedTitle(context),
+      'mdi:battery-plus-variant',
     ),
     'apps': (strings.drawerApps, 'mdi:apps'),
     'clear_cache': (strings.drawerClearCache, 'mdi:broom'),
@@ -505,12 +510,17 @@ typedef PickOutcome = ({String? id});
 /// a search and chips on top, Cancel (and Clear where the setting can be
 /// empty) below. Under 640 it fills the screen. A tap picks and closes.
 /// Null when dismissed.
+///
+/// [pinned] leads the list, above the source's rows, and is picked while
+/// [selected] is null: a choice of its own that the source does not hold,
+/// such as This kiosk's player above Home Assistant's media players.
 Future<PickOutcome?> showItemPicker(
   BuildContext context, {
   required String title,
   required PickSpec spec,
   String? selected,
   bool allowClear = false,
+  PickItem? pinned,
 }) => showDialog<PickOutcome>(
   context: context,
   barrierDismissible: false,
@@ -519,7 +529,8 @@ Future<PickOutcome?> showItemPicker(
     builder: (close) => ItemPicker(
       title: title,
       spec: spec,
-      selected: [?selected],
+      selected: [?(selected ?? pinned?.id)],
+      pinned: pinned,
       onPick: (id) => close((id: id)),
       onClear: allowClear ? () => close((id: null)) : null,
       onClose: () => close(null),
@@ -588,11 +599,15 @@ class ItemPicker extends StatefulWidget {
     this.onClear,
     this.onDone,
     this.onClose,
+    this.pinned,
   });
 
   final String title;
   final PickSpec spec;
   final List<String> selected;
+
+  /// A row above the source's, see [showItemPicker].
+  final PickItem? pinned;
   final bool multiple;
   final int? max;
   final ValueChanged<String>? onPick;
@@ -681,9 +696,24 @@ class _ItemPickerState extends State<ItemPicker> {
   /// The rows on show: the chip's, then the search's, best match first;
   /// grouped and in name order when nothing is typed.
   List<_Entry> _entries(List<PickItem> kept) {
+    final pinned = widget.pinned;
+    final q = _query.toLowerCase();
+    // The pinned row leads, and a search keeps it while it matches. A chip
+    // narrows the list to the source's rows.
+    final lead = [
+      if (pinned != null &&
+          _chip == null &&
+          (q.isEmpty ||
+              pinned.name.toLowerCase().contains(q) ||
+              (pinned.sub ?? '').toLowerCase().contains(q)))
+        _Entry.item(pinned),
+    ];
+    return [...lead, ..._sourceEntries(kept, q)];
+  }
+
+  List<_Entry> _sourceEntries(List<PickItem> kept, String q) {
     var items = kept;
     if (_chip != null) items = items.where((i) => i.chip == _chip).toList();
-    final q = _query.toLowerCase();
     if (q.isNotEmpty) {
       final hits = <(int, PickItem)>[];
       for (final i in items) {
@@ -963,7 +993,11 @@ class _ItemPickerState extends State<ItemPicker> {
       }
       return _grid(context, items, wide);
     }
-    if (!_scrolledToPick && _picked.isNotEmpty && _query.isEmpty) {
+    // A pinned row stays in sight at the top: it is the way back.
+    if (!_scrolledToPick &&
+        widget.pinned == null &&
+        _picked.isNotEmpty &&
+        _query.isEmpty) {
       _scrolledToPick = true;
       final first = entries.indexWhere(
         (e) => e.item != null && _picked.contains(e.item!.id),
@@ -2154,12 +2188,17 @@ class PickField extends StatelessWidget {
     this.fallbackLabel,
     this.flagMissing = true,
     this.emptyIsPick = false,
+    this.empty,
   });
 
   final String value;
   final PickList? list;
   final String placeholder;
   final VoidCallback onTap;
+
+  /// What the empty value picks, drawn as a pick: the pinned row of the
+  /// picker ([showItemPicker]), which the list does not hold.
+  final PickItem? empty;
 
   /// The empty value is a pick of its own (this device's Sendspin player),
   /// drawn with its item's icon and name once the list has it.
@@ -2183,7 +2222,11 @@ class PickField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final item = value.isEmpty && !emptyIsPick ? null : list?.find(value);
+    final item = value.isEmpty && empty != null
+        ? empty
+        : value.isEmpty && !emptyIsPick
+        ? null
+        : list?.find(value);
     final gone = flagMissing && missing(value, list);
     Widget lead;
     Widget text;
@@ -2313,12 +2356,18 @@ class PickRow extends StatefulWidget {
     this.fallbackLabel,
     this.flagMissing = true,
     this.emptyIsPick = false,
+    this.stacked = false,
   });
 
   final String title;
   final String? description;
   final PickSpec spec;
   final String value;
+
+  /// In a dialog: the name, the field across the dialog and the
+  /// description under it, with no inset of its own. A dialog is narrow
+  /// on any screen, so the field never sits beside the text.
+  final bool stacked;
 
   /// The picked id, or null when Clear was pressed.
   final ValueChanged<String?> onPick;
@@ -2383,6 +2432,48 @@ class _PickRowState extends State<PickRow> {
           enabled: widget.enabled,
           onTap: _open,
         );
+        if (widget.stacked) {
+          final theme = Theme.of(context);
+          final tiles = theme.listTileTheme;
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 13),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.title,
+                  style: tiles.titleTextStyle ?? theme.textTheme.bodyLarge,
+                ),
+                const SizedBox(height: 6),
+                SizedBox(width: double.infinity, child: field),
+                if (gone || widget.description != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: DefaultTextStyle.merge(
+                      style:
+                          tiles.subtitleTextStyle ?? theme.textTheme.bodyMedium,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (gone)
+                            Text(
+                              widget.missingText ??
+                                  haText(
+                                    context,
+                                    'This entity is gone from Home Assistant. Choose another.',
+                                  ),
+                              style: TextStyle(color: error),
+                            ),
+                          if (widget.description != null)
+                            Text(widget.description!),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        }
         final tight = tightPane(context);
         return SettingsRow(
           title: Text(widget.title),
@@ -2523,6 +2614,7 @@ class PickFieldBox extends StatefulWidget {
     this.placeholder,
     this.detail,
     this.enabled = true,
+    this.empty,
   });
 
   final PickSpec spec;
@@ -2531,6 +2623,9 @@ class PickFieldBox extends StatefulWidget {
   final String? placeholder;
   final String? detail;
   final bool enabled;
+
+  /// What the empty value picks, see [PickField.empty].
+  final PickItem? empty;
 
   @override
   State<PickFieldBox> createState() => _PickFieldBoxState();
@@ -2554,6 +2649,7 @@ class _PickFieldBoxState extends State<PickFieldBox> {
       placeholder: widget.placeholder ?? haText(context, 'Choose an entity'),
       detail: widget.detail,
       enabled: widget.enabled,
+      empty: widget.empty,
       onTap: widget.onTap,
     ),
   );

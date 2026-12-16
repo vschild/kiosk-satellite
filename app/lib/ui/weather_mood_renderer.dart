@@ -84,6 +84,21 @@ Uint8List weatherMoodNoisePixels() {
   return pixels;
 }
 
+/// Releases the cached Weather Mood moon and noise GPU textures once the
+/// screensaver closes.
+void evictWeatherMoodTextures() {
+  final entries = _Programs._cache.values.toList();
+  _Programs._cache.clear();
+  for (final f in entries) {
+    unawaited(
+      f.then((p) {
+        p.noise.dispose();
+        p.moon.dispose();
+      }, onError: (Object _) {}),
+    );
+  }
+}
+
 class _Programs {
   _Programs(
     this.sky,
@@ -262,7 +277,7 @@ class _WeatherMoodRendererState extends State<WeatherMoodRenderer> {
   void initState() {
     super.initState();
     _update(immediate: true);
-    SchedulerBinding.instance.addTimingsCallback(_timings);
+    _setListeningTimings(true);
     unawaited(_load());
   }
 
@@ -317,9 +332,20 @@ class _WeatherMoodRendererState extends State<WeatherMoodRenderer> {
   /// the screensaver): nothing renders, not even the one frame reduced
   /// motion draws, and the scene carries on from where it stopped.
   bool _paused = false;
+  bool _listeningTimings = false;
+
+  void _setListeningTimings(bool listen) {
+    if (listen == _listeningTimings) return;
+    _listeningTimings = listen;
+    if (listen) {
+      SchedulerBinding.instance.addTimingsCallback(_timings);
+    } else {
+      SchedulerBinding.instance.removeTimingsCallback(_timings);
+    }
+  }
 
   void _timings(List<FrameTiming> timings) {
-    if (!_animate || !_ready || _failed) return;
+    if (_paused || !_animate || !_ready || _failed) return;
     for (final timing in timings) {
       _quality.recordFrame(timing.rasterDuration);
     }
@@ -341,6 +367,7 @@ class _WeatherMoodRendererState extends State<WeatherMoodRenderer> {
     if (paused != _paused) {
       _paused = paused;
       _lastTime = null;
+      _setListeningTimings(!paused);
       if (paused) {
         _cancelLoop();
       } else {
@@ -442,6 +469,7 @@ class _WeatherMoodRendererState extends State<WeatherMoodRenderer> {
       _scene.windTime,
       _scene.lightning,
       _scene.twilight,
+      _scene.thinClouds,
       _scene.cumulusUniforms,
     );
     try {
@@ -766,7 +794,7 @@ class _WeatherMoodRendererState extends State<WeatherMoodRenderer> {
   @override
   void dispose() {
     _cancelLoop();
-    SchedulerBinding.instance.removeTimingsCallback(_timings);
+    _setListeningTimings(false);
     _clock.stop();
     _repaint.dispose();
     // A pending picture owns its shader until rasterization finishes.
@@ -953,13 +981,14 @@ class _Frame {
     this.windTime,
     this.lightning,
     this.twilight,
+    this.thinClouds,
     this.cumulus,
   );
   final List<double> values;
 
   /// The cumulusSlide and cumulusCopy uniforms, padded to two vec4s.
   final List<double> cumulus;
-  final double time, windTime, twilight;
+  final double time, windTime, twilight, thinClouds;
   final WeatherMoodLightning lightning;
 
   /// Matches the sky shader's slow breathing of the sun's halo.
@@ -1005,16 +1034,13 @@ class _Frame {
       ..setFloat(11, values[8])
       ..setFloat(12, values[9])
       ..setFloat(13, windTime)
-      // The painter draws lightning over the cached clouds on every frame.
-      ..setFloat(14, 0)
-      ..setFloat(15, lightning.x)
-      ..setFloat(16, 1 - (lightning.y + .20))
-      ..setFloat(17, twilight)
-      ..setFloat(18, offset.dx)
-      ..setFloat(19, offset.dy);
+      ..setFloat(14, thinClouds)
+      ..setFloat(15, twilight)
+      ..setFloat(16, offset.dx)
+      ..setFloat(17, offset.dy);
     if (clouds) {
       for (var i = 0; i < cumulus.length; i++) {
-        shader.setFloat(20 + i, cumulus[i]);
+        shader.setFloat(18 + i, cumulus[i]);
       }
     }
   }

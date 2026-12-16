@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kiosk_satellite/core/command_registry.dart';
 import 'package:kiosk_satellite/core/event_bus.dart';
 import 'package:kiosk_satellite/core/events.dart';
+import 'package:kiosk_satellite/core/headless.dart';
 import 'package:kiosk_satellite/core/logging.dart';
 import 'package:kiosk_satellite/managers/btproxy/esp_entities.dart';
 import 'package:kiosk_satellite/managers/settings/definitions.dart' as defs;
@@ -546,6 +547,71 @@ void main() {
       }
       expect(settings.get(defs.screensaverBrightnessLevel), 0.4);
       expect(executed, isEmpty);
+    });
+  });
+
+  group('ESPHome set_battery_saver', () {
+    test('advertises an enabled boolean argument and action responses', () {
+      final action = surface.buildServices().singleWhere(
+        (service) => service['name'] == 'set_battery_saver',
+      );
+      expect(action['supportsResponse'], isTrue);
+      expect(action['args'], [
+        {'name': 'enabled', 'type': 'bool'},
+      ]);
+    });
+
+    test('turns Battery Saver Mode on and off with esphome source', () async {
+      final changes = <SettingChanged>[];
+      final sub = bus.on<SettingChanged>().listen(changes.add);
+      addTearDown(sub.cancel);
+
+      expect(settings.get(defs.batterySaverEnabled), isFalse);
+      expect(
+        await surface.handleService('set_battery_saver', {'enabled': true}),
+        isEmpty,
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(settings.get(defs.batterySaverEnabled), isTrue);
+      expect(changes.last.key, defs.batterySaverEnabled.key);
+      expect(changes.last.source, 'esphome');
+
+      expect(
+        await surface.handleService('set_battery_saver', {'enabled': false}),
+        isEmpty,
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(settings.get(defs.batterySaverEnabled), isFalse);
+    });
+
+    test('rejects missing or nonboolean enabled values', () async {
+      for (final args in <Map<String, Object?>>[
+        {},
+        {'enabled': null},
+        {'enabled': 1},
+        {'enabled': 'true'},
+      ]) {
+        await expectLater(
+          surface.handleService('set_battery_saver', args),
+          throwsA(isA<StateError>()),
+        );
+      }
+      expect(settings.get(defs.batterySaverEnabled), isFalse);
+    });
+
+    test('is omitted and refused on headless devices', () async {
+      Headless.debugActive = true;
+      addTearDown(() => Headless.debugActive = false);
+
+      expect(
+        surface.buildServices().any((s) => s['name'] == 'set_battery_saver'),
+        isFalse,
+      );
+      await expectLater(
+        surface.handleService('set_battery_saver', {'enabled': true}),
+        throwsA(isA<StateError>()),
+      );
+      expect(settings.get(defs.batterySaverEnabled), isFalse);
     });
   });
 
@@ -2024,6 +2090,41 @@ void main() {
       );
       surface.detach();
     });
+  });
+
+  // Issue #1947: only a Kiosk Satellite Edition image for an Echo device
+  // answers with a wear reading, and an eMMC older than 5.0 has none.
+  test('storage wear and health are listed only with a reading', () async {
+    var ids = {for (final d in await surface.build()) d['objectId']};
+    expect(ids, isNot(contains('storage_wear')));
+    expect(ids, isNot(contains('storage_health')));
+
+    storage = {...?storage, 'wear': null, 'health': null};
+    ids = {for (final d in await surface.build()) d['objectId']};
+    expect(ids, isNot(contains('storage_wear')));
+    expect(ids, isNot(contains('storage_health')));
+
+    storage = {...?storage, 'wear': 40, 'health': null};
+    ids = {for (final d in await surface.build()) d['objectId']};
+    expect(ids, contains('storage_wear'));
+    expect(ids, isNot(contains('storage_health')));
+  });
+
+  test('storage wear and health report once per connection', () async {
+    storage = {...?storage, 'wear': 40, 'health': 'Normal'};
+    final catalog = await surface.build();
+    final byId = {for (final d in catalog) d['objectId']: d};
+    expect(byId['storage_wear']!['type'], 'sensor');
+    expect(byId['storage_wear']!['unit'], '%');
+    expect(byId['storage_wear']!['stateClass'], 1);
+    expect(byId['storage_wear']!['category'], 2);
+    expect(byId['storage_health']!['type'], 'text_sensor');
+    expect(byId['storage_health']!['category'], 2);
+
+    await attach();
+    expect(pushed, contains(('storage_wear', 40)));
+    expect(pushed, contains(('storage_health', 'Normal')));
+    expect(pushed.where((p) => p.$1 == 'storage_wear'), hasLength(1));
   });
 
   test('the admin URL follows an address that turns up after the start '

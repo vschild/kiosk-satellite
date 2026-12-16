@@ -5,24 +5,66 @@
 cmake_minimum_required(VERSION 3.22)
 project(kiosk_satellite_native LANGUAGES C CXX ASM)
 
+# Hide internal symbols across static dependencies so the linker drops
+# unreferenced functions, data and symbol tables while keeping JNIEXPORT
+# and explicit default-visibility FFI entry points.
+set(CMAKE_C_VISIBILITY_PRESET hidden)
+set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+add_compile_options(-ffunction-sections -fdata-sections)
+add_link_options(-Wl,--gc-sections -Wl,--exclude-libs,ALL)
+
 include(FetchContent)
 
-# v0.7.0
+# Sendspin 1.0 (Noise KKpsk2, zero-alloc protocol task, outbound-only mode)
 FetchContent_Declare(
     sendspin_cpp
     GIT_REPOSITORY https://github.com/Sendspin/sendspin-cpp.git
-    GIT_TAG        254603c283bc137aa2f748ff5b2c99a39c56faf2
+    GIT_TAG        58c36622912498c62dd6a4a7f1ee5f091f8d7a14
 )
 
 # Player, controller, metadata and artwork are the roles the app uses. The
 # artwork role carries the cover as bytes for a kiosk that cannot reach the
 # metadata's artwork_url. The spectrum tap runs on decoded PCM in the shell, so
-# the color and visualizer roles stay out of the binary.
+# the color, visualizer and source roles stay out of the binary.
 set(SENDSPIN_ENABLE_ARTWORK ON CACHE BOOL "" FORCE)
 set(SENDSPIN_ENABLE_COLOR OFF CACHE BOOL "" FORCE)
 set(SENDSPIN_ENABLE_VISUALIZER OFF CACHE BOOL "" FORCE)
+set(SENDSPIN_ENABLE_SOURCE OFF CACHE BOOL "" FORCE)
+
+# Drop any working-tree patch from a prior pinned commit before FetchContent's
+# git update runs, so bumping GIT_TAG never conflicts on git stash pop.
+foreach(dep_dir IN ITEMS "${FETCHCONTENT_BASE_DIR}/sendspin_cpp-src"
+                         "${FETCHCONTENT_BASE_DIR}/ixwebsocket-src"
+                         "${FETCHCONTENT_BASE_DIR}/noise_c-src")
+    if(EXISTS "${dep_dir}/.git")
+        execute_process(
+            COMMAND git reset --hard -q
+            WORKING_DIRECTORY "${dep_dir}"
+            OUTPUT_QUIET ERROR_QUIET)
+    endif()
+endforeach()
 
 FetchContent_MakeAvailable(sendspin_cpp)
+
+# noise-c's noise_pattern_expand calls memchr(base_pattern + 2, NOISE_TOKEN_END,
+# 62) on static pattern arrays shorter than 64 bytes. Under Clang -O2 inlining,
+# Android Bionic's FORTIFY __memchr_chk sees the 10-byte object size of
+# noise_pattern_KK + 2 and aborts before scanning for NOISE_TOKEN_END.
+FetchContent_GetProperties(noise_c)
+set(noise_c_fortify_patch "${CMAKE_CURRENT_LIST_DIR}/patches/noise-c-fortify-memchr.patch")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${noise_c_fortify_patch}")
+execute_process(
+    COMMAND git checkout -- src/protocol/patterns.c
+    WORKING_DIRECTORY "${noise_c_SOURCE_DIR}"
+    OUTPUT_QUIET ERROR_QUIET)
+execute_process(
+    COMMAND git apply "${noise_c_fortify_patch}"
+    WORKING_DIRECTORY "${noise_c_SOURCE_DIR}"
+    RESULT_VARIABLE noise_c_patch_result ERROR_VARIABLE noise_c_patch_error)
+if(NOT noise_c_patch_result EQUAL 0)
+    message(FATAL_ERROR "Cannot apply noise-c FORTIFY patch: ${noise_c_patch_error}")
+endif()
 
 # Soft sync corrects one frame per chunk, which a clock drifting faster than
 # that outruns, so the error climbs to a hard sync and an audible skip. The
@@ -40,26 +82,6 @@ execute_process(
     RESULT_VARIABLE sendspin_sync_result ERROR_VARIABLE sendspin_sync_error)
 if(NOT sendspin_sync_result EQUAL 0)
     message(FATAL_ERROR "Cannot apply sendspin-cpp soft sync patch: ${sendspin_sync_error}")
-endif()
-
-# IXWebSocket's server closes its listening socket in stop() and on listen()
-# errors without forgetting the number, and its destructor stops it again.
-# sendspin-cpp stops the server and then destroys it, so the same number was
-# closed twice. A file opened on it in between, such as a Java FileInputStream,
-# was closed too, and fdsan aborted the app. The patch closes it once.
-FetchContent_GetProperties(ixwebsocket)
-set(ixwebsocket_fd_patch "${CMAKE_CURRENT_LIST_DIR}/patches/ixwebsocket-server-fd-close-once.patch")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ixwebsocket_fd_patch}")
-execute_process(
-    COMMAND git checkout -- ixwebsocket/IXSocketServer.cpp ixwebsocket/IXSocketServer.h
-    WORKING_DIRECTORY "${ixwebsocket_SOURCE_DIR}"
-    OUTPUT_QUIET ERROR_QUIET)
-execute_process(
-    COMMAND git apply "${ixwebsocket_fd_patch}"
-    WORKING_DIRECTORY "${ixwebsocket_SOURCE_DIR}"
-    RESULT_VARIABLE ixwebsocket_fd_result ERROR_VARIABLE ixwebsocket_fd_error)
-if(NOT ixwebsocket_fd_result EQUAL 0)
-    message(FATAL_ERROR "Cannot apply IXWebSocket server fd patch: ${ixwebsocket_fd_error}")
 endif()
 
 add_library(sendspin_jni SHARED sendspin_jni.cpp)
@@ -81,7 +103,36 @@ add_library(kiosk_wake_fft SHARED
     wake_fft.cpp micro_fft.cpp log_mel.cpp micro_frontend.cpp)
 target_compile_features(kiosk_wake_fft PRIVATE cxx_std_17)
 target_compile_options(kiosk_wake_fft PRIVATE
-    -Wall -Wextra -fno-fast-math -ffp-contract=off)
+    -O3 -Wall -Wextra -fno-fast-math -ffp-contract=off)
+
+# QR and 1D/2D barcode reader (BarcodeScanner.kt) backed by zxing-cpp v2.3.0.
+# Writers stay available as static objects only for EXCLUDE_FROM_ALL tests.
+# --gc-sections strips all unreferenced writer code out of libkiosk_barcode.so.
+set(ZXING_READERS ON CACHE BOOL "" FORCE)
+set(ZXING_WRITERS "OLD" CACHE STRING "" FORCE)
+set(ZXING_USE_BUNDLED_ZINT OFF CACHE BOOL "" FORCE)
+set(ZXING_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(ZXING_BLACKBOX_TESTS OFF CACHE BOOL "" FORCE)
+set(ZXING_UNIT_TESTS OFF CACHE BOOL "" FORCE)
+set(ZXING_PYTHON_MODULE OFF CACHE BOOL "" FORCE)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    zxing_cpp
+    GIT_REPOSITORY https://github.com/zxing-cpp/zxing-cpp.git
+    GIT_TAG        d6068bcebeb8fd9f0d35a99b00d202be86a14dbe
+)
+FetchContent_MakeAvailable(zxing_cpp)
+
+add_library(kiosk_barcode SHARED barcode_jni.cpp)
+target_compile_features(kiosk_barcode PRIVATE cxx_std_20)
+target_compile_options(kiosk_barcode PRIVATE -Wall -Wextra)
+target_link_libraries(kiosk_barcode PRIVATE ZXing::ZXing ${log-lib})
+
+# Standalone barcode decoder check. Build this target explicitly and run it on Android.
+add_executable(kiosk_barcode_test EXCLUDE_FROM_ALL
+    ../../test/cpp/barcode_decode_test.cpp)
+target_compile_features(kiosk_barcode_test PRIVATE cxx_std_20)
+target_link_libraries(kiosk_barcode_test PRIVATE ZXing::ZXing)
 
 # Software echo cancellation for realtime conversations (SoftwareEcho.kt):
 # WebRTC's audio processing module and a JNI bridge.

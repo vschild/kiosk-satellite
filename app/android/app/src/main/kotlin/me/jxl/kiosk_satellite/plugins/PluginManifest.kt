@@ -59,13 +59,14 @@ class PluginManifest(val json: JSONObject) {
         require(json.getInt("schemaVersion") == 1) { "Unsupported manifest schema" }
         require(apiVersion == 1) { "This plugin needs a different SDK version" }
         require(minAndroidSdk >= 24) { "Minimum Android SDK must be at least 24" }
-        require(capabilities.all { it in setOf("overlay", "native", "entities", "host.read", "host.control", "shizuku", "screensaver", "noise", "ha", "voice.skin", "voice.text", "face.recognition", "camera", "barcode", "ma", "screensaver.mode", "player", "device.owner", "dashboard.skin", "dashboard.card", "dashboard.template") }) { "Unsupported plugin capability" }
+        require(capabilities.all { it in setOf("overlay", "native", "entities", "host.read", "host.control", "shizuku", "screensaver", "noise", "ha", "voice.skin", "voice.text", "vision.match", "voice.match", "camera", "barcode", "ma", "screensaver.mode", "player", "device.owner", "dashboard.skin", "dashboard.card", "dashboard.template") }) { "Unsupported plugin capability" }
         validateDashboard()
         // The room's noise level and the conversation's words are host reads, opted into on their own.
         require("noise" !in capabilities || "host.read" in capabilities) { "Unsupported plugin capability" }
         require("voice.text" !in capabilities || "host.read" in capabilities) { "Unsupported plugin capability" }
-        // Who Face Recognition sees at the kiosk is a host read too, opted into on its own.
-        require("face.recognition" !in capabilities || "host.read" in capabilities) { "Unsupported plugin capability" }
+        // Who Vision Match sees at the kiosk and who Voice Match hears are host reads too, each opted into on its own.
+        require("vision.match" !in capabilities || "host.read" in capabilities) { "Unsupported plugin capability" }
+        require("voice.match" !in capabilities || "host.read" in capabilities) { "Unsupported plugin capability" }
         // A voice skin draws overlays and follows the turn it draws.
         require("voice.skin" !in capabilities || ("overlay" in capabilities && "host.read" in capabilities)) { "Unsupported plugin capability" }
         // With no code, a plugin declares only what Kiosk Satellite reads from its files, and nothing a plugin runs.
@@ -258,21 +259,30 @@ class PluginManifest(val json: JSONObject) {
 
     /**
      * The saved settings a new version of the plugin keeps: the settings it still declares, with list rows keeping
-     * only the fields it still declares. A setting whose type changed still fails in [config].
+     * only the fields it still declares. A choice its select no longer offers is left out, so the setting goes back
+     * to its default and the update installs. A setting whose type changed still fails in [config].
      */
     fun kept(saved: JSONObject): JSONObject = JSONObject().also { kept ->
-        for ((key, setting) in topLevel) if (saved.has(key)) kept.put(key, keptValue(setting, saved.get(key)))
+        for ((key, setting) in topLevel) if (saved.has(key)) keptValue(setting, saved.get(key))?.let { kept.put(key, it) }
     }
 
-    private fun keptValue(setting: JSONObject, value: Any): Any {
-        if (setting.getString("type") != "list" || value !is JSONArray) return value
+    /** [value] as the new version keeps it. Null for a choice that [setting], a select, no longer offers. */
+    private fun keptValue(setting: JSONObject, value: Any): Any? {
+        val type = setting.getString("type")
+        if (type == "select" && value is String) {
+            val options = setting.getJSONArray("options")
+            return value.takeIf { (0 until options.length()).any { i -> options.opt(i) == value } }
+        }
+        if (type != "list" || value !is JSONArray) return value
         val fields = setting.getJSONArray("fields")
         val byKey = (0 until fields.length()).associate { fields.getJSONObject(it).let { f -> f.getString("key") to f } }
         return JSONArray().also { rows ->
             for (i in 0 until value.length()) {
                 val row = value.get(i)
                 if (row !is JSONObject) rows.put(row)
-                else rows.put(JSONObject().also { out -> for ((key, field) in byKey) if (row.has(key)) out.put(key, keptValue(field, row.get(key))) })
+                else rows.put(JSONObject().also { out ->
+                    for ((key, field) in byKey) if (row.has(key)) keptValue(field, row.get(key))?.let { out.put(key, it) }
+                })
             }
         }
     }
@@ -733,7 +743,7 @@ class PluginManifest(val json: JSONObject) {
         const val MAX_SETTINGS = 50
         const val MAX_BUTTONS = 20
         /** A list counts as one setting. These bound its rows. */
-        const val MAX_LIST_FIELDS = 16
+        const val MAX_LIST_FIELDS = 32
         const val MAX_LIST_ITEMS = 32
         const val MAX_LIST_CHARS = 32 * 1024
         /** An action holds a few IDs, or a service call with its data. */

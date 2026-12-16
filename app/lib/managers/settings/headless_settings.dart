@@ -40,6 +40,7 @@ class HeadlessSettings {
     'Home',
     'Launcher',
     'Calendar',
+    'To-do',
   };
 
   /// Single settings on pages that otherwise stay.
@@ -74,6 +75,7 @@ class HeadlessSettings {
     defs.visionMatchLinkGestureWho.key,
     defs.visionMatchLinkGlanceWho.key,
     defs.visionMatchLinkCalendarFocus.key,
+    defs.visionMatchLinkTodoFocus.key,
     defs.visionMatchHandGestures.key,
     // Voice: listening never leaves the foreground, there is none.
     defs.wakeWordBackground.key,
@@ -137,6 +139,8 @@ class HeadlessSettings {
         return const {'Appearance', 'Conversation'}.contains(def.subpage);
       case 'Timers':
         return def.subpage == 'Pills';
+      case 'Device':
+        return def.subpage == 'Battery Saver Mode';
     }
     return false;
   }
@@ -144,6 +148,7 @@ class HeadlessSettings {
   /// Settings that hold one value here, whatever was stored.
   static final Map<defs.SettingDef<Object>, Object> _pinned = {
     defs.remoteEnabled: true,
+    defs.batterySaverEnabled: false,
     defs.screensaverEnabled: false,
     defs.kioskEnabled: false,
     defs.lockdownEnabled: false,

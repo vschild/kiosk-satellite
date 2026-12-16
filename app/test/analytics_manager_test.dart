@@ -421,6 +421,96 @@ void main() {
     expect(basic.keys.where((k) => '$k'.startsWith('brightness_')), isEmpty);
   });
 
+  test('to-do lists report counts and picks, never the lists or their '
+      'items', () async {
+    await build({
+      'ks.voice.runtime': 'dashboard',
+      'ks.todo.sort': 'due',
+      'ks.todo.allow_delete': false,
+      'ks.screensaver.widgets':
+          '[{"position":"top_left","type":"calendar","config":{"todos":true}}]',
+    });
+    commands.register(
+      Command(
+        name: 'todoLists',
+        description: 'stub',
+        handler: (_) async => const CommandResult.ok({
+          'lists': [
+            {
+              'entity': 'todo.sam_s_tasks',
+              'name': 'Sam',
+              'person': 'person.sam',
+              'personName': 'Sam',
+              'on': true,
+              'hidden': false,
+              'known': true,
+            },
+            {
+              'entity': 'todo.shopping_list',
+              'name': 'Shopping List',
+              'on': true,
+              'hidden': true,
+              'known': true,
+            },
+            {
+              'entity': 'todo.chores',
+              'name': 'Chores',
+              'on': false,
+              'hidden': false,
+              'known': true,
+            },
+            // Saved on the kiosk and gone from Home Assistant: not counted.
+            {
+              'entity': 'todo.old',
+              'name': 'Old',
+              'on': true,
+              'hidden': false,
+              'known': false,
+            },
+          ],
+        }),
+      ),
+    );
+    for (var i = 0; i < 7; i++) {
+      await UsageCounters.bump(settings, 'todo_opens');
+    }
+    await UsageCounters.bump(settings, 'todo_checks');
+    await pump();
+    final body = sent.single.body;
+    final usage = bodyOf(sent.single)['usage'] as Map;
+    expect(usage['todo_lists'], 1);
+    expect(usage['todo_lists_off'], 1);
+    expect(usage['todo_lists_hidden'], 1);
+    expect(usage['todo_people'], 1);
+    expect(usage['todo_open_on'], 'today');
+    expect(usage['todo_sort'], 'due');
+    expect(usage['todo_show_completed'], isTrue);
+    expect(usage['todo_add_again'], isTrue);
+    expect(usage['todo_allow_edit'], isTrue);
+    expect(usage['todo_allow_delete'], isFalse);
+    expect(usage['todo_kiosk_allowed'], isTrue);
+    expect(usage['todo_opens'], UsageCounters.bucket(7));
+    expect(usage['todo_checks'], '1-5');
+    expect(usage['todo_adds'], UsageCounters.bucket(0));
+    // The Up next widget lists to-do items.
+    expect(usage['up_next_todos'], isTrue);
+    // Nothing that names a list, a person or an item leaves the kiosk.
+    for (final secret in ['sam', 'Sam', 'shopping', 'Shopping', 'chores']) {
+      expect(body, isNot(contains(secret)), reason: secret);
+    }
+    // Sent counts start over.
+    expect(UsageCounters.read(settings)['todo_opens'] ?? 0, 0);
+  });
+
+  test('a kiosk with no to-do lists reports the count alone', () async {
+    await build({'ks.voice.runtime': 'dashboard'});
+    await pump();
+    final usage = bodyOf(sent.single)['usage'] as Map;
+    expect(usage['todo_lists'], 0);
+    expect(usage.keys.where((k) => '$k'.startsWith('todo_')), ['todo_lists']);
+    expect(usage.containsKey('up_next_todos'), isFalse);
+  });
+
   test('the calendar reports counts and picks, never its calendars', () async {
     await build({
       'ks.voice.runtime': 'dashboard',
@@ -1005,6 +1095,8 @@ void main() {
     expect(u['library_idle_close_minutes'], '2');
     expect(u['library_grid_density'], 'compact');
     expect(u['library_navigation'], 'auto');
+    expect(u['library_list_view'], isFalse);
+    expect(u['library_provider_icons'], isFalse);
     expect(u['library_source_picker'], isFalse);
     expect(u['library_speaker_pill'], isFalse);
     expect(u['library_text_scale'], 100);
@@ -1688,6 +1780,107 @@ java.lang.IllegalStateException: WebView gone
       expect(await analytics.sendCrashIfAny(), isFalse);
     }
     expect(sent, hasLength(AnalyticsManager.crashCandidates));
+  });
+
+  test('a journal a power cut left full of NUL bytes still fits the '
+      'receiver', () async {
+    // The trace was written, then blocks of the file came back as zeros.
+    // JSON writes a NUL as six characters, so 16 KB of them made a report
+    // of 98 KB that the receiver refused every hour.
+    crash =
+        '=== crash at 2026-11-25 07:00:00 (app 2026.11.40, thread main) ===\n'
+        'java.lang.IllegalStateException: WebView gone\n'
+        '\tat me.jxl.kiosk_satellite.MainActivity.onCreate(MainActivity.kt:42)\n'
+        '${'\x00' * 40000}\n';
+    await build({'ks.analytics.basic': false, 'ks.analytics.usage': false});
+    await pump();
+    final body = bodyOf(sent.single);
+    expect(body['kind'], 'crash');
+    expect(body['crash'], contains('WebView gone'));
+    expect(body['crash'], contains('\tat me.jxl.kiosk_satellite'));
+    expect(body['crash'], isNot(contains('\x00')));
+    expect(utf8.encode(sent.single.body).length, lessThan(64 * 1024));
+  });
+
+  test('a journal that is nothing but NUL bytes is not reported, and is '
+      'not looked at again', () async {
+    crash = '\x00' * 60000;
+    await build({'ks.analytics.basic': false, 'ks.analytics.usage': false});
+    await pump();
+    expect(sent, isEmpty);
+    expect(await analytics.sendCrashIfAny(), isFalse);
+    expect(sent, isEmpty);
+    // A crash recorded after it goes out as usual.
+    crash =
+        '${'\x00' * 1000}'
+        '=== crash at 2026-11-26 07:00:00 (app 2026.11.40, thread main) ===\n'
+        'java.lang.RuntimeException: boom\n';
+    expect(await analytics.sendCrashIfAny(), isTrue);
+    expect(bodyOf(sent.single)['crash'], contains('boom'));
+  });
+
+  test('a crash the receiver refuses for what it holds is not sent every '
+      'hour, and the crashes after it still go', () async {
+    crash = '''
+=== crash at 2026-09-09 09:00:00 (app 2026.9.35, thread main) ===
+java.lang.NullPointerException: older
+\tat me.jxl.kiosk_satellite.A.b(A.kt:1)
+
+=== crash at 2026-09-10 08:01:02 (app 2026.9.41, thread main) ===
+java.lang.IllegalStateException: newer
+\tat me.jxl.kiosk_satellite.MainActivity.onCreate(MainActivity.kt:42)
+''';
+    await build({
+      'ks.analytics.basic': false,
+      'ks.analytics.usage': false,
+    }, firstDelay: const Duration(days: 1));
+    // Too large, as the receiver says it.
+    status = 413;
+    expect(await analytics.sendCrashIfAny(), isFalse);
+    // Both were tried: the first refusal did not hold the second back.
+    expect(sent, hasLength(2));
+    // The next tick has nothing left to send.
+    status = 200;
+    expect(await analytics.sendCrashIfAny(), isFalse);
+    expect(sent, hasLength(2));
+  });
+
+  test('a crash that could not be delivered is tried again', () async {
+    crash = 'FATAL EXCEPTION: main\njava.lang.RuntimeException: boom';
+    await build({
+      'ks.analytics.basic': false,
+      'ks.analytics.usage': false,
+    }, firstDelay: const Duration(days: 1));
+    // The server is down, then asks to slow down: neither is about the
+    // report itself.
+    for (final code in [500, 429]) {
+      status = code;
+      expect(await analytics.sendCrashIfAny(), isFalse);
+    }
+    status = 200;
+    expect(await analytics.sendCrashIfAny(), isTrue);
+    expect(sent, hasLength(3));
+  });
+
+  test('a snapshot the receiver refuses for what it holds waits a day, '
+      'with its counts kept', () async {
+    await build({
+      'ks.voice.runtime': 'native',
+      'ks.voice.enabled': true,
+    }, firstDelay: const Duration(days: 1));
+    await UsageCounters.bump(settings, 'vs_turns_assist');
+    status = 400;
+    expect(await analytics.sendSnapshot(), isFalse);
+    expect(sent, hasLength(1));
+    // Not again within the day.
+    expect(analytics.snapshotDue, isFalse);
+    expect(await analytics.sendSnapshot(), isFalse);
+    expect(sent, hasLength(1));
+    // The next day's snapshot carries what the refused one counted.
+    now = now.add(const Duration(days: 1, minutes: 1));
+    status = 200;
+    expect(await analytics.sendSnapshot(), isTrue);
+    expect((bodyOf(sent.last)['usage'] as Map)['vs_turns_assist'], '1-5');
   });
 
   test('Diagnostics off keeps a recorded crash on the device', () async {

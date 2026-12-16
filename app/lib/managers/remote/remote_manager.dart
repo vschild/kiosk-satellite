@@ -18,6 +18,7 @@ import '../../core/headless.dart';
 import '../../core/command_registry.dart';
 import '../../core/events.dart';
 import '../../core/manager.dart';
+import '../../l10n/generated/ui_strings.dart';
 import '../intercom/intercom_routes.dart';
 import '../settings/definitions.dart' as defs;
 import '../settings/settings_manager.dart';
@@ -125,6 +126,9 @@ class RemoteManager extends Manager {
   String? _indexHtml;
   Uint8List? _indexGzip;
   Future<void>? _adminBundle;
+  Timer? _bundleIdleTimer;
+
+  static const _bundleIdleDuration = Duration(minutes: 5);
 
   /// The SPA's stylesheet and ES modules, keyed by file name under
   /// `assets/remote-ui/static/`, discovered from the asset manifest so a
@@ -527,6 +531,9 @@ class RemoteManager extends Manager {
     _syncObservers();
     _updatesTimer?.cancel();
     _updatesTimer = null;
+    _bundleIdleTimer?.cancel();
+    _bundleIdleTimer = null;
+    _evictAdminBundle();
     _pendingSettings.clear();
     _pendingTopics.clear();
     // Released before the close, and forced: turning remote management off
@@ -1411,6 +1418,7 @@ class RemoteManager extends Manager {
         _wsTopics.remove(channel);
         _subscribedClients.remove(channel);
         _syncObservers();
+        if (_wsClients.isEmpty && _adminBundle != null) _armBundleIdleTimer();
       }
 
       channel.stream.listen(
@@ -1651,7 +1659,26 @@ class RemoteManager extends Manager {
 
   /// API traffic never loads the admin assets. Overlapping page and static
   /// requests share one load, including the existing missing-asset fallback.
-  Future<void> _ensureAdminBundle() => _adminBundle ??= _loadAdminBundle();
+  Future<void> _ensureAdminBundle() {
+    _armBundleIdleTimer();
+    return _adminBundle ??= _loadAdminBundle();
+  }
+
+  void _armBundleIdleTimer() {
+    _bundleIdleTimer?.cancel();
+    _bundleIdleTimer = Timer(_bundleIdleDuration, () {
+      _bundleIdleTimer = null;
+      if (_wsClients.isEmpty) _evictAdminBundle();
+    });
+  }
+
+  void _evictAdminBundle() {
+    _adminBundle = null;
+    _indexHtml = null;
+    _indexGzip = null;
+    _staticFiles.clear();
+    _staticGzip.clear();
+  }
 
   Future<void> _loadAdminBundle() async {
     // The admin SPA: index.html plus the ES modules and stylesheet under
@@ -1675,6 +1702,13 @@ class RemoteManager extends Manager {
         files[key.substring(prefix.length)] = bytes;
         hashed.add(bytes);
       }
+      final compressedCatalogs = await UiStrings.loadCompressedCatalogs(
+        _assetBundle,
+      );
+      for (final entry in compressedCatalogs.entries) {
+        hashed.add(utf8.encode(entry.key));
+        hashed.add(entry.value);
+      }
       final version = md5
           .convert(hashed.takeBytes())
           .toString()
@@ -1697,11 +1731,14 @@ class RemoteManager extends Manager {
         );
       }
       final page = index.replaceAll('__KSV__', version);
-      // Off the UI isolate: deflating the bundle takes a noticeable slice
-      // of a low-end panel's core, and the kiosk keeps drawing meanwhile.
-      final gzipped = await Isolate.run(
-        () => _gzipAll({...files, _indexKey: utf8.encode(page)}),
-      );
+      // Off the UI isolate, inflate the catalogs and deflate the static bundle
+      // so the kiosk keeps drawing without dropping frames on low-end panels.
+      final (catalogsJs, gzipped) = await Isolate.run(() {
+        final js = UiStrings.encodeCatalogsJsFromCompressed(compressedCatalogs);
+        final all = {...files, 'catalogs.js': js, _indexKey: utf8.encode(page)};
+        return (js, _gzipAll(all));
+      });
+      files['catalogs.js'] = catalogsJs;
       // Publish only the complete bundle so a failed load exposes no partial files.
       _staticFiles.addAll(files);
       _indexHtml = page;
@@ -1862,6 +1899,7 @@ class RemoteManager extends Manager {
   Future<void> dispose() async {
     _tlsRestart?.cancel();
     _certificateCheck?.cancel();
+    _bundleIdleTimer?.cancel();
     await _syncQueue;
     _statsTimer?.cancel();
     _observations.dispose();

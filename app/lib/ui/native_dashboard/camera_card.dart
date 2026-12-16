@@ -7,8 +7,10 @@ import '../../l10n/messages.dart';
 import '../../managers/camera/kiosk_cameras.dart';
 import '../../managers/native_dashboards/dashboard_model.dart';
 import '../../managers/native_dashboards/entity_store.dart';
+import '../../managers/native_dashboards/native_dashboard_manager.dart';
 import '../camera_player/camera_stream.dart';
 import '../camera_player/camera_stream_picture.dart';
+import '../resized_image.dart';
 import '../video_surface.dart';
 import 'dashboard_cards.dart';
 import 'card_picture.dart';
@@ -64,6 +66,7 @@ class _CameraCardState extends State<CameraCard> {
   Timer? _refresh;
   Timer? _retry;
   int _frame = 0;
+  int _ticks = 0;
   bool _shown = true;
   bool _starting = false;
 
@@ -95,12 +98,25 @@ class _CameraCardState extends State<CameraCard> {
   bool get _playing =>
       (_stream?.live ?? false) || (_video?.value.isInitialized ?? false);
 
+  bool get _animatedStill {
+    if (_kiosk) return SizedImage.wasAnimated(_snapshot);
+    final entity = _entity;
+    if (entity == null) return false;
+    final target = widget.scope.manager.cameraSnapshot?.call(entity);
+    return SizedImage.wasAnimated(target?.uri.toString());
+  }
+
   @override
   void initState() {
     super.initState();
-    // A fresh picture every ten seconds, as Home Assistant's own card.
+    // A fresh picture every ten seconds for a still camera or every minute
+    // when the camera serves an animated image so a multi-frame loop plays
+    // through without being cut short.
     _refresh = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (mounted && _shown && _inView && !_playing) _freshPicture();
+      if (!mounted || !_shown || !_inView || _playing) return;
+      _ticks++;
+      if (_animatedStill && _ticks % 6 != 0) return;
+      _freshPicture();
     });
     widget.scope.manager.editor.addListener(_follow);
     _freshPicture();
@@ -108,6 +124,7 @@ class _CameraCardState extends State<CameraCard> {
 
   /// A new picture: a new link for a kiosk camera, which fetches anew.
   void _freshPicture() {
+    _ticks = 0;
     final id = _cameraId;
     if (id == null) {
       if (_kiosk) return;
@@ -190,7 +207,7 @@ class _CameraCardState extends State<CameraCard> {
     _leave?.cancel();
     _refresh?.cancel();
     _retry?.cancel();
-    _stop();
+    _stop(refresh: false);
     super.dispose();
   }
 
@@ -303,7 +320,7 @@ class _CameraCardState extends State<CameraCard> {
     _again(const Duration(seconds: 10));
   }
 
-  void _stop() {
+  void _stop({bool refresh = true}) {
     final video = _video, stream = _stream;
     _video = null;
     _stream = null;
@@ -314,7 +331,7 @@ class _CameraCardState extends State<CameraCard> {
       unawaited(video.dispose());
     }
     stream?.dispose();
-    if ((video != null || stream != null) && mounted) {
+    if (refresh && (video != null || stream != null) && mounted) {
       // A fresh picture under the next try.
       _freshPicture();
       setState(() {});
@@ -381,11 +398,8 @@ class _CameraCardState extends State<CameraCard> {
     // Full screen opens the camera view with this camera alone: with its
     // sound, pinch zoom and its full screen stream.
     final open = scope.manager.showCamera;
-    final VoidCallback? fullscreen =
-        config['show_fullscreen'] == false ||
-            open == null ||
-            _editing ||
-            (_kiosk ? cameraId == null : entity == null)
+    final VoidCallback? openFull =
+        open == null || _editing || (_kiosk ? cameraId == null : entity == null)
         ? null
         : () => unawaited(
             open(
@@ -398,6 +412,18 @@ class _CameraCardState extends State<CameraCard> {
                       : scope.nameOf(scope.manager.entities[entity])),
             ),
           );
+    final fullscreen = config['show_fullscreen'] == false ? null : openFull;
+    // A tap opens full screen unless the card sets a tap action of its
+    // own, with the button hidden too.
+    final own = config['tap_action'];
+    final VoidCallback? tap = own is Map
+        ? runCardAction(scope, tapAction(widget.card, entity), entity)
+        : openFull == null
+        ? null
+        : () {
+            scope.feedback(TouchFeedback.tap);
+            openFull();
+          };
     return CardShell(
       scope: scope,
       child: ClipRRect(
@@ -405,7 +431,7 @@ class _CameraCardState extends State<CameraCard> {
         child: Material(
           color: Colors.black,
           child: InkWell(
-            onTap: runCardAction(scope, tapAction(widget.card, entity), entity),
+            onTap: tap,
             onLongPress: runCardAction(
               scope,
               holdAction(widget.card, entity),

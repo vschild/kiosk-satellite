@@ -106,6 +106,43 @@ void main() {
     expect(row(tile, 'rows').parent, isNull);
   });
 
+  testWidgets('a Mini media player follows the kiosk or a media player', (
+    tester,
+  ) async {
+    final context = await contextOf(tester);
+    final card = {'type': 'mini-media-player'};
+    var groups = cardSettings(context, card, h24: false);
+    final player = row(groups, 'entity');
+    expect(player.title, 'Player');
+    expect(player.value, isNull);
+    expect(player.domains, ['media_player']);
+    // This kiosk's player is a pick of its own, listed first, so going
+    // back to it needs no Clear.
+    expect(player.allowClear, isFalse);
+    expect(player.pinned?.id, '');
+    expect(player.pinned?.name, "This kiosk's player");
+    expect(player.toJson()['pinned'], {
+      'name': "This kiosk's player",
+      'sub': 'The player Now Playing shows on this kiosk.',
+      'icon': 'mdi:tablet-cellphone',
+    });
+    expect(
+      row(groups, 'player_note').title,
+      'The player Now Playing shows on this kiosk.',
+    );
+    expect(row(groups, 'show_library').value, isTrue);
+    // A Home Assistant media player has no Music Library button and no
+    // note about the kiosk's player.
+    final den = player.apply!('media_player.den');
+    expect(den['entity'], 'media_player.den');
+    groups = cardSettings(context, den, h24: false);
+    final ids = groups.expand((g) => g.rows).map((r) => r.id);
+    expect(ids, isNot(contains('show_library')));
+    expect(ids, isNot(contains('player_note')));
+    // This kiosk's player picked again, the card follows the kiosk.
+    expect(row(groups, 'entity').apply!(null), card);
+  });
+
   testWidgets('a Statistic card picks what it shows and its period', (
     tester,
   ) async {
@@ -1424,6 +1461,55 @@ void main() {
     expect(row(groups, 'tab_icon').apply!('mdi:sofa')['tab_icon'], 'mdi:sofa');
     groups = cardSettings(context, onTab, h24: false);
     expect(groups.any((g) => g.key == 'tab'), isFalse);
+  });
+
+  testWidgets('a Markdown and a Template card set a refresh interval', (
+    tester,
+  ) async {
+    final context = await contextOf(tester);
+    for (final type in ['markdown', 'template']) {
+      var groups = cardSettings(context, {'type': type}, h24: false);
+      var refresh = row(groups, 'refresh_interval');
+      // Auto until one is picked, and Auto leaves nothing on the card.
+      expect(refresh.value, '0');
+      expect(refresh.options.map((o) => o.$1), ['0', '1', '5', '10', '30']);
+      expect(refresh.options.map((o) => o.$2).skip(1), [
+        '1 s',
+        '5 s',
+        '10 s',
+        '30 s',
+      ]);
+      expect(refresh.apply!('5')['refresh_interval'], 5);
+      expect(refresh.apply!('0').containsKey('refresh_interval'), isFalse);
+      // A number of seconds written by hand stays in the list.
+      groups = cardSettings(context, {
+        'type': type,
+        'refresh_interval': 2,
+      }, h24: false);
+      refresh = row(groups, 'refresh_interval');
+      expect(refresh.value, '2');
+      expect(refresh.options.map((o) => o.$1), [
+        '0',
+        '1',
+        '2',
+        '5',
+        '10',
+        '30',
+      ]);
+    }
+    // No other card has the row.
+    final tile = cardSettings(context, {
+      'type': 'tile',
+      'entity': 'light.desk',
+    }, h24: false);
+    expect(
+      tile.expand((g) => g.rows).any((r) => r.id == 'refresh_interval'),
+      isFalse,
+    );
+    expect(templateRefreshSeconds({'refresh_interval': 500}), 60);
+    expect(templateRefreshSeconds({'refresh_interval': 0}), 0);
+    expect(templateRefreshSeconds({'refresh_interval': '5'}), 0);
+    expect(templateRefreshSeconds({}), 0);
   });
 
   testWidgets('a number row holds a typed number to its bounds', (

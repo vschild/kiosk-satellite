@@ -219,5 +219,7 @@ class AudioRoutingBridge(context: Context, messenger: BinaryMessenger) {
         SoftwareEcho.attach(context)
         SoftwareEcho.onLog = { message -> main.post { channel.invokeMethod("echoLog", message) } }
         SoftwareEcho.onDetected = { verdict -> main.post { channel.invokeMethod("echoMethodDetected", verdict) } }
+        SoftwareEcho.onFastSettle = { fast -> main.post { channel.invokeMethod("echoFastSettle", fast) } }
+        EchoReference.onAudible = { main.post { channel.invokeMethod("echoAudible", null) } }
     }
 }

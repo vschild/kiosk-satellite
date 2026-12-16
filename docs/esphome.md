@@ -56,7 +56,7 @@ Use **Settings > ESPHome > Excluded entities** to pick entities that should stay
 | **Screensaver next slide**, **Screensaver previous slide** | button | Steps a Home Assistant Media, Local Media, Photo Gallery, Image URL or Immich Media slideshow forward or backward by one slide, holding the new slide for its full interval. If Camera Streams are active, it steps between camera views. Pressing this does nothing if any other mode (or no screensaver) is active. |
 | **Notifications dismiss all** | button | The button equivalent of the `notification_dismiss` action below: acknowledging a leak on one display can clear the alerts on all the rest. |
 | **Reload page**, **Go to dashboard**, **Clear cache**, **Restart app**, **Bring to front** | button | Triggers the exact same actions available in the kiosk's side drawer. |
-| **Close overlays** | button | Closes everything shown over the dashboard and leaves the page where it is: the screensaver (including Now Playing), the camera view, the calendar, the Music Library, the alarm list, the app launcher and overlay pages such as Music Assistant, custom pages and opened links. A ringing alarm, an intercom call, the voice overlay, notifications and Settings stay up. If the screensaver is up, closing it turns the screen on. |
+| **Close overlays** | button | Closes everything shown over the dashboard and leaves the page where it is: the screensaver (including Now Playing), the camera view, the calendar, the to-do lists, the Music Library, the alarm list, the app launcher and overlay pages such as Music Assistant, custom pages and opened links. A ringing alarm, an intercom call, the voice overlay, notifications and Settings stay up. If the screensaver is up, closing it turns the screen on. |
 | **Restart device** | button | Restarts the whole device, not just the app. Listed only where the restart can land: with Kiosk Satellite provisioned as the [device owner](kiosk.md#going-further-device-ownership), or with a granted [Shizuku](shizuku.md) connection. A Shizuku started over ADB stops at the reboot, so on such a kiosk the button is gone until Shizuku runs again. |
 | **Open app launcher** | button | Requires the App launcher setting to be enabled. |
 | **Show Music Assistant** | button | Requires a Music Assistant server address to be configured. |
@@ -144,6 +144,7 @@ Every item in this list corresponds directly to a kiosk setting. They are fully 
 | **Battery temperature** | sensor | Reports the battery temperature in °C from Android's battery report. Only devices with a battery that has a temperature sensor receive this entity. |
 | **RAM available**, **RAM total** | sensor | Reported in Megabytes (MB). |
 | **Internal storage free**, **Internal storage total** | sensor | Available space and capacity of Android's internal data partition in mebibytes (MiB). Refresh every minute. Free space includes a valid zero when the partition is full. |
+| **Internal storage wear**, **Internal storage health** | sensor, text sensor | Only on the Kiosk Satellite Edition images for the Echo devices and only if the device's eMMC is version 5.0 or newer. An older eMMC has no wear estimate, so the device gets neither entity. The eMMC varies between units of the same model, so one Echo Dot can have the entities while another of the same generation does not. To check a device, run `adb shell "cat /sys/block/mmcblk[0-9]/device/life_time"`. If it prints `0x00 0x00`, the eMMC has no estimate. **Internal storage wear** is how much of the eMMC's estimated lifetime is used, as a percentage in steps of 10. The value is the top of the step, so 30 to 40% used reads 40. **Internal storage health** follows the eMMC's spare blocks: `Normal`, `Warning` once 80% of them are used and `Urgent` at 90%. Both come from the eMMC's own estimate and update when the device restarts. |
 | **Current page** | text sensor | Displays the URL currently on screen, perfectly tracking Single Page Application (SPA) navigations. |
 | **Foreground app** | text sensor | Identifies the package name of the app currently running in front. |
 | **Bluetooth devices nearby** | sensor | Requires the Bluetooth proxy to be enabled. See the [Nearby devices](#nearby-devices) section. |
@@ -216,7 +217,7 @@ Every argument in the data block is strictly required (the ESPHome protocol does
 | `icon` | Specify a Material Design Icon to override the type's default (e.g., `mdi:washing-machine`). The full set is bundled. The color will still match the `type`. Leave empty to use the default icon. |
 | `scale` | Adjusts the card size on a scale from `1` (normal) to `4` (decimals are allowed). The text type, icon size, padding, and total width all scale proportionally, so a `3` is highly readable from across a room. A `0` will default to normal scale. |
 | `chime_file` | Triggers a specific sound unique to this notification. This requires the exact file name (e.g., `leak.mp3`) located in the kiosk's sounds folder, not a full path or URL. Leave empty to play the standard notification sound set in settings. If you provide a name but the file is missing, it will play the default sound and log the error. |
-| `volume` | A value from `0` to `1`, operating independently from the media and assistant volumes (though the device's main system volume still applies). Setting it to `0` or a negative number defaults to the **Notification volume** specified in settings. For a completely silent notification, use `chime: false`. |
+| `volume` | A value from `0` to `1`, operating independently from the media and assistant volumes. The master volume still applies unless **Ignore master volume** is on (see [Sounds](#sounds)). Setting it to `0` or a negative number defaults to the **Notification volume** specified in settings. For a completely silent notification, use `chime: false`. |
 | `image` | Displays a picture directly under the text. You can use an `http(s)` URL reachable by the kiosk, or a local path on your Home Assistant server. For example, `/api/camera_proxy/camera.doorbell` will fetch a fresh frame as the card renders, while `/local/doorbell.jpg` pulls a static file from `/config/www`. Paths and URLs targeting the Home Assistant server authenticate automatically using the kiosk's own token. The text renders instantly, and the picture pops in once it arrives (it allows up to 10 seconds and 8 MB). If the picture fails to fetch, it logs the error and displays the card without it. Leave empty for no picture. |
 
 Behavior notes:
@@ -328,9 +329,38 @@ binary_sensor:
 | Formats | MP3, OGG (Vorbis), WAV, FLAC, M4A, and AAC are fully supported. Do not use video files or the Opus codec. |
 | **Notification sound** | Provides a dropdown menu mapping to the sounds folder, always listing **Built-in chime** first. Because it stores the file name itself, restoring a backup onto another kiosk will reference the exact same file. If the file is missing, it clearly indicates the missing status and falls back to the built in chime until the file is restored. |
 | **Notification volume** | Defaults to 70%, operating independently from the media and assistant volume sliders. |
+| **Ignore master volume** | Off by default. Turn it on to play the notification sound on the Android alarm stream, the way [alarms](alarms.md) ring. The master volume then has no effect on it. |
 | **Test** | Fires a live notification directly through this kiosk's action, allowing you to perfectly judge the sound and volume in place. |
 
 For best results, assign unique `chime_file` names within your automations for distinct alerts (like a leak, a delivery, or the laundry finishing) and rely on the default settings for everything else.
+
+#### Notifications on a quiet kiosk
+
+A kiosk turned down for the night plays its notification sound just as quietly, because the sound is a share of the master volume. If a doorbell or a leak alert must be heard there, turn on **Ignore master volume**. The sound then plays at **Notification volume** with the master volume low or muted.
+
+Every notification on that kiosk is affected, so use `volume` to tell them apart: a low value for the laundry and `1` for the doorbell.
+
+```yaml
+action: esphome.bedroom_display_notification
+data:
+  message: Someone is at the front door
+  title: Doorbell
+  duration: 30
+  type: warning
+  chime: true
+  scale: 1
+  icon: mdi:doorbell
+  chime_file: ""
+  volume: 1
+  image: ""
+```
+
+Good to know:
+
+- The Android alarm volume is raised to its top while the sound plays and put back when it ends.
+- A sound that starts while an alarm rings plays at the alarm's volume.
+- If the selected speaker is a Bluetooth call route, the sound stays under the master volume.
+- On Android TV, where one volume covers every sound, the switch changes nothing.
 
 
 ## Launch an app
@@ -343,7 +373,7 @@ For best results, assign unique `chime_file` names within your automations for d
     package_name: com.android.deskclock
 ```
 
-Replace `kitchen_tablet` with your kiosk's node name, using underscores in place of hyphens. `package_name` is required and must identify an installed app with a launchable activity. An empty package name or a failed launch reports an action error to Home Assistant.
+Replace `kitchen_tablet` with your kiosk's node name, using underscores in place of hyphens. `package_name` is required and must identify an installed app with a launchable activity. While the App Launcher is on, the app opens on the display picked for it under **Settings > App Launcher**, in **Display per app** or **Open apps in this display**. An empty package name or a failed launch reports an action error to Home Assistant.
 
 The action uses the same launch behavior as the App launcher and gestures, including unpinning before launch and the configured auto-return behavior. On the [remote API](remote-api.md), the equivalent command is `launchApp` with a `package` argument.
 
@@ -372,6 +402,18 @@ data:
 ```
 
 The action saves the level without enabling **Screensaver brightness**. When that switch is on, the level applies to content screensavers and updates one already showing. Dim and Black keep their own brightness behavior and schedule entries with their own brightness keep that override. Default brightness stays unchanged.
+
+## Set Battery Saver Mode
+
+`esphome.<node name>_set_battery_saver` turns **Enable Battery Saver Mode** on or off from a Home Assistant automation or script. Enable **Expose kiosk entities** under **Settings > ESPHome** to make the action available.
+
+```yaml
+action: esphome.kitchen_tablet_set_battery_saver
+data:
+  enabled: true
+```
+
+Replace `kitchen_tablet` with your kiosk's node name, using underscores in place of hyphens. `enabled` is a required boolean (`true` or `false`). If **ESPHome connection**, **Wi-Fi lock** or **CPU wake lock** is enabled in [Battery Saver Mode](battery-saver.md), the ESPHome connection can drop once the screen turns off, so Home Assistant cannot send `enabled: false` until the screen wakes or external power pauses Battery Saver Mode.
 
 ## Media player actions
 

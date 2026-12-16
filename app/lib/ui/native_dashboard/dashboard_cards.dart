@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 
 import '../compass/compass_touch_claims.dart';
 import '../../managers/native_dashboards/dashboard_calendar.dart';
+import '../../managers/native_dashboards/dashboard_todo.dart';
 import '../../managers/native_dashboards/dashboard_conditions.dart';
 import '../../managers/native_dashboards/dashboard_model.dart';
 import '../../managers/native_dashboards/entity_store.dart';
@@ -14,6 +15,7 @@ import '../../managers/native_dashboards/native_dashboard_manager.dart';
 import '../../managers/native_dashboards/plugin_cards.dart';
 import '../mdi_icon.dart';
 import 'calendar_card.dart';
+import 'todo_card.dart';
 import 'camera_card.dart';
 import 'card_picture.dart';
 import 'clock_card.dart';
@@ -30,6 +32,7 @@ import 'graph_cards.dart';
 import 'more_info.dart';
 import 'navigation_card.dart';
 import 'dial_cards.dart';
+import 'energy_flow_card.dart';
 import 'extra_cards.dart';
 import 'glass_material.dart';
 import 'light_card.dart';
@@ -303,6 +306,8 @@ class DashboardCardView extends StatelessWidget {
     'mini-media-player' => MiniMediaPlayerCard(card: card, scope: scope),
     'timers' => TimersCard(card: card, scope: scope),
     'calendar' => CalendarCard(card: card, scope: scope),
+    'todo' => TodoCard(card: card, scope: scope),
+    'energy-flow' => EnergyFlowCard(card: card, scope: scope),
     'markdown' => MarkdownCard(card: card, scope: scope),
     'template' => TemplateCard(card: card, scope: scope),
     _ => CardShell(
@@ -375,6 +380,7 @@ class CardShell extends StatelessWidget {
     required this.child,
     this.on = false,
     this.unavailable = false,
+    this.clip = true,
   });
   final CardScope scope;
   final Widget child;
@@ -383,6 +389,11 @@ class CardShell extends StatelessWidget {
   /// material can look different then.
   final bool on;
   final bool unavailable;
+
+  /// Whether to clip [child] to the card's rounded corners. Cards whose
+  /// content stays inside their inset and use local ink shapes skip this so
+  /// child repaint boundaries do not push a composited clip layer each frame.
+  final bool clip;
 
   @override
   Widget build(BuildContext context) {
@@ -428,10 +439,12 @@ class CardShell extends StatelessWidget {
     }
     final box = DecoratedBox(
       decoration: scope.theme.cardDecoration(scope.metrics.radius),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(scope.metrics.radius),
-        child: child,
-      ),
+      child: clip
+          ? ClipRRect(
+              borderRadius: BorderRadius.circular(scope.metrics.radius),
+              child: child,
+            )
+          : child,
     );
     // Notebook cards are drawn by hand in ink over the page, and a card's
     // own color is marker inside the ink.
@@ -472,43 +485,39 @@ class StackCard extends StatelessWidget {
   final CardScope scope;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final editing = scope.preview || scope.manager.editor.value != null;
-      final inputs = scope.manager.visibilityInputs(
-        MediaQuery.sizeOf(context).width,
-      );
-      final laid = stackLayout(
-        card,
-        box.maxWidth,
-        scope.metrics,
-        shows: editing ? null : (v) => visibilityMet(v, inputs),
-      );
-      final body = Stack(
-        children: [
-          for (final (c, at) in laid.cards)
-            Positioned.fromRect(
-              rect: at,
-              // Inside one card a heading lines up with the cards'
-              // contents, not with the frame's edge.
-              child: card.framed && c.type == 'heading'
-                  ? Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: scope.metrics.inset,
-                      ),
-                      child: DashboardCardView(card: c, scope: scope),
-                    )
-                  : DashboardCardView(card: c, scope: scope),
-            ),
-        ],
-      );
-      if (!card.framed) return body;
-      return CardShell(
-        scope: scope,
-        child: _InFrame(child: body),
-      );
-    },
+  Widget build(BuildContext context) => ShownCardsBuilder(
+    card: card,
+    scope: scope,
+    builder: (context, shows) =>
+        LayoutBuilder(builder: (context, box) => _build(box, shows)),
   );
+
+  Widget _build(BoxConstraints box, bool Function(Object? visibility)? shows) {
+    final laid = stackLayout(card, box.maxWidth, scope.metrics, shows: shows);
+    final body = Stack(
+      children: [
+        for (final (c, at) in laid.cards)
+          Positioned.fromRect(
+            rect: at,
+            // Inside one card a heading lines up with the cards'
+            // contents, not with the frame's edge.
+            child: card.framed && c.type == 'heading'
+                ? Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: scope.metrics.inset,
+                    ),
+                    child: DashboardCardView(card: c, scope: scope),
+                  )
+                : DashboardCardView(card: c, scope: scope),
+          ),
+      ],
+    );
+    if (!card.framed) return body;
+    return CardShell(
+      scope: scope,
+      child: _InFrame(child: body),
+    );
+  }
 }
 
 /// Rebuilds [builder] when [entity] changes, and only then.
@@ -623,6 +632,24 @@ String stateText(CardScope scope, EntityState? s) {
   return word;
 }
 
+final _decimalFormats = <(String?, int), NumberFormat>{};
+
+/// Formats [value] with [decimals] places in the current locale, reusing the
+/// parsed [NumberFormat] across rebuilds.
+String formatDecimal(double value, int decimals) {
+  final clamped = decimals.clamp(0, 10);
+  final key = (Intl.defaultLocale, clamped);
+  final fmt = _decimalFormats[key] ??= NumberFormat.decimalPatternDigits(
+    decimalDigits: clamped,
+  );
+  if (_decimalFormats.length > 64) {
+    _decimalFormats
+      ..clear()
+      ..[key] = fmt;
+  }
+  return fmt.format(value);
+}
+
 /// A numeric state as Home Assistant shows it: with the entity's display
 /// precision when it has one, else as many decimals as it came with, in
 /// the app's number format. A state that is not a number comes back as
@@ -632,30 +659,31 @@ String stateNumber(CardScope scope, EntityState s, {int? decimals}) {
   if (v == null || !v.isFinite) return s.state;
   final digits = decimals ?? scope.manager.precisions.value[s.entityId];
   if (digits != null) {
-    return NumberFormat.decimalPatternDigits(
-      decimalDigits: digits.clamp(0, 10),
-    ).format(v);
+    return formatDecimal(v, digits);
   }
   final dot = s.state.indexOf('.');
   final given = dot < 0 ? 0 : s.state.length - dot - 1;
-  return NumberFormat.decimalPatternDigits(
-    decimalDigits: given.clamp(0, 10),
-  ).format(v);
+  return formatDecimal(v, given);
 }
 
 /// The action a tap runs: the card's `tap_action`, else a toggle for what
 /// can be toggled or run, the Calendar view for a Calendar card and more
-/// info for the rest.
+/// info for the rest. A Camera card opens full screen on its own.
 Map<String, Object?>? tapAction(DashboardCard card, String? entity) {
   final own = card.config['tap_action'];
   if (own is Map) return own.cast<String, Object?>();
   return switch (defaultTapKind(card.type, entity)) {
-    null => null,
+    null || 'fullscreen' => null,
     'more-info' => const {'action': 'more-info'},
     // The Calendar view, on the view the card names.
     'calendar' => {
       'action': 'navigate',
       'navigation_path': calendarCardLink(card.config),
+    },
+    // The To-do view, on the card's list.
+    'todo' => {
+      'action': 'navigate',
+      'navigation_path': todoCardLink(card.config),
     },
     // Its plugin's popup, with the card's settings. The card drawn in
     // that popup has none to open.
@@ -1163,11 +1191,58 @@ class FeatureSlider extends StatefulWidget {
   State<FeatureSlider> createState() => _FeatureSliderState();
 }
 
+/// Where a slider's last drag or tap ended, shown in place of the state
+/// until Home Assistant reports the change, so the bar does not jump back
+/// to the old value and then on to the new one. The state taking any
+/// other value ends it, as does no change within 5 s, as when a fan
+/// rounds the pick to the speed it already runs at.
+class SentLevel {
+  double? _sent;
+  double? _from;
+  Timer? _expiry;
+
+  /// Holds [fraction], sent with the state at [live]. A pick the state is
+  /// already at changes nothing to wait for. [expired] rebuilds the bar
+  /// once the hold runs out.
+  void sent(double fraction, double live, VoidCallback expired) {
+    clear();
+    if ((live - fraction).abs() < .02) return;
+    _sent = fraction;
+    _from = live;
+    _expiry = Timer(const Duration(seconds: 5), () {
+      _sent = null;
+      expired();
+    });
+  }
+
+  /// What the bar shows with the state at [live].
+  double of(double live) {
+    final s = _sent;
+    if (s != null && ((live - s).abs() < .02 || live != _from)) clear();
+    return _sent ?? live;
+  }
+
+  bool get held => _sent != null;
+
+  void clear() {
+    _expiry?.cancel();
+    _expiry = null;
+    _sent = null;
+  }
+}
+
 class _FeatureSliderState extends State<FeatureSlider> {
   double? _dragging;
+  final _held = SentLevel();
   late final _ticks = StepTicks(
     () => widget.scope.feedback(TouchFeedback.tick),
   );
+
+  @override
+  void dispose() {
+    _held.clear();
+    super.dispose();
+  }
 
   void _drag(double v) {
     _ticks.move(v);
@@ -1175,17 +1250,22 @@ class _FeatureSliderState extends State<FeatureSlider> {
   }
 
   void _set(double fraction) {
-    setState(() => _dragging = null);
+    setState(() {
+      _dragging = null;
+      _held.sent(fraction, widget.value, () {
+        if (mounted) setState(() {});
+      });
+    });
     widget.onSet(fraction);
   }
 
   @override
   Widget build(BuildContext context) {
     final t = widget.scope.theme, ctl = t.controls;
-    final value = _dragging ?? widget.value;
+    final value = _dragging ?? _held.of(widget.value);
     final gradient = widget.gradient;
     // A value not known shows once a finger gives the bar one.
-    final shown = _dragging != null || !widget.unset;
+    final shown = _dragging != null || _held.held || !widget.unset;
     // A drag on the slider moves it, never a Compass swipe.
     return CompassClaimTouches(
       child: LayoutBuilder(
@@ -1928,6 +2008,188 @@ class _SwitchPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SwitchPainter old) =>
+      old.at != at || old.accent != accent || old.theme != theme;
+}
+
+/// A checkbox in the skin's own look, as [DashboardSwitch] is a switch in
+/// it: Home Assistant's box that fills with a tick on Default, a frosted
+/// box on Glass, an ink box ticked by hand on Notebook and a square cut
+/// into the panel on Wood. A plugin's skin gives it the corners, the rim
+/// and the colors of its controls. It is [size] wide and tall, and
+/// without [onChanged] it only shows its value.
+class DashboardCheckbox extends StatelessWidget {
+  const DashboardCheckbox({
+    super.key,
+    required this.scope,
+    required this.value,
+    required this.onChanged,
+    this.accent,
+    this.size,
+  });
+
+  final CardScope scope;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  /// The color it is ticked in, the theme's primary color by default.
+  final Color? accent;
+
+  /// Its width and height, an icon's by default.
+  final double? size;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = scope.theme;
+    final on = onChanged;
+    final side = size ?? scope.metrics.disc * .6;
+    final box = SizedBox.square(
+      dimension: side,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: value ? 1 : 0),
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+        builder: (context, at, _) => CustomPaint(
+          painter: _CheckboxPainter(
+            at: at,
+            theme: t,
+            accent: accent ?? t.primary,
+          ),
+        ),
+      ),
+    );
+    return Semantics(
+      checked: value,
+      enabled: on != null,
+      // With nothing to change, a touch goes to what the box sits in.
+      child: on == null
+          ? box
+          : GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => on(!value),
+              child: box,
+            ),
+    );
+  }
+}
+
+class _CheckboxPainter extends CustomPainter {
+  const _CheckboxPainter({
+    required this.at,
+    required this.theme,
+    required this.accent,
+  });
+
+  /// How far it is ticked: 0 empty, 1 ticked.
+  final double at;
+  final DashboardTheme theme;
+  final Color accent;
+
+  /// The tick as far as [at] has drawn it, in a box of [r]: [over] lets
+  /// its long stroke run out past the box's corner, as a pen's does.
+  void _tick(Canvas canvas, Rect r, Color color, {double over = 0}) {
+    if (at <= 0) return;
+    final w = r.width;
+    final path = Path()
+      ..moveTo(r.left + w * .24, r.top + w * .53)
+      ..lineTo(r.left + w * .43, r.top + w * .72)
+      ..lineTo(r.left + w * (.78 + over), r.top + w * (.30 - over * 1.2));
+    final metric = path.computeMetrics().first;
+    canvas.drawPath(
+      metric.extractPath(0, metric.length * at),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1.6, w * .12)
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = color,
+    );
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = theme, ctl = t.controls;
+    // The box, with room around it for its rim and a pen's tick.
+    final r = (Offset.zero & size).deflate(size.shortestSide * .1);
+    if (t.sketch) {
+      // Notebook: an ink box, a highlighter stroke in it when ticked and
+      // a tick drawn by hand that runs out past its corner.
+      final box = RRect.fromRectAndRadius(r, const Radius.circular(2));
+      if (at > 0) {
+        canvas.drawRRect(
+          box,
+          Paint()
+            ..color = Color.lerp(
+              const Color(0x00000000),
+              ctl.onFill(accent),
+              at,
+            )!,
+        );
+      }
+      canvas.drawRRect(
+        box,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4
+          ..color = t.text,
+      );
+      _tick(canvas, r, t.text, over: .14);
+      return;
+    }
+    if (t.wood) {
+      // Wood: a square cut into the panel, inlaid in the entity's color
+      // when ticked, with an ivory tick.
+      final box = RRect.fromRectAndRadius(r, Radius.circular(r.width * .2));
+      canvas.drawRRect(
+        box,
+        Paint()..color = Color.lerp(ctl.track, ctl.onFill(accent), at)!,
+      );
+      canvas.drawRRect(
+        box.deflate(.5),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1
+          ..color = ctl.rim ?? t.cardBorder,
+      );
+      _tick(canvas, r, ctl.knob(accent));
+      return;
+    }
+    // Home Assistant's box, frosted on Glass. A skin's own controls give
+    // it their corners, short of a circle, and their rim.
+    final own = t.ownControls;
+    final radius = own == null
+        ? r.width * .16
+        : math.min(own.corners(r.size).topLeft.x, r.width * .3);
+    final box = RRect.fromRectAndRadius(r, Radius.circular(radius));
+    final rest = t.glass ? Colors.white.withValues(alpha: .16) : own?.fill;
+    final filled = t.glass ? accent.withValues(alpha: .7) : ctl.onFill(accent);
+    final fill = Color.lerp(rest ?? filled.withValues(alpha: 0), filled, at)!;
+    canvas.drawRRect(box, Paint()..color = fill);
+    final rim = t.glass
+        ? Colors.white.withValues(alpha: .5)
+        : own?.rim ?? t.muted;
+    final width = math.max(1.5, r.width * .09);
+    canvas.drawRRect(
+      box.deflate(width / 2),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width
+        ..color = Color.lerp(rim, t.glass ? Colors.white : filled, at)!,
+    );
+    // On Glass the tick is the one of white and black that shows on the
+    // color it is ticked in, which is white itself by default.
+    _tick(
+      canvas,
+      r,
+      !t.glass
+          ? ctl.onIcon(accent)
+          : accent.computeLuminance() > .6
+          ? const Color(0xDD000000)
+          : Colors.white,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CheckboxPainter old) =>
       old.at != at || old.accent != accent || old.theme != theme;
 }
 

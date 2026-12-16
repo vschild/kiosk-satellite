@@ -16,6 +16,7 @@ import '../btproxy/node_name.dart';
 import '../music_library/library_hidden.dart';
 import '../music_library/music_pick.dart';
 import '../navigation/compass_layout.dart';
+import '../todo/todo_model.dart' show validateTodoSources;
 
 enum SettingType { string, boolean, number, select, password }
 
@@ -275,7 +276,8 @@ const Map<String, String> subpageHints = {
   'User Interface': 'Kiosk mode, dashboard carousel, haptics, tap sounds',
   'Theme': 'Match the app, or switch dark and light on a schedule',
   // A subpage name two categories share takes its category first.
-  'Native Dashboards/User Interface': 'Skin, sizing, haptics and tap sounds',
+  'Native Dashboards/User Interface':
+      'Skin, sizing, carousel, haptics and tap sounds',
   'Custom Pages': 'Your custom HTML pages served as a dashboard',
   // Web Browsing.
   'URL Filter': 'Block or allow pages by address pattern or regular expression',
@@ -362,6 +364,7 @@ const Map<String, String> subpageHints = {
   'Kiosk Satellite Service':
       'Status, what keeps it running, required permissions',
   'Remote Administration': 'Manage this kiosk from a browser on your network',
+  'Battery Saver Mode': 'Release locks and pause background work to save battery',
   'TLS': 'Connection encryption and certificates',
   'Updates': 'Where the app looks for new releases',
   'Shizuku': 'Connection, Android permissions and setup',
@@ -1392,6 +1395,18 @@ const kioskAllowCalendar = SettingDef<bool>(
   dependsOn: 'kiosk.allow_drawer',
 );
 
+const kioskAllowTodo = SettingDef<bool>(
+  key: 'kiosk.allow_todo',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'To-do',
+  description: 'Open the to-do lists from the kiosk menu.',
+  category: 'Kiosk',
+  section: 'Allowed Actions',
+  subpage: 'Allowed Actions',
+  dependsOn: 'kiosk.allow_drawer',
+);
+
 const kioskAllowMusicLibrary = SettingDef<bool>(
   key: 'kiosk.allow_music_library',
   type: SettingType.boolean,
@@ -1458,6 +1473,18 @@ const kioskAllowLockdown = SettingDef<bool>(
   defaultValue: true,
   title: 'Lockdown Mode',
   description: 'Lock the screen until the exit gesture or a remote unlock.',
+  category: 'Kiosk',
+  section: 'Allowed Actions',
+  subpage: 'Allowed Actions',
+  dependsOn: 'kiosk.allow_drawer',
+);
+
+const kioskAllowBatterySaver = SettingDef<bool>(
+  key: 'kiosk.allow_battery_saver',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Battery Saver Mode',
+  description: 'Turn Battery Saver Mode on or off.',
   category: 'Kiosk',
   section: 'Allowed Actions',
   subpage: 'Allowed Actions',
@@ -1780,6 +1807,47 @@ const launcherApps = SettingDef<String>(
   description: 'The apps the launcher offers.',
   category: 'Launcher',
   dependsOn: 'launcher.enabled',
+);
+
+// Issue #1942: a kiosk with a second screen (a remote with a keypad panel,
+// a tablet on HDMI) opens its apps there and stays on its own. The value
+// is the display's name, because Android gives a display a new id each
+// time it is connected, and empty is the kiosk's own display. The choices
+// are the displays the device lists (AppLauncherManager), and the row is
+// left out while the device has only one.
+const launcherDisplay = SettingDef<String>(
+  key: 'launcher.display',
+  type: SettingType.select,
+  defaultValue: '',
+  options: [''],
+  // Android's own names, filled in live (SettingsManager.optionLabel).
+  optionLabels: {},
+  title: 'Open apps in this display',
+  description: 'The display where apps open.',
+  category: 'Launcher',
+  dependsOn: 'launcher.enabled',
+);
+
+/// What the row above says under its name while the saved display is not
+/// connected, in both settings UIs.
+const launcherDisplayMissingNotice =
+    'This display is not connected. Apps open on the kiosk display.';
+
+// The display of each launcher app that does not follow the one above: a
+// JSON map of package to the display's name, with an empty name for the
+// kiosk's own display. An app left out follows launcher.display. In a
+// setting of its own, like the kiosk's allowed apps, so the apps list and
+// its picker stay as they are. Hand-built on both UIs as a group of its
+// own, a row per launcher app, shown with a second display connected.
+const launcherAppDisplays = SettingDef<String>(
+  key: 'launcher.app_displays',
+  type: SettingType.string,
+  defaultValue: '{}',
+  title: 'Display per app',
+  description: 'Default follows the display picked above.',
+  category: 'Launcher',
+  dependsOn: 'launcher.enabled',
+  hidden: true,
 );
 
 // The way back without a gesture or a hand: after an app opened through
@@ -7509,7 +7577,7 @@ const cameraRtspDateTime = SettingDef<bool>(
   defaultValue: false,
   title: 'Show date and time',
   description:
-      'Show the device date and time in the upper-left corner of the video using its date format and 12/24-hour setting.',
+      'Show the device date and time in the upper-left corner of the video using its date format.',
   category: 'Camera',
   section: 'Overlays',
   subpage: 'RTSP & ONVIF Streaming',
@@ -7523,6 +7591,21 @@ const cameraRtspDateTimeBackground = SettingDef<bool>(
   title: 'Black background',
   description:
       'Add a black background behind the date and time for visibility.',
+  category: 'Camera',
+  section: 'Overlays',
+  subpage: 'RTSP & ONVIF Streaming',
+  dependsOn: 'camera.rtsp.datetime',
+);
+
+/// The stream's time in 24 hours or with AM/PM, apart from Android's clock
+/// (issue #1953). Seeded once from Android's clock (see
+/// SettingsManager.init) so an update keeps what the stream showed.
+const cameraRtspDateTime24h = SettingDef<bool>(
+  key: 'camera.rtsp.datetime_24h',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: '24-hour clock',
+  description: 'Show a 24-hour time instead of AM/PM.',
   category: 'Camera',
   section: 'Overlays',
   subpage: 'RTSP & ONVIF Streaming',
@@ -9285,6 +9368,19 @@ const visionMatchLinkCalendarFocus = SettingDef<String>(
   section: 'Used in other settings',
   dependsOn: 'vision_match.face_recognition',
   linksTo: 'calendar.face_focus',
+);
+
+const visionMatchLinkTodoFocus = SettingDef<String>(
+  key: 'vision_match.link_todo_focus',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Focus on who is at the kiosk',
+  description: 'To-do > Ground Control Vision Match',
+  category: 'Ground Control',
+  subpage: 'Vision Match',
+  section: 'Used in other settings',
+  dependsOn: 'vision_match.face_recognition',
+  linksTo: 'todo.face_focus',
 );
 
 /// The People setting each Chosen people option lists, for the values on
@@ -11786,6 +11882,26 @@ const sendspinMasterVolume = SettingDef<bool>(
   dependsOn: 'sendspin.enabled',
 );
 
+/// Whether unpaired Sendspin servers are refused playback on this device.
+/// Off by default so Music Assistant can play to the speaker without a
+/// pairing step. When turned on, only servers paired with this player's
+/// SP: token are admitted. Kept per device because pairing records belong
+/// to each device's own identity.
+const sendspinRequirePairing = SettingDef<bool>(
+  key: 'sendspin.require_pairing',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Require pairing',
+  description:
+      'Only paired Sendspin servers can play on this device. Pair the '
+      'player in Music Assistant before turning this on.',
+  category: 'Sendspin',
+  subpage: 'Sendspin Player',
+  section: 'Sendspin Player',
+  dependsOn: 'sendspin.enabled',
+  perDevice: true,
+);
+
 // ── Music Assistant (Sendspin section) ─────────────────────────────────
 // The Sendspin player speaks Music Assistant's player protocol, which
 // carries the track but nothing about it beyond title, artist and album.
@@ -12666,6 +12782,23 @@ const librarySquareArtwork = SettingDef<bool>(
   section: 'User Interface',
 );
 
+/// The logo of each provider on what Music Assistant lists (discussion
+/// #1935): on the cover of a tile and at the end of a row, so the same
+/// album found in a music folder and on a streaming service can be told
+/// apart. Other sources name no providers.
+const libraryProviderIcons = SettingDef<bool>(
+  key: 'library.provider_icons',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Provider icons',
+  description:
+      'Show which provider each Music Assistant album, artist, track and '
+      'playlist comes from.',
+  category: 'Sendspin',
+  subpage: 'Music Library',
+  section: 'User Interface',
+);
+
 /// The size of the library's text, as a percentage of the device's own.
 const libraryTextScale = SettingDef<num>(
   key: 'library.text_scale',
@@ -12699,6 +12832,22 @@ const libraryGridDensity = SettingDef<String>(
     'standard': 'Standard',
     'compact': 'Compact',
   },
+);
+
+/// The library's lists as rows instead of a grid of tiles (discussion
+/// #1935): Artists, Albums and the rest under Library and the search
+/// results of one kind. Discover's shelves and the albums on an artist's
+/// page keep their tiles.
+const libraryListView = SettingDef<bool>(
+  key: 'library.list_view',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'List view',
+  description:
+      'Show the library lists and search results as rows instead of tiles.',
+  category: 'Sendspin',
+  subpage: 'Music Library',
+  section: 'User Interface',
 );
 
 /// How a tablet lists the library's places (issue #1710): the sidebar,
@@ -12826,6 +12975,22 @@ const sendspinClientId = SettingDef<String>(
   description: 'Internal identity for the Sendspin player.',
   category: 'Sendspin',
   hidden: true,
+  perDevice: true,
+);
+
+/// Mirrored Sendspin cryptographic identity (`keypair`, `pairing_psk` and
+/// paired server records) so configuration backups restore the same player
+/// identity and Music Assistant pairing when `adoptIdentity` is enabled.
+const sendspinIdentityState = SettingDef<String>(
+  key: 'sendspin.identity_state',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Sendspin identity state',
+  description:
+      'Cryptographic identity and pairing records for the Sendspin player.',
+  category: 'Sendspin',
+  hidden: true,
+  secret: true,
   perDevice: true,
 );
 
@@ -13291,6 +13456,26 @@ const notificationsVolume = SettingDef<num>(
   dependsOn: 'esphome.enabled',
 );
 
+/// The notification sound on Android's alarm stream (issue #1929): a
+/// bedside kiosk kept quiet for music at night still has to be heard when
+/// the doorbell rings. The master volume is the media stream's, so on the
+/// alarm stream it neither lowers the sound nor mutes it, and Notification
+/// volume or the action's `volume` is the whole of its loudness. Off by
+/// default: a kiosk turned down keeps its notifications turned down.
+const notificationsAlarmStream = SettingDef<bool>(
+  key: 'notifications.alarm_stream',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Ignore master volume',
+  description:
+      'Play the notification sound on the alarm stream. The master volume '
+      'then has no effect on it.',
+  category: 'ESPHome',
+  section: 'Sound',
+  subpage: 'Notifications',
+  dependsOn: 'esphome.enabled',
+);
+
 // ── Location ───────────────────────────────────────────────────────────
 // The device's GPS position as ESPHome sensors (issue #363: a tablet in an
 // RV is the one receiver that is always on and always in the vehicle).
@@ -13645,6 +13830,207 @@ const remoteAdminUrl = SettingDef<String>(
   dependsOn: 'remote.fleet_discovery',
   validator: validateAdminUrl,
   normalizer: normalizeAdminUrlSetting,
+  perDevice: true,
+);
+
+// ── Battery Saver Mode (issue #1941) ───────────────────────────────────
+// Optional power-saving controls for battery-powered kiosks and remotes. All
+// settings stay perDevice so Fleet sync never applies battery trade-offs to
+// wall-mounted kiosks or clears them from a handheld.
+
+const batterySaverEnabled = SettingDef<bool>(
+  key: 'battery_saver.enabled',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Enable Battery Saver Mode',
+  description: 'Apply the battery saving options selected below.',
+  category: 'Device',
+  section: 'Battery Saver Mode',
+  subpage: 'Battery Saver Mode',
+  perDevice: true,
+);
+
+const batterySaverMenu = SettingDef<bool>(
+  key: 'battery_saver.menu',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Show in the kiosk menu',
+  description: 'Choose the items the drawer menu shows and their order.',
+  category: 'Device',
+  section: 'Battery Saver Mode',
+  subpage: 'Battery Saver Mode',
+  linksTo: 'ui.drawer_items',
+);
+
+const batterySaverDisableWhenPlugged = SettingDef<bool>(
+  key: 'battery_saver.disable_when_plugged',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Disable when plugged in',
+  description:
+      'Turn off Battery Saver Mode while connected to external power at or '
+      'above the battery level below.',
+  category: 'Device',
+  section: 'Battery Saver Mode',
+  subpage: 'Battery Saver Mode',
+  dependsOn: 'battery_saver.enabled',
+  perDevice: true,
+);
+
+const batterySaverPluggedMinLevel = SettingDef<num>(
+  key: 'battery_saver.plugged_min_level',
+  type: SettingType.number,
+  defaultValue: 80,
+  min: 0,
+  max: 100,
+  step: 5,
+  unit: '%',
+  title: 'Minimum battery level',
+  description:
+      'Battery percentage required while plugged in before Battery Saver Mode '
+      'turns off.',
+  category: 'Device',
+  section: 'Battery Saver Mode',
+  subpage: 'Battery Saver Mode',
+  dependsOn: 'battery_saver.disable_when_plugged',
+  perDevice: true,
+);
+
+const batterySaverMulticastLock = SettingDef<bool>(
+  key: 'battery_saver.multicast_lock',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Multicast lock',
+  description:
+      'Release Wi-Fi multicast locks and pause mDNS broadcasts while the '
+      'screen is off. Stops fleet advertising, .local address resolution and '
+      'automatic discovery for ESPHome, AirPlay, Sendspin and ONVIF on most '
+      'Android devices.',
+  category: 'Device',
+  section: 'Settings',
+  subpage: 'Battery Saver Mode',
+  perDevice: true,
+);
+
+const batterySaverWifiLock = SettingDef<bool>(
+  key: 'battery_saver.wifi_lock',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Wi-Fi lock',
+  description:
+      'Release the high-performance Wi-Fi lock. Depending on the '
+      'manufacturer, Wi-Fi may enter power saving or lose connection while '
+      'the screen is off, interrupting Home Assistant, ESPHome and Remote '
+      'Administration.',
+  category: 'Device',
+  section: 'Settings',
+  subpage: 'Battery Saver Mode',
+  perDevice: true,
+);
+
+const batterySaverCpuLock = SettingDef<bool>(
+  key: 'battery_saver.cpu_lock',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'CPU wake lock',
+  description:
+      'Release the partial CPU wake lock while the screen is off so the '
+      'processor can enter deep sleep. Keepalive timers pause during sleep '
+      'on many devices, which can drop the ESPHome or Home Assistant '
+      'connection until wake.',
+  category: 'Device',
+  section: 'Settings',
+  subpage: 'Battery Saver Mode',
+  perDevice: true,
+);
+
+const batterySaverAudioLock = SettingDef<bool>(
+  key: 'battery_saver.audio_lock',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Audio lock',
+  description:
+      'Close the microphone while the screen is off or another app is in '
+      'front, releasing the Android AudioIn wake lock. Stops background '
+      'microphone listening for Voice Satellite, clap gestures and adaptive '
+      'volume.',
+  category: 'Device',
+  section: 'Settings',
+  subpage: 'Battery Saver Mode',
+  perDevice: true,
+);
+
+const batterySaverBluetoothScan = SettingDef<bool>(
+  key: 'battery_saver.bluetooth_scan',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Bluetooth scanning',
+  description:
+      'Pause Bluetooth proxy scanning while the screen is off. Nearby '
+      'Bluetooth devices stop updating through this kiosk until the screen '
+      'turns on.',
+  category: 'Device',
+  section: 'Settings',
+  subpage: 'Battery Saver Mode',
+  perDevice: true,
+);
+
+const batterySaverLocation = SettingDef<bool>(
+  key: 'battery_saver.location',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'GPS location',
+  description:
+      'Pause GPS location updates while the screen is off. Home Assistant '
+      'keeps the last reported coordinates until the screen wakes.',
+  category: 'Device',
+  section: 'Settings',
+  subpage: 'Battery Saver Mode',
+  perDevice: true,
+);
+
+const batterySaverWebview = SettingDef<bool>(
+  key: 'battery_saver.webview',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Dashboard WebView',
+  description:
+      'Pause dashboard rendering and JavaScript timers while the screen is '
+      'off. Web dashboards and the Voice Satellite integration pause until '
+      'the screen wakes.',
+  category: 'Device',
+  section: 'Settings',
+  subpage: 'Battery Saver Mode',
+  perDevice: true,
+);
+
+const batterySaverCamera = SettingDef<bool>(
+  key: 'battery_saver.camera',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Camera detection',
+  description:
+      'Pause camera capture while the screen is off. Motion detection, face '
+      'detection and hand gestures stop in the dark and cannot wake the '
+      'screen.',
+  category: 'Device',
+  section: 'Settings',
+  subpage: 'Battery Saver Mode',
+  perDevice: true,
+);
+
+const batterySaverEsphome = SettingDef<bool>(
+  key: 'battery_saver.esphome',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'ESPHome connection',
+  description:
+      'Stop the ESPHome server while the screen is off so Home Assistant '
+      'pings cannot wake the radio. There is no ESPHome connection to Home '
+      'Assistant until the screen wakes.',
+  category: 'Device',
+  section: 'Settings',
+  subpage: 'Battery Saver Mode',
   perDevice: true,
 );
 
@@ -14600,6 +14986,177 @@ const calendarIdleCloseMinutes = SettingDef<String>(
   },
 );
 
+// ── To-do ───────────────────────────────────────────────────────────────
+// Home Assistant's to-do lists as a full screen view and a dashboard card.
+// The lists are hand-edited on both surfaces (the Lists card in Settings >
+// To-do, the To-do page on the remote); the rest renders from these
+// definitions.
+
+/// What Settings changed about the to-do lists, a JSON array of
+/// `{entity, name, color: "r,g,b", icon, person, on}` in the order the
+/// rail and the chips take. Every to-do list in Home Assistant shows
+/// without being added, so a list missing here comes after these, on. A
+/// household shares its lists, so they travel with the To-do fleet
+/// category.
+const todoLists = SettingDef<String>(
+  key: 'todo.lists',
+  type: SettingType.string,
+  defaultValue: '[]',
+  title: 'Lists',
+  description: 'The Home Assistant to-do lists as this kiosk shows them.',
+  category: 'To-do',
+  hidden: true,
+  validator: validateTodoSources,
+);
+
+/// The lists hidden on this kiosk, a JSON array of entity ids. The kitchen
+/// can hide a list the hall shows.
+const todoHidden = SettingDef<String>(
+  key: 'todo.hidden',
+  type: SettingType.string,
+  defaultValue: '[]',
+  title: 'Hidden lists',
+  description: 'The to-do lists hidden on this kiosk.',
+  category: 'To-do',
+  hidden: true,
+  perDevice: true,
+);
+
+/// The order of a list's open items, set from the view's menu.
+const todoSort = SettingDef<String>(
+  key: 'todo.sort',
+  type: SettingType.select,
+  defaultValue: 'manual',
+  title: 'Sort by',
+  description: 'The order of the open items.',
+  category: 'To-do',
+  hidden: true,
+  perDevice: true,
+  options: ['manual', 'due', 'name'],
+  optionLabels: {'manual': 'My order', 'due': 'Due date', 'name': 'Name'},
+);
+
+/// The Completed section under a list's open items, set from the view's
+/// menu.
+const todoShowCompleted = SettingDef<bool>(
+  key: 'todo.show_completed',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Show completed',
+  description: 'Shows the completed items under the open ones.',
+  category: 'To-do',
+  hidden: true,
+  perDevice: true,
+);
+
+/// The list the view had open last, for [todoOpenOn] `last`.
+const todoLastList = SettingDef<String>(
+  key: 'todo.last_list',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'Last list',
+  description: 'The list the To-do view had open last.',
+  category: 'To-do',
+  hidden: true,
+  perDevice: true,
+);
+
+const todoOpenOn = SettingDef<String>(
+  key: 'todo.open_on',
+  type: SettingType.select,
+  defaultValue: 'today',
+  title: 'Open on',
+  description: 'The list the view starts with.',
+  category: 'To-do',
+  section: 'Display',
+  options: ['today', 'first', 'last'],
+  optionLabels: {
+    'today': 'Today',
+    'first': 'The first list',
+    'last': 'The list open last',
+  },
+);
+
+/// The Add again row: the items completed before, offered while adding.
+const todoAddAgain = SettingDef<bool>(
+  key: 'todo.add_again',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Add again',
+  description: 'Offers items completed before while adding.',
+  category: 'To-do',
+  section: 'Display',
+);
+
+/// The add field and the item editor. Off leaves checking items off.
+const todoAllowEdit = SettingDef<bool>(
+  key: 'todo.allow_edit',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Allow adding and editing items',
+  description: 'Adds the add field and the item editor.',
+  category: 'To-do',
+  section: 'Editing',
+);
+
+/// Delete on an item and Clear completed, apart from [todoAllowEdit] so a
+/// shared kiosk can take new items without losing any.
+const todoAllowDelete = SettingDef<bool>(
+  key: 'todo.allow_delete',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Allow deleting items',
+  description: 'Adds Delete and Clear completed.',
+  category: 'To-do',
+  section: 'Editing',
+);
+
+/// To-do > Ground Control Vision Match: the view opens on the list of the
+/// person Face Recognition names at the kiosk.
+const todoFaceFocus = SettingDef<bool>(
+  key: 'todo.face_focus',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Focus on who is at the kiosk',
+  description: 'Opens on the list of the person recognized at the kiosk.',
+  category: 'To-do',
+  section: 'Ground Control Vision Match',
+  alsoDependsOn: 'vision_match.face_recognition',
+  groundControl: 'vision',
+);
+
+/// A link to Drawer menu items, which decides every row of the kiosk menu.
+const todoMenu = SettingDef<bool>(
+  key: 'todo.menu',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Show in the kiosk menu',
+  description: 'Choose the items the drawer menu shows and their order.',
+  category: 'To-do',
+  section: 'Kiosk',
+  linksTo: 'ui.drawer_items',
+);
+
+const todoIdleCloseMinutes = SettingDef<String>(
+  key: 'todo.idle_close_minutes',
+  type: SettingType.select,
+  defaultValue: '2',
+  title: 'Close when idle',
+  description:
+      'Returns to the dashboard after no touch for this long. In the '
+      'Compass layout, Return to center applies instead.',
+  category: 'To-do',
+  section: 'Kiosk',
+  options: ['0', '1', '2', '5', '10'],
+  optionLabels: {
+    '0': 'Never',
+    '1': '1 minute',
+    '2': '2 minutes',
+    '5': '5 minutes',
+    '10': '10 minutes',
+  },
+);
+
 /// The calendars must decode, or the list is refused rather than stored:
 /// a bad write over the API would otherwise drop every calendar.
 String? validateCalendarList(Object? value) {
@@ -14658,6 +15215,7 @@ const fleetSyncCategories = <(String, String, String)>[
   ('Intercom', 'Intercom', 'the key, unless synced as a credential'),
   ('Alarms', 'Alarms', 'the alarms themselves'),
   ('Calendar', 'Calendar', 'the calendars hidden with their chips'),
+  ('To-do', 'To-do', 'the lists hidden on a kiosk'),
   ('Timers', 'Timers', 'the kiosks picked in Share with, the timer sound'),
   (
     'Device',
@@ -14788,6 +15346,7 @@ const fleetDefaultExcluded = {
   'screensaver.clock_background',
   'notifications.chime_file',
   'launcher.apps',
+  'launcher.display',
   // Camera and sensor tuning, for the camera and the room it faces.
   'motion.sensitivity',
   'motion.fps',
@@ -15355,6 +15914,61 @@ const fleetFormerDefaultExcluded = <Set<String>>[
     'dashboards.text_scale',
     'browser.render_scale',
   },
+  // Before the App Launcher's display joined (issue #1942).
+  {
+    'browser.zoom',
+    'screensaver.website_zoom',
+    'screensaver.clock_scale',
+    'screensaver.widget_scale',
+    'screensaver.immich_metadata_scale',
+    'screensaver.glance_scale',
+    'face.preview_scale',
+    'sendspin.player_size',
+    'screen.default_brightness',
+    'screen.adaptive_min_brightness',
+    'screen.adaptive_max_brightness',
+    'screen.adaptive_dark_lux',
+    'screen.adaptive_bright_lux',
+    'screen.adaptive_use_entity',
+    'screen.adaptive_light_entity',
+    'screensaver.brightness_level',
+    'screensaver.dim_level',
+    'audio.media_volume',
+    'audio.assistant_volume',
+    'notifications.volume',
+    'ha.tap_sound_volume',
+    'voice_chimes.wake_volume',
+    'voice_chimes.done_volume',
+    'voice_chimes.error_volume',
+    'voice_chimes.alert_volume',
+    'voice_chimes.announce_volume',
+    'audio.adaptive_volume_assistant',
+    'audio.adaptive_volume_media',
+    'audio.adaptive_volume_intercom',
+    'audio.adaptive_volume_curve',
+    'screensaver.gallery_items',
+    'screensaver.local_folder',
+    'screensaver.clock_background',
+    'notifications.chime_file',
+    'launcher.apps',
+    'motion.sensitivity',
+    'motion.fps',
+    'face.sensitivity',
+    'camera.snapshot_resolution',
+    'motion.use_entity',
+    'motion.entity',
+    'browser.cutout_mode',
+    'screen.orientation',
+    'intercom.volume',
+    'intercom.ring_volume',
+    'intercom.answer_mode',
+    'voice.mute',
+    'voice.tts_output',
+    'voice.tts_output_volume',
+    'dashboards.ui_scale',
+    'dashboards.text_scale',
+    'browser.render_scale',
+  },
 ];
 
 /// Hidden settings that travel in a fleet exactly when another one does:
@@ -15371,6 +15985,8 @@ const fleetFollowsKey = {
   // The kiosk's apps are picked out of the launcher's, which name this
   // device's own packages.
   'kiosk.allowed_apps': 'launcher.apps',
+  // Each app's display goes where the display of them all goes.
+  'launcher.app_displays': 'launcher.display',
 };
 
 /// What a new follower gets unless the leader says otherwise.
@@ -16601,6 +17217,40 @@ const nativeDashboardsTextScale = SettingDef<num>(
   unit: '%',
 );
 
+/// Settings > Native Dashboards > User Interface > Dashboard carousel: a
+/// swipe on a native dashboard slides it to the next or previous of its
+/// views, in Classic and in Compass alike. Under Compass a swipe past the
+/// first or the last view moves on to the Compass view that way. Off by
+/// default: the views change by the Navigation card and by links, as
+/// before.
+const nativeDashboardsCarousel = SettingDef<bool>(
+  key: 'dashboards.carousel',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Enable dashboard carousel',
+  description:
+      'Swipe on a native dashboard to move between its views. Swipes on '
+      'sliders, dials, maps and scrolling cards are left alone.',
+  category: 'Native Dashboards',
+  section: 'Dashboard carousel',
+  subpage: 'User Interface',
+);
+
+/// The way the views lie: side by side or one under the other.
+const nativeDashboardsCarouselDirection = SettingDef<String>(
+  key: 'dashboards.carousel_direction',
+  type: SettingType.select,
+  defaultValue: 'horizontal',
+  title: 'Swipe direction',
+  description: 'Swipe left and right or up and down to change views.',
+  category: 'Native Dashboards',
+  section: 'Dashboard carousel',
+  subpage: 'User Interface',
+  options: ['horizontal', 'vertical'],
+  optionLabels: {'horizontal': 'Horizontal', 'vertical': 'Vertical'},
+  dependsOn: 'dashboards.carousel',
+);
+
 /// Settings > Native Dashboards > User Interface > Haptics: the feedback
 /// a press, a hold or a drag on a native dashboard gives. A buzz from the vibration motor and the
 /// skin's tap sound, both on by default, as on the Home Assistant
@@ -16676,6 +17326,8 @@ const List<SettingDef<Object>> allSettings = [
   nativeDashboardsBackgroundRefresh,
   nativeDashboardsUiScale,
   nativeDashboardsTextScale,
+  nativeDashboardsCarousel,
+  nativeDashboardsCarouselDirection,
   nativeDashboardsHaptics,
   nativeDashboardsHapticsStrength,
   nativeDashboardsTapSound,
@@ -16734,12 +17386,14 @@ const List<SettingDef<Object>> allSettings = [
   kioskAllowAlarms,
   kioskAllowTimers,
   kioskAllowCalendar,
+  kioskAllowTodo,
   kioskAllowMusicLibrary,
   kioskAllowMusic,
   kioskAllowSendspinPlayer,
   kioskAllowScreensaver,
   kioskAllowHold,
   kioskAllowLockdown,
+  kioskAllowBatterySaver,
   kioskAllowTheme,
   kioskAllowApps,
   kioskAllowedApps,
@@ -16763,6 +17417,8 @@ const List<SettingDef<Object>> allSettings = [
   launcherAutoReturn,
   launcherAutoReturnSeconds,
   launcherAutoReturnMedia,
+  launcherDisplay,
+  launcherAppDisplays,
   launcherMenu,
   // The Screen & Audio page: screen first, then the volume mixer, then the
   // hand-built device pickers, then capture tuning. Both UIs render this
@@ -17130,6 +17786,7 @@ const List<SettingDef<Object>> allSettings = [
   cameraOnvifEventsEntity,
   cameraRtspDateTime,
   cameraRtspDateTimeBackground,
+  cameraRtspDateTime24h,
   cameraRtspTls,
   cameraFlashlight,
   screensaverScheduleEnabled,
@@ -17229,6 +17886,7 @@ const List<SettingDef<Object>> allSettings = [
   visionMatchLinkGestureWho,
   visionMatchLinkGlanceWho,
   visionMatchLinkCalendarFocus,
+  visionMatchLinkTodoFocus,
   voiceWakeWordSensitivity,
   voiceWakeWordFineTune,
   voiceNoiseGate,
@@ -17350,6 +18008,7 @@ const List<SettingDef<Object>> allSettings = [
   sendspinSyncOffset,
   sendspinGroupVolume,
   sendspinMasterVolume,
+  sendspinRequirePairing,
   // The AirPlay page takes the Sendspin Player page's place when picked.
   airplayEnabled,
   airplayName,
@@ -17371,7 +18030,9 @@ const List<SettingDef<Object>> allSettings = [
   libraryMenu,
   libraryTextScale,
   librarySquareArtwork,
+  libraryProviderIcons,
   libraryGridDensity,
+  libraryListView,
   libraryNavigation,
   librarySourcePicker,
   librarySpeakerPill,
@@ -17414,6 +18075,7 @@ const List<SettingDef<Object>> allSettings = [
   sendspinPlayerPos,
   voiceTimerPosition,
   sendspinClientId,
+  sendspinIdentityState,
   sendspinPlayerActive,
   sendspinKeptFor,
   sendspinLocalPlayerName,
@@ -17440,6 +18102,7 @@ const List<SettingDef<Object>> allSettings = [
   voiceChimeAnnounceVolume,
   notificationsChimeFile,
   notificationsVolume,
+  notificationsAlarmStream,
   announcementsEnabled,
   announcementsTtsEngine,
   announcementsTtsLanguage,
@@ -17479,6 +18142,19 @@ const List<SettingDef<Object>> allSettings = [
   remotePassword,
   remoteFleetDiscovery,
   remoteAdminUrl,
+  batterySaverEnabled,
+  batterySaverMenu,
+  batterySaverDisableWhenPlugged,
+  batterySaverPluggedMinLevel,
+  batterySaverMulticastLock,
+  batterySaverWifiLock,
+  batterySaverCpuLock,
+  batterySaverAudioLock,
+  batterySaverBluetoothScan,
+  batterySaverLocation,
+  batterySaverWebview,
+  batterySaverCamera,
+  batterySaverEsphome,
   updateSource,
   updateSourceUrl,
   androidUpdatePolicy,
@@ -17549,4 +18225,16 @@ const List<SettingDef<Object>> allSettings = [
   calendarFaceFocus,
   calendarIdleCloseMinutes,
   calendarMenu,
+  todoLists,
+  todoHidden,
+  todoSort,
+  todoShowCompleted,
+  todoLastList,
+  todoOpenOn,
+  todoAddAgain,
+  todoAllowEdit,
+  todoAllowDelete,
+  todoFaceFocus,
+  todoIdleCloseMinutes,
+  todoMenu,
 ];

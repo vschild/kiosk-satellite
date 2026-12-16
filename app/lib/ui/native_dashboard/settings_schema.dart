@@ -6,8 +6,10 @@ import 'package:flutter/widgets.dart';
 import '../../l10n/messages.dart';
 import '../../managers/camera/kiosk_cameras.dart';
 import '../../managers/native_dashboards/dashboard_calendar.dart';
+import '../../managers/native_dashboards/dashboard_todo.dart';
 import '../../managers/native_dashboards/dashboard_conditions.dart';
 import '../../managers/native_dashboards/dashboard_editing.dart';
+import '../../managers/native_dashboards/dashboard_energy.dart';
 import '../../managers/native_dashboards/dashboard_model.dart';
 import '../../managers/native_dashboards/entity_store.dart';
 import '../../managers/native_dashboards/native_dashboard_manager.dart';
@@ -19,6 +21,7 @@ import 'dashboard_editor.dart' show cardTypeName;
 import 'dashboard_layout.dart';
 import 'dashboard_skins.dart';
 import 'dashboard_theme.dart';
+import 'energy_flow_settings.dart';
 import 'gauge_card.dart' show gaugeSegments, gaugeStyle;
 import 'holder_cards.dart' show tabLabel;
 import 'tile_features.dart' show alarmModesOf;
@@ -78,6 +81,7 @@ class SettingRow {
     this.applyDoc,
     this.holder,
     this.list,
+    this.pinned,
   });
 
   final String id;
@@ -144,6 +148,11 @@ class SettingRow {
   /// the plugin settings.
   final Map<String, Object?>? list;
 
+  /// An `entity` row's choice besides the entities, which its picker lists
+  /// first and its empty value stands for: This kiosk's player on a Mini
+  /// media player card. Its id is empty.
+  final PickItem? pinned;
+
   /// This row with [apply] in place of its own, such as a badge's setting
   /// that gives the Badges card with the badge changed.
   SettingRow withApply(Map<String, Object?> Function(Object? value) apply) =>
@@ -170,6 +179,7 @@ class SettingRow {
         apply: apply,
         holder: holder,
         list: list,
+        pinned: pinned,
       );
 
   /// For a setting of the whole dashboard, as every row of Dashboard
@@ -205,6 +215,8 @@ class SettingRow {
     if (opens) 'opens': true,
     'holder': ?holder,
     'list': ?list,
+    if (pinned case final p?)
+      'pinned': {'name': p.name, 'sub': ?p.sub, 'icon': ?p.icon},
     // A named color resolves on the kiosk, so the browser gets its RGB.
     if (kind == 'color')
       if (settingColor(value) case final c?) 'rgb': _rgbText(c),
@@ -342,6 +354,34 @@ List<SettingGroup> cardSettings(
           return set(key, text.trim().isEmpty ? null : text);
         },
       );
+  // How often Home Assistant renders a card's templates that read the
+  // time again. Auto leaves it to Home Assistant, which does once a
+  // minute. A number of seconds written by hand stays in the list.
+  SettingRow refreshInterval() {
+    final seconds = templateRefreshSeconds(card);
+    return SettingRow(
+      id: 'refresh_interval',
+      kind: 'select',
+      title: l.nativeDashboardsRefreshInterval,
+      value: '$seconds',
+      options: [
+        ('0', l.nativeDashboardsAuto),
+        for (final n in {
+          1,
+          5,
+          10,
+          30,
+          if (seconds > 0) seconds,
+        }.toList()..sort())
+          ('$n', '$n s'),
+      ],
+      apply: (v) {
+        final n = int.tryParse('${v ?? ''}') ?? 0;
+        return set('refresh_interval', n > 0 ? n : null);
+      },
+    );
+  }
+
   // A cover's own Open and Close buttons asking before they run: a switch
   // for each and, once one is on, the question of both. [raw] is the
   // `confirmation` of what draws the buttons and [store] puts a new one
@@ -507,12 +547,29 @@ List<SettingGroup> cardSettings(
         apply: (v) => set('alignment', v == 'start' ? null : v),
       ),
     ],
+    // The list a To-do card shows, for the layouts that draw one: what the
+    // card is about, as the entity of any other card is.
+    if (type == 'todo' && todoCardOneList.contains(todoLayoutOf(card)))
+      if (manager?.todo?.lists case final lists? when lists.isNotEmpty)
+        SettingRow(
+          id: 'entity',
+          kind: 'select',
+          title: l.todoCardList,
+          value: todoEntityOf(card) ?? '',
+          options: [
+            if (todoEntityOf(card) == null) ('', l.todoNone),
+            for (final list in lists) (list.entity, list.name),
+          ],
+          apply: (v) => set('entity', v == '' ? null : v),
+        ),
     if (type == 'glance' ||
         type == 'clock' ||
         type == 'map' ||
         type == 'timers' ||
         // One row for the next event has no room for a title.
-        (type == 'calendar' && calendarLayoutOf(card) != 'compact'))
+        (type == 'calendar' && calendarLayoutOf(card) != 'compact') ||
+        type == 'todo' ||
+        (type == 'energy-flow' && energyLayoutOf(card) != 'compact'))
       SettingRow(
         id: 'title',
         kind: 'text',
@@ -537,6 +594,7 @@ List<SettingGroup> cardSettings(
         l.nativeDashboardsContent,
         placeholder: '## {{ now().strftime("%A") }}',
       ),
+      refreshInterval(),
     ],
     if (type == 'picture') ...[
       SettingRow(
@@ -581,6 +639,31 @@ List<SettingGroup> cardSettings(
           apply: (v) => set('name', '${v ?? ''}'.trim()),
         ),
     ],
+    // The Mini media player card shows this kiosk's player, the one Now
+    // Playing shows, or the Home Assistant media player picked here. The
+    // kiosk's player leads the picker, so going back is a pick too.
+    if (type == 'mini-media-player') ...[
+      SettingRow(
+        id: 'entity',
+        kind: 'entity',
+        title: l.settingSendspinPlayerTitle,
+        value: textOf(card['entity']),
+        domains: const ['media_player'],
+        pinned: PickItem(
+          id: '',
+          name: l.nativeDashboardsKioskPlayer,
+          sub: l.nativeDashboardsKioskPlayerHint,
+          icon: 'mdi:tablet-cellphone',
+        ),
+        apply: (v) => set('entity', v as String?),
+      ),
+      if (textOf(card['entity']) == null)
+        SettingRow(
+          id: 'player_note',
+          kind: 'note',
+          title: l.nativeDashboardsKioskPlayerHint,
+        ),
+    ],
     // A camera card plays one of the kiosk's own cameras, from Settings >
     // Cameras, or a Home Assistant camera entity.
     if (type == 'picture-entity' && (kioskCameras.isNotEmpty || kioskCamera))
@@ -622,6 +705,8 @@ List<SettingGroup> cardSettings(
           'mini-media-player',
           'timers',
           'calendar',
+          'todo',
+          'energy-flow',
           'markdown',
           'vertical-stack',
           'horizontal-stack',
@@ -656,6 +741,8 @@ List<SettingGroup> cardSettings(
           'mini-media-player',
           'timers',
           'calendar',
+          'todo',
+          'energy-flow',
           'markdown',
           'template',
           'vertical-stack',
@@ -738,6 +825,7 @@ List<SettingGroup> cardSettings(
         placeholder: "{{ states('sensor.temperature') }} °C",
       ),
       template('secondary', l.nativeDashboardsSecondaryInfo),
+      refreshInterval(),
     ],
     // A popup's icon in its header, the name a link opens it by and how
     // long it stays open on its own.
@@ -1368,12 +1456,15 @@ List<SettingGroup> cardSettings(
         on: card['show_volume'] != false,
         store: (v) => v ? null : false,
       ),
-      toggle(
-        'show_library',
-        l.nativeDashboardsLibraryButton,
-        on: card['show_library'] != false,
-        store: (v) => v ? null : false,
-      ),
+      // The library plays on the kiosk's player, so a Home Assistant
+      // media player's card has no way into it.
+      if (textOf(card['entity']) == null)
+        toggle(
+          'show_library',
+          l.nativeDashboardsLibraryButton,
+          on: card['show_library'] != false,
+          store: (v) => v ? null : false,
+        ),
     ] else if (type == 'calendar') ...[
       // How the card lays its events out.
       SettingRow(
@@ -1447,6 +1538,150 @@ List<SettingGroup> cardSettings(
           store: (v) => v ? null : false,
         ),
       ],
+    ] else if (type == 'todo') ...[
+      // How the card lays the lists out.
+      SettingRow(
+        id: 'layout',
+        kind: 'select',
+        title: l.nativeDashboardsLayout,
+        value: todoLayoutOf(card),
+        options: [
+          ('list', l.todoLayoutList),
+          ('chips', l.todoLayoutChips),
+          ('today', l.todoToday),
+          ('lists', l.todoLists),
+          ('compact', l.mediaCompact),
+          ('count', l.todoLayoutCount),
+        ],
+        // A count of items kept for one layout is not another's.
+        apply: (v) =>
+            withField(set('layout', v == 'list' ? null : v), 'items', null),
+      ),
+      // The pick of lists Today and Lists keep to: all of them until some
+      // are taken out. The one list of the other layouts is under General.
+      if (manager?.todo?.lists case final lists? when lists.isNotEmpty)
+        if (!todoCardOneList.contains(todoLayoutOf(card)))
+          SettingRow(
+            id: 'lists',
+            kind: 'chips',
+            title: l.todoLists,
+            value: todoPickOf(card) ?? [for (final list in lists) list.entity],
+            options: [for (final list in lists) (list.entity, list.name)],
+            apply: (v) {
+              final picked = {if (v is List) ...v.map((e) => '$e')};
+              final kept = [
+                for (final list in lists)
+                  if (picked.contains(list.entity)) list.entity,
+              ];
+              // All of them, or none, is every list.
+              return set(
+                'lists',
+                kept.isEmpty || kept.length == lists.length ? null : kept,
+              );
+            },
+          ),
+      if (const {'list', 'chips', 'today'}.contains(todoLayoutOf(card)))
+        SettingRow(
+          id: 'items',
+          kind: 'step',
+          title: l.todoCardItems,
+          value: todoItemsOf(card),
+          min: 1,
+          max: 30,
+          apply: (v) => set(
+            'items',
+            v == todoDefaultItems(todoLayoutOf(card)) ? null : v,
+          ),
+        ),
+      if (todoLayoutOf(card) == 'list') ...[
+        toggle(
+          'show_completed',
+          l.todoCardCompleted,
+          on: todoShowsCompleted(card),
+          store: (v) => v ? true : null,
+        ),
+        toggle(
+          'show_due',
+          l.todoCardDue,
+          on: todoShowsDue(card),
+          store: (v) => v ? null : false,
+        ),
+      ],
+      if (const {'list', 'chips'}.contains(todoLayoutOf(card)))
+        toggle(
+          'add_button',
+          l.todoCardAdd,
+          on: todoShowsAdd(card),
+          store: (v) => v ? null : false,
+        ),
+      if (const {'list', 'chips', 'today'}.contains(todoLayoutOf(card)))
+        toggle(
+          'confirm',
+          l.todoCardConfirm,
+          on: todoConfirms(card),
+          store: (v) => v ? true : null,
+        ),
+    ] else if (type == 'energy-flow') ...[
+      // The diagram, the same readings as rows, or one row of the grid.
+      SettingRow(
+        id: 'layout',
+        kind: 'select',
+        title: l.nativeDashboardsLayout,
+        value: energyLayoutOf(card),
+        options: [
+          ('flow', l.nativeDashboardsEnergyLayoutFlow),
+          ('list', l.nativeDashboardsEnergyLayoutList),
+          ('compact', l.mediaCompact),
+        ],
+        apply: (v) => set('layout', v == 'flow' ? null : v),
+      ),
+      // The card's own sensors, or the sources of Home Assistant's Energy
+      // settings, which always add up a period.
+      SettingRow(
+        id: 'source',
+        kind: 'select',
+        title: l.nativeDashboardsEnergySensors,
+        value: energySourceOf(card),
+        options: [
+          ('card', l.nativeDashboardsEnergySourceCard),
+          ('energy', l.nativeDashboardsEnergySourceEnergy),
+        ],
+        apply: (v) => set('source', v == 'energy' ? 'energy' : null),
+      ),
+      // What each sensor reads now, or what energy sensors counted over
+      // a period, as Home Assistant's energy distribution card shows.
+      SettingRow(
+        id: 'period',
+        kind: 'select',
+        title: l.nativeDashboardsStatisticPeriod,
+        value: energyPeriodName(card),
+        options: [
+          if (energySourceOf(card) == 'card')
+            ('now', l.nativeDashboardsEnergyPeriodNow),
+          ('today', l.calendarToday),
+          ('yesterday', l.nativeDashboardsPeriodYesterday),
+          ('this_week', l.nativeDashboardsPeriodThisWeek),
+          ('last_week', l.nativeDashboardsPeriodLastWeek),
+          ('this_month', l.nativeDashboardsPeriodThisMonth),
+          ('last_month', l.nativeDashboardsPeriodLastMonth),
+          ('this_year', l.nativeDashboardsPeriodThisYear),
+          ('last_year', l.nativeDashboardsPeriodLastYear),
+          if (energyPeriodName(card) == 'custom')
+            ('custom', l.calendarColorCustom),
+        ],
+        apply: (v) => switch (v) {
+          'custom' => card,
+          'now' => set('period', null),
+          _ => set('period', statisticPeriodOf('$v')),
+        },
+      ),
+      SettingRow(
+        id: 'period.note',
+        kind: 'note',
+        title: energySourceOf(card) == 'energy'
+            ? l.nativeDashboardsEnergySourceNote
+            : l.nativeDashboardsEnergyPeriodNote,
+      ),
     ] else if (type == 'thermostat') ...[
       // A row with the target between minus and plus, as Mushroom's
       // climate card, in place of the dial.
@@ -2650,6 +2885,8 @@ List<SettingGroup> cardSettings(
         'badges',
         'clock-weather',
         'calendar',
+        'todo',
+        'energy-flow',
       }.contains(type);
   final parsed = DashboardCard.fromJson(card, '');
   final grid = parsed.grid;
@@ -2790,6 +3027,8 @@ List<SettingGroup> cardSettings(
     if (type == 'mini-graph')
       SettingGroup('graph', l.nativeDashboardsGraph, graph),
     if (type == 'map') SettingGroup('map', l.nativeDashboardsMap, map),
+    if (type == 'energy-flow')
+      ...energyFlowGroups(context, card, manager: manager),
     if (type == 'clock-weather')
       SettingGroup('forecast', l.screensaverOverlayForecast, forecast),
     if (features.isNotEmpty)
@@ -3720,6 +3959,8 @@ List<SettingRow> actionRows(
                 'more-info' => l.nativeDashboardsMoreInfo,
                 'popup' => l.nativeDashboardsPopup,
                 'calendar' => l.gestureOpenCalendar,
+                'todo' => l.gestureOpenTodo,
+                'fullscreen' => l.nativeDashboardsFullScreen,
                 _ => l.fleetNothing,
               }),
         ),
@@ -3915,6 +4156,44 @@ SettingRow colorRulesRow(
           },
   ]),
 );
+
+/// The settings a row of [card]'s list opens, one level down from the
+/// card: a badge of a Badges card or a device of an Energy flow card.
+/// With them come the panel's title and the group of the card's settings
+/// that Back opens on. Null for a card whose rows open none and for an
+/// [index] past its list.
+({List<SettingGroup> groups, String title, String back})? rowSettings(
+  BuildContext context,
+  Map<String, Object?> card,
+  int index, {
+  List<DashboardView> views = const [],
+  NativeDashboardManager? manager,
+}) {
+  final l = l10n(context);
+  final rows = switch (card['type']) {
+    'badges' => card['entities'],
+    'energy-flow' => card['devices'],
+    _ => null,
+  };
+  if (rows is! List || index < 0 || index >= rows.length) return null;
+  return card['type'] == 'badges'
+      ? (
+          groups: badgeSettings(
+            context,
+            card,
+            index,
+            views: views,
+            manager: manager,
+          ),
+          title: l.nativeDashboardsBadge,
+          back: 'entities',
+        )
+      : (
+          groups: energyDeviceSettings(context, card, index, manager: manager),
+          title: l.nativeDashboardsEnergyDevice,
+          back: 'devices',
+        );
+}
 
 /// The settings of the badge at [index] of the Badges card [card], one
 /// level down from the card's Entities: what it shows, what a tap and a

@@ -17,8 +17,10 @@ import '../kiosk/kiosk_link.dart';
 import '../camera/kiosk_cameras.dart';
 import 'dashboard_builder.dart';
 import 'dashboard_calendar.dart';
+import 'dashboard_todo.dart';
 import 'dashboard_conditions.dart';
 import 'dashboard_editing.dart';
+import 'dashboard_energy.dart';
 import 'dashboard_media.dart';
 import 'dashboard_timers.dart';
 import 'dashboard_model.dart';
@@ -67,13 +69,14 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     dashboards.addListener(_countPluginCards);
   }
 
-  /// Tells plugins where their cards are: how many each dashboard holds.
+  /// Tells plugins where their cards are and what they are set to: the
+  /// cards each dashboard holds.
   void _countPluginCards() {
-    final placed = <String, int>{};
+    final placed = <String, List<Map<String, Object?>>>{};
     for (final d in dashboards.value.values) {
-      PluginCardPresence.count(d.raw, placed);
+      PluginCardPresence.collect(d.raw, placed);
     }
-    pluginCardPresence.setPlaced(placed);
+    pluginCardPresence.setCards(placed);
   }
 
   static Future<Directory> _defaultDirectory() async =>
@@ -284,6 +287,10 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   /// its close button, as a swipe leaves it. Another one opened over it,
   /// from the remote admin or a link, keeps its close button.
   final compassPath = ValueNotifier<String?>(null);
+
+  /// Paths of the native dashboards the active Compass layout holds, with
+  /// the center dashboard first when the center is one. Empty in Classic.
+  final compassKeptPaths = ValueNotifier<List<String>>(const []);
 
   /// Every stored dashboard, by id.
   final dashboards = ValueNotifier<Map<String, NativeDashboard>>(const {});
@@ -729,6 +736,13 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     return question._answer.future;
   }
 
+  /// Asks [text] in the dialog a `confirmation` shows, for a built-in card
+  /// that asks before it acts. True on Confirm. False in edit mode, where
+  /// no dialog shows.
+  Future<bool> ask(String text) => _confirmed({
+    'confirmation': {'text': text},
+  });
+
   /// Asks for the code an alarm or a lock wants before it arms, disarms,
   /// locks or unlocks, in the dialog a `confirmation` shows: a keypad for
   /// a code of [digits], else a text field. [title] names what the code
@@ -749,9 +763,48 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     return await question._answer.future ? question._code ?? '' : null;
   }
 
+  /// Asks for what an action's `input` describes before the action runs,
+  /// in the dialog a `confirmation` shows: a text field, a calendar, a
+  /// time or both. [input] is the action's `input` with its expressions
+  /// worked out. The answer holds the text typed or the date or time
+  /// picked, which is null for a date that was cleared. Null when the
+  /// dialog was left, for an `input` of no known `type` and in edit mode,
+  /// where no dialog shows. A question still up counts as refused.
+  Future<InputAnswer?> askInput(Map<String, Object?> input) async {
+    final spec = ActionInput.of(input);
+    if (spec == null || editor.value != null) return null;
+    answerConfirmation(false);
+    final title = '${input['title'] ?? ''}'.trim();
+    final question = ActionConfirmation._(
+      title.isEmpty ? null : title,
+      input: spec,
+    );
+    confirmation.value = question;
+    _confirmationTimer = Timer(
+      confirmationTimeout,
+      () => answerConfirmation(false, question),
+    );
+    return await question._answer.future ? InputAnswer(question._code) : null;
+  }
+
+  /// Someone is typing into [question] or picking in it: its minute starts
+  /// again and the kiosk counts it as a touch, since keys typed on the
+  /// keyboard are no touches of the screen and the screensaver would
+  /// otherwise start over a text half typed.
+  void confirmationTouched(ActionConfirmation question) {
+    if (confirmation.value != question) return;
+    _confirmationTimer?.cancel();
+    _confirmationTimer = Timer(
+      confirmationTimeout,
+      () => answerConfirmation(false, question),
+    );
+    bus.publish(const ActivityDetected(source: 'touch'));
+  }
+
   /// Answers the question on screen, or [question] alone when given, and
   /// takes it down. The action runs when [yes]. [code] is what was typed
-  /// into a question that asks for a code.
+  /// into a question that asks for a code, or typed or picked in one that
+  /// asks for an `input`.
   void answerConfirmation(
     bool yes, [
     ActionConfirmation? question,
@@ -785,6 +838,10 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
 
   /// The kiosk's calendars, for the Calendar card. Set by the container.
   DashboardCalendar? calendar;
+
+  /// Home Assistant's to-do lists, for the To-do card. Set by the
+  /// container.
+  DashboardTodo? todo;
 
   /// Plays the feedback for a touch with the theme's [sound]: set by the
   /// container to follow Settings > Native Dashboards.
@@ -974,6 +1031,69 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     return d.views.first;
   }
 
+  // ── The dashboard carousel ──────────────────────────────────────────
+  // Settings > Native Dashboards > User Interface > Dashboard carousel: a
+  // swipe slides the dashboard on screen to the next or previous of its
+  // views. The dashboard's screen reads the drag and slides its views
+  // (NativeDashboardScreen).
+
+  /// Whether a swipe moves between a dashboard's views. The views lie one
+  /// under the other with [carouselVertical] and side by side otherwise.
+  /// Set by the container.
+  final carousel = ValueNotifier<bool>(false);
+  final carouselVertical = ValueNotifier<bool>(false);
+
+  /// The views of [d] a swipe moves between, in the dashboard's order:
+  /// those whose conditions are met as they read now. The view at the
+  /// path [shown], the one it is on, counts met or not, so it has its
+  /// place.
+  List<DashboardView> carouselViews(NativeDashboard d, {String? shown}) {
+    final inputs = _ownInputs(_screenWidth);
+    return [
+      for (final view in d.views)
+        if (view.path == shown || visibilityMet(view.raw['visibility'], inputs))
+          view,
+    ];
+  }
+
+  /// The view a swipe [forward] (to the next view) or back leads [d] to
+  /// from its view at [shown]. Null at its first and last view.
+  DashboardView? carouselNeighbor(
+    NativeDashboard d,
+    String? shown, {
+    required bool forward,
+  }) {
+    final at = d.view(shown).path;
+    final views = carouselViews(d, shown: at);
+    final i = views.indexWhere((v) => v.path == at) + (forward ? 1 : -1);
+    return i < 0 || i >= views.length ? null : views[i];
+  }
+
+  /// The dashboard a swipe would move and the path of its view: the one
+  /// opened over the kiosk, else the start dashboard. Null with the
+  /// carousel off, with none on screen and while one is edited, as edit
+  /// mode keeps its drags.
+  ({NativeDashboard dashboard, String view})? get carouselShown {
+    if (!carousel.value || editor.value != null) return null;
+    final on = _onScreen;
+    if (on == null) return null;
+    return (
+      dashboard: on.dashboard,
+      view: on.dashboard.view(on.path.value).path,
+    );
+  }
+
+  /// Puts the dashboard on screen on its view [view], as a swipe lands on
+  /// it. False when [path] is not the dashboard on screen or has no such
+  /// view.
+  bool carouselShow(String path, String view) {
+    final on = _onScreen;
+    if (on == null || on.dashboard.path != path) return false;
+    if (!on.dashboard.views.any((v) => v.path == view)) return false;
+    _show(on.dashboard, view, on.path);
+    return true;
+  }
+
   /// The screen's width in logical pixels, for a `screen` condition read
   /// before a dashboard is drawn.
   double get _screenWidth {
@@ -1061,8 +1181,12 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
       if (view != null) _show(d, view, homeViewPath);
       return true;
     }
-    openedAt = Stopwatch()..start();
-    _firstStateLogged = false;
+    if (!_keptViews.containsKey(d.id)) {
+      openedAt = Stopwatch()..start();
+      _firstStateLogged = false;
+    } else {
+      openedAt = null;
+    }
     _show(d, view, viewPath);
     current.value = d;
     return true;
@@ -1602,6 +1726,16 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
       for (final p in _keptViews[d.id] ?? const <String>{})
         ...d.view(p).entityIds,
     ],
+    // Dashboards kept warm offstage for Compass stay subscribed so a swipe
+    // back shows current states without re-subscribing or rewriting cache.
+    for (final MapEntry(key: id, value: paths) in _keptViews.entries)
+      if (id != current.value?.id &&
+          id != home.value?.id &&
+          dashboards.value[id] != null) ...[
+        ...dashboards.value[id]!.dockEntityIds,
+        ...dashboards.value[id]!.viewVisibilityEntityIds,
+        for (final p in paths) ...dashboards.value[id]!.view(p).entityIds,
+      ],
     // The dashboard the screensaver shows, while it shows.
     if (screensaver.value case final d?) ...[
       ...d.view(screensaverViewPath.value).entityIds,
@@ -1746,6 +1880,7 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
       keepOpen:
           current.value != null ||
           home.value != null ||
+          _keptViews.isNotEmpty ||
           editor.value != null ||
           screensaver.value != null,
     );
@@ -2112,6 +2247,136 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     return (value: value);
   }
 
+  final _energyPeriods = <String, ({DateTime at, EnergyPeriod data})>{};
+
+  /// What [energyPeriod] last brought for [config]'s Energy flow card,
+  /// while it is under five minutes old, so a card drawn again shows its
+  /// numbers at once. Null when there is none to show yet.
+  EnergyPeriod? energyPeriodNow(Map<String, Object?> config) {
+    final kept = _energyPeriods[energyPeriodQuestion(config)];
+    if (kept == null ||
+        DateTime.now().difference(kept.at) >= const Duration(minutes: 5)) {
+      return null;
+    }
+    return kept.data;
+  }
+
+  /// Home Assistant's Energy settings, as `energy/get_prefs` gives them.
+  /// Empty when none were ever saved, and null while Home Assistant does
+  /// not answer.
+  Future<Map<Object?, Object?>?> energyPrefs() async {
+    final reply = await socket.call({'type': 'energy/get_prefs'});
+    if (reply == null) return null;
+    // Home Assistant answers with an error until its Energy settings
+    // were saved once.
+    return switch (reply['result']) {
+      final Map result when reply['success'] != false => result,
+      _ => const <Object?, Object?>{},
+    };
+  }
+
+  /// What the meters of [config]'s Energy flow card did over its period,
+  /// from Home Assistant's long term statistics, asked the way Home
+  /// Assistant's energy cards ask: the change of every meter in rows of
+  /// an hour, a day or a month, with energy in kWh, and the fossil part
+  /// of what the grid gave. The meters are the card's own, or those of
+  /// Home Assistant's Energy settings. Null for a card with no period
+  /// and while Home Assistant does not answer.
+  Future<EnergyPeriod?> energyPeriod(Map<String, Object?> config) async {
+    final period = energyPeriodOf(config);
+    if (period == null) return null;
+    Map<Object?, Object?>? prefs;
+    if (energySourceOf(config) == 'energy') {
+      prefs = await energyPrefs();
+      if (prefs == null) return null;
+    }
+    final meters = energyMetersOf(config, prefs: prefs);
+    final now = DateTime.now();
+    final range = energyPeriodRange(period, now);
+    final ids = meters.ids.toList();
+    var data = EnergyPeriod(meters: meters);
+    if (range != null && ids.isNotEmpty) {
+      final start = range.start.toUtc().toIso8601String();
+      final end = range.end.toUtc().toIso8601String();
+      final bucket = energyBucketOf(range.start, range.end);
+      final (stats, about, fossil) = await (
+        socket.call({
+          'type': 'recorder/statistics_during_period',
+          'start_time': start,
+          'end_time': end,
+          'statistic_ids': ids,
+          'period': bucket,
+          'units': {'energy': 'kWh'},
+          'types': ['change'],
+        }, timeout: const Duration(seconds: 30)),
+        socket.call({
+          'type': 'recorder/get_statistics_metadata',
+          'statistic_ids': ids,
+        }, timeout: const Duration(seconds: 20)),
+        meters.fossil == null || meters.fromGrid.isEmpty
+            ? Future<Map?>.value()
+            : socket.call({
+                'type': 'energy/fossil_energy_consumption',
+                'start_time': start,
+                'end_time': end,
+                'energy_statistic_ids': meters.fromGrid,
+                'co2_statistic_id': meters.fossil,
+                'period': bucket,
+              }, timeout: const Duration(seconds: 30)),
+      ).wait;
+      final result = stats?['result'];
+      if (stats?['success'] == false || result is! Map) return null;
+      data = EnergyPeriod(
+        meters: meters,
+        rows: {
+          for (final id in ids)
+            if (result[id] case final List rows)
+              id: {
+                for (final row in rows)
+                  if (row case {
+                    'start': final num at,
+                    'change': final num change,
+                  } when change.isFinite)
+                    at.round(): change.toDouble(),
+              },
+        },
+        energy: {
+          if (about?['result'] case final List list)
+            for (final one in list)
+              if (one case {
+                'statistic_id': final String id,
+                'unit_class': 'energy',
+              })
+                id,
+        },
+        units: {
+          if (about?['result'] case final List list)
+            for (final one in list)
+              if (one case {
+                'statistic_id': final String id,
+              } when one['unit_class'] != 'energy')
+                if (one['display_unit_of_measurement'] ??
+                        one['statistics_unit_of_measurement']
+                    case final String unit when unit.isNotEmpty)
+                  id: unit,
+        },
+        fossil: switch (fossil?['result']) {
+          final Map parts when fossil?['success'] != false =>
+            parts.values.whereType<num>().fold<double>(0, (a, b) => a + b),
+          _ => null,
+        },
+        current: !now.isBefore(range.start) && now.isBefore(range.end),
+      );
+    }
+    // A few cards at most ask, and each is asked again every five
+    // minutes: old answers are let go so the list stays small.
+    _energyPeriods.removeWhere(
+      (_, kept) => now.difference(kept.at) > const Duration(minutes: 30),
+    );
+    _energyPeriods[energyPeriodQuestion(config)] = (at: now, data: data);
+    return data;
+  }
+
   /// Where each of [ids] was over the last [span], oldest first, from
   /// Home Assistant's history of their `latitude` and `longitude`, for a
   /// Map card's trails. Points in a row at the same spot are one. Empty
@@ -2176,6 +2441,23 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   /// minutes, as a forecast is.
   final _templateLetGo = <String, DateTime>{};
 
+  /// What Home Assistant is asked for each watched template, by
+  /// [templateKey], to ask it again in [refreshTemplate].
+  final _templateAsks =
+      <
+        String,
+        ({
+          Map<String, Object?> message,
+          void Function(Map event) onEvent,
+          void Function(String error) onError,
+        })
+      >{};
+
+  /// The watched templates that read the time, by [templateKey], as Home
+  /// Assistant says with each result. It renders those once a minute on
+  /// its own.
+  final _clockTemplates = <String>{};
+
   /// The key a template is watched and cached by: the template and the
   /// variables it renders with.
   static String templateKey(String template, Map<String, Object?> variables) =>
@@ -2218,29 +2500,59 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
       }
     }
 
-    final handle = socket.subscribe(
-      {
-        'type': 'render_template',
-        'template': template,
-        'variables': variables,
-        'strict': false,
-        'report_errors': true,
-      },
-      (event) {
-        if (event.containsKey('result')) {
-          set(TemplateResult(templateText(event['result'])));
-        } else if (event['error'] != null &&
-            '${event['level'] ?? 'ERROR'}' == 'ERROR') {
-          set(
-            TemplateResult(value.value?.text ?? '', error: '${event['error']}'),
-          );
+    final message = <String, Object?>{
+      'type': 'render_template',
+      'template': template,
+      'variables': variables,
+      'strict': false,
+      'report_errors': true,
+    };
+    void onEvent(Map event) {
+      if (event.containsKey('result')) {
+        final listeners = event['listeners'];
+        if (listeners is Map && listeners['time'] == true) {
+          _clockTemplates.add(key);
+        } else {
+          _clockTemplates.remove(key);
         }
-      },
-      onError: (error) =>
-          set(TemplateResult(value.value?.text ?? '', error: error)),
-    );
+        set(TemplateResult(templateText(event['result'])));
+      } else if (event['error'] != null &&
+          '${event['level'] ?? 'ERROR'}' == 'ERROR') {
+        set(
+          TemplateResult(value.value?.text ?? '', error: '${event['error']}'),
+        );
+      }
+    }
+
+    void onError(String error) =>
+        set(TemplateResult(value.value?.text ?? '', error: error));
+    final handle = socket.subscribe(message, onEvent, onError: onError);
     _templates[key] = (value: value, handle: handle, refs: 1);
+    _templateAsks[key] = (message: message, onEvent: onEvent, onError: onError);
     return value;
+  }
+
+  /// Has Home Assistant render the watched template keyed [key] again
+  /// now, for a card with a refresh interval of its own. Only a template
+  /// that reads the time is asked again: any other one changes with the
+  /// entities it reads, which Home Assistant already sends at once. Home
+  /// Assistant has no call that renders a watched template again, so the
+  /// template is subscribed to anew and the subscription before it
+  /// closed.
+  void refreshTemplate(String key) {
+    final kept = _templates[key];
+    final ask = _templateAsks[key];
+    if (kept == null || ask == null || kept.refs == 0) return;
+    if (!_clockTemplates.contains(key) || !socket.connected.value) return;
+    // The new one first: closing the only subscription would let the
+    // connection go.
+    final handle = socket.subscribe(
+      ask.message,
+      ask.onEvent,
+      onError: ask.onError,
+    );
+    socket.unsubscribe(kept.handle);
+    _templates[key] = (value: kept.value, handle: handle, refs: kept.refs);
   }
 
   /// Ends one watch of the template [watchTemplate] keyed [key].
@@ -2266,6 +2578,8 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
       if (now.difference(at) < const Duration(minutes: 2)) continue;
       _templateLetGo.remove(key);
       final kept = _templates.remove(key);
+      _templateAsks.remove(key);
+      _clockTemplates.remove(key);
       if (kept == null) continue;
       socket.unsubscribe(kept.handle);
       kept.value.dispose();
@@ -2617,7 +2931,7 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
       case 'kiosk-action':
         final kiosk = action['kiosk_action'];
         if (kiosk is Map && kiosk['type'] != null) {
-          await runKioskAction?.call(kiosk.cast<String, Object?>());
+          await _runKioskLink(kiosk.cast<String, Object?>());
         }
       // The kiosk's own player, as the Mini media player card steers it.
       case 'player':
@@ -2643,8 +2957,10 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
         final link = kioskLinkAction(path);
         if (link != null && link['type'] == 'native_dashboard') {
           open('${link['path']}', view: link['view'] as String?);
+        } else if (link != null && link['type'] == 'plugin_action') {
+          await _runPluginLink(link);
         } else if (link != null) {
-          await runKioskAction?.call(link);
+          await _runKioskLink(link);
         } else if (path.isNotEmpty) {
           // A bare view path of the dashboard on screen.
           if (current.value case final d?) {
@@ -2657,6 +2973,36 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
         return true;
     }
     return true;
+  }
+
+  /// Runs a Kiosk Satellite action from a card. A video call goes to its
+  /// command here because the gesture path refuses it (issue #1926). A
+  /// card action always comes from a tap at the kiosk, which is what
+  /// turning the camera on needs, as with a dashboard link (issue #1350).
+  Future<CommandResult?> _runKioskLink(Map<String, Object?> action) async {
+    if (action['type'] == 'intercom_video_call') {
+      return commands.execute('intercomVideoCall', {
+        'id': action['kioskId'] ?? '',
+      });
+    }
+    return runKioskAction?.call(action);
+  }
+
+  /// Runs the plugin command a `ks://plugin/` link names, as a link on a
+  /// dashboard page runs it: with the link's parts after the command as
+  /// its `args`, which the gesture path leaves out, and with a toast only
+  /// when it failed. What the plugin then shows is the sign that it ran.
+  Future<void> _runPluginLink(Map<String, Object?> link) async {
+    final result = await commands.execute('runPluginCommand', {
+      'id': link['pluginId'],
+      'command': link['command'],
+      if (link['args'] != null) 'args': link['args'],
+    });
+    if (!result.ok) {
+      bus.publish(
+        GestureActionCompleted(action: link, ok: false, error: result.error),
+      );
+    }
   }
 
   /// Steers the kiosk's player by the action's `command`: `play`,
@@ -2762,8 +3108,13 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   StreamSubscription<NetworkStateChanged>? _network;
 
   void _reachMoved() {
+    final onScreen =
+        current.value != null ||
+        home.value != null ||
+        editor.value != null ||
+        screensaver.value != null;
     // Connected, or with nothing on screen that wants a connection.
-    if (socket.connected.value || !socket.running) {
+    if (!onScreen || socket.connected.value || !socket.running) {
       _unreachableGrace?.cancel();
       _unreachableGrace = null;
       haUnreachable.value = false;
@@ -3253,6 +3604,8 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     preview.dispose();
     current.dispose();
     viewPath.dispose();
+    compassPath.dispose();
+    compassKeptPaths.dispose();
     home.dispose();
     homeViewPath.dispose();
     words.dispose();
@@ -3303,15 +3656,130 @@ Map<String, Object?>? withoutRetiredFields(Map<String, Object?> doc) {
 /// A question an action asks before it runs, as its `confirmation` sets
 /// it: [text] is the action's own question, or null for the app's.
 class ActionConfirmation {
-  ActionConfirmation._(this.text, {this.code});
+  ActionConfirmation._(this.text, {this.code, this.input});
 
   final String? text;
 
   /// The code the question asks for: `number` for one typed on a keypad,
   /// `text` for one typed on the keyboard, null for a plain yes or no.
   final String? code;
+
+  /// What the question asks for in place of a yes or no, as the action's
+  /// `input` sets it: a text, a date, a time or both. Null for the rest.
+  final ActionInput? input;
   String? _code;
   final _answer = Completer<bool>();
+}
+
+/// What an action asks for before it runs, as its `input` sets it: a text
+/// typed into a field, a day picked on a calendar, a time or a day and a
+/// time. The action then reads it as `value`.
+@immutable
+class ActionInput {
+  const ActionInput({
+    required this.type,
+    this.value,
+    this.placeholder,
+    this.maxLength = 255,
+    this.required = true,
+    this.clear = false,
+    this.min,
+    this.max,
+  });
+
+  /// `text`, `date`, `time` or `datetime`.
+  final String type;
+
+  /// What the dialog starts on: the text in the field, or the day and the
+  /// time picked. Null for an empty field, today and now.
+  final Object? value;
+
+  /// What an empty text field says.
+  final String? placeholder;
+
+  /// The longest text the field takes.
+  final int maxLength;
+
+  /// Whether Confirm needs some text. An `input` with `required: false`
+  /// also gives a text of nothing.
+  final bool required;
+
+  /// Whether a date has a Clear button, which gives a `value` of null.
+  final bool clear;
+
+  /// The first and the last day the calendar offers, null for no limit.
+  final DateTime? min;
+  final DateTime? max;
+
+  bool get isText => type == 'text';
+  bool get hasDate => type == 'date' || type == 'datetime';
+  bool get hasTime => type == 'time' || type == 'datetime';
+
+  /// [input], an action's `input` with its expressions worked out. Null
+  /// when its `type` is none of the four.
+  static ActionInput? of(Map<String, Object?> input) {
+    final type = input['type'] ?? 'text';
+    if (!const {'text', 'date', 'time', 'datetime'}.contains(type)) {
+      return null;
+    }
+    final longest = input['max_length'];
+    final placeholder = '${input['placeholder'] ?? ''}'.trim();
+    return ActionInput(
+      type: type as String,
+      value: input['value'],
+      placeholder: placeholder.isEmpty ? null : placeholder,
+      maxLength: longest is num ? longest.round().clamp(1, 4096) : 255,
+      required: input['required'] != false,
+      clear: input['clear'] == true,
+      min: _day(inputTime(input['min'])),
+      max: _day(inputTime(input['max'])),
+    );
+  }
+
+  static DateTime? _day(DateTime? t) =>
+      t == null ? null : DateTime(t.year, t.month, t.day);
+
+  /// The day an answer starts on and the `value` a date answers with:
+  /// `2026-12-14`.
+  static String dateText(DateTime t) =>
+      '${'${t.year}'.padLeft(4, '0')}-${_two(t.month)}-${_two(t.day)}';
+
+  /// The `value` a time answers with: `14:30`.
+  static String timeText(int hour, int minute) =>
+      '${_two(hour)}:${_two(minute)}';
+
+  static String _two(int v) => '$v'.padLeft(2, '0');
+}
+
+/// A time an `input` names, in the kiosk's own time: ISO text such as
+/// `2026-12-14` or `2026-12-14T14:30:00+01:00`, a time of day such as
+/// `14:30` (today at that time) or a number of seconds or milliseconds
+/// since 1970, as a template's times are. Null for anything else.
+DateTime? inputTime(Object? v) {
+  if (v is DateTime) return v.toLocal();
+  if (v is num && v.isFinite) {
+    return DateTime.fromMillisecondsSinceEpoch(
+      (v < 1e11 ? v * 1000 : v).round(),
+    );
+  }
+  if (v is! String) return null;
+  final text = v.trim();
+  final clock = RegExp(r'^(\d{1,2}):(\d{2})(?::\d{2})?$').firstMatch(text);
+  if (clock != null) {
+    final h = int.parse(clock[1]!), m = int.parse(clock[2]!);
+    if (h > 23 || m > 59) return null;
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day, h, m);
+  }
+  return DateTime.tryParse(text)?.toLocal();
+}
+
+/// What someone answered to an action's `input`: the text typed or the
+/// date or time picked, null for a date that was cleared.
+@immutable
+class InputAnswer {
+  const InputAnswer(this.value);
+  final String? value;
 }
 
 /// A template's result as Home Assistant rendered it, and the error it

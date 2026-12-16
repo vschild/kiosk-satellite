@@ -225,9 +225,13 @@ class AnalyticsManager extends Manager {
     try {
       final body = await buildSnapshot();
       if (body == null) return false;
-      final ok = await _post(body);
-      if (ok) {
-        await UsageCounters.consume(_settings, _reportedCounts);
+      final outcome = await _post(body);
+      final ok = outcome == _Post.sent;
+      if (ok) await UsageCounters.consume(_settings, _reportedCounts);
+      // A snapshot the receiver refuses for what it holds would be refused
+      // again in an hour: the next one waits a day too, and the counts
+      // stay for it.
+      if (ok || outcome == _Post.refused) {
         await _settings.setInternal(
           _lastSnapshotKey,
           '${_now().toUtc().millisecondsSinceEpoch}',
@@ -266,24 +270,7 @@ class AnalyticsManager extends Manager {
     final app = await _appInfo();
     final android = await _androidInfo();
     var any = false;
-    for (final (fp, e) in pending) {
-      final body = {
-        'schema': schema,
-        'kind': 'crash',
-        'install_id': await _ensureInstallId(),
-        'sent_at': _now().toUtc().toIso8601String(),
-        // The version that crashed, when the journal says; the running
-        // one is only a fallback for a headerless entry.
-        'app': {...app, if (e.appVersion != null) 'version': e.appVersion},
-        'android': android,
-        if (e.recordedAt != null) 'recorded_at': e.recordedAt,
-        'cause': e.watchdog ? 'watchdog' : 'exception',
-        'crash': clipDiagnostics(scrubDiagnostics(e.text)),
-      };
-      if (!await _post(body)) {
-        break;
-      }
-      any = true;
+    Future<void> remember(String fp) async {
       sent.add(fp);
       await _settings.setInternal(
         _sentCrashesKey,
@@ -295,6 +282,36 @@ class AnalyticsManager extends Manager {
             )
             .join(','),
       );
+    }
+
+    for (final (fp, e) in pending) {
+      final text = stripControl(e.text);
+      // An entry that was nothing but control characters, or a header with
+      // its trace lost to them, says nothing: never looked at again.
+      if (CrashEntry(text: text).headline.isEmpty) {
+        await remember(fp);
+        continue;
+      }
+      final body = {
+        'schema': schema,
+        'kind': 'crash',
+        'install_id': await _ensureInstallId(),
+        'sent_at': _now().toUtc().toIso8601String(),
+        // The version that crashed, when the journal says; the running
+        // one is only a fallback for a headerless entry.
+        'app': {...app, if (e.appVersion != null) 'version': e.appVersion},
+        'android': android,
+        if (e.recordedAt != null) 'recorded_at': e.recordedAt,
+        'cause': e.watchdog ? 'watchdog' : 'exception',
+        'crash': clipDiagnostics(scrubDiagnostics(text)),
+      };
+      final outcome = await _post(body);
+      // Offline or the server is down: the next tick tries again.
+      if (outcome == _Post.failed) break;
+      // Sent, or refused for what it holds, which no retry changes: either
+      // way this entry is done, and the ones after it get their turn.
+      if (outcome == _Post.sent) any = true;
+      await remember(fp);
     }
     return any;
   }
@@ -447,6 +464,7 @@ class AnalyticsManager extends Manager {
 
     // Screensaver widgets: which kinds sit in the corners.
     var widgetCount = 0;
+    var upNextTodos = false;
     final widgets = <String>{};
     try {
       final raw = jsonDecode(s.get(defs.screensaverWidgets));
@@ -454,6 +472,11 @@ class AnalyticsManager extends Manager {
         widgetCount = raw.length;
         for (final w in raw) {
           if (w is Map && w['type'] is String) widgets.add(w['type'] as String);
+          // An Up next widget with Show to-do items on.
+          if (w is Map && w['type'] == 'calendar') {
+            final config = w['config'];
+            if (config is Map && config['todos'] == true) upNextTodos = true;
+          }
         }
       }
     } catch (_) {}
@@ -563,6 +586,14 @@ class AnalyticsManager extends Manager {
             calendarStatus.data is Map
         ? (calendarStatus.data as Map)['source']
         : null;
+    // To-do: the lists as Home Assistant has them now, for their counts.
+    final todoRead = await commands.execute('todoLists', const {});
+    final todoLists = [
+      if (todoRead.ok && todoRead.data is Map)
+        if ((todoRead.data as Map)['lists'] case final List lists)
+          for (final l in lists)
+            if (l is Map && l['known'] == true) l,
+    ];
     final counts = UsageCounters.read(s);
     // Native dashboards: counts and the kinds of card, as the manager
     // gives them.
@@ -584,6 +615,8 @@ class AnalyticsManager extends Manager {
       if (rules.isNotEmpty)
         'url_filter_blocked': counts['url_filter_blocked'] ?? 0,
       if (calendars.isNotEmpty) 'calendar_opens': counts['calendar_opens'] ?? 0,
+      if (todoLists.isNotEmpty)
+        for (final k in todoActivity) k: counts[k] ?? 0,
       for (final k in libraryActivity) k: counts[k] ?? 0,
       if (nativeCount > 0)
         for (final k in nativeDashboardActivity) k: counts[k] ?? 0,
@@ -834,6 +867,9 @@ class AnalyticsManager extends Manager {
             groundControl['vision_match_calendar_focus'] = s.get(
               defs.calendarFaceFocus,
             );
+            groundControl['vision_match_todo_focus'] = s.get(
+              defs.todoFaceFocus,
+            );
             groundControl['vision_match_glance_actions'] = s.get(
               defs.screensaverGlanceFaceWho,
             );
@@ -884,6 +920,7 @@ class AnalyticsManager extends Manager {
       'glance': s.get(defs.screensaverGlanceEnabled),
       'widgets': widgets.toList()..sort(),
       'widget_count': widgetCount,
+      if (widgets.contains('calendar')) 'up_next_todos': upNextTodos,
       'wake_on_motion': s.get(defs.screensaverDismissOnMotion),
       'wake_on_face': s.get(defs.screensaverDismissOnFace),
       'wake_on_person': s.get(defs.screensaverDismissOnPerson),
@@ -958,6 +995,29 @@ class AnalyticsManager extends Manager {
           _reportedCounts['calendar_opens'] ?? 0,
         ),
       },
+      // To-do: counts and picks only, never the lists, their names, the
+      // people or the items.
+      'todo_lists': todoLists
+          .where((l) => l['on'] != false && l['hidden'] != true)
+          .length,
+      if (todoLists.isNotEmpty) ...{
+        'todo_lists_off': todoLists.where((l) => l['on'] == false).length,
+        'todo_lists_hidden': todoLists
+            .where((l) => l['on'] != false && l['hidden'] == true)
+            .length,
+        'todo_people': todoLists.where((l) => l['person'] is String).length,
+        'todo_open_on': s.get(defs.todoOpenOn),
+        'todo_sort': s.get(defs.todoSort),
+        'todo_show_completed': s.get(defs.todoShowCompleted),
+        'todo_add_again': s.get(defs.todoAddAgain),
+        'todo_allow_edit': s.get(defs.todoAllowEdit),
+        'todo_allow_delete': s.get(defs.todoAllowDelete),
+        'todo_menu': drawer.shows('todo'),
+        'todo_kiosk_allowed': s.get(defs.kioskAllowTodo),
+        'todo_idle_close_minutes': s.get(defs.todoIdleCloseMinutes),
+        for (final k in todoActivity)
+          k: UsageCounters.bucket(_reportedCounts[k] ?? 0),
+      },
       // Music Library: switches and picks, and how often it was opened,
       // played from, searched and steered since the last report. Never
       // what was searched for or played.
@@ -969,9 +1029,11 @@ class AnalyticsManager extends Manager {
       'library_kiosk_allowed': s.get(defs.kioskAllowMusicLibrary),
       'library_idle_close_minutes': s.get(defs.libraryIdleCloseMinutes),
       'library_grid_density': s.get(defs.libraryGridDensity),
+      'library_list_view': s.get(defs.libraryListView),
       'library_navigation': s.get(defs.libraryNavigation),
       'library_text_scale': s.get(defs.libraryTextScale).round(),
       'library_square_artwork': s.get(defs.librarySquareArtwork),
+      'library_provider_icons': s.get(defs.libraryProviderIcons),
       'library_source_picker': s.get(defs.librarySourcePicker),
       'library_speaker_pill': s.get(defs.librarySpeakerPill),
       'library_album_artists': s.get(defs.libraryAlbumArtists),
@@ -1090,6 +1152,7 @@ class AnalyticsManager extends Manager {
       'announcements': s.get(defs.announcementsEnabled),
       'announcements_chime': s.get(defs.announcementsChime),
       'remote_admin': s.get(defs.remoteEnabled),
+      'battery_saver': s.get(defs.batterySaverEnabled),
       'fleet_role': fleetRole(),
       'shizuku': shizuku,
       'shizuku_updates': s.get(defs.shizukuInstallUpdates),
@@ -1231,6 +1294,11 @@ class AnalyticsManager extends Manager {
   /// source and Play next or Add to queue, tapped or asked for by voice,
   /// typed searches, queue edits from any player and requests through the
   /// music voice blueprint.
+  /// What the To-do counters cover since the last report: the view opened,
+  /// items checked off and items added on the kiosk's screen. Changes made
+  /// by voice or in Home Assistant are not counted.
+  static const todoActivity = ['todo_opens', 'todo_checks', 'todo_adds'];
+
   static const libraryActivity = [
     'library_opens',
     'library_plays_ma',
@@ -1395,7 +1463,9 @@ class AnalyticsManager extends Manager {
     }
   }
 
-  Future<bool> _post(Map<String, Object?> body) async {
+  /// How a report fared: taken, refused for what it holds (a 4xx other
+  /// than a timeout or a rate limit), or not delivered.
+  Future<_Post> _post(Map<String, Object?> body) async {
     final client = clientFactory();
     try {
       final res = await client
@@ -1405,17 +1475,20 @@ class AnalyticsManager extends Manager {
             body: jsonEncode(body),
           )
           .timeout(const Duration(seconds: 20));
-      if (res.statusCode >= 200 && res.statusCode < 300) {
-        log.debug(name, 'sent ${body['kind']} (${res.statusCode})');
-        return true;
+      final code = res.statusCode;
+      if (code >= 200 && code < 300) {
+        log.debug(name, 'sent ${body['kind']} ($code)');
+        return _Post.sent;
       }
-      log.debug(name, '${body['kind']} refused: HTTP ${res.statusCode}');
-      return false;
+      log.debug(name, '${body['kind']} refused: HTTP $code');
+      return code >= 400 && code < 500 && code != 408 && code != 429
+          ? _Post.refused
+          : _Post.failed;
     } catch (e) {
       // Offline, DNS-blocked, or the server is down: all fine, and none of
       // them worth more than a debug line. The next tick tries again.
       log.debug(name, '${body['kind']} not sent: $e');
-      return false;
+      return _Post.failed;
     } finally {
       client.close();
     }
@@ -1437,3 +1510,5 @@ String dockEdge(String position) {
   if (v.isEmpty && h.isEmpty) return 'center';
   return [v, h].where((e) => e.isNotEmpty).join('_');
 }
+
+enum _Post { sent, refused, failed }

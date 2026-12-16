@@ -9,6 +9,7 @@ import '../../core/manager.dart';
 import '../settings/definitions.dart' as defs;
 import '../settings/echo_image_settings.dart';
 import '../settings/settings_manager.dart';
+import '../wake_word/playback_watch.dart';
 import '../wake_word/vsww/native_mic.dart';
 import 'mic_hub.dart';
 
@@ -84,6 +85,10 @@ class AudioRoutingManager extends Manager {
       } else if (call.method == 'echoMethodDetected' &&
           call.arguments is String) {
         await _echoMethodDetected(call.arguments as String);
+      } else if (call.method == 'echoFastSettle' && call.arguments is bool) {
+        NativeMic.fastEchoSettle = call.arguments as bool;
+      } else if (call.method == 'echoAudible') {
+        PlaybackWatch.notifyAudible();
       }
       if (call.method == 'devicesChanged') {
         // Connect/disconnect fires several callbacks in a burst (each
@@ -96,6 +101,11 @@ class AudioRoutingManager extends Manager {
       }
       return null;
     });
+
+    try {
+      final state = await _channel.invokeMapMethod<String, Object?>('echoState');
+      NativeMic.fastEchoSettle = state?['fastSettle'] == true;
+    } catch (_) {}
 
     bus.on<SettingChanged>().listen((e) async {
       if (e.key == defs.audioMicDevice.key) {

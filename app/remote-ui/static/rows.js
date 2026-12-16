@@ -1350,7 +1350,8 @@ export function settingRow(s) {
       alarm: { color: '250,250,250', scale: 0, font: 'default',
         font_weight: 'default' },
       calendar: { color: '250,250,250', scale: 0, font: 'default',
-        font_weight: 'default', count: 3, days: 1, all_day: true, dots: false },
+        font_weight: 'default', count: 3, days: 1, all_day: true, dots: false,
+        events: true, todos: false },
     };
     // The typeface and weight pickers, the clock screensaver's vocabulary
     // (kept with definitions.dart) behind a Default that follows the
@@ -1514,6 +1515,7 @@ export function settingRow(s) {
           return;
         }
         // Up next: how many coming events it lists, how many days ahead,
+        // whether it lists calendar events, adds the to-do line or both,
         // whether all-day events count and whether the pictures give way to
         // the colored dots.
         if (type === 'calendar') {
@@ -1552,11 +1554,24 @@ export function settingRow(s) {
           daysLabel.className = 'desc';
           daysLabel.textContent = t('calendarWidgetDays');
           daysField.append(daysLabel, days);
+          // What it lists. One of the two stays on: switching the last one
+          // off switches the other on.
+          refs.events = cameraToggle(t('calendarWidgetShowEvents'),
+            config.events !== false || config.todos !== true);
+          refs.todos = cameraToggle(t('calendarWidgetShowTodos'), config.todos === true,
+            t('calendarWidgetShowTodosHint'));
+          refs.events.input.addEventListener('change', () => {
+            if (!refs.events.input.checked) refs.todos.input.checked = true;
+          });
+          refs.todos.input.addEventListener('change', () => {
+            if (!refs.todos.input.checked) refs.events.input.checked = true;
+          });
           refs.allDay = cameraToggle(t('calendarWidgetAllDay'), config.all_day !== false);
           refs.dots = cameraToggle(t('calendarWidgetDots'), config.dots === true,
             t('calendarWidgetDotsHint'));
           typeBlock.append(refs.color.wrap, refs.scale.wrap, refs.font.wrap,
-            refs.weight.wrap, countField, daysField, refs.allDay.wrap, refs.dots.wrap);
+            refs.weight.wrap, countField, daysField, refs.events.wrap, refs.todos.wrap,
+            refs.allDay.wrap, refs.dots.wrap);
           return;
         }
         // Weather forecast: the Weather widget's entity picker, then how
@@ -1797,7 +1812,9 @@ export function settingRow(s) {
               count: Number(refs.count?.value) || 3,
               days: Number(refs.days?.value) || 1,
               all_day: refs.allDay.input.checked,
-              dots: refs.dots.input.checked };
+              dots: refs.dots.input.checked,
+              events: refs.events.input.checked,
+              todos: refs.todos.input.checked };
           } else if (type === 'entity') {
             if (!config.entity) return { ok: false, error: screensaverText('Pick an entity.') };
             entryConfig = { entity: config.entity,
@@ -2260,6 +2277,12 @@ export function settingRow(s) {
       });
     };
     fill();
+    // An unplugged display says so in place of the description (issue
+    // #1942), mirroring the device's row.
+    if (s.key === 'launcher.display' && s.notice) {
+      const desc = info.querySelector('.desc');
+      if (desc) desc.textContent = launcherText(s.notice);
+    }
     sel.addEventListener('change', () => save(sel.value));
     row.appendChild(sel);
     bindUpdate(sel, () => { sel.value = s.value ?? ''; });

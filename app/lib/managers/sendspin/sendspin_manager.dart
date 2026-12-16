@@ -79,6 +79,19 @@ class SendspinManager extends Manager {
   int _maIdentityRun = 0;
   String _playerSent = '';
 
+  /// Cached Music Assistant player id discovered for this device via
+  /// `players/all` even while the local Sendspin session is offline.
+  String _knownOwnMaPlayerId = '';
+
+  /// The Music Assistant player id for this device when resolved, falling back
+  /// to the Sendspin client id before resolution or on older servers.
+  String get _localMaPlayerId {
+    final resolved = '${_maIdentity['playerId'] ?? ''}'.trim();
+    if (resolved.isNotEmpty) return resolved;
+    if (_knownOwnMaPlayerId.isNotEmpty) return _knownOwnMaPlayerId;
+    return _settings.get(defs.sendspinClientId).trim();
+  }
+
   /// Whether this device's own Sendspin player is playing, whichever player
   /// the Now Playing surfaces follow. The status lights read it.
   final localPlaying = ValueNotifier<bool>(false);
@@ -146,8 +159,9 @@ class SendspinManager extends Manager {
   /// The queue as it is now: the kept one while the panel or a holder
   /// keeps it fetched, else fetched once and not kept.
   Future<({List<Map<String, Object?>> items, int upNext})> readQueue() async {
-    if (!queueAvailable)
+    if (!queueAvailable) {
       return (items: const <Map<String, Object?>>[], upNext: 0);
+    }
     if (!_queueWanted) {
       await refreshQueue();
       final read = (items: queueItems.value, upNext: queueUpNext.value);
@@ -660,6 +674,45 @@ class SendspinManager extends Manager {
   /// commands; the local player never runs in that mode.
   RemotePlayer? _remote;
 
+  /// Pairing token and paired-server state of the local Sendspin player,
+  /// surfaced on the Sendspin Player settings page and the `sendspinPairing`
+  /// admin command.
+  final pairing = ValueNotifier<SendspinPairingInfo>(
+    const SendspinPairingInfo(),
+  );
+  String _pairingToken = '';
+  bool _hasPairingRecord = false;
+  String _liveIdentityState = '';
+  bool _restoreIdentityPending = false;
+
+  void _loadStoredIdentityState(String raw) {
+    if (raw.isEmpty) {
+      _pairingToken = '';
+      _hasPairingRecord = false;
+      return;
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final tok = decoded['pairingToken'];
+        if (tok is String) _pairingToken = tok;
+        _hasPairingRecord = decoded['hasPairingRecord'] == true;
+      }
+    } catch (_) {}
+  }
+
+  void _updatePairingNotifier() {
+    final connected = _running && _status['connected'] == true;
+    final paired = connected && _status['paired'] == true;
+    final serverName = connected ? '${_status['serverName'] ?? ''}' : '';
+    pairing.value = SendspinPairingInfo(
+      pairingToken: _pairingToken,
+      paired: paired,
+      hasPairingRecord: _hasPairingRecord,
+      serverName: serverName,
+    );
+  }
+
   /// The followed player's display name, empty for this device's own.
   /// The Now Playing view's chip: it names the pick, whether or not the
   /// follower is connected at the moment.
@@ -798,7 +851,7 @@ class SendspinManager extends Manager {
     final remote = _remote;
     if (remote != null) return remote.setGrouped(id, grouped);
     if (!groupAvailable) return false;
-    final self = _settings.get(defs.sendspinClientId).trim();
+    final self = _localMaPlayerId;
     final group = await fetchGroup();
     final leader = group?.leaderId ?? self;
     final error = await _api().setGrouped(
@@ -1015,11 +1068,7 @@ class SendspinManager extends Manager {
     lyricsPending.value = true;
     Future<String?> askMusicAssistant() {
       if (!_maConfigured) return Future.value(null);
-      final api = apiFactory(
-        baseUrl: _settings.get(defs.sendspinMaUrl),
-        token: _settings.get(defs.sendspinMaToken),
-      );
-      return api.fetchLyrics(
+      return _api().fetchLyrics(
         title: title,
         artist: artist,
         album: '${track['album'] ?? ''}',
@@ -1135,6 +1184,10 @@ class SendspinManager extends Manager {
   /// Start Screensaver uses, with every refusal that has, marked as a
   /// session for the view so it ends when the view does.
   Future<void> showFullscreen() async {
+    if (nowPlaying.value == null && _remote == null && queued.value != null) {
+      _uiPlaying = false;
+      _setNowPlaying({..._status, 'playing': false});
+    }
     final now = nowPlaying.value;
     if (now == null) return;
     if (now['playing'] != true &&
@@ -1203,8 +1256,18 @@ class SendspinManager extends Manager {
   void _publishNowPlaying() {
     final connected = _status['connected'] == true;
     final hasTrack = _status['title'] != null;
+    final queuedCommands =
+        _status['supportedCommands'] ??
+        _localQueueSnapshot?['supportedCommands'];
     queued.value = connected && hasTrack
-        ? {..._status, 'playing': _playing}
+        ? {
+            ..._status,
+            if (queuedCommands != null)
+              'supportedCommands': _offered(queuedCommands),
+            'groupVolume': _localQueueSnapshot?['groupVolume'],
+            'groupMuted': _localQueueSnapshot?['groupMuted'],
+            'playing': _playing,
+          }
         : null;
     if (_playing) {
       _idleGrace?.cancel();
@@ -1249,10 +1312,14 @@ class SendspinManager extends Manager {
 
   @override
   Future<void> init() async {
+    _liveIdentityState = _settings.get(defs.sendspinIdentityState);
+    _loadStoredIdentityState(_liveIdentityState);
+    _updatePairingNotifier();
     // A restart in the middle of a lend: the feature holding the player
     // starts over, so the kiosk goes back to its own player first.
     await handoff.recover();
     nowPlaying.addListener(_remoteMediaChanged);
+    queued.addListener(_remoteMediaChanged);
     nowPlaying.addListener(_onTrackChanged);
     nowPlaying.addListener(_publishMediaSummary);
     _channel.setMethodCallHandler((call) async {
@@ -1269,14 +1336,32 @@ class SendspinManager extends Manager {
             _artFrameSeq = 0;
             _artFrameFor = null;
           }
+          if (map.containsKey('hasPairingRecord')) {
+            _hasPairingRecord = map['hasPairingRecord'] == true;
+          }
           _status = {..._status, ...map};
+          _updatePairingNotifier();
           _remoteMediaChanged();
           _playerChanged();
           log.info(
             name,
             'state: connected=${map['connected']} '
+            'paired=${map['paired'] == true} '
             'server=${map['serverName']} synced=${map['synced']}',
           );
+        case 'identityChanged':
+          final nextState = '${map['identityState'] ?? ''}';
+          if (map.containsKey('hasPairingRecord')) {
+            _hasPairingRecord = map['hasPairingRecord'] == true;
+          }
+          final tok = '${map['pairingToken'] ?? ''}';
+          if (tok.isNotEmpty) _pairingToken = tok;
+          if (nextState.isNotEmpty && nextState != _liveIdentityState) {
+            _liveIdentityState = nextState;
+            unawaited(_settings.set(defs.sendspinIdentityState, nextState));
+          }
+          _updatePairingNotifier();
+          _remoteMediaChanged();
         case 'metadataChanged':
           final title = map['title'];
           final track = title is String && title.isNotEmpty && title != 'null';
@@ -1477,6 +1562,11 @@ class SendspinManager extends Manager {
       // The source sensor names the player, and a rename or the player
       // surface going away moves it without a snapshot.
       _publishMediaSummary();
+      if (e.key == defs.sendspinClientId.key ||
+          e.key == defs.sendspinMaUrl.key ||
+          e.key == defs.sendspinMaToken.key) {
+        _knownOwnMaPlayerId = '';
+      }
       if (e.key == defs.sendspinEnabled.key ||
           e.key == defs.sendspinClientId.key ||
           e.key == defs.sendspinLocalPlayerName.key ||
@@ -1581,6 +1671,25 @@ class SendspinManager extends Manager {
         );
         return;
       }
+      if (e.key == defs.sendspinRequirePairing.key) {
+        unawaited(
+          _channel
+              .invokeMethod('setRequirePairing', {
+                'enabled': _settings.get(defs.sendspinRequirePairing),
+              })
+              .catchError((_) {}),
+        );
+        return;
+      }
+      if (e.key == defs.sendspinIdentityState.key) {
+        final next = '${e.value ?? ''}';
+        if (next == _liveIdentityState) return;
+        _liveIdentityState = next;
+        _loadStoredIdentityState(next);
+        _restoreIdentityPending = next.isNotEmpty;
+        _updatePairingNotifier();
+        _remoteMediaChanged();
+      }
       const uiOnly = [
         'sendspin.show_player',
         'sendspin.player_size',
@@ -1650,7 +1759,7 @@ class SendspinManager extends Manager {
       ];
       final relevant =
           e.key.startsWith('sendspin.') &&
-              e.key != defs.sendspinClientId.key &&
+              (e.key != defs.sendspinClientId.key || e.value == '') &&
               !uiOnly.contains(e.key) ||
           e.key == defs.deviceName.key;
       if (!relevant) return;
@@ -1749,6 +1858,16 @@ class SendspinManager extends Manager {
 
     commands.register(
       Command(
+        name: 'sendspinPairing',
+        description:
+            'The local Sendspin player pairing token and whether a server is '
+            'paired with this device.',
+        handler: (_) async => CommandResult.ok(pairing.value.toJson()),
+      ),
+    );
+
+    commands.register(
+      Command(
         name: 'sendspinStatus',
         description:
             'The Sendspin player status: connection, server, playback state, '
@@ -1762,7 +1881,9 @@ class SendspinManager extends Manager {
                 .cast<String, Object?>();
           } catch (_) {}
           final localCommands = _remote == null
-              ? live['supportedCommands'] ?? _status['supportedCommands']
+              ? (live['supportedCommands'] ??
+                    _status['supportedCommands'] ??
+                    _localQueueSnapshot?['supportedCommands'])
               : null;
           return CommandResult.ok({
             'enabled': _settings.get(defs.sendspinEnabled),
@@ -1775,7 +1896,10 @@ class SendspinManager extends Manager {
             if (_remote != null)
               'remotePlayer': _settings.get(defs.sendspinPlayerName),
             ..._status,
-            ...live,
+            for (final e in live.entries)
+              if (!const {'title', 'artist', 'album'}.contains(e.key) ||
+                  (_playing && e.value != null))
+                e.key: e.value,
             if (localCommands != null)
               'supportedCommands': _offered(localCommands),
             // A followed player's track over the local client's, which
@@ -1832,7 +1956,7 @@ class SendspinManager extends Manager {
             'play button when the music is. Nothing happens with no track '
             'loaded.',
         handler: (_) async {
-          if (nowPlaying.value == null) {
+          if (nowPlaying.value == null && queued.value == null) {
             return const CommandResult.fail('nothing to show');
           }
           await showFullscreen();
@@ -2712,8 +2836,15 @@ class SendspinManager extends Manager {
     final result = await _api().call('players/all');
     if (!result.ok) throw StateError(result.error ?? 'no answer');
     final selfId = _settings.get(defs.sendspinClientId).trim();
-    return ((result.result as List?) ?? const [])
-        .whereType<Map>()
+    final all = ((result.result as List?) ?? const []).whereType<Map>();
+    for (final p in all) {
+      if (MusicAssistantApi.standsFor(p, selfId)) {
+        final ownId = '${p['player_id'] ?? ''}'.trim();
+        if (ownId.isNotEmpty) _knownOwnMaPlayerId = ownId;
+        break;
+      }
+    }
+    return all
         .where((p) => p['enabled'] != false)
         .where((p) => !MusicAssistantApi.standsFor(p, selfId))
         .map(
@@ -2991,6 +3122,7 @@ class SendspinManager extends Manager {
   Future<void> dispose() async {
     AirPlayManager.albumCoverAdded.removeListener(_onAirPlayCover);
     nowPlaying.removeListener(_remoteMediaChanged);
+    queued.removeListener(_remoteMediaChanged);
     nowPlaying.removeListener(_publishMediaSummary);
     _restartDebounce?.cancel();
     _pausedHoldTimer?.cancel();
@@ -3033,12 +3165,8 @@ class SendspinManager extends Manager {
     }
     _recovering = true;
     try {
-      final api = apiFactory(
-        baseUrl: _settings.get(defs.sendspinMaUrl),
-        token: _settings.get(defs.sendspinMaToken),
-      );
-      final track = await api.fetchActiveQueueTrack(
-        playerId: _settings.get(defs.sendspinClientId),
+      final track = await _api().fetchActiveQueueTrack(
+        playerId: _localMaPlayerId,
       );
       // The world may have moved on while Music Assistant was answering.
       if (nowPlaying.value != null || _playing || !_running) return;
@@ -3055,6 +3183,7 @@ class SendspinManager extends Manager {
         'receivedAt': DateTime.now().millisecondsSinceEpoch,
       };
       _uiPlaying = false;
+      _publishNowPlaying();
       _setNowPlaying({..._status, 'playing': false});
       log.info(
         name,
@@ -3075,19 +3204,41 @@ class SendspinManager extends Manager {
   /// Now Playing button reads.
   Future<bool> control(String command) async {
     if (command == 'toggle') {
-      command = nowPlaying.value?['playing'] == true ? 'pause' : 'play';
+      command =
+          (_remote == null ? _playing : nowPlaying.value?['playing'] == true)
+          ? 'pause'
+          : 'play';
     }
     if (_remote case final remote?) return remote.control(command);
     if (command == 'previous') _jumpSent();
+    // While the local stream is stopped, a Sendspin protocol player behind a
+    // Music Assistant universal player is not attached to the idle queue yet,
+    // so Sendspin's own controller command is ignored on the server.
+    if (!_playing &&
+        _status['playbackState'] != 'playing' &&
+        _watcher?.session != null) {
+      if (await _watcher!.control(command)) return true;
+    }
+    var ok = false;
     try {
-      return await _channel.invokeMethod<bool>('control', {
-            'command': command,
-          }) ??
+      ok =
+          await _channel.invokeMethod<bool>('control', {'command': command}) ??
           false;
     } catch (e) {
       log.warn(name, 'control $command failed: $e');
-      return false;
     }
+    if (!ok &&
+        !_playing &&
+        _maConfigured &&
+        _localMaPlayerId.isNotEmpty &&
+        const {'play', 'pause', 'stop', 'next', 'previous'}.contains(command)) {
+      final res = await _api().call(
+        'players/cmd/$command',
+        args: {'player_id': _localMaPlayerId},
+      );
+      ok = res.ok;
+    }
+    return ok;
   }
 
   /// The local player asked the server to jump within the track. The
@@ -3103,10 +3254,23 @@ class SendspinManager extends Manager {
       _settings.get(defs.sendspinMaUrl).trim().isNotEmpty &&
       _settings.get(defs.sendspinMaToken).trim().isNotEmpty;
 
-  MusicAssistantApi _api() => apiFactory(
-    baseUrl: _settings.get(defs.sendspinMaUrl),
-    token: _settings.get(defs.sendspinMaToken),
-  );
+  MusicAssistantApi _api() {
+    if (!identical(apiFactory, MusicAssistantApi.new)) {
+      return apiFactory(
+        baseUrl: _settings.get(defs.sendspinMaUrl),
+        token: _settings.get(defs.sendspinMaToken),
+      );
+    }
+    final active = _remote is MaRemotePlayer
+        ? _remote as MaRemotePlayer
+        : _watcher;
+    return MusicAssistantApi(
+      baseUrl: _settings.get(defs.sendspinMaUrl),
+      token: _settings.get(defs.sendspinMaToken),
+      session: active?.session,
+      ownName: _settings.get(defs.sendspinLocalPlayerName),
+    );
+  }
 
   /// The local player as plugins see it, through `getSendspinPlayer` and
   /// the `sendspin.player` event. The Music Assistant fields are empty
@@ -3120,6 +3284,7 @@ class SendspinManager extends Manager {
       'enabled': _settings.get(defs.sendspinEnabled),
       'running': _running,
       'connected': connected,
+      'paired': connected && _status['paired'] == true,
       'playing': nowPlaying.value?['playing'] == true,
       'clientId': _settings.get(defs.sendspinClientId),
       'playerName': _settings.get(defs.sendspinLocalPlayerName),
@@ -3190,54 +3355,117 @@ class SendspinManager extends Manager {
               'serverVersion': '${info['server_version'] ?? ''}',
             }
           : const {};
+      if (playerId.isNotEmpty) _knownOwnMaPlayerId = playerId;
       _playerChanged();
+      _syncWatcher();
       if (playerId.isNotEmpty) return;
     }
   }
 
-  /// The id of the queue Music Assistant answers for this device's client
-  /// id, which is the id of the player that stands for it there; empty
-  /// when there is none to ask or no answer.
-  Future<String> _ownQueueId() async {
+  /// Resolve this device's Music Assistant player id via `players/all` when
+  /// the bare Sendspin client id is only a protocol id on the server.
+  Future<String> _resolveOwnMaPlayerId() async {
     final self = _settings.get(defs.sendspinClientId).trim();
+    if (self.isEmpty || !_maConfigured) return '';
+    final res = await _api().call('players/all');
+    final players = res.result;
+    if (!res.ok || players is! List) return '';
+    final found = MusicAssistantApi.ownPlayerId(
+      {
+        for (final p in players)
+          if (p is Map) '${p['player_id'] ?? ''}': p,
+      },
+      self,
+      ownName: _settings.get(defs.sendspinLocalPlayerName),
+    );
+    if (found.isNotEmpty) _knownOwnMaPlayerId = found;
+    return found;
+  }
+
+  /// The id of the queue Music Assistant answers for this device's player,
+  /// which is the id of the player that stands for it there; empty when there
+  /// is none to ask or no answer.
+  Future<String> _ownQueueId() async {
+    final self = _localMaPlayerId;
     if (self.isEmpty || !_maConfigured) return '';
     final res = await _api().call(
       'player_queues/get_active_queue',
       args: {'player_id': self},
     );
     final queue = res.result;
-    return res.ok && queue is Map ? '${queue['queue_id'] ?? ''}' : '';
+    if (res.ok && queue is Map) return '${queue['queue_id'] ?? ''}';
+    if (self == _settings.get(defs.sendspinClientId).trim()) {
+      final resolved = await _resolveOwnMaPlayerId();
+      if (resolved.isNotEmpty && resolved != self) {
+        final retry = await _api().call(
+          'player_queues/get_active_queue',
+          args: {'player_id': resolved},
+        );
+        final retryQueue = retry.result;
+        if (retry.ok && retryQueue is Map) {
+          return '${retryQueue['queue_id'] ?? ''}';
+        }
+      }
+    }
+    return '';
   }
 
   /// The queue Music Assistant is playing on the shown player: the
-  /// followed one, or this device's own (which Music Assistant resolves
-  /// through the player's active source, a wrapping universal player
-  /// included).
+  /// followed one, or this device's own.
   Future<Map<String, Object?>?> _activeQueue() async {
     if (_remote case final remote? when !remote.hasQueue) return null;
-    final String playerId =
-        _remote?.playerId ?? _settings.get(defs.sendspinClientId);
+    final String playerId = switch (_remote) {
+      final MaRemotePlayer ma => ma.effectivePlayerId,
+      final remote? => remote.playerId,
+      null => _localMaPlayerId,
+    };
     if (playerId.isEmpty || !_maConfigured) return null;
     final res = await _api().call(
       'player_queues/get_active_queue',
       args: {'player_id': playerId},
     );
     final queue = res.result;
-    return res.ok && queue is Map ? queue.cast<String, Object?>() : null;
+    if (res.ok && queue is Map) return queue.cast<String, Object?>();
+    if (_remote == null &&
+        playerId == _settings.get(defs.sendspinClientId).trim()) {
+      final resolved = await _resolveOwnMaPlayerId();
+      if (resolved.isNotEmpty && resolved != playerId) {
+        final retry = await _api().call(
+          'player_queues/get_active_queue',
+          args: {'player_id': resolved},
+        );
+        final retryQueue = retry.result;
+        if (retry.ok && retryQueue is Map) {
+          return retryQueue.cast<String, Object?>();
+        }
+      }
+    }
+    return null;
   }
 
   /// Start, restart or stop the queue watcher to match the moment: the
   /// local player running with a Music Assistant server configured and no
   /// remote player followed (the follower already carries that queue).
   void _syncWatcher() {
-    final clientId = _settings.get(defs.sendspinClientId);
+    final clientId = _settings.get(defs.sendspinClientId).trim();
+    final targetId = _localMaPlayerId;
     final want =
-        _remote == null && _running && _maConfigured && clientId.isNotEmpty;
-    final key = want
+        _remote == null && _running && _maConfigured && targetId.isNotEmpty;
+    final prefix = want
         ? '${_settings.get(defs.sendspinMaUrl)}|'
-              '${_settings.get(defs.sendspinMaToken)}|$clientId'
+              '${_settings.get(defs.sendspinMaToken)}|'
         : '';
+    final key = want ? '$prefix$targetId' : '';
     if (key == _watcherKey && (want == (_watcher != null))) return;
+    // Keep an open watcher that already resolved the same player id itself.
+    if (want &&
+        _watcher != null &&
+        _watcherKey.startsWith(prefix) &&
+        (_watcher!.effectivePlayerId == targetId ||
+            _watcher!.ownerPlayerId == targetId)) {
+      _watcherKey = key;
+      return;
+    }
     _watcherKey = key;
     final old = _watcher;
     _watcher = null;
@@ -3248,24 +3476,72 @@ class SendspinManager extends Manager {
     if (old != null) unawaited(old.stop());
     _syncQueuePoll();
     if (!want) return;
-    _watcher = remoteFactory(
-      baseUrl: _settings.get(defs.sendspinMaUrl),
-      token: _settings.get(defs.sendspinMaToken),
-      playerId: clientId,
-      onSnapshot: _onWatchSnapshot,
-      log: log,
-      label: 'queue watcher',
-    )..start();
+    final resolvedTarget = targetId.isNotEmpty ? targetId : clientId;
+    final built = identical(remoteFactory, MaRemotePlayer.new)
+        ? MaRemotePlayer(
+            baseUrl: _settings.get(defs.sendspinMaUrl),
+            token: _settings.get(defs.sendspinMaToken),
+            playerId: resolvedTarget,
+            ownName: _settings.get(defs.sendspinLocalPlayerName),
+            includeIdleQueue: true,
+            onSnapshot: _onWatchSnapshot,
+            log: log,
+            label: 'queue watcher',
+          )
+        : remoteFactory(
+            baseUrl: _settings.get(defs.sendspinMaUrl),
+            token: _settings.get(defs.sendspinMaToken),
+            playerId: resolvedTarget,
+            onSnapshot: _onWatchSnapshot,
+            log: log,
+            label: 'queue watcher',
+          );
+    _watcher = built..start();
     _syncQueuePoll();
+  }
+
+  /// Whether the queue fields merged onto [nowPlaying] by [_setNowPlaying]
+  /// changed between [previous] and [next].
+  static bool _watchFieldsChanged(
+    Map<String, Object?>? previous,
+    Map<String, Object?>? next,
+  ) {
+    if (identical(previous, next)) return false;
+    if (previous == null || next == null) return true;
+    for (final key in const [
+      'title',
+      'mediaType',
+      'mediaUri',
+      'groupVolume',
+      'groupMuted',
+    ]) {
+      if (previous[key] != next[key]) return true;
+    }
+    final prevQuality = previous['audioQuality'];
+    final nextQuality = next['audioQuality'];
+    if (prevQuality is Map && nextQuality is Map) {
+      if (!mapEquals(prevQuality, nextQuality)) return true;
+    } else if (prevQuality != nextQuality) {
+      return true;
+    }
+    if (jsonEncode(previous['chapters']) != jsonEncode(next['chapters'])) {
+      return true;
+    }
+    return false;
   }
 
   /// A queue snapshot supplies chapter metadata and playback position.
   /// Shuffle and repeat follow the queue too. An edit refreshes the panel.
   void _onWatchSnapshot(Map<String, Object?>? snapshot) {
     if (_watcher == null) return;
+    final previous = _localQueueSnapshot;
     _localQueueSnapshot = snapshot;
+    final beforeWithheld = _withheld;
     _syncWithheld();
-    if (_remote == null && nowPlaying.value != null) {
+    if (_remote == null &&
+        nowPlaying.value != null &&
+        identical(beforeWithheld, _withheld) &&
+        _watchFieldsChanged(previous, snapshot)) {
       _setNowPlaying(nowPlaying.value);
     }
     _syncClearedDrop();
@@ -3286,6 +3562,58 @@ class SendspinManager extends Manager {
         nowPlaying.value = {...nowPlaying.value!, 'repeat': repeat};
       }
     }
+    if (_remote == null && !_playing && snapshot['playing'] != true) {
+      final title = '${snapshot['title'] ?? ''}'.trim();
+      if (title.isNotEmpty) {
+        final sameTrack =
+            _status['title'] == title &&
+            '${_status['artist'] ?? ''}' == '${snapshot['artist'] ?? ''}';
+        final keepSessionArt = sameTrack && _sessionArtShown != null;
+        final posChanged =
+            snapshot['timeFresh'] == true &&
+            snapshot['positionMs'] is num &&
+            (_status['positionMs'] == null ||
+                ((snapshot['positionMs'] as num).toInt() -
+                            ((_status['positionMs'] as num?)?.toInt() ?? 0))
+                        .abs() >=
+                    1000);
+        if (!sameTrack || _status['title'] == null || posChanged) {
+          _status = {
+            for (final e in _status.entries)
+              if (!const {
+                'title',
+                'artist',
+                'album',
+                'artworkUrl',
+                'positionMs',
+                'durationMs',
+              }.contains(e.key))
+                e.key: e.value,
+            'title': title,
+            if ('${snapshot['artist'] ?? ''}'.isNotEmpty)
+              'artist': snapshot['artist'],
+            if ('${snapshot['album'] ?? ''}'.isNotEmpty)
+              'album': snapshot['album'],
+            if (keepSessionArt)
+              'artworkUrl': _sessionArtShown
+            else if ('${snapshot['artworkUrl'] ?? ''}'.isNotEmpty)
+              'artworkUrl': snapshot['artworkUrl'],
+            if (snapshot['positionMs'] is num)
+              'positionMs': (snapshot['positionMs'] as num).toInt(),
+            if (snapshot['durationMs'] is num)
+              'durationMs': (snapshot['durationMs'] as num).toInt(),
+            'receivedAt':
+                (snapshot['receivedAt'] as num?)?.toInt() ??
+                DateTime.now().millisecondsSinceEpoch,
+          };
+          if (snapshot['positionMs'] is num) {
+            _maPositionAt = DateTime.now().millisecondsSinceEpoch;
+          }
+          _publishNowPlaying();
+          unawaited(_refreshLyrics());
+        }
+      }
+    }
     final sig =
         '${snapshot['queueItemId']}|${snapshot['currentIndex']}|'
         '${snapshot['queueLength']}|$shuffle';
@@ -3302,7 +3630,7 @@ class SendspinManager extends Manager {
       _remote == null &&
       _watcher?.queueEmpty == true &&
       !_playing &&
-      nowPlaying.value != null;
+      (nowPlaying.value != null || queued.value != null);
 
   /// The queue cleared in Music Assistant: the stream merely ended, which
   /// read as a pause, and the last track sat on the card and the view
@@ -3340,7 +3668,12 @@ class SendspinManager extends Manager {
     _queuePoll = null;
     if (!want) return;
     _queuePoll = Timer.periodic(const Duration(seconds: 5), (_) {
-      unawaited((_remote ?? _watcher)?.refresh());
+      final target = _remote ?? _watcher;
+      if (target is MaRemotePlayer) {
+        unawaited(target.pollQueue());
+      } else {
+        unawaited(target?.refresh());
+      }
     });
   }
 
@@ -3766,12 +4099,16 @@ class SendspinManager extends Manager {
   }
 
   /// Whether the Music Assistant player [playerId] is this device's own,
-  /// bare or behind a universal player whose id carries the client id.
+  /// by resolved player id or by embedding the Sendspin client id.
   /// It is no place to move the music to: either the music is on it, or
   /// this device follows another player and its own is offline.
   bool isOwnPlayer(String playerId) {
+    final target = playerId.trim().toLowerCase();
+    if (target.isEmpty) return false;
+    final resolved = _localMaPlayerId.toLowerCase();
+    if (resolved.isNotEmpty && target == resolved) return true;
     final self = _settings.get(defs.sendspinClientId).trim().toLowerCase();
-    return self.isNotEmpty && playerId.toLowerCase().contains(self);
+    return self.isNotEmpty && target.contains(self);
   }
 
   bool _moving = false;
@@ -3950,7 +4287,18 @@ class SendspinManager extends Manager {
     // (restore as a new device) clears the id, and the next start must
     // come up as a fresh player rather than reuse the cleared value.
     var clientId = _settings.get(defs.sendspinClientId);
-    if (clientId.isEmpty) {
+    final storedIdentity = _settings.get(defs.sendspinIdentityState);
+    final resetIdentity = clientId.isEmpty;
+    final restoreIdentity =
+        !resetIdentity && _restoreIdentityPending && storedIdentity.isNotEmpty;
+    _restoreIdentityPending = false;
+    if (resetIdentity) {
+      _pairingToken = '';
+      _hasPairingRecord = false;
+      if (storedIdentity.isNotEmpty) {
+        _liveIdentityState = '';
+        await _settings.set(defs.sendspinIdentityState, '');
+      }
       final rng = Random.secure();
       clientId = List.generate(
         32,
@@ -3959,15 +4307,41 @@ class SendspinManager extends Manager {
       await _settings.set(defs.sendspinClientId, clientId);
     }
     try {
-      await _channel.invokeMethod('start', {
+      final started = await _channel.invokeMethod<Object?>('start', {
         'serverUrl': _settings.get(defs.sendspinServer).trim(),
         'playerName': playerName,
         'clientId': clientId,
+        'resetIdentity': resetIdentity,
+        'restoreIdentity': restoreIdentity,
+        'identityState': resetIdentity ? '' : storedIdentity,
         'preferredCodec': _settings.get(defs.sendspinCodec),
         'syncOffsetMs': _settings.get(defs.sendspinSyncOffset).toInt(),
         'masterVolume': _settings.get(defs.sendspinMasterVolume),
+        'requirePairing': _settings.get(defs.sendspinRequirePairing),
       });
+      String? startedId;
+      if (started is String) {
+        startedId = started;
+      } else if (started is Map) {
+        startedId = '${started['clientId'] ?? ''}';
+        final tok = '${started['pairingToken'] ?? ''}';
+        if (tok.isNotEmpty) _pairingToken = tok;
+        if (started.containsKey('hasPairingRecord')) {
+          _hasPairingRecord = started['hasPairingRecord'] == true;
+        }
+        final snap = '${started['identityState'] ?? ''}';
+        if (snap.isNotEmpty && snap != _liveIdentityState) {
+          _liveIdentityState = snap;
+          await _settings.set(defs.sendspinIdentityState, snap);
+        }
+      }
+      if (startedId != null &&
+          startedId.isNotEmpty &&
+          startedId != clientId) {
+        await _settings.set(defs.sendspinClientId, startedId);
+      }
       _running = true;
+      _updatePairingNotifier();
       log.info(name, 'player started as "$playerName"');
       _playerChanged();
       _syncWatcher();
@@ -3999,11 +4373,48 @@ class SendspinManager extends Manager {
       );
     }
     _status = const {};
+    _updatePairingNotifier();
     _playerChanged();
     _idleGrace?.cancel();
     _idleGrace = null;
     _uiPlaying = false;
     // A remote follower owns the card; a local restart must not blank it.
-    if (_remote == null) _setNowPlaying(null);
+    if (_remote == null) {
+      queued.value = null;
+      _setNowPlaying(null);
+    }
   }
+}
+
+class SendspinPairingInfo {
+  const SendspinPairingInfo({
+    this.pairingToken = '',
+    this.paired = false,
+    this.hasPairingRecord = false,
+    this.serverName = '',
+  });
+
+  final String pairingToken;
+  final bool paired;
+  final bool hasPairingRecord;
+  final String serverName;
+
+  Map<String, Object?> toJson() => {
+    'pairingToken': pairingToken,
+    'paired': paired,
+    'hasPairingRecord': hasPairingRecord,
+    'serverName': serverName,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is SendspinPairingInfo &&
+      other.pairingToken == pairingToken &&
+      other.paired == paired &&
+      other.hasPairingRecord == hasPairingRecord &&
+      other.serverName == serverName;
+
+  @override
+  int get hashCode =>
+      Object.hash(pairingToken, paired, hasPairingRecord, serverName);
 }
