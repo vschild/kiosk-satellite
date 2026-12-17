@@ -68,6 +68,7 @@ final _samples = <String, Map<String, Object?>>{
     'alignment': 'center',
   },
   'button': {
+    'icon_scale': 150,
     'entity': 'light.a',
     'layout': 'horizontal',
     'show_icon': true,
@@ -88,6 +89,7 @@ final _samples = <String, Map<String, Object?>>{
     'hold_action': _hold,
   },
   'entities': {
+    'icon_scale': 150,
     'title': 'Rooms',
     'entities': [
       {..._row, 'show_name': false},
@@ -96,6 +98,7 @@ final _samples = <String, Map<String, Object?>>{
     'color_when_off': true,
   },
   'tile': {
+    'icon_scale': 150,
     'entity': 'light.a',
     'vertical': false,
     'show_name': true,
@@ -129,6 +132,7 @@ final _samples = <String, Map<String, Object?>>{
     'hold_action': _hold,
   },
   'glance': {
+    'icon_scale': 150,
     'title': 'Glance',
     'entities': [
       {..._row, 'tap_action': _tap},
@@ -141,6 +145,7 @@ final _samples = <String, Map<String, Object?>>{
     'color_when_off': true,
   },
   'badges': {
+    'icon_scale': 150,
     'entities': [
       {
         ..._row,
@@ -167,6 +172,7 @@ final _samples = <String, Map<String, Object?>>{
     'show_state': true,
     'show_icon': true,
     'show_entity_picture': true,
+    'show_background': false,
     'color_when_off': true,
     'tap_action': _tap,
     'hold_action': _hold,
@@ -203,6 +209,7 @@ final _samples = <String, Map<String, Object?>>{
     'refresh_interval': 5,
   },
   'template': {
+    'icon_scale': 150,
     'entity': 'light.a',
     'primary': 'Hello',
     'secondary': 'There',
@@ -298,6 +305,8 @@ final _samples = <String, Map<String, Object?>>{
     'align_state': 'center',
     'smoothing': true,
     'height': 120,
+    'lower_bound': 0,
+    'upper_bound': '~100',
     'show': {
       'name': true,
       'icon': true,
@@ -423,6 +432,7 @@ final _samples = <String, Map<String, Object?>>{
     'tap_action': _tap,
   },
   'swipe': {
+    'icon_scale': 150,
     'cards': [
       {'type': 'tile', 'entity': 'light.a'},
       {'type': 'clock'},
@@ -432,6 +442,7 @@ final _samples = <String, Map<String, Object?>>{
     'loop': true,
   },
   'tabs': {
+    'icon_scale': 150,
     'cards': [
       {'type': 'tile', 'entity': 'light.a', 'tab_name': 'One'},
       {'type': 'clock', 'tab_icon': 'mdi:clock'},
@@ -440,6 +451,7 @@ final _samples = <String, Map<String, Object?>>{
     'alignment': 'center',
   },
   'grid': {
+    'icon_scale': 150,
     'cards': [
       {'type': 'tile', 'entity': 'light.a'},
       {'type': 'clock'},
@@ -449,6 +461,7 @@ final _samples = <String, Map<String, Object?>>{
     'square': true,
   },
   'vertical-stack': {
+    'icon_scale': 150,
     'cards': [
       {'type': 'tile', 'entity': 'light.a'},
       {'type': 'clock'},
@@ -456,6 +469,7 @@ final _samples = <String, Map<String, Object?>>{
     'frame': true,
   },
   'horizontal-stack': {
+    'icon_scale': 150,
     'cards': [
       {'type': 'tile', 'entity': 'light.a'},
       {'type': 'clock'},
@@ -479,6 +493,7 @@ final _samples = <String, Map<String, Object?>>{
     'artwork': 'cover',
     'show_volume': true,
     'show_library': true,
+    'show_power': true,
   },
   'timers': {
     'title': 'Timers',
@@ -931,6 +946,7 @@ void main() {
     'popup_position': 'center',
     'short_names': true,
     'skin': 'wood',
+    'spacing': {'cards': 4, 'sections': 20},
     'background': {'type': 'color', 'color': '#112233'},
     'created_size': {'width': 1280, 'height': 800},
     'idle_return': {'view': 'main', 'seconds': 60},
@@ -942,6 +958,7 @@ void main() {
         'max_columns': 2,
         'column_widths': [60, 40],
         'margins': {'top': 8, 'left': 8, 'bottom': 8, 'right': 8},
+        'spacing': {'cards': 6, 'sections': 24},
         'background': {'type': 'image', 'image': '/local/wall.jpg'},
         'ui_scale': 125,
         'text_scale': 90,
@@ -951,6 +968,7 @@ void main() {
             'id': 'one',
             'column': 0,
             'column_span': 1,
+            'spacing': {'cards': 6},
             'visibility': [_state],
             'cards': [
               {'type': 'heading', 'heading': 'Lights'},

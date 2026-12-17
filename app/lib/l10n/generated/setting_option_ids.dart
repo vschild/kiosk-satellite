@@ -9,6 +9,12 @@ const settingOptionMessageIds = <String, Map<String, String>>{
     "github": "deviceUpdateGithub",
     "custom": "deviceUpdateCustom"
   },
+  "update.check_interval": {
+    "12": "deviceUpdateEvery12Hours",
+    "24": "deviceUpdateEvery24Hours",
+    "72": "deviceUpdateEvery3Days",
+    "168": "deviceUpdateOnceAWeek"
+  },
   "android_update.policy": {
     "ask": "deviceAndroidUpdateAsk",
     "automatic": "deviceAndroidUpdateAutomatic",
@@ -316,6 +322,12 @@ const settingOptionMessageIds = <String, Map<String, String>>{
     "answer": "intercomOptionHangupRingingAnswer",
     "decline": "intercomOptionHangupRingingDecline",
     "ignore": "intercomOptionHangupRingingIgnore"
+  },
+  "intercom.hangup_voice": {
+    "off": "intercomOptionHangupOff",
+    "stop_word": "intercomOptionHangupVoiceStopWord",
+    "wake_word": "intercomOptionHangupVoiceWakeWord",
+    "both": "intercomOptionHangupVoiceBoth"
   },
   "kiosk.exit_gesture": {
     "taps5": "kioskGestureTaps5",

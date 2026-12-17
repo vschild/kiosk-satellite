@@ -108,6 +108,14 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingUpdateSourceUrlTitle",
     "description": "settingUpdateSourceUrlDescription",
   },
+  "update.check_interval": {
+    "title": "settingUpdateCheckIntervalTitle",
+    "description": "settingUpdateCheckIntervalDescription",
+  },
+  "update.check_on_start": {
+    "title": "settingUpdateCheckOnStartTitle",
+    "description": "settingUpdateCheckOnStartDescription",
+  },
   "android_update.policy": {
     "title": "settingAndroidUpdatePolicyTitle",
     "description": "settingAndroidUpdatePolicyDescription",
@@ -1535,6 +1543,10 @@ const settingMessageIds = <String, Map<String, String>>{
   "intercom.hangup_key_ringing": {
     "title": "settingIntercomHangupKeyRingingTitle",
     "description": "settingIntercomHangupKeyRingingDescription",
+  },
+  "intercom.hangup_voice": {
+    "title": "settingIntercomHangupVoiceTitle",
+    "description": "settingIntercomHangupVoiceDescription",
   },
   "intercom.call_buttons": {
     "title": "settingIntercomCallButtonsTitle",

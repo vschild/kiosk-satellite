@@ -294,6 +294,12 @@ class NativeDashboard {
   /// `position` of its own opens there ([DashboardCard.popupCentered]).
   bool get popupsCentered => raw['popup_position'] == 'center';
 
+  /// The room the dashboard's views keep between their cards ([between]
+  /// `cards`) or between their sections (`sections`) in logical pixels,
+  /// from its `spacing`. A view's own goes over it
+  /// ([DashboardView.spacing]). Null keeps the usual room.
+  double? spacing(String between) => ownSpacing(raw['spacing'], between);
+
   /// The background of this dashboard alone, from its `background`, in
   /// place of the one under Settings > Native Dashboards. A view's own
   /// goes over it ([DashboardView.background]). Null takes the one of
@@ -345,6 +351,39 @@ const ownScaleMost = 200;
 int? ownScalePercent(Object? raw) => raw is num && raw.isFinite
     ? raw.round().clamp(ownScaleLeast, ownScaleMost)
     : null;
+
+/// The most a card's own `icon_scale` can be, in percent. It goes further
+/// than a Text scale, since an icon alone on a card of several rows has
+/// room for four times its size.
+const ownIconScaleMost = 400;
+
+/// A card's own `icon_scale` ([raw]) as a whole percent from
+/// [ownScaleLeast] to [ownIconScaleMost], or null when it has none.
+int? ownIconScalePercent(Object? raw) => raw is num && raw.isFinite
+    ? raw.round().clamp(ownScaleLeast, ownIconScaleMost)
+    : null;
+
+/// A Mini graph's `lower_bound` or `upper_bound` ([raw]), as
+/// mini-graph-card reads it: a number fixes that end of the value scale
+/// and `~` before one makes it soft, so a reading past it widens the
+/// scale. Null when it has none or it reads as neither.
+({double value, bool soft})? graphBound(Object? raw) {
+  if (raw is num) {
+    return raw.isFinite ? (value: raw.toDouble(), soft: false) : null;
+  }
+  if (raw is! String) return null;
+  final text = raw.trim();
+  final soft = text.startsWith('~');
+  final value = double.tryParse((soft ? text.substring(1) : text).trim());
+  return value != null && value.isFinite ? (value: value, soft: soft) : null;
+}
+
+/// A Mini graph bound as its config keeps it: a whole number or a
+/// number, or for a soft one `~` and the number.
+Object graphBoundValue(double value, {required bool soft}) {
+  final num n = value == value.roundToDouble() ? value.round() : value;
+  return soft ? '~$n' : n;
+}
 
 /// The least and the most seconds a Markdown or Template card's own
 /// `refresh_interval` can be. Home Assistant renders a template that
@@ -444,6 +483,13 @@ class DashboardView {
     },
     _ => null,
   };
+
+  /// The room the view keeps between its cards ([between] `cards`) or
+  /// between its sections (`sections`) in logical pixels, from its
+  /// `spacing`. Null takes its dashboard's ([NativeDashboard.spacing]). A
+  /// section's own room between cards goes over the view's
+  /// ([DashboardSection.cardSpacing]).
+  double? spacing(String between) => ownSpacing(raw['spacing'], between);
 
   /// Sections side by side at most. Home Assistant's default is 4.
   int get maxColumns => switch (raw['max_columns']) {
@@ -591,6 +637,12 @@ class DashboardSection {
     final int n when n >= 1 && n <= 4 => n,
     _ => 1,
   };
+
+  /// The room the section keeps between its cards in logical pixels, from
+  /// the `cards` of its `spacing`. Null takes its view's
+  /// ([DashboardView.spacing]). The room between sections is the view's
+  /// alone.
+  double? get cardSpacing => ownSpacing(raw['spacing'], 'cards');
 }
 
 class DashboardCard {
@@ -709,6 +761,33 @@ class DashboardCard {
   double? get textScale => switch (ownScalePercent(config['text_scale'])) {
     final int percent => percent / 100,
     null => null,
+  };
+
+  /// The Icon scale of this card alone as a fraction, from its
+  /// `icon_scale` in percent: how large it draws the icon of its entity,
+  /// or of each of its entities. The cards a stack, a Swipe or a Tabs
+  /// card holds take it too, unless they have their own. Null takes the
+  /// scale of the card it is in, or the usual size.
+  double? get iconScale => switch (ownIconScalePercent(config['icon_scale'])) {
+    final int percent => percent / 100,
+    null => null,
+  };
+
+  /// The card types that take an `icon_scale`: the ones that draw an
+  /// entity's icon at a size of its own, and the ones that hold cards and
+  /// pass theirs on.
+  static const iconScaleTypes = {
+    'button',
+    'tile',
+    'template',
+    'glance',
+    'entities',
+    'badges',
+    'vertical-stack',
+    'horizontal-stack',
+    'grid',
+    'swipe',
+    'tabs',
   };
   String? get icon => _string(config['icon']);
 
@@ -972,6 +1051,24 @@ const maxHistoryHours = 24 * 366;
 /// The room a view keeps from the screen's edge at most, and a dock's
 /// least and most size, in logical pixels.
 const viewMarginMost = 400;
+
+/// The room a dashboard or a view sets between its cards or between its
+/// sections at most, in logical pixels.
+const spacingMost = 64;
+
+/// What [raw], a dashboard's or a view's `spacing`, sets [between] its
+/// `cards` or its `sections` in logical pixels, from 0 to [spacingMost],
+/// or null when it sets nothing there.
+double? ownSpacing(Object? raw, String between) => switch (raw) {
+  final Map m => switch (m[between]) {
+    final num v when v.isFinite && v >= 0 => v.toDouble().clamp(
+      0,
+      spacingMost.toDouble(),
+    ),
+    _ => null,
+  },
+  _ => null,
+};
 const dockSizeLeast = 24;
 const dockSizeMost = 640;
 
@@ -1018,6 +1115,12 @@ bool badgeShowsIcon(
   final bool own => own,
   _ => card['show_icon'] != false,
 };
+
+/// Whether a Badges card draws each badge as a chip, on unless
+/// `show_background` is off. Off, a badge is its icon and its text on the
+/// page, as Home Assistant's heading badges are.
+bool badgesShowBackground(Map<String, Object?> card) =>
+    card['show_background'] != false;
 
 /// The card types whose color rules color each entity of their list.
 const rowRuledCardTypes = {'entities', 'glance', 'badges'};

@@ -1049,21 +1049,29 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
   /// card slot, a card of its own the layout places like any other. So no
   /// section is empty, and the layout's sections line up with the view's.
   DashboardView _drawnView(Map<String, Object?> doc, int v) {
-    final drawn = copyDashboardDoc(doc);
-    final drawnView = ((drawn['views'] as List)[v] as Map);
-    final sections = (drawnView['sections'] as List?) ?? const [];
-    // The header and footer show in edit mode even when empty, with their
-    // own slot, so cards can be added to them.
-    for (final key in const ['header', 'footer']) {
-      drawnView[key] ??= <String, Object?>{'cards': <Object?>[]};
+    const addSlot = <String, Object?>{
+      'type': '_add',
+      'grid_options': <String, Object?>{'columns': 12, 'rows': 1},
+    };
+    Map<String, Object?> withAdd(Object? band) {
+      final map = band is Map
+          ? band.cast<String, Object?>()
+          : const <String, Object?>{};
+      final cards = (map['cards'] as List?) ?? const [];
+      return {
+        ...map,
+        'cards': <Object?>[...cards, addSlot],
+      };
     }
-    for (final s in [drawnView['header'], ...sections, drawnView['footer']]) {
-      (((s as Map)['cards'] ??= <Object?>[]) as List).add({
-        'type': '_add',
-        'grid_options': {'columns': 12, 'rows': 1},
-      });
-    }
-    return NativeDashboard.fromJson(drawn).views[v];
+
+    final rawView = ((doc['views'] as List)[v] as Map).cast<String, Object?>();
+    final sections = (rawView['sections'] as List?) ?? const [];
+    return DashboardView.fromJson({
+      ...rawView,
+      'header': withAdd(rawView['header']),
+      'footer': withAdd(rawView['footer']),
+      'sections': [for (final s in sections) withAdd(s)],
+    }, v);
   }
 
   /// Scrolls the canvas while a drag nears its top or bottom edge.
@@ -1313,7 +1321,9 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
   @override
   Widget build(BuildContext context) {
     final l = l10n(context);
-    final scope = widget.scope, m = scope.metrics;
+    // The docks keep the usual room between cards. The view's cards take
+    // its own, once the view drawn is known.
+    final dockScope = widget.scope, dockMetrics = dockScope.metrics;
     final scheme = Theme.of(context).colorScheme;
     final v = _viewIndex;
     // While a section is dragged the view shows it where it would land,
@@ -1361,6 +1371,7 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
     final baseView = identical(doc, editor.doc)
         ? view
         : _drawnView(editor.doc, v);
+    final scope = dockScope.forView(view), m = scope.metrics;
     // Where each drawn card is, and which section each Add card slot
     // closes.
     ({Map<DashboardCard, CardAt> cards, Map<DashboardCard, int> slots}) places(
@@ -1458,7 +1469,7 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
           docksNow,
           laid,
           screen,
-          m,
+          dockMetrics,
           endSlot: _dockEnd,
         ).taller(extra);
         _baseDocks = identical(docksNow, editor.dashboard.docks)
@@ -1467,7 +1478,7 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
                 editor.dashboard.docks,
                 laid,
                 screen,
-                m,
+                dockMetrics,
                 endSlot: _dockEnd,
               ).taller(extra).docks;
         final free = docks.free;
@@ -1837,7 +1848,9 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
                                                   selected:
                                                       cardAtOf[p.card] ==
                                                       selected,
-                                                  scope: scope,
+                                                  scope: scope.forSection(
+                                                    p.section,
+                                                  ),
                                                   onTap: editor.select,
                                                 ),
                                               ),
@@ -1998,7 +2011,7 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
                           at: at,
                           hidden: _hiddenNow(card, at),
                           selected: at == selected,
-                          scope: d.dock.flat ? scope.square : scope,
+                          scope: d.dock.flat ? dockScope.square : dockScope,
                           onTap: editor.select,
                         ),
                       ),
@@ -2009,7 +2022,7 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
                 Positioned.fromRect(
                   rect: r,
                   child: DockMoreButton(
-                    scope: d.dock.flat ? scope.square : scope,
+                    scope: d.dock.flat ? dockScope.square : dockScope,
                     onTap: () => unawaited(_pickFolded(docks.folded, docksNow)),
                   ),
                 ),
@@ -2955,6 +2968,7 @@ class _CardSettingsPanelState extends State<CardSettingsPanel> {
               textScale:
                   heldTextScale(_picked, _path) ??
                   (widget.scope.metrics.textScale * 100).round(),
+              iconScale: heldIconScale(_picked, _path) ?? 100,
               views: editor.dashboard.views,
               manager: widget.scope.manager,
               holder: _holder,
@@ -4111,7 +4125,14 @@ class _SectionSettingsPanelState extends State<SectionSettingsPanel> {
           }
           final raw = views[view].sections[section].raw;
           return _SchemaGroups(
-            groups: sectionSettings(context, views[view], raw),
+            groups: sectionSettings(
+              context,
+              views[view],
+              raw,
+              cardGap: DashboardMetrics.of(
+                screenClassOf(MediaQuery.sizeOf(context)),
+              ).forView(editor.dashboard, views[view]).cardGap.round(),
+            ),
             open: _open,
             onToggle: (key) => setState(() => _open = _open == key ? '' : key),
             manager: widget.manager,
@@ -4191,23 +4212,31 @@ class _DashboardSettingsPanelState extends State<DashboardSettingsPanel> {
       : 'idle_return';
 
   @override
-  Widget build(BuildContext context) => _PanelShell(
-    title: l10n(context).nativeDashboardsDashboardSettings,
-    onClose: widget.onClose,
-    child: ListenableBuilder(
-      listenable: editor,
-      builder: (context, _) => _SchemaGroups(
-        groups: dashboardSettings(context, editor.dashboard),
-        open: _open,
-        onToggle: (key) => setState(() => _open = _open == key ? '' : key),
-        manager: widget.manager,
-        onChanged: (row, value, merge) => editor.apply(
-          row.applyDoc!(editor.doc, value),
-          merge: merge ? 'dashboard:${row.id}' : null,
+  Widget build(BuildContext context) {
+    final m = DashboardMetrics.of(screenClassOf(MediaQuery.sizeOf(context)));
+    return _PanelShell(
+      title: l10n(context).nativeDashboardsDashboardSettings,
+      onClose: widget.onClose,
+      child: ListenableBuilder(
+        listenable: editor,
+        builder: (context, _) => _SchemaGroups(
+          groups: dashboardSettings(
+            context,
+            editor.dashboard,
+            cardGap: m.cardGap.round(),
+            sectionGap: m.columnGap.round(),
+          ),
+          open: _open,
+          onToggle: (key) => setState(() => _open = _open == key ? '' : key),
+          manager: widget.manager,
+          onChanged: (row, value, merge) => editor.apply(
+            row.applyDoc!(editor.doc, value),
+            merge: merge ? 'dashboard:${row.id}' : null,
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// The settings of the view at [view]: its name, icon and how many
@@ -4259,6 +4288,8 @@ class _ViewSettingsPanelState extends State<ViewSettingsPanel> {
               context,
               view,
               edges: (side) => m.edge(view, side).round(),
+              cardGap: m.forView(editor.dashboard, null).cardGap.round(),
+              sectionGap: m.forView(editor.dashboard, null).columnGap.round(),
               uiScale: (widget.manager.uiScale.value * 100).round(),
               textScale: (widget.manager.textScale.value * 100).round(),
             ),

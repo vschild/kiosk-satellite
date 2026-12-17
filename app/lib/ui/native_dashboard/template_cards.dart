@@ -194,7 +194,7 @@ class MarkdownCard extends StatelessWidget {
           values['content']!,
         ).replaceAllMapped(_haIcon, (match) => '![](${match[1]})');
         final body = Padding(
-          padding: EdgeInsets.all(m.inset),
+          padding: EdgeInsets.all(m.pad),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -440,7 +440,7 @@ double markdownCardHeight(
   final content = markdownText('${card.config['content'] ?? ''}');
   final lines = content.isEmpty ? 1 : '\n'.allMatches(content).length + 1;
   final title = card.config['title'] is String ? m.title + m.gap : 0.0;
-  return 2 * m.inset + title + lines * m.name * 1.4;
+  return 2 * m.pad + title + lines * m.name * 1.4;
 }
 
 /// Mushroom's Template card: an icon, a primary and a secondary line, an
@@ -487,61 +487,71 @@ class TemplateCard extends StatelessWidget {
         final primary = (v['primary'] ?? '').trim();
         final secondary = (v['secondary'] ?? '').trim();
         final vertical = config['layout'] == 'vertical';
-        final Widget art;
-        if (picture.isNotEmpty) {
-          final at = scope.manager.haImage(picture);
-          art = ClipOval(
-            child: SizedBox.square(
-              dimension: m.disc,
-              child: at == null
-                  ? ColoredBox(color: t.box)
-                  : CardPicture(
-                      url: at.uri.toString(),
-                      headers: at.headers,
-                      errorBuilder: (_, _, _) => ColoredBox(color: t.box),
-                    ),
-            ),
-          );
-        } else if (icon.isNotEmpty) {
-          art = CardDisc(
-            scope: scope,
-            icon: icon,
-            color: iconColor ?? t.muted,
-            active: iconColor != null,
-          );
-        } else {
-          art = const SizedBox.shrink();
-        }
         final badgeIcon = (v['badge_icon'] ?? '').trim();
         final badgeColor = cardColor(t, v['badge_color']) ?? t.primary;
-        final withBadge = badgeIcon.isEmpty || (icon.isEmpty && picture.isEmpty)
-            ? art
-            : Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  art,
-                  Positioned(
-                    top: -m.disc * .08,
-                    right: -m.disc * .08,
-                    child: Container(
-                      width: m.disc * .42,
-                      height: m.disc * .42,
-                      decoration: BoxDecoration(
-                        color: badgeColor,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: t.card, width: 1.5),
+        // The icon's disc or the picture in its place, [d] across, with
+        // the badge on its corner.
+        Widget artAt(double d) {
+          final Widget art;
+          if (picture.isNotEmpty) {
+            final at = scope.manager.haImage(picture);
+            art = ClipOval(
+              child: SizedBox.square(
+                dimension: d,
+                child: at == null
+                    ? ColoredBox(color: t.box)
+                    : CardPicture(
+                        url: at.uri.toString(),
+                        headers: at.headers,
+                        errorBuilder: (_, _, _) => ColoredBox(color: t.box),
                       ),
-                      alignment: Alignment.center,
-                      child: MdiIcon(
-                        name: badgeIcon,
-                        size: m.disc * .26,
-                        color: Colors.white,
-                        fallback: Icons.circle,
+              ),
+            );
+          } else if (icon.isNotEmpty) {
+            art = CardDisc(
+              scope: scope,
+              icon: icon,
+              color: iconColor ?? t.muted,
+              active: iconColor != null,
+              size: d,
+            );
+          } else {
+            art = const SizedBox.shrink();
+          }
+          return badgeIcon.isEmpty || (icon.isEmpty && picture.isEmpty)
+              ? art
+              : Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    art,
+                    Positioned(
+                      top: -d * .08,
+                      right: -d * .08,
+                      child: Container(
+                        width: d * .42,
+                        height: d * .42,
+                        decoration: BoxDecoration(
+                          color: badgeColor,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: t.card, width: 1.5),
+                        ),
+                        alignment: Alignment.center,
+                        child: MdiIcon(
+                          name: badgeIcon,
+                          size: d * .26,
+                          color: Colors.white,
+                          fallback: Icons.circle,
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              );
+                  ],
+                );
+        }
+
+        // The card's own Icon scale: the disc at it, and never past the
+        // room the card's rows leave it.
+        final scaled = m.iconScale != 1;
+        final want = m.disc * m.iconScale;
         final align = vertical ? TextAlign.center : TextAlign.start;
         final lines = <Widget>[
           if (primary.isNotEmpty)
@@ -572,28 +582,44 @@ class TemplateCard extends StatelessWidget {
             ),
         ];
         final hasArt = icon.isNotEmpty || picture.isNotEmpty;
-        final content = vertical
-            ? Column(
+        Widget row(double d) => Row(
+          children: [
+            if (hasArt) artAt(d),
+            if (hasArt && lines.isNotEmpty) SizedBox(width: m.inset),
+            Expanded(
+              child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (hasArt) withBadge,
-                  if (hasArt && lines.isNotEmpty) SizedBox(height: m.gap),
-                  ...lines,
-                ],
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: lines,
+              ),
+            ),
+          ],
+        );
+        final column = Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (hasArt && scaled)
+              iconInColumn(artAt(want))
+            else if (hasArt)
+              artAt(m.disc),
+            if (hasArt && lines.isNotEmpty) SizedBox(height: m.gap),
+            ...lines,
+          ],
+        );
+        final content = vertical
+            // A scaled disc keeps a little room from the card's edges.
+            ? scaled
+                  ? Padding(
+                      padding: EdgeInsets.symmetric(vertical: m.gap / 2),
+                      child: column,
+                    )
+                  : column
+            : scaled && hasArt
+            ? LayoutBuilder(
+                builder: (context, box) =>
+                    row(iconInRow(want, box.maxHeight - m.gap, box.maxWidth)),
               )
-            : Row(
-                children: [
-                  if (hasArt) withBadge,
-                  if (hasArt && lines.isNotEmpty) SizedBox(width: m.inset - 2),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: lines,
-                    ),
-                  ),
-                ],
-              );
+            : row(m.disc);
         return CardShell(
           scope: scope,
           child: Material(
@@ -614,7 +640,11 @@ class TemplateCard extends StatelessWidget {
                     )
                   : null,
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: m.inset),
+                // Words alone keep more room from the card's side than
+                // a disc does.
+                padding: EdgeInsets.symmetric(
+                  horizontal: hasArt ? m.inset : m.pad,
+                ),
                 child: content,
               ),
             ),

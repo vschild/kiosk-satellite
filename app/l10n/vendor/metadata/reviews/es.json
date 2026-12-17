@@ -31353,5 +31353,105 @@
     "source": "07941de8a2c25ea3020b38a174eeea3533d6a18c69d3fc0b21784be6aed412d1",
     "translation": "7e2dd476cea53931c2c6610b6392e8a0eac9d04d97222a541659d6a9fe5f45cf",
     "author": "Xavier Larrea"
+  },
+  "nativeDashboardsIconScale": {
+    "source": "173581aa6e152bd53ee9d4c559c99ba659e5739d5897e02cf7cd57d0ac783822",
+    "translation": "9320758e492e26d78abc28a61c25151d629c74759b3232faa1a1d0bab91763b9",
+    "author": "Xavier Larrea"
+  },
+  "nativeDashboardsGraphSoftBounds": {
+    "source": "ce4c81d8c866b2dcebab48212d642309d2b962c79feef435602b4fbbdca55f98",
+    "translation": "2756fb54f16ea0713afa3bb4ca7ffd57fac082d04e49a31345f28cbfb0c497e2",
+    "author": "Xavier Larrea"
+  },
+  "nativeDashboardsCodeBadBound": {
+    "source": "a757434ef963d4d03e59695620e5117140c6c10d808f8cad967161ad64845f66",
+    "translation": "a54bb2bafd6f7c355884664ac78a08519f9eb4315a9509c707df3b1fbb451f82",
+    "author": "Xavier Larrea"
+  },
+  "settingUpdateCheckIntervalTitle": {
+    "source": "7de003d25644318ca6a279c3ab79c5ddc74eed40f665e871d61b0e57952afde6",
+    "translation": "c3551f01ed5565df953588867455665a0aa39c7002fec182d69861d1d9d43b70",
+    "author": "Xavier Larrea"
+  },
+  "deviceUpdateOnceAWeek": {
+    "source": "d2545d20d6a46afb135f9a44ed94382d37544b9892eb20eecab05751664d343d",
+    "translation": "5fa72f1225bd8278092ae1778e514e5d1d3f9323cd5e9774302e7cf9c53c0dbb",
+    "author": "Xavier Larrea"
+  },
+  "deviceUpdateEvery24Hours": {
+    "source": "dcfabe0decab6e7a37e85ebfcbac559dd713c79cc19b00bdf6915a4f111368c5",
+    "translation": "e491d1496ce8b17d2e1e168c014f56d126ab0cb7edb926a386d5f3125cea0011",
+    "author": "Xavier Larrea"
+  },
+  "settingUpdateCheckIntervalDescription": {
+    "source": "3e6c2c990378fb5629a9304818de81997d2969610a46ce50981041fcccb70b1f",
+    "translation": "b7b0aaa25ca96ce1fe09cebfd5ac526940980ec9468c8acf0ec6fc597ebcc3ef",
+    "author": "Xavier Larrea"
+  },
+  "settingUpdateCheckOnStartDescription": {
+    "source": "f1d9c672cf5f58fe669d902dbc97c1a589f18396db3b77fb87c6e4d9f903b333",
+    "translation": "4266b3a2691fdc67f3e5214c6a8cb42b2fb1c229a2eb59b159b8d10bf52aab92",
+    "author": "Xavier Larrea"
+  },
+  "settingUpdateCheckOnStartTitle": {
+    "source": "9d67edd3c1b829de48ae486a37c471c70cedad404e8d3386d903b548a44ae35d",
+    "translation": "dd00368a2795ffb88c813cea0434b72524862e29c18019aa3f9420fc284c63cf",
+    "author": "Xavier Larrea"
+  },
+  "deviceUpdateEvery3Days": {
+    "source": "ee99f6e1089c0481b186445ee3e44e9aae32432b84a9315f95a8e772b65ffaae",
+    "translation": "650c66d9bf999fb9abcf67a6b182944ead879462048473f2d303e0867f61296e",
+    "author": "Xavier Larrea"
+  },
+  "deviceUpdateEvery12Hours": {
+    "source": "c87157e878219f3a9947216c92952b4b00aac71650531444112ab1c83dd155a3",
+    "translation": "a1a2359c4ff4ff0fcfb2c964a7efad1c10532c619c6e35edaf6995e9a5fe55d4",
+    "author": "Xavier Larrea"
+  },
+  "intercomOptionHangupVoiceStopWord": {
+    "source": "ae18102e18da2db94a6343dad814a59ccb471847380014f93cab1877371e9458",
+    "translation": "6654e638e4fb7ccaba3b2bca09297d76993a34c5d9d44812b8e8db3810c0541f",
+    "author": "Xavier Larrea"
+  },
+  "settingIntercomHangupVoiceTitle": {
+    "source": "e5a4cfba39679ae7b5751d4565f8ee0c30d48c641a0f43056e9b7685e0193fee",
+    "translation": "bb8376dda7167d69f3b0ef26d816b9c48cd0634c4ca9d4ee7c618ccd478bd822",
+    "author": "Xavier Larrea"
+  },
+  "intercomOptionHangupVoiceWakeWord": {
+    "source": "d796d6cf33e360f41354ba80a2dbba21d73bc239eba7dfb98059ca01753b0838",
+    "translation": "793b0a686e894126a6b2bd5cdc728e7930e8d0c8f7c96a750a3561f12defb30d",
+    "author": "Xavier Larrea"
+  },
+  "intercomOptionHangupVoiceBoth": {
+    "source": "569ffc6b31253adf85a9d1182bec353352ee4ae980aaf6b5962cdc0e895cd126",
+    "translation": "e70bab60ba53660ae2b66237fb4de3951e8ae9dbcc7a920b275c0221d61fe3eb",
+    "author": "Xavier Larrea"
+  },
+  "settingIntercomHangupVoiceDescription": {
+    "source": "7a04353e85e2f3b7706358c221802efb7936c85b8d4c1cf7f72c98e23b16d2d3",
+    "translation": "a08f34bdf3d96e2131dfe2b5aed57f59328a12eab70e42731437e71baafb627c",
+    "author": "Xavier Larrea"
+  },
+  "nativeDashboardsShowBadgeBackground": {
+    "source": "f91eb3f8501f73fc56b205d949214ede9d62a0c22e0d1dd6b3baf44abbc9e36d",
+    "translation": "7e7210cf017d4e777956db595c7abcaad2af6ccadaea1a90e68ad9cfe2e951ce",
+    "author": "Xavier Larrea"
+  },
+  "nativeDashboardsSpaceBetweenSections": {
+    "source": "6fb6589e9f3ec225be867328c1ec52d68500810919d7381c4022077d976494fc",
+    "translation": "5eb09ac571fbd796c3e35670a27583ea73c3533b899db117b132e40fca549323",
+    "author": "Xavier Larrea"
+  },
+  "nativeDashboardsSpaceBetweenCards": {
+    "source": "7d6cabf479edef2895b94547f278345d52aae3cd903482a38f8b2d26789bfb07",
+    "translation": "460395bb7ae6be5bcb34e92f93b1de34b3e1b637ec4f4d151b8740e3010acd26",
+    "author": "Xavier Larrea"
+  },
+  "nativeDashboardsSpacingViewDefault": {
+    "source": "4a22024abe44ac1338af6d19e3ea6ff80177c1f992cf78865c359156e85d676e",
+    "translation": "b51f81361821199cb78dd45546686b03f1ad2dfa823c3d516ec1a6ae1ae6898b",
+    "author": "Xavier Larrea"
   }
 }

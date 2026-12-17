@@ -29912,6 +29912,58 @@
       ]
     }
   },
+  "settingUpdateCheckIntervalTitle": "Check for updates",
+  "@settingUpdateCheckIntervalTitle": {
+    "context": "Settings:Device:Updates",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Updates"
+      ],
+      "remoteAdmin": [
+        "Device > Updates"
+      ]
+    }
+  },
+  "settingUpdateCheckIntervalDescription": "How often the app looks for a new release.",
+  "@settingUpdateCheckIntervalDescription": {
+    "context": "Settings:Device:Updates",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Updates"
+      ],
+      "remoteAdmin": [
+        "Device > Updates"
+      ]
+    }
+  },
+  "settingUpdateCheckOnStartTitle": "Check on app start",
+  "@settingUpdateCheckOnStartTitle": {
+    "context": "Settings:Device:Updates",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Updates"
+      ],
+      "remoteAdmin": [
+        "Device > Updates"
+      ]
+    }
+  },
+  "settingUpdateCheckOnStartDescription": "Look for a new release each time the app starts.",
+  "@settingUpdateCheckOnStartDescription": {
+    "context": "Settings:Device:Updates",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Updates"
+      ],
+      "remoteAdmin": [
+        "Device > Updates"
+      ]
+    }
+  },
   "deviceUpdatesPage": "Updates",
   "@deviceUpdatesPage": {
     "context": "Settings:Device:Updates",
@@ -29940,6 +29992,58 @@
   },
   "deviceUpdateCustom": "Custom Repository",
   "@deviceUpdateCustom": {
+    "context": "Settings:Device:Updates",
+    "description": "Label or explanation on this Device settings page.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Updates"
+      ],
+      "remoteAdmin": [
+        "Device > Updates"
+      ]
+    }
+  },
+  "deviceUpdateEvery12Hours": "Every 12 hours",
+  "@deviceUpdateEvery12Hours": {
+    "context": "Settings:Device:Updates",
+    "description": "Label or explanation on this Device settings page.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Updates"
+      ],
+      "remoteAdmin": [
+        "Device > Updates"
+      ]
+    }
+  },
+  "deviceUpdateEvery24Hours": "Every 24 hours",
+  "@deviceUpdateEvery24Hours": {
+    "context": "Settings:Device:Updates",
+    "description": "Label or explanation on this Device settings page.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Updates"
+      ],
+      "remoteAdmin": [
+        "Device > Updates"
+      ]
+    }
+  },
+  "deviceUpdateEvery3Days": "Every 3 days",
+  "@deviceUpdateEvery3Days": {
+    "context": "Settings:Device:Updates",
+    "description": "Label or explanation on this Device settings page.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Updates"
+      ],
+      "remoteAdmin": [
+        "Device > Updates"
+      ]
+    }
+  },
+  "deviceUpdateOnceAWeek": "Once a week",
+  "@deviceUpdateOnceAWeek": {
     "context": "Settings:Device:Updates",
     "description": "Label or explanation on this Device settings page.",
     "x-locations": {
@@ -37747,6 +37851,71 @@
       ]
     }
   },
+  "settingIntercomHangupVoiceTitle": "Hang up call by saying",
+  "@settingIntercomHangupVoiceTitle": {
+    "context": "Settings > Intercom > Talk",
+    "description": "Setting label, followed by the picked option: Disabled, Stop word, Wake word or Stop word or wake word.",
+    "x-locations": {
+      "device": [
+        "Settings > Intercom > Talk"
+      ],
+      "remoteAdmin": [
+        "Intercom > Talk"
+      ]
+    }
+  },
+  "settingIntercomHangupVoiceDescription": "The stop word and the wake word will most likely trigger during a regular conversation and end the call. Only enable if truly needed.",
+  "@settingIntercomHangupVoiceDescription": {
+    "context": "Settings > Intercom > Talk",
+    "description": "Help below this setting. A warning: ordinary talk during an intercom call sets off the stop word or the wake word by mistake, and the call ends.",
+    "x-locations": {
+      "device": [
+        "Settings > Intercom > Talk"
+      ],
+      "remoteAdmin": [
+        "Intercom > Talk"
+      ]
+    }
+  },
+  "intercomOptionHangupVoiceStopWord": "Stop word",
+  "@intercomOptionHangupVoiceStopWord": {
+    "context": "Settings > Intercom > Talk",
+    "description": "Visible option, saying the stop word ends the call. Its stored value stays unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Intercom > Talk"
+      ],
+      "remoteAdmin": [
+        "Intercom > Talk"
+      ]
+    }
+  },
+  "intercomOptionHangupVoiceWakeWord": "Wake word",
+  "@intercomOptionHangupVoiceWakeWord": {
+    "context": "Settings > Intercom > Talk",
+    "description": "Visible option, saying the wake word ends the call. Its stored value stays unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Intercom > Talk"
+      ],
+      "remoteAdmin": [
+        "Intercom > Talk"
+      ]
+    }
+  },
+  "intercomOptionHangupVoiceBoth": "Stop word or wake word",
+  "@intercomOptionHangupVoiceBoth": {
+    "context": "Settings > Intercom > Talk",
+    "description": "Visible option, saying either the stop word or the wake word ends the call. Its stored value stays unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Intercom > Talk"
+      ],
+      "remoteAdmin": [
+        "Intercom > Talk"
+      ]
+    }
+  },
   "settingIntercomCallButtonsTitle": "Call buttons",
   "@settingIntercomCallButtonsTitle": {
     "context": "Settings > Intercom > Call buttons",
@@ -45486,6 +45655,19 @@
       "remoteAdmin": []
     }
   },
+  "nativeDashboardsIconScale": "Icon scale",
+  "@nativeDashboardsIconScale": {
+    "context": "Native Dashboards:Editor",
+    "description": "Setting in a card's Size group: how large the card draws the icon of its entity, in percent of the usual size. Default or Custom, as Text scale next to it.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
   "nativeDashboardsStack": "Stack",
   "@nativeDashboardsStack": {
     "context": "Native Dashboards:Editor",
@@ -46271,6 +46453,39 @@
   "@nativeDashboardsMarginRight": {
     "context": "Native Dashboards:Editor",
     "description": "View settings margins row: the room between the right edge of the screen and the cards.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": []
+    }
+  },
+  "nativeDashboardsSpaceBetweenCards": "Space between cards",
+  "@nativeDashboardsSpaceBetweenCards": {
+    "context": "Native Dashboards:Editor",
+    "description": "Dashboard settings and View settings row under Layout: the room between two cards of a section, with the choices Default or Dashboard default and Custom. Custom shows a Spacing row in pixels under it.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": []
+    }
+  },
+  "nativeDashboardsSpaceBetweenSections": "Space between sections",
+  "@nativeDashboardsSpaceBetweenSections": {
+    "context": "Native Dashboards:Editor",
+    "description": "Dashboard settings and View settings row under Layout: the room between two sections of a view, side by side and one under the other, with the choices Default or Dashboard default and Custom. Custom shows a Spacing row in pixels under it.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": []
+    }
+  },
+  "nativeDashboardsSpacingViewDefault": "View default",
+  "@nativeDashboardsSpacingViewDefault": {
+    "context": "Native Dashboards:Editor",
+    "description": "First choice of Space between cards in a section's settings, before Custom: the section keeps the space between cards its view has.",
     "x-locations": {
       "device": [
         "Native dashboard in edit mode"
@@ -47108,6 +47323,17 @@
       "remoteAdmin": []
     }
   },
+  "nativeDashboardsShowBadgeBackground": "Show background",
+  "@nativeDashboardsShowBadgeBackground": {
+    "context": "Native Dashboards:Editor",
+    "description": "A switch in the Badges card's settings, on by default. On, each badge is a rounded chip with a background. Off, each badge is only its icon and its text, with no chip behind them.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": []
+    }
+  },
   "nativeDashboardsShowName": "Show name",
   "@nativeDashboardsShowName": {
     "context": "Native Dashboards:Editor",
@@ -47123,6 +47349,17 @@
   "@nativeDashboardsGraphHeight": {
     "context": "Native Dashboards:Editor",
     "description": "Mini graph setting: the graph's height, as mini-graph-card's height.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": []
+    }
+  },
+  "nativeDashboardsGraphSoftBounds": "Stretch to fit readings",
+  "@nativeDashboardsGraphSoftBounds": {
+    "context": "Native Dashboards:Editor",
+    "description": "Mini graph setting, under its Min and Max: when on, a reading below Min or above Max widens the graph's value scale to show it. When off, Min and Max stay fixed.",
     "x-locations": {
       "device": [
         "Native dashboard in edit mode"
@@ -51555,6 +51792,22 @@
   "@nativeDashboardsCodeBadTime": {
     "context": "Native Dashboards:Remote editor",
     "description": "Problem found in typed dashboard code: the after or before of a time condition is no time of day. {key} is the key.",
+    "x-locations": {
+      "device": [],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "nativeDashboardsCodeBadBound": "\"{key}\" must be a number such as 0 or ~0.",
+  "@nativeDashboardsCodeBadBound": {
+    "context": "Native Dashboards:Remote editor",
+    "description": "Problem found in typed dashboard code: a Mini graph's lower_bound or upper_bound is neither a number nor ~ and a number. {key} is the key. Keep 0 and ~0 as they are.",
     "x-locations": {
       "device": [],
       "remoteAdmin": [
