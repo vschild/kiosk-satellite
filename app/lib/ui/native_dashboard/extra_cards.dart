@@ -23,11 +23,12 @@ int glanceColumns(DashboardCard card, double width, DashboardMetrics m) {
     final int n when n >= 1 && n <= 8 => n,
     _ => card.entityRows.length.clamp(1, 5),
   };
-  final room = ((width - 2 * (m.inset - 4)) / glanceItemWidth(m)).floor();
+  final room = ((width - 2 * glanceEdge(m)) / glanceItemWidth(m)).floor();
   return math.max(1, math.min(asked, room));
 }
 
-/// The narrowest a Glance entity gets: room for a short name.
+/// The narrowest a Glance entity gets: room for a short name, and for its
+/// icon at the most its card's own Icon scale makes it.
 double glanceItemWidth(DashboardMetrics m) => m.rowHeight * 2.2;
 
 /// A Glance card's height at [width]: its title and a line of entities for
@@ -39,8 +40,17 @@ double glanceHeight(DashboardCard card, double width, DashboardMetrics m) {
       .clamp(1, 40);
   return (title is String && title.trim().isNotEmpty ? m.rowHeight * .7 : 0) +
       lines * glanceItemHeight(card, m) +
-      2 * (m.inset - 4);
+      2 * glanceEdge(m);
 }
+
+/// The room a Glance card keeps around its entities: with what each
+/// keeps around its own words, they stand as far from the card's edge as
+/// the words of any card.
+double glanceEdge(DashboardMetrics m) => m.pad - _glanceAround / 2;
+
+/// The room a Glance entity has over and under what it shows, half of it
+/// each.
+const _glanceAround = 14.0;
 
 /// A line of Glance text: the secondary size at its line height.
 double _glanceLine(DashboardMetrics m) => (m.state * 1.3).ceilToDouble();
@@ -50,12 +60,15 @@ double _glanceLine(DashboardMetrics m) => (m.state * 1.3).ceilToDouble();
 const _glanceNameGap = 12.0;
 const _glanceGap = 6.0;
 
+/// A Glance entity's icon, at the card's own Icon scale.
+double glanceIconSize(DashboardMetrics m) => 24 * m.iconScale;
+
 /// One entity of a Glance card, as tall as what it shows.
 double glanceItemHeight(DashboardCard card, DashboardMetrics m) {
   final name = card.config['show_name'] != false;
   final parts = [
     if (name) _glanceLine(m),
-    if (card.config['show_icon'] != false) 24.0,
+    if (card.config['show_icon'] != false) glanceIconSize(m),
     if (card.config['show_state'] != false) _glanceLine(m),
   ];
   final gaps = math.max(0, parts.length - 1);
@@ -63,7 +76,7 @@ double glanceItemHeight(DashboardCard card, DashboardMetrics m) {
       (name && gaps > 0
           ? _glanceNameGap + (gaps - 1) * _glanceGap
           : gaps * _glanceGap) +
-      14;
+      _glanceAround;
 }
 
 /// The icon color of an entity row of an Entities, Glance or Badges
@@ -126,10 +139,7 @@ class GlanceCard extends StatelessWidget {
         builder: (context, box) {
           final columns = glanceColumns(card, box.maxWidth, m);
           return Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: m.inset - 4,
-              vertical: m.inset - 4,
-            ),
+            padding: EdgeInsets.all(glanceEdge(m)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -139,7 +149,7 @@ class GlanceCard extends StatelessWidget {
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Padding(
-                        padding: const EdgeInsets.only(left: 4),
+                        padding: const EdgeInsets.only(left: _glanceAround / 2),
                         child: Text(
                           title,
                           maxLines: 1,
@@ -204,6 +214,7 @@ class _GlanceItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = scope.theme;
     final id = row['entity'] as String;
+    final size = glanceIconSize(scope.metrics);
     return ValueListenableBuilder<EntityState?>(
       valueListenable: scope.manager.entities.watch(id),
       builder: (context, s, _) => Material(
@@ -242,10 +253,10 @@ class _GlanceItem extends StatelessWidget {
                       EntityPicture(
                         scope: scope,
                         picture: entityPictureOf(s)!,
-                        size: 24,
+                        size: size,
                         fallback: MdiIcon(
                           name: s?.icon ?? domainIcon(s),
-                          size: 24,
+                          size: size,
                           color: rowIconColor(
                             scope.theme,
                             card.config,
@@ -259,7 +270,7 @@ class _GlanceItem extends StatelessWidget {
                     else
                       MdiIcon(
                         name: textOf(row['icon']) ?? s?.icon ?? domainIcon(s),
-                        size: 24,
+                        size: size,
                         color: rowIconColor(
                           scope.theme,
                           card.config,
@@ -409,7 +420,7 @@ class _PictureFooter extends StatelessWidget {
         final state = s == null ? '' : stateText(scope, s);
         return Container(
           color: const Color(0x4D000000),
-          padding: EdgeInsets.symmetric(horizontal: m.inset, vertical: 10),
+          padding: EdgeInsets.symmetric(horizontal: m.pad, vertical: 10),
           child: DefaultTextStyle.merge(
             style: TextStyle(
               fontSize: m.name,
@@ -443,24 +454,60 @@ double badgesHeight(
   bool Function(Object? visibility)? shows,
 }) {
   // A badge with no name and no state is a circle around its icon, and
-  // many more of those fit on a line.
+  // many more of those fit on a line. With no background a badge is as
+  // wide as its icon and its text.
+  final chips = badgesShowBackground(card.config);
+  final h = chips ? badgeHeight(m) : plainBadgeHeight(m);
+  final gap = chips ? 8.0 : plainBadgeSpacing;
   var lines = 1;
   var used = 0.0;
   for (final row in card.shownBadges(shows)) {
-    final text =
-        badgeShowsName(card.config, row) || badgeShowsState(card.config, row);
-    final slot = (text ? badgeWidth(m) : badgeHeight(m)) + 8;
+    final names = badgeShowsName(card.config, row);
+    final states = badgeShowsState(card.config, row);
+    final slot =
+        (chips
+            ? (names || states ? badgeWidth(m) : h)
+            : badgeIconSize(m) +
+                  (names && states
+                      ? 180
+                      : names || states
+                      ? 110
+                      : 0)) +
+        gap;
     if (used > 0 && used + slot > width) {
       lines++;
       used = 0;
     }
     used += slot;
   }
-  return lines * badgeHeight(m) + (lines - 1) * 8 + 4;
+  return lines * h + (lines - 1) * (chips ? 8 : plainBadgeRunSpacing) + 4;
 }
 
-double badgeHeight(DashboardMetrics m) => m.rowHeight < 56 ? 38 : 44;
-double badgeWidth(DashboardMetrics m) => m.rowHeight < 56 ? 140 : 170;
+/// A badge with no background: a line as tall as a Heading card's, less
+/// the room the card keeps above and below it, so a line of badges next
+/// to a heading in a horizontal stack is as tall as the heading.
+double plainBadgeHeight(DashboardMetrics m) =>
+    m.headingHeight - 4 + _badgeGrowth(m);
+const plainBadgeSpacing = 16.0;
+const plainBadgeRunSpacing = 4.0;
+
+/// A badge's icon and the picture that can take its place, at the card's
+/// own Icon scale.
+double badgeIconSize(DashboardMetrics m) =>
+    (m.rowHeight < 56 ? 20 : 22) * m.iconScale;
+double badgePictureSize(DashboardMetrics m) =>
+    (m.rowHeight < 56 ? 26 : 30) * m.iconScale;
+
+/// What an Icon scale over 100% adds to a badge's height and width, so a
+/// larger icon or picture keeps the room it had around it. A smaller one
+/// leaves the badge its size.
+double _badgeGrowth(DashboardMetrics m) =>
+    math.max(0, m.iconScale - 1) * (m.rowHeight < 56 ? 26 : 30);
+
+double badgeHeight(DashboardMetrics m) =>
+    (m.rowHeight < 56 ? 38 : 44) + _badgeGrowth(m);
+double badgeWidth(DashboardMetrics m) =>
+    (m.rowHeight < 56 ? 140 : 170) + _badgeGrowth(m);
 
 /// A row of Home Assistant's entity badges: chips with an entity's icon
 /// and its state (and name when asked), wrapping onto more lines when they
@@ -469,7 +516,9 @@ double badgeWidth(DashboardMetrics m) => m.rowHeight < 56 ? 140 : 170;
 /// badge can set what it shows, its own tap and hold actions and its own
 /// visibility conditions, else it takes the card's. A badge can have a
 /// background color of its own too, over the card's. A tap opens more info
-/// unless one of them says otherwise. The editor shows every badge.
+/// unless one of them says otherwise. The editor shows every badge. With
+/// `show_background` off a badge is its icon and its text with no chip, to
+/// sit next to a Heading card in a horizontal stack.
 class BadgesCard extends StatelessWidget {
   const BadgesCard({
     super.key,
@@ -508,6 +557,7 @@ class BadgesCard extends StatelessWidget {
   }
 
   Widget _chips(BuildContext context, List<Map<String, Object?>> rows) {
+    final chips = badgesShowBackground(card.config);
     return Align(
       alignment: switch (card.config['alignment']) {
         'start' => Alignment.topLeft,
@@ -517,8 +567,8 @@ class BadgesCard extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.only(top: 2),
         child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: chips ? 8 : plainBadgeSpacing,
+          runSpacing: chips ? 8 : plainBadgeRunSpacing,
           alignment: switch (card.config['alignment']) {
             'start' => WrapAlignment.start,
             'end' => WrapAlignment.end,
@@ -592,9 +642,16 @@ class _Badge extends StatelessWidget {
 
   Widget _draw(BuildContext context, RuledColors ruled) {
     // The badge's own background color over the card's, or the one a color
-    // rule gives it, with text and an icon that read on it.
-    final fill = plain.namedColor(ruled.background ?? row['background_color']);
-    final scope = fill == null
+    // rule gives it, with text and an icon that read on it. With no
+    // background the badge lies on the page in the theme the card was
+    // given, and no background color reaches it.
+    final chips = badgesShowBackground(card.config);
+    final fill = chips
+        ? plain.namedColor(ruled.background ?? row['background_color'])
+        : null;
+    final scope = !chips
+        ? this.scope.withTheme(plain)
+        : fill == null
         ? this.scope
         : this.scope.withTheme(plain.onCard(fill));
     final m = scope.metrics, t = scope.theme;
@@ -623,8 +680,8 @@ class _Badge extends StatelessWidget {
       builder: (context, s, _) {
         final name = textOf(row['name']) ?? scope.nameOf(s) ?? id;
         final state = stateText(scope, s);
-        final glyphSize = m.rowHeight < 56 ? 20.0 : 22.0;
-        final pictureSize = m.rowHeight < 56 ? 26.0 : 30.0;
+        final glyphSize = badgeIconSize(m);
+        final pictureSize = badgePictureSize(m);
         final glyph = MdiIcon(
           name: textOf(row['icon']) ?? s?.icon ?? domainIcon(s),
           size: glyphSize,
@@ -640,6 +697,27 @@ class _Badge extends StatelessWidget {
         final picture = pictures && row['icon'] == null
             ? entityPictureOf(s)
             : null;
+        if (!chips) {
+          return _plain(
+            scope,
+            icon: icons
+                ? picture != null
+                      ? EntityPicture(
+                          scope: scope,
+                          picture: picture,
+                          size: pictureSize,
+                          fallback: glyph,
+                        )
+                      : glyph
+                : null,
+            // The name and the state on one line, as Home Assistant joins
+            // a heading badge's.
+            name: names ? name : null,
+            state: states ? state : null,
+            onTap: runCardAction(scope, action('tap_action'), id),
+            onLongPress: runCardAction(scope, action('hold_action'), id),
+          );
+        }
         // With no name and no state the chip is a circle around its icon
         // or picture.
         final around = (h - (picture != null ? pictureSize : glyphSize)) / 2;
@@ -738,6 +816,71 @@ class _Badge extends StatelessWidget {
               )
             : chip;
       },
+    );
+  }
+
+  /// A badge with no background: its icon and its text on the page, in
+  /// the muted color a Heading card's subtitle has.
+  Widget _plain(
+    CardScope scope, {
+    required Widget? icon,
+    required String? name,
+    required String? state,
+    required VoidCallback? onTap,
+    required VoidCallback? onLongPress,
+  }) {
+    final m = scope.metrics;
+    final style = TextStyle(
+      fontSize: m.name,
+      fontWeight: FontWeight.w500,
+      color: scope.theme.headingColor(subtitle: true),
+    );
+    final text = name != null || state != null;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: SizedBox(
+          height: plainBadgeHeight(m),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ?icon,
+                if (icon != null && text) const SizedBox(width: 6),
+                // A long name is cut short and the state after it stays.
+                if (text)
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 260),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (name != null)
+                          Flexible(
+                            child: Text(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: style,
+                            ),
+                          ),
+                        if (state != null)
+                          Text(
+                            name != null ? ' · $state' : state,
+                            maxLines: 1,
+                            style: style,
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -765,6 +765,8 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
                           ],
                         ),
                         gridColor: t.muted.withValues(alpha: .18),
+                        lowerBound: graphBound(_config['lower_bound']),
+                        upperBound: graphBound(_config['upper_bound']),
                       ),
                       child: const SizedBox.expand(),
                     ),
@@ -783,6 +785,10 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
 /// the graph under them, whose height is mini-graph-card's `height` (150
 /// by default) at the card's width, as its 500 wide drawing scales.
 class MiniGraphSizes {
+  /// The room the name's row has over and under its icon, half of it
+  /// each.
+  static const _titleAround = 12.0;
+
   MiniGraphSizes(DashboardCard card, this.m)
     : scale =
           (card.config['font_size'] is num
@@ -846,11 +852,15 @@ class MiniGraphSizes {
   /// so the lines keep their height.
   double get valueRow => valueAxis ? axisFont * 1.5 : 0;
 
-  double get side => m.inset + 2;
-  double get top => m.inset;
+  double get side => m.pad;
+
+  /// The room over the first row. The name's row is taller than its icon,
+  /// so less room over it leaves the icon as far from the card's top as
+  /// from its side.
+  double get top => titleShown ? m.pad - _titleAround / 2 : m.pad;
   double get titleFont => m.name + 1;
   double get iconSize => m.disc * .66;
-  double get titleRow => titleShown ? iconSize + 12 : 0;
+  double get titleRow => titleShown ? iconSize + _titleAround : 0;
   double get valueFont => m.title * 1.7 * scale;
   double get unitFont => valueFont * .48;
   double get stateRow => stateShown ? valueFont * 1.6 : 0;
@@ -897,7 +907,15 @@ class GraphPainter extends CustomPainter {
     this.valueRow = 0,
     this.labelStyle,
     this.gridColor,
+    this.lowerBound,
+    this.upperBound,
   });
+
+  /// mini-graph-card's `lower_bound` and `upper_bound`: a fixed end of the
+  /// value scale, or a soft one that a reading past it widens. Null for
+  /// an end that follows the readings.
+  final ({double value, bool soft})? lowerBound;
+  final ({double value, bool soft})? upperBound;
 
   /// mini-graph-card's `show.labels`: values at even steps up the left
   /// edge over faint lines across, on a scale stretched to the steps.
@@ -933,7 +951,10 @@ class GraphPainter extends CustomPainter {
   /// A round step near [raw]: 1, 2 or 5 times a power of ten.
   static double niceStep(double raw) {
     if (raw <= 0 || !raw.isFinite) return 1;
-    final power = math.pow(10, (math.log(raw) / math.ln10).floor()).toDouble();
+    // A double power: an int one overflows past 1e18.
+    final power = math
+        .pow(10.0, (math.log(raw) / math.ln10).floor())
+        .toDouble();
     final f = raw / power;
     final n = f < 1.5
         ? 1
@@ -1027,7 +1048,27 @@ class GraphPainter extends CustomPainter {
     if (totalPoints < 2) return;
     // The time labels take a row under the lines.
     final size = Size(full.width, full.height - timeRow);
-    if (hi - lo < 1e-6) {
+    // The bounds, as mini-graph-card takes them: a fixed one is the end,
+    // a soft one the end unless a reading goes past it. Bounds that leave
+    // no room between them are left out.
+    final lower = lowerBound, upper = upperBound;
+    final least = switch (lower) {
+      null => lo,
+      (value: final v, soft: true) => math.min(v, lo),
+      (value: final v, soft: false) => v,
+    };
+    final most = switch (upper) {
+      null => hi,
+      (value: final v, soft: true) => math.max(v, hi),
+      (value: final v, soft: false) => v,
+    };
+    final bounded =
+        (lower != null || upper != null) &&
+        most - least >= 1e-6 &&
+        (most - least).isFinite;
+    if (bounded) {
+      (lo, hi) = (least, most);
+    } else if (hi - lo < 1e-6) {
       lo -= 1;
       hi += 1;
     }
@@ -1046,7 +1087,11 @@ class GraphPainter extends CustomPainter {
     final stroke = math.max(1.0, width * size.width / 500);
     final inner = math.max(1.0, size.height - valueRow * 2);
     final top = valueRow + stroke + 2;
-    final bottom = valueRow + inner * .12;
+    // A lower bound is the bottom itself, so 15 out of 100 stands at 15%
+    // of the height.
+    final bottom = bounded && lower != null
+        ? valueRow + stroke / 2
+        : valueRow + inner * .12;
     // Labeled values, on the scale the lines have without them: round
     // steps inside the readings' range, as many as have room, else the
     // highest and lowest readings at the top and bottom, as
@@ -1059,7 +1104,7 @@ class GraphPainter extends CustomPainter {
       // lowest stands over its line.
       final gap = text('0').height * 1.4;
       valueStep = niceStep((hi - lo) / 3);
-      while (valueStep / (hi - lo) * room < gap) {
+      while (valueStep.isFinite && valueStep / (hi - lo) * room < gap) {
         valueStep = niceStep(valueStep * 2);
       }
       for (
@@ -1173,6 +1218,10 @@ class GraphPainter extends CustomPainter {
       }
     }
 
+    // Readings past a fixed bound stay inside the graph.
+    canvas
+      ..save()
+      ..clipRect(Offset.zero & size);
     // Fills first, so every line draws over them.
     final maxPts = math.max(120, (size.width * .8).ceil());
     final paths = <(Color, Shader?, Path)>[];
@@ -1235,6 +1284,7 @@ class GraphPainter extends CustomPainter {
           ..strokeJoin = StrokeJoin.round,
       );
     }
+    canvas.restore();
     for (final (t, at) in labels) {
       t.paint(canvas, at);
       t.dispose();
@@ -1251,6 +1301,8 @@ class GraphPainter extends CustomPainter {
         valueRow != old.valueRow ||
         gridColor != old.gridColor ||
         labelStyle != old.labelStyle ||
+        lowerBound != old.lowerBound ||
+        upperBound != old.upperBound ||
         (valueLabel == null) != (old.valueLabel == null) ||
         (timeLabel == null) != (old.timeLabel == null) ||
         lines.length != old.lines.length) {
@@ -1688,6 +1740,10 @@ class _ClockWeatherCardState extends State<ClockWeatherCard> {
                 dark: t.dark,
               );
         final style = TextStyle(fontSize: z.rowFont, color: t.text);
+        final dayLabels = [for (final d in days) shortWeekdayName(d.day!)];
+        final temperatures = [
+          for (final d in days) ...[deg(d.low), deg(d.high)],
+        ];
         return CardShell(
           scope: scope,
           child: Material(
@@ -1706,10 +1762,7 @@ class _ClockWeatherCardState extends State<ClockWeatherCard> {
                 _entity,
               ),
               child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: z.side,
-                  vertical: z.pad,
-                ),
+                padding: EdgeInsets.all(z.pad),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -1803,14 +1856,38 @@ class _ClockWeatherCardState extends State<ClockWeatherCard> {
                         child: LayoutBuilder(
                           builder: (context, box) {
                             final roomy = box.maxWidth >= z.rowFont * 19;
-                            final temp = z.rowFont * (roomy ? 3.6 : 2.9);
                             final gap = z.rowFont * (roomy ? .9 : .5);
+                            // The day column and the temperature columns
+                            // are as wide as their widest text when one is
+                            // wider than usual, as at a large system font
+                            // size or in a language with long day names,
+                            // so none loses its last letters.
+                            final day = math.max(
+                              z.rowFont * 2.6,
+                              _widestDrawn(context, dayLabels, style),
+                            );
+                            // The temperatures only widen while the bar
+                            // keeps room between them.
+                            final usual = z.rowFont * (roomy ? 3.6 : 2.9);
+                            final spare =
+                                box.maxWidth -
+                                day -
+                                (roomy ? z.rowFont * 1.9 : 0) -
+                                2 * gap -
+                                z.rowFont * 2;
+                            final temp = math.max(
+                              usual,
+                              math.min(
+                                _widestDrawn(context, temperatures, style),
+                                spare / 2,
+                              ),
+                            );
                             return Row(
                               children: [
                                 SizedBox(
-                                  width: z.rowFont * 2.6,
+                                  width: day,
                                   child: Text(
-                                    shortWeekdayName(d.day!),
+                                    dayLabels[i],
                                     maxLines: 1,
                                     overflow: TextOverflow.clip,
                                     style: style,
@@ -1878,6 +1955,44 @@ class _ClockWeatherCardState extends State<ClockWeatherCard> {
   }
 }
 
+/// The width of the widest of [texts] as a [Text] under [context] draws
+/// them in [style]: in the inherited font and at the system's font size.
+double _widestDrawn(BuildContext context, List<String> texts, TextStyle style) {
+  if (texts.isEmpty) return 0;
+  final scaler = MediaQuery.textScalerOf(context);
+  final drawn = DefaultTextStyle.of(context).style.merge(style);
+  final dir = Directionality.of(context);
+  final key = (
+    texts.join('\n'),
+    drawn.fontFamily,
+    drawn.fontSize,
+    drawn.fontWeight,
+    drawn.letterSpacing,
+    scaler,
+    dir,
+  );
+  final cached = _widestDrawnCache[key];
+  if (cached != null) return cached;
+  var widest = 0.0;
+  for (final text in texts) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: drawn),
+      textDirection: dir,
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout();
+    widest = math.max(widest, painter.width);
+    painter.dispose();
+  }
+  // A whole pixel more than measured, so rounding never wraps a label in
+  // a column that is exactly its width.
+  widest = widest.ceilToDouble();
+  if (_widestDrawnCache.length >= 64) _widestDrawnCache.clear();
+  return _widestDrawnCache[key] = widest;
+}
+
+final _widestDrawnCache = <Object, double>{};
+
 /// A Clock and weather card's measures, which it draws by and the layout
 /// sizes it with: the time and the weather now, a rule, and a row for each
 /// day it lists (`forecast_rows`, 3 by default).
@@ -1903,8 +2018,7 @@ class ClockWeatherSizes {
   /// The time and the weather now share the top, which goes when both do.
   bool get top => clock || weather;
 
-  double get pad => m.inset;
-  double get side => m.inset + 4;
+  double get pad => m.pad;
   double get timeFont => m.title * 2.5;
   double get header => m.title * 5.2;
   double get iconSize => header * .92;

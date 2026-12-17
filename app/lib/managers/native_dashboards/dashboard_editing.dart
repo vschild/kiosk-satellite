@@ -625,6 +625,39 @@ Map<String, Object?> withSkin(Map<String, Object?> doc, String? skin) {
   return next;
 }
 
+/// [spacing], a dashboard's or a view's `spacing`, with [value] logical
+/// pixels [between] its `cards` or its `sections`, or with the usual room
+/// there again with null. Null when nothing is left to write, so a part
+/// that sets no spacing keeps none in its document.
+Map<String, Object?>? spacingWith(Object? spacing, String between, num? value) {
+  final next = <String, Object?>{
+    if (spacing case final Map old) ...old.cast<String, Object?>(),
+  };
+  if (value == null) {
+    next.remove(between);
+  } else {
+    next[between] = value;
+  }
+  return next.isEmpty ? null : next;
+}
+
+/// [doc] with [value] logical pixels [between] the `cards` or the
+/// `sections` of its views, or the usual room there again with null.
+Map<String, Object?> withDashboardSpacing(
+  Map<String, Object?> doc,
+  String between,
+  num? value,
+) {
+  final next = copyDashboardDoc(doc);
+  final spacing = spacingWith(next['spacing'], between, value);
+  if (spacing == null) {
+    next.remove('spacing');
+  } else {
+    next['spacing'] = spacing;
+  }
+  return next;
+}
+
 /// [doc] with its popups in the middle of the screen or against the bottom
 /// edge. Only the middle is written (`popup_position: center`), so a
 /// dashboard that never changed it keeps its document.
@@ -1291,6 +1324,17 @@ int? heldTextScale(Map<String, Object?> card, List<int> path) {
   for (var n = path.length - 1; n >= 0; n--) {
     final holder = cardInside(card, path.sublist(0, n));
     if (ownScalePercent(holder?['text_scale']) case final own?) return own;
+  }
+  return null;
+}
+
+/// The Icon scale in percent the card at [path] inside [card] takes from
+/// the cards that hold it: the `icon_scale` of the nearest one with its
+/// own. Null when none has one, and its icons are their usual size.
+int? heldIconScale(Map<String, Object?> card, List<int> path) {
+  for (var n = path.length - 1; n >= 0; n--) {
+    final holder = cardInside(card, path.sublist(0, n));
+    if (ownIconScalePercent(holder?['icon_scale']) case final own?) return own;
   }
   return null;
 }

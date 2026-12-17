@@ -2448,9 +2448,17 @@ class UiStrings {
   String get settingUpdateSourceDescription => _msg('settingUpdateSourceDescription');
   String get settingUpdateSourceUrlTitle => _msg('settingUpdateSourceUrlTitle');
   String get settingUpdateSourceUrlDescription => _msg('settingUpdateSourceUrlDescription');
+  String get settingUpdateCheckIntervalTitle => _msg('settingUpdateCheckIntervalTitle');
+  String get settingUpdateCheckIntervalDescription => _msg('settingUpdateCheckIntervalDescription');
+  String get settingUpdateCheckOnStartTitle => _msg('settingUpdateCheckOnStartTitle');
+  String get settingUpdateCheckOnStartDescription => _msg('settingUpdateCheckOnStartDescription');
   String get deviceUpdatesPage => _msg('deviceUpdatesPage');
   String get deviceUpdateGithub => _msg('deviceUpdateGithub');
   String get deviceUpdateCustom => _msg('deviceUpdateCustom');
+  String get deviceUpdateEvery12Hours => _msg('deviceUpdateEvery12Hours');
+  String get deviceUpdateEvery24Hours => _msg('deviceUpdateEvery24Hours');
+  String get deviceUpdateEvery3Days => _msg('deviceUpdateEvery3Days');
+  String get deviceUpdateOnceAWeek => _msg('deviceUpdateOnceAWeek');
   String get deviceUpdateGuide => _msg('deviceUpdateGuide');
   String get deviceUpdateGuideHelp => _msg('deviceUpdateGuideHelp');
   String get deviceInstallFile => _msg('deviceInstallFile');
@@ -3029,6 +3037,11 @@ class UiStrings {
   String get intercomOptionHangupRingingAnswer => _msg('intercomOptionHangupRingingAnswer');
   String get intercomOptionHangupRingingDecline => _msg('intercomOptionHangupRingingDecline');
   String get intercomOptionHangupRingingIgnore => _msg('intercomOptionHangupRingingIgnore');
+  String get settingIntercomHangupVoiceTitle => _msg('settingIntercomHangupVoiceTitle');
+  String get settingIntercomHangupVoiceDescription => _msg('settingIntercomHangupVoiceDescription');
+  String get intercomOptionHangupVoiceStopWord => _msg('intercomOptionHangupVoiceStopWord');
+  String get intercomOptionHangupVoiceWakeWord => _msg('intercomOptionHangupVoiceWakeWord');
+  String get intercomOptionHangupVoiceBoth => _msg('intercomOptionHangupVoiceBoth');
   String get settingIntercomCallButtonsTitle => _msg('settingIntercomCallButtonsTitle');
   String get settingIntercomCallButtonsDescription => _msg('settingIntercomCallButtonsDescription');
   String get intercomCallButtonsAdd => _msg('intercomCallButtonsAdd');
@@ -3632,6 +3645,7 @@ class UiStrings {
   String get nativeDashboardsStateSize => _msg('nativeDashboardsStateSize');
   String get nativeDashboardsAspectRatio => _msg('nativeDashboardsAspectRatio');
   String get nativeDashboardsIconSize => _msg('nativeDashboardsIconSize');
+  String get nativeDashboardsIconScale => _msg('nativeDashboardsIconScale');
   String get nativeDashboardsStack => _msg('nativeDashboardsStack');
   String get nativeDashboardsStackHint => _msg('nativeDashboardsStackHint');
   String get nativeDashboardsStackFrame => _msg('nativeDashboardsStackFrame');
@@ -3694,6 +3708,9 @@ class UiStrings {
   String get nativeDashboardsFeaturesInline => _msg('nativeDashboardsFeaturesInline');
   String get nativeDashboardsMarginBottom => _msg('nativeDashboardsMarginBottom');
   String get nativeDashboardsMarginRight => _msg('nativeDashboardsMarginRight');
+  String get nativeDashboardsSpaceBetweenCards => _msg('nativeDashboardsSpaceBetweenCards');
+  String get nativeDashboardsSpaceBetweenSections => _msg('nativeDashboardsSpaceBetweenSections');
+  String get nativeDashboardsSpacingViewDefault => _msg('nativeDashboardsSpacingViewDefault');
   String get nativeDashboardsVisibilityHint => _msg('nativeDashboardsVisibilityHint');
   String get nativeDashboardsAddCondition => _msg('nativeDashboardsAddCondition');
   String get nativeDashboardsConditionState => _msg('nativeDashboardsConditionState');
@@ -3768,8 +3785,10 @@ class UiStrings {
   String get nativeDashboardsInfoLastChanged => _msg('nativeDashboardsInfoLastChanged');
   String get nativeDashboardsShowEntityPicture => _msg('nativeDashboardsShowEntityPicture');
   String get nativeDashboardsShowState => _msg('nativeDashboardsShowState');
+  String get nativeDashboardsShowBadgeBackground => _msg('nativeDashboardsShowBadgeBackground');
   String get nativeDashboardsShowName => _msg('nativeDashboardsShowName');
   String get nativeDashboardsGraphHeight => _msg('nativeDashboardsGraphHeight');
+  String get nativeDashboardsGraphSoftBounds => _msg('nativeDashboardsGraphSoftBounds');
   String get nativeDashboardsLineWidth => _msg('nativeDashboardsLineWidth');
   String get nativeDashboardsDecimals => _msg('nativeDashboardsDecimals');
   String get nativeDashboardsAuto => _msg('nativeDashboardsAuto');
@@ -4113,6 +4132,7 @@ class UiStrings {
   String nativeDashboardsCodeWrongDomain(String type, String domains) => _fmt('nativeDashboardsCodeWrongDomain', <String, String>{'type': type, 'domains': domains});
   String nativeDashboardsCodeBadService(String value) => _fmt('nativeDashboardsCodeBadService', <String, String>{'value': value});
   String nativeDashboardsCodeBadTime(String key) => _fmt('nativeDashboardsCodeBadTime', <String, String>{'key': key});
+  String nativeDashboardsCodeBadBound(String key) => _fmt('nativeDashboardsCodeBadBound', <String, String>{'key': key});
   String nativeDashboardsCodeUnknownColor(String value) => _fmt('nativeDashboardsCodeUnknownColor', <String, String>{'value': value});
   String nativeDashboardsCodeBadIcon(String value) => _fmt('nativeDashboardsCodeBadIcon', <String, String>{'value': value});
   String nativeDashboardsCodeBadMediaQuery(String key) => _fmt('nativeDashboardsCodeBadMediaQuery', <String, String>{'key': key});

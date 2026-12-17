@@ -14072,6 +14072,54 @@ const updateSourceUrl = SettingDef<String>(
   normalizer: normalizeUpdateSourceUrlSetting,
 );
 
+// How often the app asks the source for a newer release (issue #1967).
+// The values are hours, see updateCheckIntervalOf. 12 is what the app did
+// before the setting existed. Not perDevice: a fleet checks on one
+// schedule.
+
+const updateCheckInterval = SettingDef<String>(
+  key: 'update.check_interval',
+  type: SettingType.select,
+  defaultValue: '12',
+  options: ['12', '24', '72', '168'],
+  optionLabels: {
+    '12': 'Every 12 hours',
+    '24': 'Every 24 hours',
+    '72': 'Every 3 days',
+    '168': 'Once a week',
+  },
+  title: 'Check for updates',
+  description: 'How often the app looks for a new release.',
+  category: 'Device',
+  section: 'Kiosk Satellite Updates',
+  subpage: 'Updates',
+);
+
+/// The wait between two release checks for a stored [updateCheckInterval]
+/// value. An unknown value checks every 12 hours.
+Duration updateCheckIntervalOf(String value) {
+  final hours = int.tryParse(value);
+  return Duration(
+    hours: hours != null && updateCheckInterval.options!.contains(value)
+        ? hours
+        : 12,
+  );
+}
+
+// On by default, as before the setting existed. With it off the app only
+// checks on the schedule above, which carries on across restarts.
+
+const updateCheckOnStart = SettingDef<bool>(
+  key: 'update.check_on_start',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Check on app start',
+  description: 'Look for a new release each time the app starts.',
+  category: 'Device',
+  section: 'Kiosk Satellite Updates',
+  subpage: 'Updates',
+);
+
 // ── Android System Updates (issue #1292) ───────────────────────────────
 // Android's own updates, the ones the device maker ships, not Kiosk
 // Satellite's or the Echo image's. Android asks to restart for them in the
@@ -14445,6 +14493,30 @@ const intercomHangupKeyRinging = SettingDef<String>(
   dependsOn: 'intercom.hangup_key',
   dependsOnValue: {'ne': 'off'},
   perDevice: true,
+);
+
+/// A word that ends the call (issue #1976): the stop word, the wake word
+/// or either. Off by default, since the call pauses detection for a
+/// reason: the talk of a call sets both words off. Each room decides for
+/// itself, so it starts out of a fleet profile ([fleetDefaultExcluded]).
+const intercomHangupVoice = SettingDef<String>(
+  key: 'intercom.hangup_voice',
+  type: SettingType.select,
+  defaultValue: 'off',
+  title: 'Hang up call by saying',
+  description:
+      'The stop word and the wake word will most likely trigger during a '
+      'regular conversation and end the call. Only enable if truly needed.',
+  category: 'Intercom',
+  section: 'Talk',
+  options: ['off', 'stop_word', 'wake_word', 'both'],
+  optionLabels: {
+    'off': 'Disabled',
+    'stop_word': 'Stop word',
+    'wake_word': 'Wake word',
+    'both': 'Stop word or wake word',
+  },
+  dependsOn: 'intercom.enabled',
 );
 
 /// Buttons this kiosk puts on the screen of the kiosk it calls (issue
@@ -15364,6 +15436,8 @@ const fleetDefaultExcluded = {
   'intercom.ring_volume',
   // The answer mode carries Do not disturb, which each room sets for itself.
   'intercom.answer_mode',
+  // A word that ends the call is for the room that needs it.
+  'intercom.hangup_voice',
   // Voice Satellite's mute is the room's, and every room plays its sounds
   // on its own speaker.
   'voice.mute',
@@ -15951,6 +16025,62 @@ const fleetFormerDefaultExcluded = <Set<String>>[
     'screensaver.clock_background',
     'notifications.chime_file',
     'launcher.apps',
+    'motion.sensitivity',
+    'motion.fps',
+    'face.sensitivity',
+    'camera.snapshot_resolution',
+    'motion.use_entity',
+    'motion.entity',
+    'browser.cutout_mode',
+    'screen.orientation',
+    'intercom.volume',
+    'intercom.ring_volume',
+    'intercom.answer_mode',
+    'voice.mute',
+    'voice.tts_output',
+    'voice.tts_output_volume',
+    'dashboards.ui_scale',
+    'dashboards.text_scale',
+    'browser.render_scale',
+  },
+  // Before the word that hangs up an intercom call joined (issue #1976).
+  {
+    'browser.zoom',
+    'screensaver.website_zoom',
+    'screensaver.clock_scale',
+    'screensaver.widget_scale',
+    'screensaver.immich_metadata_scale',
+    'screensaver.glance_scale',
+    'face.preview_scale',
+    'sendspin.player_size',
+    'screen.default_brightness',
+    'screen.adaptive_min_brightness',
+    'screen.adaptive_max_brightness',
+    'screen.adaptive_dark_lux',
+    'screen.adaptive_bright_lux',
+    'screen.adaptive_use_entity',
+    'screen.adaptive_light_entity',
+    'screensaver.brightness_level',
+    'screensaver.dim_level',
+    'audio.media_volume',
+    'audio.assistant_volume',
+    'notifications.volume',
+    'ha.tap_sound_volume',
+    'voice_chimes.wake_volume',
+    'voice_chimes.done_volume',
+    'voice_chimes.error_volume',
+    'voice_chimes.alert_volume',
+    'voice_chimes.announce_volume',
+    'audio.adaptive_volume_assistant',
+    'audio.adaptive_volume_media',
+    'audio.adaptive_volume_intercom',
+    'audio.adaptive_volume_curve',
+    'screensaver.gallery_items',
+    'screensaver.local_folder',
+    'screensaver.clock_background',
+    'notifications.chime_file',
+    'launcher.apps',
+    'launcher.display',
     'motion.sensitivity',
     'motion.fps',
     'face.sensitivity',
@@ -18157,6 +18287,8 @@ const List<SettingDef<Object>> allSettings = [
   batterySaverEsphome,
   updateSource,
   updateSourceUrl,
+  updateCheckInterval,
+  updateCheckOnStart,
   androidUpdatePolicy,
   androidUpdateWindowStart,
   androidUpdateWindowEnd,
@@ -18192,6 +18324,7 @@ const List<SettingDef<Object>> allSettings = [
   intercomMaxCallMinutes,
   intercomHangupKey,
   intercomHangupKeyRinging,
+  intercomHangupVoice,
   intercomCallButtons,
   intercomVideo,
   intercomVideoQuality,

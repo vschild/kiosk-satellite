@@ -317,12 +317,14 @@ Map<String, Object?> withCardEntity(Map<String, Object?> card, String? id) {
 /// [h24] is the device's own clock format, for a Clock and weather card
 /// that sets none. [textScale] is the Text scale the card has with none
 /// of its own, in percent: its view's, or that of a card that holds it.
-/// A scale of the card's own starts from it.
+/// A scale of the card's own starts from it. [iconScale] is the same for
+/// its Icon scale: that of a card that holds it, or 100.
 List<SettingGroup> cardSettings(
   BuildContext context,
   Map<String, Object?> card, {
   required bool h24,
   int textScale = 100,
+  int iconScale = 100,
   List<DashboardView> views = const [],
   NativeDashboardManager? manager,
   // The type of the card this one is inside, such as `tabs` for a tab's
@@ -516,6 +518,14 @@ List<SettingGroup> cardSettings(
         value: '${card['heading'] ?? ''}',
         merge: true,
         apply: (v) => set('heading', '${v ?? ''}'),
+      ),
+      // Home Assistant's icon, before the heading.
+      SettingRow(
+        id: 'icon',
+        kind: 'icon',
+        title: l.intercomCallButtonIcon,
+        value: textOf(card['icon']),
+        apply: (v) => set('icon', v),
       ),
       // Home Assistant's heading_style: a title, or a smaller subtitle in
       // the secondary text color.
@@ -1464,6 +1474,15 @@ List<SettingGroup> cardSettings(
           l.nativeDashboardsLibraryButton,
           on: card['show_library'] != false,
           store: (v) => v ? null : false,
+        )
+      // A Home Assistant media player's power button, where it can be
+      // turned on or off. The kiosk's own player has no power to switch.
+      else
+        toggle(
+          'show_power',
+          l.nativeDashboardsPowerButton,
+          on: card['show_power'] != false,
+          store: (v) => v ? null : false,
         ),
     ] else if (type == 'calendar') ...[
       // How the card lays its events out.
@@ -1750,6 +1769,13 @@ List<SettingGroup> cardSettings(
         'show_state',
         l.nativeDashboardsShowState,
         on: card['show_state'] != false,
+        store: (v) => v ? null : false,
+      ),
+      // Off, each badge is its icon and its text with no chip.
+      toggle(
+        'show_background',
+        l.nativeDashboardsShowBadgeBackground,
+        on: badgesShowBackground(card),
         store: (v) => v ? null : false,
       ),
       SettingRow(
@@ -2163,8 +2189,9 @@ List<SettingGroup> cardSettings(
       ],
     ],
     // Any card's own background over the theme's, but a Heading's, which
-    // has none.
-    if (!const {'heading', 'separator', 'popup'}.contains(type))
+    // has none, and a Badges card's with its background off.
+    if (!const {'heading', 'separator', 'popup'}.contains(type) &&
+        (type != 'badges' || badgesShowBackground(card)))
       SettingRow(
         id: 'background_color',
         kind: 'color',
@@ -2412,6 +2439,60 @@ List<SettingGroup> cardSettings(
       step: 10,
       apply: (v) => set('height', v == 150 ? null : v),
     ),
+    // mini-graph-card's lower_bound and upper_bound: empty follows the
+    // readings. A number typed with `~` makes that end soft.
+    for (final (key, title) in [
+      ('lower_bound', l.nativeDashboardsGraphMin),
+      ('upper_bound', l.nativeDashboardsGraphMax),
+    ])
+      SettingRow(
+        id: key,
+        kind: 'text',
+        title: title,
+        value: switch (graphBound(card[key])?.value) {
+          final double n when n == n.roundToDouble() => '${n.round()}',
+          final double n => '$n',
+          null => '',
+        },
+        placeholder: l.nativeDashboardsAuto,
+        merge: true,
+        apply: (v) {
+          final typed = graphBound('${v ?? ''}');
+          if (typed == null) return set(key, null);
+          // A bound keeps its softness while its number is retyped, and a
+          // new one takes the other's.
+          final other = graphBound(
+            card[key == 'lower_bound' ? 'upper_bound' : 'lower_bound'],
+          );
+          final soft =
+              typed.soft || (graphBound(card[key]) ?? other)?.soft == true;
+          return set(key, graphBoundValue(typed.value, soft: soft));
+        },
+      ),
+    if (graphBound(card['lower_bound']) != null ||
+        graphBound(card['upper_bound']) != null)
+      SettingRow(
+        id: 'soft_bounds',
+        kind: 'switch',
+        title: l.nativeDashboardsGraphSoftBounds,
+        value: [
+          for (final key in const ['lower_bound', 'upper_bound'])
+            ?graphBound(card[key]),
+        ].every((b) => b.soft),
+        apply: (v) {
+          var next = card;
+          for (final key in const ['lower_bound', 'upper_bound']) {
+            if (graphBound(card[key]) case final b?) {
+              next = withField(
+                next,
+                key,
+                graphBoundValue(b.value, soft: v == true),
+              );
+            }
+          }
+          return next;
+        },
+      ),
     SettingRow(
       id: 'line_width',
       kind: 'step',
@@ -2934,7 +3015,9 @@ List<SettingGroup> cardSettings(
     options: [
       if (const {'tile', 'button', 'cover', 'pill'}.contains(type) || rowsRuled)
         ('color', l.nativeDashboardsIconColor),
-      if (type != 'entities' && type != 'glance')
+      if (type != 'entities' &&
+          type != 'glance' &&
+          (type != 'badges' || badgesShowBackground(card)))
         ('background_color', l.nativeDashboardsCardBackground),
     ],
     subject: ruleSubject,
@@ -3140,6 +3223,41 @@ List<SettingGroup> cardSettings(
               apply: (v) => set('text_scale', v),
             ),
         ],
+        // The card's own Icon scale, on the cards that draw an entity's
+        // icon at a size of its own and on the cards that hold others.
+        // Default writes nothing, so the icons keep their usual size or
+        // take the scale of the card that holds this one.
+        if (DashboardCard.iconScaleTypes.contains(type)) ...[
+          SettingRow(
+            id: 'icon_scale',
+            kind: 'select',
+            title: l.nativeDashboardsIconScale,
+            value: ownIconScalePercent(card['icon_scale']) == null ? '' : 'own',
+            options: [
+              ('', l.nativeDashboardsThemeDefault),
+              ('own', l.calendarColorCustom),
+            ],
+            apply: (v) => set(
+              'icon_scale',
+              v == 'own'
+                  ? ownIconScalePercent(card['icon_scale']) ?? iconScale
+                  : null,
+            ),
+          ),
+          if (ownIconScalePercent(card['icon_scale']) case final own?)
+            SettingRow(
+              id: 'icon_scale_value',
+              kind: 'step',
+              title: l.screensaverOverlayScale,
+              value: own,
+              shown: '$own %',
+              min: ownScaleLeast,
+              max: ownIconScaleMost,
+              step: 10,
+              parent: 'icon_scale',
+              apply: (v) => set('icon_scale', v),
+            ),
+        ],
       ]),
   ];
 }
@@ -3249,12 +3367,14 @@ SettingRow _visibility(BuildContext context, Map<String, Object?> part) =>
     );
 
 /// The settings of the section [section] of [view], as the section
-/// settings panel groups them.
+/// settings panel groups them. [cardGap] is the room the section takes
+/// from its view between cards, which a room of its own starts from.
 List<SettingGroup> sectionSettings(
   BuildContext context,
   DashboardView view,
-  Map<String, Object?> section,
-) {
+  Map<String, Object?> section, {
+  int cardGap = 8,
+}) {
   final l = l10n(context);
   final max = view.maxColumns;
   final span = switch (section['column_span']) {
@@ -3280,6 +3400,19 @@ List<SettingGroup> sectionSettings(
         title: l.nativeDashboardsSectionWidthHint,
       ),
     ]),
+    // The section's own room between its cards, in place of its view's.
+    // The room between sections is the view's alone.
+    SettingGroup(
+      'layout',
+      l.nativeDashboardsLayout,
+      spacingRows(
+        context,
+        section['spacing'],
+        inherit: l.nativeDashboardsSpacingViewDefault,
+        cardGap: cardGap,
+        part: (spacing) => withField(section, 'spacing', spacing),
+      ),
+    ),
     SettingGroup('visibility', l.nativeDashboardsVisibility, [
       _visibility(context, section),
     ]),
@@ -3290,12 +3423,17 @@ List<SettingGroup> sectionSettings(
 /// [edges] gives the room each side keeps by default on this screen.
 /// [uiScale] and [textScale] are the two scales under Settings > Native
 /// Dashboards in percent, which a scale of the view's own starts from.
+/// [cardGap] and [sectionGap] are the room the view takes from its
+/// dashboard between cards and between sections, which a room of its own
+/// starts from.
 List<SettingGroup> viewSettings(
   BuildContext context,
   DashboardView view, {
   required int Function(String side) edges,
   int uiScale = 100,
   int textScale = 100,
+  int cardGap = 8,
+  int sectionGap = 16,
 }) {
   final l = l10n(context);
   final raw = view.raw;
@@ -3344,6 +3482,16 @@ List<SettingGroup> viewSettings(
             v is List && v.isNotEmpty ? [for (final x in v) x as num] : null,
           ),
         ),
+      // The view's own room between cards and between sections, in place
+      // of its dashboard's.
+      ...spacingRows(
+        context,
+        view.raw['spacing'],
+        inherit: l.nativeDashboardsPopupPositionDashboard,
+        cardGap: cardGap,
+        sectionGap: sectionGap,
+        part: (spacing) => set('spacing', spacing),
+      ),
     ]),
     SettingGroup('margins', l.nativeDashboardsMargins, [
       for (final (side, title) in [
@@ -3421,6 +3569,81 @@ List<SettingGroup> viewSettings(
     SettingGroup('visibility', l.nativeDashboardsVisibility, [
       _visibility(context, raw),
     ]),
+  ];
+}
+
+/// The rows of a dashboard's or a view's own room between cards and
+/// between sections ([raw], its `spacing`): for each a choice of
+/// [inherit] or Custom, and with Custom the room in pixels. Custom starts
+/// at [cardGap] or [sectionGap], what the part takes until then. A
+/// section has the room between its cards alone, with no [sectionGap]. A
+/// view or a section writes its part with [part], a dashboard its
+/// document with [doc].
+List<SettingRow> spacingRows(
+  BuildContext context,
+  Object? raw, {
+  required String inherit,
+  required int cardGap,
+  int? sectionGap,
+  Map<String, Object?> Function(Map<String, Object?>? spacing)? part,
+  Map<String, Object?> Function(
+    Map<String, Object?> doc,
+    String between,
+    num? value,
+  )?
+  doc,
+}) {
+  final l = l10n(context);
+  return [
+    for (final (between, title, usual) in [
+      ('cards', l.nativeDashboardsSpaceBetweenCards, cardGap),
+      if (sectionGap != null)
+        ('sections', l.nativeDashboardsSpaceBetweenSections, sectionGap),
+    ]) ...[
+      SettingRow(
+        id: 'spacing:$between',
+        kind: 'select',
+        title: title,
+        value: ownSpacing(raw, between) == null ? '' : 'own',
+        options: [('', inherit), ('own', l.calendarColorCustom)],
+        // Its own starts at the room it has, so the cards stay where they
+        // are until it is changed.
+        apply: part == null
+            ? null
+            : (v) => part(
+                spacingWith(
+                  raw,
+                  between,
+                  v == 'own' ? ownSpacing(raw, between) ?? usual : null,
+                ),
+              ),
+        applyDoc: doc == null
+            ? null
+            : (d, v) => doc(
+                d,
+                between,
+                v == 'own' ? ownSpacing(raw, between) ?? usual : null,
+              ),
+      ),
+      if (ownSpacing(raw, between)?.round() case final own?)
+        SettingRow(
+          id: 'spacing:${between}_value',
+          kind: 'step',
+          title: l.nativeDashboardsSpacing,
+          value: own,
+          shown: '$own px',
+          min: 0,
+          max: spacingMost,
+          step: 2,
+          parent: 'spacing:$between',
+          apply: part == null
+              ? null
+              : (v) => part(spacingWith(raw, between, v is num ? v : own)),
+          applyDoc: doc == null
+              ? null
+              : (d, v) => doc(d, between, v is num ? v : own),
+        ),
+    ],
   ];
 }
 
@@ -3526,7 +3749,12 @@ List<(String, String)> dashboardSkinChoices(BuildContext context) => [
 /// panel groups them: the order of its views, and the view it goes back to
 /// when no one uses it with how long it waits. Each row changes the
 /// dashboard's document ([SettingRow.applyDoc]).
-List<SettingGroup> dashboardSettings(BuildContext context, NativeDashboard d) {
+List<SettingGroup> dashboardSettings(
+  BuildContext context,
+  NativeDashboard d, {
+  int cardGap = 8,
+  int sectionGap = 16,
+}) {
   final l = l10n(context);
   final views = d.views;
   final back = d.idleReturn;
@@ -3656,6 +3884,21 @@ List<SettingGroup> dashboardSettings(BuildContext context, NativeDashboard d) {
         applyDoc: (doc, v) => withPopupPosition(doc, centered: v == 'center'),
       ),
     ]),
+    // The room every view keeps between its cards and between its
+    // sections, but for a view with a room of its own. [cardGap] and
+    // [sectionGap] are the usual ones on this screen.
+    SettingGroup(
+      'layout',
+      l.nativeDashboardsLayout,
+      spacingRows(
+        context,
+        d.raw['spacing'],
+        inherit: l.nativeDashboardsThemeDefault,
+        cardGap: cardGap,
+        sectionGap: sectionGap,
+        doc: withDashboardSpacing,
+      ),
+    ),
     // The dashboard's own skin, in place of the one of Settings > Native
     // Dashboards. A skin the dashboard names and the kiosk lacks, such as
     // a plugin's whose plugin is gone, stays in the list so it shows what
@@ -4295,14 +4538,16 @@ List<SettingGroup> badgeSettings(
           value: textOf(badge['color']),
           apply: (v) => set('color', v),
         ),
-        // The badge's own background over the card's.
-        SettingRow(
-          id: 'background_color',
-          kind: 'color',
-          title: l.nativeDashboardsCardBackground,
-          value: textOf(badge['background_color']),
-          apply: (v) => set('background_color', v),
-        ),
+        // The badge's own background over the card's, while the card
+        // draws one.
+        if (badgesShowBackground(card))
+          SettingRow(
+            id: 'background_color',
+            kind: 'color',
+            title: l.nativeDashboardsCardBackground,
+            value: textOf(badge['background_color']),
+            apply: (v) => set('background_color', v),
+          ),
         // The card's when it sets one. Else the name shows in the place
         // of a hidden state, and what is picked here is kept either way.
         if (card['show_name'] is bool)
@@ -4367,7 +4612,8 @@ List<SettingGroup> badgeSettings(
           badge['color_rules'],
           options: [
             ('color', l.nativeDashboardsIconColor),
-            ('background_color', l.nativeDashboardsCardBackground),
+            if (badgesShowBackground(card))
+              ('background_color', l.nativeDashboardsCardBackground),
           ],
           subject: entity.isEmpty ? null : entity,
           placeholder: l.nativeDashboardsBadgeEntity,

@@ -268,8 +268,21 @@ const _ownBackground = Field(
   },
 );
 
+/// The room a dashboard or a view keeps between its cards and between
+/// its sections, in logical pixels.
+const _spacing = Field(
+  'm',
+  shape: {
+    'cards': Field('n', min: 0, max: spacingMost),
+    'sections': Field('n', min: 0, max: spacingMost),
+  },
+);
+
 /// A view's own UI scale or Text scale, in percent.
 const _ownScale = Field('i', min: ownScaleLeast, max: ownScaleMost);
+
+/// A card's own Icon scale, in percent.
+const _ownIconScale = Field('i', min: ownScaleLeast, max: ownIconScaleMost);
 
 /// The keys of the dashboard itself. `schema`, `id` and `path` are the
 /// app's to set, and `views` and `docks` are checked part by part.
@@ -291,6 +304,7 @@ const dashboardFields = <String, Field>{
   'popup_position': Field('s', values: ['bottom', 'center']),
   'short_names': _flag,
   'skin': Field('s', format: 'skin'),
+  'spacing': _spacing,
   'background': _ownBackground,
   'created_size': Field(
     'm',
@@ -321,6 +335,7 @@ const viewFields = <String, Field>{
       'right': _margin,
     },
   ),
+  'spacing': _spacing,
   'max_columns': Field('i', min: 1, max: 4),
   'column_widths': Field('l', items: Field('n', min: 0.001)),
   'background': _ownBackground,
@@ -335,6 +350,8 @@ const sectionFields = <String, Field>{
   'cards': Field('l'),
   'column': Field('i', min: 0, max: 3),
   'column_span': Field('i', min: 1, max: 4),
+  // Between its cards alone: the room between sections is the view's.
+  'spacing': Field('m', shape: {'cards': Field('n', min: 0, max: spacingMost)}),
   'visibility': _conditions,
 };
 
@@ -489,6 +506,7 @@ const _climateFeatures = Field(
 final Map<String, Map<String, Field>> cardFields = {
   'heading': const {
     'heading': _textOrNumber,
+    'icon': _icon,
     'heading_style': Field('s', values: ['title', 'subtitle']),
     'alignment': _ends,
   },
@@ -498,6 +516,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'show_icon': _flag,
     'show_name': _flag,
     'show_state': _flag,
+    'icon_scale': _ownIconScale,
     ..._tapAndHold,
   },
   'sensor': const {'entity': _entity, ..._tapAndHold},
@@ -512,6 +531,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'title': _textOrNumber,
     'entities': _rows(const {'show_name': _flag}),
     'color_when_off': _flag,
+    'icon_scale': _ownIconScale,
   },
   'tile': const {
     'entity': _entity,
@@ -522,6 +542,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'show_entity_picture': _flag,
     'features': _tileFeatures,
     'features_position': Field('s', values: ['bottom', 'inline']),
+    'icon_scale': _ownIconScale,
     ..._tapAndHold,
   },
   'glance': {
@@ -532,6 +553,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'show_icon': _flag,
     'show_state': _flag,
     'color_when_off': _flag,
+    'icon_scale': _ownIconScale,
   },
   'badges': {
     'entities': _rows(const {
@@ -549,7 +571,9 @@ final Map<String, Map<String, Field>> cardFields = {
     'show_state': _flag,
     'show_icon': _flag,
     'show_entity_picture': _flag,
+    'show_background': _flag,
     'color_when_off': _flag,
+    'icon_scale': _ownIconScale,
     ..._tapAndHold,
   },
   'picture': const {
@@ -595,6 +619,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'layout': Field('s', values: ['horizontal', 'vertical']),
     'multiline_secondary': _flag,
     'refresh_interval': _templateRefresh,
+    'icon_scale': _ownIconScale,
     'double_tap_action': _action,
     ..._tapAndHold,
   },
@@ -651,6 +676,9 @@ final Map<String, Map<String, Field>> cardFields = {
     'align_state': const Field('s', values: ['left', 'center', 'right']),
     'smoothing': _flag,
     'height': const Field('n', min: 24, max: 400),
+    // The value scale's ends: a number, or `~` and one for a soft end.
+    'lower_bound': const Field('ns', format: 'bound'),
+    'upper_bound': const Field('ns', format: 'bound'),
     'show': const Field(
       'm',
       shape: {
@@ -782,19 +810,30 @@ final Map<String, Map<String, Field>> cardFields = {
     'autoplay': Field('n', min: 1, max: 86400),
     'show_dots': _flag,
     'loop': _flag,
+    'icon_scale': _ownIconScale,
   },
   'tabs': const {
     'cards': Field('l'),
     'default_tab': Field('i', min: 0),
     'alignment': _ends,
+    'icon_scale': _ownIconScale,
   },
   'grid': const {
     'cards': Field('l'),
     'columns': Field('i', min: 1, max: 6),
     'square': _flag,
+    'icon_scale': _ownIconScale,
   },
-  'vertical-stack': const {'cards': Field('l'), 'frame': _flag},
-  'horizontal-stack': const {'cards': Field('l'), 'frame': _flag},
+  'vertical-stack': const {
+    'cards': Field('l'),
+    'frame': _flag,
+    'icon_scale': _ownIconScale,
+  },
+  'horizontal-stack': const {
+    'cards': Field('l'),
+    'frame': _flag,
+    'icon_scale': _ownIconScale,
+  },
   'navigation': const {
     'buttons': Field(
       'l',
@@ -816,6 +855,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'artwork': Field('s', values: ['cover']),
     'show_volume': _flag,
     'show_library': _flag,
+    'show_power': _flag,
   },
   'timers': const {
     'title': _textOrNumber,
@@ -1816,6 +1856,16 @@ class _Checker {
         }
       case 'path':
         _link(value, at, where);
+      case 'bound':
+        if (graphBound(value) == null) {
+          _add(
+            'badBound',
+            '"$key" must be a number such as 0 or ~0.',
+            at,
+            where,
+            args: {'key': key},
+          );
+        }
     }
   }
 
