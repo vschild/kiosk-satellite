@@ -1,7 +1,6 @@
 import { deviceText, t } from './localization.js';
 import { api, cmd, state } from './core.js';
 import { cameraAction, cameraIcon } from './cameras.js';
-import { entitySpec, pickField, pickItem } from './entity_picker.js';
 import { orderable } from './orderable.js';
 import { iconPaths, pickIcon } from './plugin_lists.js';
 import { modalShell, parseRgb, pickColor, showToast } from './widgets.js';
@@ -246,21 +245,6 @@ function openEditor(list) {
   }
   paint();
 
-  // The person, picked from Home Assistant's people.
-  const people = entitySpec({ domains: ['person'] });
-  const person = pickField({
-    spec: people,
-    value: draft.person,
-    placeholder: t('todoNone'),
-    onClick: async () => {
-      const out = await pickItem({ title: t('todoEditPerson'), spec: people,
-        selected: draft.person || null, allowClear: true });
-      if (!out) return;
-      draft.person = out.id || '';
-      person.setValue(draft.person);
-    },
-  });
-
   const hide = document.createElement('div');
   hide.className = 'row todo-hide-row';
   const hideInfo = document.createElement('div');
@@ -274,7 +258,6 @@ function openEditor(list) {
     field(t('todoSortName'), name),
     field(t('todoEditColor'), swatches),
     field(t('todoEditIcon'), icon, t('todoEditIconHint')),
-    field(t('todoEditPerson'), person.el, t('todoEditPersonHint')),
     hide,
   );
   shell.body.appendChild(form);
@@ -288,7 +271,7 @@ function openEditor(list) {
     // A color of its own, or the one it already had one saved for.
     if (draft.color !== list.color || source.color) edited.color = draft.color;
     if (draft.icon) edited.icon = draft.icon;
-    if (draft.person) edited.person = draft.person;
+    if (source.person) edited.person = source.person;
     let done = await save(sources().map((s) => (s.entity === list.entity ? edited : s)));
     if (done && draft.hidden !== !!list.hidden) {
       const r = await cmd('todoSetHidden', { entity: list.entity, hidden: draft.hidden }).catch(() => null);
@@ -363,12 +346,19 @@ function listRow(list, index, count, move) {
   row.append(main, actions);
   row.classList.add('camera-row-clickable');
   row.tabIndex = 0;
-  let moved = false;
-  row.addEventListener('pointerdown', () => { moved = false; });
-  row.addEventListener('pointermove', () => { moved = true; });
+  let press = null;
+  row.addEventListener('pointerdown', (e) => {
+    press = { id: e.pointerId, x: e.clientX, y: e.clientY, travel: 0 };
+  });
+  row.addEventListener('pointermove', (e) => {
+    if (!press || e.pointerId !== press.id) return;
+    press.travel = Math.max(press.travel, Math.hypot(e.clientX - press.x, e.clientY - press.y));
+  });
   row.addEventListener('click', (event) => {
+    const dragged = press && press.travel > 6;
+    press = null;
     if (event.target.closest('button, .order-handle, .switch')) return;
-    if (!moved || event.detail === 0) openEditor(list);
+    if (!dragged || event.detail === 0) openEditor(list);
   });
   row.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && event.target === row) openEditor(list);
@@ -382,6 +372,105 @@ function putTop(tab, nodes) {
   const banners = tab.querySelectorAll(':scope > .fleet-banner');
   const after = banners.length ? banners[banners.length - 1] : null;
   if (after) after.after(...nodes); else tab.prepend(...nodes);
+}
+
+/* ---- The Calendar's pick of lists (calendar.todo_lists) ----
+   The to-do lists the Calendar view shows with Show to-do lists on,
+   mirroring the device's row in calendar_settings.dart: every list at rest
+   in a dropdown-style box that opens a dialog with a checkbox for each
+   list this kiosk shows. Stored as a JSON list of entity ids, empty for
+   every list. */
+
+const shownLists = () => (lists || []).filter((l) => l.on !== false && !l.hidden && l.known !== false);
+
+export function decodeTodoPick(value) {
+  try {
+    const raw = JSON.parse(value || '[]');
+    return Array.isArray(raw) ? raw.filter((id) => typeof id === 'string' && id.startsWith('todo.')) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+// The lists the calendar keeps: its pick of the ones shown, or all of them
+// with none picked or none of the pick left.
+function keptLists(pick) {
+  const all = shownLists();
+  if (!pick.length) return all;
+  const kept = all.filter((l) => pick.includes(l.entity));
+  return kept.length ? kept : all;
+}
+
+// The row's value: All lists, or the names of the ones picked.
+export function calendarTodoText(value) {
+  const pick = decodeTodoPick(value);
+  if (!pick.length) return t('calendarTodoAllLists');
+  // Until the lists are read there are no names to show.
+  if (!lists) return String(pick.length);
+  const kept = keptLists(pick);
+  return kept.length === shownLists().length
+    ? t('calendarTodoAllLists')
+    : kept.map((l) => l.name).join(', ');
+}
+
+export const loadTodoLists = load;
+
+// The dialog. Resolves to the value to store, or null on cancel. Every
+// list ticked stores no pick, so a list added later shows too.
+export function openCalendarTodoPicker(title, value) {
+  return new Promise((resolve) => {
+    const shell = modalShell({ title, width: 440, onDismiss: () => close(null) });
+    const close = (val) => { shell.close(); resolve(val); };
+    const loadingEl = document.createElement('div');
+    loadingEl.className = 'fleet-looking';
+    loadingEl.innerHTML = '<div class="fleet-spinner"></div>';
+    shell.body.appendChild(loadingEl);
+    const cancel = document.createElement('button');
+    cancel.className = 'btn-text'; cancel.textContent = deviceText('Cancel');
+    cancel.addEventListener('click', () => close(null));
+    const okBtn = document.createElement('button');
+    okBtn.className = 'btn-primary'; okBtn.textContent = deviceText('Save');
+    okBtn.disabled = true;
+    shell.foot.append(cancel, okBtn);
+
+    load().then(() => {
+      const all = shownLists();
+      if (!all.length) {
+        const note = document.createElement('div');
+        note.className = 'desc';
+        note.textContent = t('todoNoLists');
+        shell.body.replaceChildren(note);
+        return;
+      }
+      const picked = new Set(keptLists(decodeTodoPick(value)).map((l) => l.entity));
+      // Save is off with none ticked: the calendar would show them all.
+      const sync = () => { okBtn.disabled = picked.size === 0; };
+      shell.body.replaceChildren(...all.map((list) => {
+        const r = document.createElement('label');
+        r.className = 'row';
+        r.style.cursor = 'pointer';
+        const info = document.createElement('div'); info.className = 'info';
+        info.innerHTML = '<div class="name"></div><div class="desc"></div>';
+        info.querySelector('.name').textContent = list.name;
+        info.querySelector('.desc').textContent = list.entity;
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = picked.has(list.entity);
+        input.addEventListener('change', () => {
+          if (input.checked) picked.add(list.entity);
+          else picked.delete(list.entity);
+          sync();
+        });
+        // The checkbox leads the row, the whole row toggles it.
+        r.append(input, info);
+        return r;
+      }));
+      sync();
+      okBtn.addEventListener('click', () => close(JSON.stringify(
+        picked.size === all.length ? [] : all.filter((l) => picked.has(l.entity)).map((l) => l.entity),
+      )));
+    });
+  });
 }
 
 export function renderTodoPage() {

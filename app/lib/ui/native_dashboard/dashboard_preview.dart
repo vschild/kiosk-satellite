@@ -16,6 +16,7 @@ import '../../managers/native_dashboards/dashboard_builder.dart'
     show createdOn, duplicateDashboard;
 import '../../managers/native_dashboards/dashboard_conditions.dart';
 import '../../managers/native_dashboards/dashboard_editing.dart';
+import '../../managers/native_dashboards/dashboard_gradient.dart';
 import '../../managers/native_dashboards/native_dashboard_manager.dart';
 import '../../l10n/messages.dart';
 import '../../managers/native_dashboards/dashboard_model.dart';
@@ -25,11 +26,12 @@ import '../build_failure.dart';
 import '../theme.dart';
 import 'dashboard_cards.dart';
 import 'dashboard_editor.dart';
-import 'dashboard_layout.dart' show measuredCardHeights;
+import 'dashboard_layout.dart' show dockRooms, measuredCardHeights;
 import 'dashboard_skins.dart';
 import 'dashboard_template.dart';
 import 'dashboard_theme.dart';
 import 'glass_material.dart';
+import 'gradient_field.dart';
 import 'home_template.dart';
 import 'settings_schema.dart';
 import 'skins_worn.dart';
@@ -154,11 +156,12 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
             final int i when i >= 0 && i < d.views.length => d.views[i],
             _ => null,
           };
-          final picked = cardAt(doc, (
+          final place = (
             view: (a['view'] as num).toInt(),
             section: (a['section'] as num).toInt(),
             card: (a['card'] as num).toInt(),
-          ));
+          );
+          final picked = cardAt(doc, place);
           // A card inside it, by its place in each holder on the way.
           final path = childPath(p['child']);
           final card = cardInside(picked, path);
@@ -191,6 +194,7 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
               views: d.views,
               manager: widget.manager,
               holder: holder is String ? holder : null,
+              hasHeading: swipeHasHeading(doc, place, path),
             ),
             part: card,
             title: cardTypeName(context, '${card['type'] ?? 'tile'}'),
@@ -224,8 +228,21 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
             (p['height'] as num?)?.toDouble() ??
                 MediaQuery.sizeOf(context).height,
           );
+          final rooms = dockRooms(
+            d.docks,
+            at('dock'),
+            size,
+            screenClassOf(size),
+            DashboardMetrics.of(screenClassOf(size)),
+          );
           return (
-            groups: dockSettings(context, raw, screenClassOf(size)),
+            groups: dockSettings(
+              context,
+              raw,
+              screenClassOf(size),
+              edges: (side) => rooms.margin(side).round(),
+              cardGap: rooms.cardGap.round(),
+            ),
             part: raw,
             title: l.nativeDashboardsDock,
           );
@@ -247,6 +264,7 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
               sectionGap: m.forView(d, null).columnGap.round(),
               uiScale: (widget.manager.uiScale.value * 100).round(),
               textScale: (widget.manager.textScale.value * 100).round(),
+              gradientDark: _gradientDark(p, d),
             ),
             part: view.raw,
             title: l.nativeDashboardsViewSettings,
@@ -269,6 +287,7 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
               d,
               cardGap: m.cardGap.round(),
               sectionGap: m.columnGap.round(),
+              gradientDark: _gradientDark(p, d),
             ),
             part: doc,
             title: l.nativeDashboardsDashboardSettings,
@@ -282,6 +301,19 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
     return null;
   }
 
+  /// Whether the ready-made gradients of [d] show in their dark look in the
+  /// remote editor, which can ask for a theme the kiosk does not have on.
+  bool _gradientDark(Map<String, Object?> p, NativeDashboard? d) =>
+      gradientsDark(
+        context,
+        widget.manager.skinOf(d),
+        dark: switch (p['dark']) {
+          true || 'true' => true,
+          false || 'false' => false,
+          _ => null,
+        },
+      );
+
   /// What the browser's panels need besides the rows: the people and
   /// kiosks visibility conditions offer.
   Map<String, Object?> _extras() {
@@ -289,6 +321,12 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
     return {
       'people': [
         for (final x in manager.people()) {'id': x.id, 'name': x.name},
+      ],
+      'users': [
+        for (final x in manager.userList()) {'id': x.id, 'name': x.name},
+      ],
+      'roles': [
+        for (final x in manager.roleList()) {'id': x.id, 'name': x.name},
       ],
       'kiosks': [
         for (final x in manager.kiosks()) {'id': x.id, 'name': x.name},
@@ -758,6 +796,9 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
                 "its place in the card's devices",
             'view': 'a section or view: the view index',
             'section': 'a section: its index',
+            'dark':
+                'optional: true or false for the theme the ready-made '
+                'gradients show in, the one of the kiosk by default',
           },
           quiet: true,
           handler: (p) async {
@@ -766,6 +807,47 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
               return const CommandResult.fail('the kiosk screen is not up');
             }
             return host._dashboardSettings(p);
+          },
+        ),
+      )
+      ..register(
+        Command(
+          name: 'dashboardGradient',
+          description:
+              'What a gradient background is, for the remote admin: the '
+              'ready-made ones, and the shape and colors of the one named. '
+              'Nothing is saved.',
+          params: const {
+            'gradient':
+                'optional: a ready-made gradient by name or a CSS gradient, '
+                '$defaultGradient by default',
+            'dark':
+                'optional: true or false for the theme the ready-made ones '
+                'show in, the one of the kiosk by default',
+            'id':
+                'optional: the dashboard whose skin they show for, the skin '
+                'under Settings by default',
+          },
+          quiet: true,
+          handler: (p) async {
+            final host = _host;
+            if (host == null || !host.mounted) {
+              return const CommandResult.fail('the kiosk screen is not up');
+            }
+            final manager = host.widget.manager;
+            return CommandResult.ok(
+              gradientInfo(
+                gradientChoices(l10n(host.context)),
+                switch (p['gradient']) {
+                  final String g => cleanGradient(g),
+                  _ => defaultGradient,
+                },
+                dark: host._gradientDark(
+                  p,
+                  manager.dashboards.value['${p['id']}'],
+                ),
+              ),
+            );
           },
         ),
       )
@@ -1113,8 +1195,9 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
     final drafted = p['yaml'] is String;
     if (drafted) {
       final found = await _draft(p, stored);
-      if (!mounted)
+      if (!mounted) {
         return const CommandResult.fail('the kiosk screen is not up');
+      }
       final doc = found.draft?.doc;
       if (doc == null) return const CommandResult.fail('the code has errors');
       target = found.target;
@@ -1464,7 +1547,9 @@ class _PreviewSession {
         !listEquals(_asyncCards, nextAsync);
     final missingEntity =
         manager.socket.connected.value &&
-        entities.difference(_entities).any((id) => manager.entities[id] == null);
+        entities
+            .difference(_entities)
+            .any((id) => manager.entities[id] == null);
     _lastPath = path;
     _asyncCards = nextAsync;
     _entities = entities;
@@ -1482,8 +1567,7 @@ class _PreviewSession {
           _pump();
           last = now;
         }
-        if ((!_assetsBusy() &&
-                now.difference(last).inMilliseconds >= quiet) ||
+        if ((!_assetsBusy() && now.difference(last).inMilliseconds >= quiet) ||
             now.difference(start).inMilliseconds >= cap) {
           break;
         }
@@ -1696,8 +1780,7 @@ class _EditPictureState extends State<_EditPicture> {
     final m0 = DashboardMetrics.of(
       screenClassOf(screen),
     ).withTextScale(manager.textScaleOf(view));
-    final cardRadius = theme.cardRadius;
-    final m = cardRadius == null ? m0 : m0.withRadius(cardRadius);
+    final m = m0.forTheme(theme);
     final scope = CardScope(
       manager,
       theme,

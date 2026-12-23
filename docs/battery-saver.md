@@ -15,7 +15,7 @@ All Battery Saver Mode preferences stay local to each device. [Fleet management]
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Enable Battery Saver Mode | Off | Applies the selected options in the **Settings** group below. |
-| Show in the kiosk menu | Off | Opens **Drawer menu items** so you can show a Battery Saver Mode toggle in the Classic sidebar drawer or Compass Quick Controls view. |
+| Show in Quick Controls | Off | Opens [Quick Controls items](drawer-menu.md) so you can show a Battery Saver Mode toggle in the Quick Controls view. |
 | Disable when plugged in | Off | Turns off Battery Saver Mode while external power is connected and the battery is at or above **Minimum battery level**. |
 | Minimum battery level | 80% | Battery charge percentage required on external power before Battery Saver Mode pauses. |
 
@@ -23,7 +23,7 @@ You can also toggle Battery Saver Mode directly from:
 
 * **Remote Administration Overview > Quick controls:** Tap the **Battery Saver** tile. If **Wi-Fi lock** or **CPU wake lock** is enabled, Remote Administration asks for confirmation first because the web console may become unreachable once the screen turns off.
 * **Home Assistant automations:** Call the `esphome.<node name>_set_battery_saver` [ESPHome action](esphome.md#set-battery-saver-mode) with `enabled: true` or `enabled: false`. If **ESPHome connection**, **Wi-Fi lock** or **CPU wake lock** is enabled, the device can disconnect from Home Assistant while asleep, so `enabled: false` can only arrive once the screen wakes or external power pauses Battery Saver Mode.
-* **Classic drawer and Compass Quick Controls:** Enable **Battery Saver Mode** under **Settings > Device > User Interface > Drawer menu items** (or tap **Show in the kiosk menu** on the Battery Saver Mode page). When Kiosk Mode is active with **Allow quick actions** enabled, you can control visitor access under **Settings > Kiosk Mode > Allowed Actions**.
+* **Quick Controls:** Enable **Battery Saver Mode** under **Settings > Device > User Interface > Quick Controls items** (or tap **Show in Quick Controls** on the Battery Saver Mode page). When Kiosk Mode is locked or a non-admin user is active, **Quick controls** on that role under [Users & Roles](users.md) controls access.
 
 Turning on **Disable when plugged in** is useful for tablets and remotes that rest on a charging dock:
 
@@ -42,7 +42,7 @@ Under the **Settings** heading, you choose which system locks to release and whi
 | Audio lock | On | While screen is off or another app is in front | Closes the microphone and releases the `AudioIn` wake lock. No background listening for Voice Satellite, clap gestures or adaptive volume. |
 | Bluetooth scanning | On | While screen is off | Pauses Bluetooth proxy LE scanning until the screen turns on. |
 | GPS location | On | While screen is off | Pauses GPS hardware updates until the screen wakes. |
-| Dashboard WebView | On | While screen is off | Pauses dashboard rendering and JavaScript timers. Browser sessions and the Voice Satellite integration pause until wake. |
+| Dashboard WebView | On | While screen is off | Pauses dashboard rendering and JavaScript timers. Browser sessions pause until wake. |
 | Camera detection | Off | While screen is off | Pauses camera capture for motion, face and hand detection. Camera sensors stop updating and cannot wake the screen. |
 | ESPHome connection | Off | While screen is off | Stops the ESPHome API server so Home Assistant keepalive pings cannot wake the radio. All ESPHome entities and built-in Voice Satellite disconnect until wake. |
 
@@ -89,7 +89,7 @@ Whenever an Android app keeps an `AudioRecord` capture stream open, Android's au
 With **Audio lock** enabled in Battery Saver Mode:
 
 * Kiosk Satellite closes its microphone capture stream whenever the screen turns off or another app moves in front of the kiosk, releasing the `AudioIn` wake lock.
-* There is no microphone listening in the background or with the screen off for built-in Voice Satellite, the Voice Satellite integration, clap gestures or adaptive volume.
+* There is no microphone listening in the background or with the screen off for Voice Satellite, clap gestures or adaptive volume.
 * As soon as you wake the screen with Kiosk Satellite visible, microphone capture and wake word detection resume automatically. Active voice turns and intercom calls already in progress are not cut off mid-turn.
 
 ### Bluetooth Scanning
@@ -114,7 +114,7 @@ On web dashboards, Chromium runs JavaScript timers, custom Lovelace elements and
 With **Dashboard WebView** enabled in Battery Saver Mode:
 
 * Kiosk Satellite hides the dashboard WebView and pauses Chromium's page and timer queues while the screen is off.
-* Web dashboards and the browser-based Voice Satellite integration stop processing updates while dark. When the screen wakes, Chromium resumes and Kiosk Satellite checks the Home Assistant connection immediately so the dashboard catches up.
+* Web dashboards stop processing updates while dark. When the screen wakes, Chromium resumes and Kiosk Satellite checks the Home Assistant connection immediately so the dashboard catches up.
 * Native dashboards do not use a WebView and are unaffected by this option.
 
 ### Camera Detection

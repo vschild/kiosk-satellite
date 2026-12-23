@@ -62,6 +62,7 @@ class HeadlessSettings {
     defs.visionMatchPresenceSensors.key,
     defs.visionMatchFaceRecognition.key,
     defs.visionMatchFaceConfirmsVoice.key,
+    defs.visionMatchLinkUsersSwitch.key,
     defs.visionMatchLinkFaceWho.key,
     defs.visionMatchLinkScreensaverLock.key,
     defs.visionMatchLinkFaceDarkLooks.key,
@@ -72,8 +73,6 @@ class HeadlessSettings {
     defs.visionMatchLinkKioskPin.key,
     defs.visionMatchLinkLockdownDisable.key,
     defs.visionMatchLinkLockdownRelock.key,
-    defs.visionMatchLinkGestureWho.key,
-    defs.visionMatchLinkGlanceWho.key,
     defs.visionMatchLinkCalendarFocus.key,
     defs.visionMatchLinkTodoFocus.key,
     defs.visionMatchHandGestures.key,
@@ -99,10 +98,13 @@ class HeadlessSettings {
     defs.alarmsSkipMinutes.key,
     // Gestures: the hand hold needs the camera.
     defs.handGestureHoldSeconds.key,
-    defs.gesturesFaceWho.key,
-    defs.gesturesFacePeople.key,
     // DLNA: everything is background audio here.
     defs.dlnaAudioBackground.key,
+    // Users & Roles: no menu switcher, touch idle revert or camera profile switch without a screen.
+    defs.usersShowInDrawer.key,
+    defs.usersIdleRevertMinutes.key,
+    defs.usersVisionSwitch.key,
+    defs.usersVisionSwitchPin.key,
   };
 
   /// The volume buttons only reach the kiosk on a ROM that lets it claim
@@ -132,7 +134,7 @@ class HeadlessSettings {
               'Lyrics',
               'Music Library',
             }.contains(def.subpage) ||
-            def.section == 'Kiosk menu';
+            def.section == 'Quick Controls';
       case 'ESPHome':
         return def.subpage == 'Notifications' && def.section == 'Appearance';
       case 'Voice Satellite':
@@ -163,8 +165,6 @@ class HeadlessSettings {
     // The pills would blank the timer names Home Assistant gets.
     defs.timersDisplay: defs.timersDisplayView,
     defs.intercomTalkMode: 'handsfree',
-    // The dashboard runtime runs inside the WebView.
-    defs.voiceRuntime: 'native',
   };
 
   /// Before any manager reads its settings and any page renders.

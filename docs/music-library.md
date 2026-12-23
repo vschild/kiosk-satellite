@@ -2,7 +2,7 @@
 
 The Music Library browses music on the kiosk and plays it on a speaker. It lists music from Music Assistant, from a Home Assistant speaker's media or from a Sonos household, and it plays on the player the [Now Playing](sendspin.md#full-screen-now-playing) view follows. Pick a speaker in the library and Now Playing, the floating player and every play from the library move to it.
 
-Open it from **Music Library** in the kiosk menu or from the library button next to the close button on the Now Playing view. Both show once a source is set up. A dashboard button can open it with `ks://music-library` (see [Dashboard Links](dashboard-links.md)), a gesture with the **Open Music Library** action (see [Gestures](gestures.md)) and Home Assistant with the ESPHome **Show Music Library** button (see [ESPHome](esphome.md)). Take the menu entry out under [Device > User Interface > Drawer menu items](drawer-menu.md), turn the Now Playing button off under **Settings > Media Player > Music Library** and allow the library in a locked kiosk under **Kiosk Mode > Allowed Actions**.
+Open it from **Music Library** in [Quick Controls](drawer-menu.md) or [Compass navigation](navigation.md) or from the library button next to the close button on the Now Playing view. Both show once a source is set up. A dashboard button can open it with `ks://music-library` (see [Dashboard Links](dashboard-links.md)), a gesture with the **Open Music Library** action (see [Gestures](gestures.md)) and Home Assistant with the ESPHome **Show Music Library** button (see [ESPHome](esphome.md)). Take the Quick Controls tile out under [Quick Controls items](drawer-menu.md), turn the Now Playing button off under **Settings > Music Library** and control access or per-role UI overrides (**Change music source**, **Change speaker in Music Library** and **Show lists and folders**) on each role under [Users & Roles](users.md).
 
 ## Sources
 
@@ -10,7 +10,7 @@ The source picker sits at the top of the sidebar on a tablet, at the top of the 
 
 | Source | What it lists | Needs |
 | --- | --- | --- |
-| Music Assistant | Discover, Search, the library's artists, albums, tracks, genres, playlists, radio stations, podcasts and audiobooks, and Browse, which walks each music provider such as Spotify or a music folder. | The server address and token under **Media Player > Music Assistant**. |
+| Music Assistant | Discover, Search, the library's artists, albums, tracks, genres, playlists, radio stations, podcasts and audiobooks plus Browse, which walks each music provider such as Spotify or a music folder. | The server address and an **Admin** token under **Media Player > Music Assistant** (see [Music Assistant](sendspin.md#music-assistant) for what non-admin tokens limit). |
 | Home Assistant | The media the picked speaker's integration offers, such as a Sonos speaker's favorites, a Spotify account, Radio Browser and My media. Search shows when the speaker's integration supports it. | A Home Assistant speaker picked as the speaker. The list changes with the speaker. |
 | Sonos | My Sonos favorites, Sonos playlists and the music library the speakers index from a shared folder. Lists with nothing in them stay hidden. | A Sonos speaker found or added under **Media Player > Sonos**. |
 | A plugin's player | What the plugin offers: Discover, Search and Browse, each when the plugin has it. It plays only on that plugin's own player, so Speakers lists that one player. See [Plugin players](sendspin.md#plugin-players). | A running plugin that offers a library. |
@@ -138,7 +138,7 @@ Then ask the kiosk:
 | "Turn the music up" or "Set the music volume to 30" | Steps the volume by 10, or sets it. |
 | "What's next in the queue?" or "Clear the queue" | Reads the playing track and the next ones, or empties the queue. |
 | "Which speakers can you play on?" | Lists the speakers of the library's source. |
-| "Play my playlist" | With [Voice Match](voice-match.md#personal-commands), plays the playlist set for the person talking in Ground Control. |
+| "Play my playlist" | Plays the **Personal playlist** set under [Users & Roles](users.md) for the recognized speaker (with [Voice Match](voice-match.md#personal-commands)) or for the active non-Guest profile. |
 
 The kiosk searches the source of the speaker it plays on, so where the music comes from follows the speaker:
 
@@ -171,8 +171,8 @@ Under **Settings > Media Player > Music Library**:
 | Source | The source the library opens on. **Automatic** starts with the source of the speaker Now Playing follows, else the first one set up. Picking a source in the library changes it too. |
 | Playlist track order | The order of the tracks in Music Assistant playlists, in the list and when played. **Playlist order** keeps the playlist's own order and is the default. **Newest first** turns it around, so the tracks added last come first. |
 | Show on Now Playing | Adds the library button next to the close button on the Now Playing view. On by default. |
-| Close when idle | Returns to the dashboard after no touch for this long. Two minutes by default. The screensaver waits while the library is open. In the [Compass](navigation.md) layout, Return to center applies instead and the screensaver starts over the library. |
-| Show in the kiosk menu | Opens [Device > User Interface > Drawer menu items](drawer-menu.md), where the Music Library entry is turned on or off. On by default. |
+| Close when idle | Returns to the dashboard after no touch for this long when opened outside the Compass layout. Two minutes by default. The screensaver waits while the library is open. In the [Compass](navigation.md) layout, **Return to center** applies instead and the screensaver starts over the library. |
+| Show in Quick Controls | Opens [Quick Controls items](drawer-menu.md), where the Music Library entry is turned on or off. On by default. |
 
 The **User Interface** group below them sets how the library looks:
 
@@ -187,3 +187,9 @@ The **User Interface** group below them sets how the library looks:
 | Show speaker selection pill | Shows the speaker pill at the top of the library, which opens the speaker picker. A play with no speaker picked still asks for one, and on a screen without room for the volume slider the player bar's volume button still opens the picker. On by default. |
 
 The **Voice Control** group opens the guide to [playing music by voice](#playing-music-by-voice).
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| The agent says it cannot play music or has no music tool | The agent only gets scripts that are exposed to Assist, and importing the blueprint does not create one. Check that a script made from the blueprint exists under **Settings, Automations & scenes, Scripts** in Home Assistant and that it is exposed under **Settings, Voice assistants, Expose**. |

@@ -12,6 +12,7 @@ import '../../core/command_registry.dart';
 import '../../core/events.dart';
 import '../../core/manager.dart';
 import '../alarms/alarm_model.dart';
+import '../browser/dashboard_page.dart';
 import '../browser/url_filter.dart';
 import '../calendar/calendar_model.dart';
 import '../home_assistant/custom_pages.dart';
@@ -20,6 +21,7 @@ import '../navigation/compass_layout.dart';
 import '../settings/definitions.dart' as defs;
 import '../settings/settings_manager.dart';
 import '../update/update_http_client.dart';
+import '../users/user_model.dart';
 import '../voice/wake_catalog.dart';
 import '../voice_timers/shared_timers_manager.dart';
 import '../wake_word/engine.dart';
@@ -62,15 +64,10 @@ class AnalyticsManager extends Manager {
   static const _installIdKey = 'analytics_install_id';
   static const _lastSnapshotKey = 'analytics_last_snapshot';
   static const _sentCrashesKey = 'analytics_sent_crashes';
-  static const _vsSeenKey = 'analytics_vs_seen';
 
   /// The counts the snapshot being built reports, taken off once it is
   /// sent. Empty when Usage is off or nothing counted applies.
   Map<String, int> _reportedCounts = const {};
-
-  /// How long a Voice Satellite sighting keeps a dashboard runtime reading
-  /// 'integration' while the page hook is not answering.
-  static const vsMemory = Duration(days: 7);
 
   /// How many crashes one tick reports at most: a journal that holds a
   /// history of them trickles out rather than bursting.
@@ -197,7 +194,6 @@ class AnalyticsManager extends Manager {
     await _settings.setInternal(_installIdKey, '');
     await _settings.setInternal(_lastSnapshotKey, '');
     await _settings.setInternal(_sentCrashesKey, '');
-    await _settings.setInternal(_vsSeenKey, '');
   }
 
   Future<String> _ensureInstallId() async {
@@ -433,7 +429,12 @@ class AnalyticsManager extends Manager {
   Future<Map<String, Object?>> _usage() async {
     final s = _settings;
     final drawer = DrawerItems.decode(s.get(defs.uiDrawerItems));
-    final compassLayout = CompassLayout.decode(s.get(defs.navCompassLayout));
+    final compassLayout = CompassLayout.decode(
+      s.get(defs.navCompassLayout),
+    ).withPersonalDashboard(
+      nativePath: nativeDashboardPath(s.get(defs.startUrl)),
+      hasPersonalObjectOverride: false,
+    );
     String fleetRole() {
       if (s.get(defs.fleetLeader)) return 'leader';
       if (s.get(defs.fleetLeaderInfo).trim().isNotEmpty) return 'follower';
@@ -502,13 +503,9 @@ class AnalyticsManager extends Manager {
     // What Voice Satellite is listening for and with: the wake word
     // manager's state. Names only; a model name is a catalog label, not
     // the user's audio. A native runtime picks the engine itself, so its
-    // setting names it whether the engine is muted or not, and a released
-    // engine means nothing more than that. On the dashboard runtime a
-    // released engine means the page took detection to Home Assistant.
     // Native voice that is off reports nothing: whatever the engine last
     // loaded is not what the kiosk listens for.
-    final native = s.get(defs.voiceRuntime) == 'native';
-    final nativeOn = native && s.voiceSatelliteOn;
+    final nativeOn = s.voiceSatelliteOn;
     var wakeEngine = '';
     var wakeWord = '';
     var wakeWord2 = '';
@@ -517,17 +514,10 @@ class AnalyticsManager extends Manager {
           (voiceEngines[s.get(defs.voiceWakeWordEngine)] ??
                   WakeWordEngineType.vsWakeWord)
               .label;
-    }
-    if (!native || nativeOn) {
       try {
         final r = await commands.execute('getWakeWordState', const {});
         final data = r.data;
         if (data is Map) {
-          if (!native) {
-            wakeEngine = data['released'] == true
-                ? 'home_assistant'
-                : '${data['engineLabel'] ?? data['engine'] ?? ''}';
-          }
           final models = data['models'];
           if (models is List) {
             String word(int i) => models.length > i && models[i] is Map
@@ -539,7 +529,7 @@ class AnalyticsManager extends Manager {
         }
       } catch (_) {}
     }
-    final vs = await _voiceSatellite(configPushed: wakeEngine.isNotEmpty);
+    final vs = _voiceSatellite();
 
     // The native satellite's own settings: switches and picks, and how
     // many custom wake word models the kiosk holds. The speaker the
@@ -606,9 +596,21 @@ class AnalyticsManager extends Manager {
         : 0;
     final pages = parseCustomPages(s.get(defs.haCustomPages));
     final rules = parseUrlFilter(s.get(defs.browserUrlFilter));
+    final users = decodeUsers(s.get(defs.usersDirectory));
+    final roles = decodeRoles(s.get(defs.usersRoles));
+    final guestPerms = roles
+        .firstWhere((r) => r.isGuestRole, orElse: () => KioskRole.builtInGuest)
+        .permissions;
+    final userPins = decodeUserSecrets(s.get(defs.usersPins));
+    final userHaTokens = decodeUserSecrets(s.get(defs.usersHaTokens));
+    final userMaTokens = decodeUserSecrets(s.get(defs.usersMaTokens));
+    final allowedProfiles = decodeAllowedProfiles(
+      s.get(defs.usersAllowedProfiles),
+    );
     _reportedCounts = {
       'duraspeed_blocked': counts['duraspeed_blocked'] ?? 0,
       for (final k in pluginActivity) k: counts[k] ?? 0,
+      if (users.isNotEmpty) 'users_switches': counts['users_switches'] ?? 0,
       if (pages.isNotEmpty)
         for (final k in ['custom_page_loads', 'custom_page_ha_sockets'])
           k: counts[k] ?? 0,
@@ -636,7 +638,7 @@ class AnalyticsManager extends Manager {
         for (final k in ['timers_started', 'timers_by_hand']) k: counts[k] ?? 0,
       if (s.get(defs.voiceTimersReceive))
         'timers_shared_received': counts['timers_shared_received'] ?? 0,
-      if (native && s.companionScreen)
+      if (s.companionScreen)
         'companion_sessions': counts['companion_sessions'] ?? 0,
     };
     // Timers: the switches of Settings > Timers, how many kiosks the timers
@@ -813,13 +815,9 @@ class AnalyticsManager extends Manager {
       final voiceMatch = s.voiceSatelliteOn && s.get(defs.voiceMatchEnabled);
       groundControl['voice_match_enabled'] = voiceMatch;
       if (voiceMatch) {
-        final chosen = s.get(defs.voiceMatchPolicy) == 'people';
-        final picked = defs
-            .decodeVoiceMatchPeople(s.get(defs.voiceMatchPeople))
-            .isNotEmpty;
-        groundControl['voice_match_policy'] = !chosen
-            ? 'anyone'
-            : (picked ? 'people' : 'enrolled');
+        final policy = s.get(defs.voiceMatchPolicy);
+        groundControl['voice_match_policy'] =
+            (policy == 'allowed' || policy == 'people') ? 'allowed' : 'anyone';
       }
       // Vision Match: the switch, each feature it runs on Ground Control
       // and, with Face Recognition on, the settings that act on faces. A
@@ -848,9 +846,6 @@ class AnalyticsManager extends Manager {
             groundControl['vision_match_show_actions'] = s.get(
               defs.visionMatchShowActions,
             );
-            // anyone or people for Detect faces and Finger gestures for,
-            // nobody or people for Skip the PIN for and Disable Lockdown
-            // Mode for.
             groundControl['vision_match_screensaver_faces'] = s.get(
               defs.screensaverFaceWho,
             );
@@ -860,18 +855,12 @@ class AnalyticsManager extends Manager {
             final lockdownOff = s.get(defs.lockdownFaceDisable);
             groundControl['vision_match_lockdown_off'] = lockdownOff;
             groundControl['vision_match_lockdown_relock'] =
-                lockdownOff == 'people' && s.get(defs.lockdownFaceRelock);
-            groundControl['vision_match_finger_gestures'] = s.get(
-              defs.gesturesFaceWho,
-            );
+                lockdownOff && s.get(defs.lockdownFaceRelock);
             groundControl['vision_match_calendar_focus'] = s.get(
               defs.calendarFaceFocus,
             );
             groundControl['vision_match_todo_focus'] = s.get(
               defs.todoFaceFocus,
-            );
-            groundControl['vision_match_glance_actions'] = s.get(
-              defs.screensaverGlanceFaceWho,
             );
             groundControl['vision_match_screensaver_lock'] =
                 s.visible(defs.screensaverFaceLock) &&
@@ -926,10 +915,8 @@ class AnalyticsManager extends Manager {
       'wake_on_person': s.get(defs.screensaverDismissOnPerson),
       'wake_on_proximity': s.get(defs.screensaverDismissOnProximity),
       'voice_satellite': vs.state,
-      ..._companion(native),
-      // The native satellite runs every turn itself; the switch is the
-      // dashboard runtime's.
-      'native_pipeline': native || s.get(defs.vsNativePipeline),
+      ..._companion(),
+      'native_pipeline': true,
       'wake_word_engine': wakeEngine,
       'wake_word': wakeWord,
       'wake_word_2': wakeWord2,
@@ -967,6 +954,7 @@ class AnalyticsManager extends Manager {
           : 'custom',
       // A string like before the slider, so earlier reports group with it.
       'alarms_snooze_minutes': '${s.get(defs.alarmsSnoozeMinutes).round()}',
+      'alarms_stop_word': s.get(defs.alarmsStopWord),
       'alarms_silence_after_minutes': s.get(defs.alarmsSilenceAfterMinutes),
       'alarms_sunrise_on_new': s.get(defs.alarmsSunriseOnNew),
       'alarms_sunrise_minutes': s.get(defs.alarmsSunriseMinutes),
@@ -1013,7 +1001,7 @@ class AnalyticsManager extends Manager {
         'todo_allow_edit': s.get(defs.todoAllowEdit),
         'todo_allow_delete': s.get(defs.todoAllowDelete),
         'todo_menu': drawer.shows('todo'),
-        'todo_kiosk_allowed': s.get(defs.kioskAllowTodo),
+        'todo_kiosk_allowed': guestPerms.calendarTodo,
         'todo_idle_close_minutes': s.get(defs.todoIdleCloseMinutes),
         for (final k in todoActivity)
           k: UsageCounters.bucket(_reportedCounts[k] ?? 0),
@@ -1026,7 +1014,7 @@ class AnalyticsManager extends Manager {
           ? 'auto'
           : s.get(defs.librarySource),
       'library_now_playing_button': s.get(defs.libraryNowPlayingButton),
-      'library_kiosk_allowed': s.get(defs.kioskAllowMusicLibrary),
+      'library_kiosk_allowed': guestPerms.media && guestPerms.musicLibrary,
       'library_idle_close_minutes': s.get(defs.libraryIdleCloseMinutes),
       'library_grid_density': s.get(defs.libraryGridDensity),
       'library_list_view': s.get(defs.libraryListView),
@@ -1068,21 +1056,71 @@ class AnalyticsManager extends Manager {
       'kiosk_mode': s.get(defs.kioskEnabled),
       'lockdown': s.get(defs.lockdownEnabled),
       'lockdown_allow_voice': s.get(defs.lockdownAllowVoice),
+      // Users & Roles: counts, switches and picks only, never user names,
+      // role names, ids, entities, PINs or tokens.
+      'users': users.length,
+      if (users.isNotEmpty) ...{
+        'users_custom_roles': roles
+            .where(
+              (r) => !const {
+                adminRoleId,
+                householdRoleId,
+                restrictedRoleId,
+                guestRoleId,
+              }.contains(r.id),
+            )
+            .length,
+        'users_with_pin': users
+            .where((u) => (userPins[u.id] ?? '').isNotEmpty)
+            .length,
+        'users_with_ha_person': users
+            .where((u) => u.personEntity.isNotEmpty)
+            .length,
+        'users_with_ha_token': users
+            .where((u) => (userHaTokens[u.id] ?? '').isNotEmpty)
+            .length,
+        'users_with_ma': users
+            .where(
+              (u) =>
+                  u.musicAssistantUserId.isNotEmpty ||
+                  (userMaTokens[u.id] ?? '').isNotEmpty,
+            )
+            .length,
+        'users_with_gc': users
+            .where((u) => u.groundControlId.isNotEmpty)
+            .length,
+        'users_with_dashboard': users
+            .where((u) => u.dashboard.isNotEmpty)
+            .length,
+        'users_private_calendar_todo': users
+            .where((u) => u.privateCalendarTodo)
+            .length,
+        'users_default':
+            users.any((u) => u.id == s.get(defs.usersDefaultProfile).trim())
+            ? 'user'
+            : 'guest',
+        'users_allowed_filtered': allowedProfiles.isNotEmpty,
+        'users_show_in_drawer': s.get(defs.usersShowInDrawer),
+        'users_idle_revert_minutes': s.get(defs.usersIdleRevertMinutes),
+        'users_vision_switch': s.get(defs.usersVisionSwitch),
+        'users_voice_switch': s.get(defs.usersVoiceSwitch),
+        'users_switches': UsageCounters.bucket(
+          _reportedCounts['users_switches'] ?? 0,
+        ),
+      },
       'app_launcher': s.get(defs.launcherEnabled),
       'home_launcher': s.get(defs.homeLauncherEnabled),
       'ha_kiosk_mode': s.get(defs.haKioskMode),
-      'dashboard_carousel': s.get(defs.haDashboardCarousel),
       'dashboard_rotation': s.get(defs.haRotationEnabled),
-      // Navigation: the style, and with Compass the kinds of view the
-      // layout holds, joined by commas (a scalar every server takes).
-      // Never the dashboard paths or camera views behind them.
-      'navigation': s.get(defs.navStyle),
-      'compass_views': s.get(defs.navStyle) == 'compass'
-          ? ({
-              for (final slot in compassLayout.slots)
-                compassLayout.viewAt(slot)!.kind,
-            }.toList()..sort()).join(',')
-          : '',
+      'dashboard_carousel': s.get(defs.haDashboardCarousel),
+      // Navigation: the kinds of view the Compass layout holds, joined by
+      // commas (a scalar every server takes). Never the dashboard paths or
+      // camera views behind them.
+      'navigation': 'compass',
+      'compass_views': ({
+        for (final slot in compassLayout.slots)
+          compassLayout.viewAt(slot)!.kind,
+      }.toList()..sort()).join(','),
       // Native dashboards: how many and of what, the User Interface picks
       // and roughly how often they open, are edited, are made from a
       // template and lose Home Assistant. Never a dashboard's name, path
@@ -1187,18 +1225,12 @@ class AnalyticsManager extends Manager {
 
   /// How this kiosk does voice: 'native' (the app's own satellite, turned
   /// on), 'integration' (the Voice Satellite integration in the dashboard)
-  /// or 'off'. A native runtime answers from its own switch and skin. A
-  /// dashboard runtime asks the hook the integration puts on every Home
-  /// Assistant page, which answers only where it is installed. No answer,
-  /// while the page is mid-load or showing something else, says nothing on
-  /// its own, so an install that received a wake word config this session
-  /// or heard the hook within the last week still reads 'integration'.
   /// Companion screens: whether this kiosk is one, whether it is paired
   /// and roughly how many sessions it showed, or how many companion
   /// screens this kiosk has. Never the names or addresses of the kiosks.
-  Map<String, Object?> _companion(bool native) {
+  Map<String, Object?> _companion() {
     final s = _settings;
-    if (!native || !s.get(defs.voiceEnabled)) return const {};
+    if (!s.get(defs.voiceEnabled)) return const {};
     if (s.companionScreen) {
       return {
         'companion_screen': true,
@@ -1220,46 +1252,17 @@ class AnalyticsManager extends Manager {
     return {'companion_screen': false, 'companion_screens': screens};
   }
 
-  Future<({String state, String skin})> _voiceSatellite({
-    required bool configPushed,
-  }) async {
+  ({String state, String skin}) _voiceSatellite() {
     final s = _settings;
-    if (s.get(defs.voiceRuntime) == 'native') {
-      return s.get(defs.voiceEnabled)
-          // A plugin's skin counts as 'plugin', without its id.
-          ? (
-              state: 'native',
-              skin: defs.isPluginVoiceSkin(s.get(defs.voiceSkin))
-                  ? 'plugin'
-                  : s.get(defs.voiceSkin),
-            )
-          : (state: 'off', skin: '');
-    }
-    Map? page;
-    try {
-      final r = await commands.execute('vsEngineState', const {});
-      if (r.ok && r.data is Map) page = r.data as Map;
-    } catch (_) {}
-    var skin = '';
-    final stamp = '${_now().toUtc().millisecondsSinceEpoch}';
-    if (page != null) {
-      final config = page['config'];
-      if (config is Map) skin = '${config['skin'] ?? ''}';
-      await s.setInternal(_vsSeenKey, stamp);
-      return (state: 'integration', skin: skin);
-    }
-    if (configPushed) {
-      await s.setInternal(_vsSeenKey, stamp);
-      return (state: 'integration', skin: skin);
-    }
-    final seen = int.tryParse(s.internal(_vsSeenKey));
-    if (seen != null) {
-      final at = DateTime.fromMillisecondsSinceEpoch(seen, isUtc: true);
-      if (_now().toUtc().difference(at) <= vsMemory) {
-        return (state: 'integration', skin: skin);
-      }
-    }
-    return (state: 'off', skin: skin);
+    return s.get(defs.voiceEnabled)
+        // A plugin's skin counts as 'plugin', without its id.
+        ? (
+            state: 'native',
+            skin: defs.isPluginVoiceSkin(s.get(defs.voiceSkin))
+                ? 'plugin'
+                : s.get(defs.voiceSkin),
+          )
+        : (state: 'off', skin: '');
   }
 
   /// Native dashboard use counted since the last snapshot: dashboards
@@ -1276,19 +1279,12 @@ class AnalyticsManager extends Manager {
     'native_dashboard_unreachable',
   ];
 
-  /// Where a native dashboard is the kiosk's own: `classic` as Classic
-  /// navigation's start page, `compass` in the Compass layout, else `none`.
-  String _nativeDefault(CompassLayout layout) {
-    final s = _settings;
-    if (s.get(defs.navStyle) == 'compass') {
-      return layout.slots.any((slot) => layout.viewAt(slot)?.isNative ?? false)
+  /// Where a native dashboard is in the Compass layout (`compass`), else
+  /// `none`.
+  String _nativeDefault(CompassLayout layout) =>
+      layout.slots.any((slot) => layout.viewAt(slot)?.isNative ?? false)
           ? 'compass'
           : 'none';
-    }
-    return s.get(defs.startUrl).trim().startsWith('ks://dashboard/')
-        ? 'classic'
-        : 'none';
-  }
 
   /// Music Library use counted since the last snapshot: opens, plays by
   /// source and Play next or Add to queue, tapped or asked for by voice,

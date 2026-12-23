@@ -9,13 +9,18 @@ import '../../core/events.dart';
 import '../../core/lifecycle.dart';
 import '../../l10n/messages.dart';
 import '../../managers/alarms/alarm_manager.dart';
+import '../../managers/browser/carousel_script.dart';
 import '../../managers/browser/dashboard_page.dart';
 import '../../managers/browser/visibility_mask_script.dart';
 import '../../managers/camera/models.dart';
 import '../../managers/device/screen_capture.dart';
 import '../../managers/home_assistant/custom_pages.dart';
 import '../../managers/home_assistant/home_assistant_manager.dart';
+import '../../managers/kiosk/kiosk_link.dart';
+import '../../managers/native_dashboards/dashboard_model.dart'
+    show NativeDashboard;
 import '../../managers/navigation/compass_layout.dart';
+import '../../managers/sendspin/music_assistant_api.dart';
 import '../../managers/settings/definitions.dart' as defs;
 import '../../managers/wake_word/background_listening.dart';
 import '../dashboard_view_picker.dart';
@@ -87,7 +92,8 @@ class CompassController {
     'timers' ||
     'app_launcher' ||
     'intercom' ||
-    'camera' => true,
+    'camera' ||
+    'plugin_view' => true,
     'now_playing' => c.screensaver.nowPlayingCovers.value,
     _ => false,
   };
@@ -103,9 +109,39 @@ class CompassController {
   CompassLayout _layout = const CompassLayout();
   CompassLayout get layout => _layout;
 
-  bool get enabled => c.settings.get(defs.navStyle) == 'compass';
+  /// Whether the layout holds a view to swipe to. With the center alone
+  /// there is none, so every touch is the view's: no swipe, no bounce and
+  /// nothing at the edges of the screen (issue #2077).
+  final swipes = ValueNotifier<bool>(true);
+
+  /// The size of the layer swipes are read on, for [pageEdge]. Set by
+  /// [CompassGestureLayer].
+  final layerSize = ValueNotifier<Size>(Size.zero);
+
+  /// The width of the edge one-finger swipes start from, as a share of the
+  /// screen, for the dashboard carousel in the page: it leaves a swipe
+  /// pulled in from there to Compass. 0 while no swipe starts at an edge.
+  double get pageEdge {
+    final width = layerSize.value.width;
+    if (!swipes.value || !edgeTrigger || width <= 0) return 0;
+    return edgeWidth / width;
+  }
+
+  bool get enabled => true;
   bool get zoom => c.settings.get(defs.navCompassAnimation) != 'slide';
   bool get showPosition => c.settings.get(defs.navCompassPosition);
+  String get triggerMode => c.settings.get(defs.navCompassTrigger);
+  bool get oneFingerEnabled => triggerMode != 'two_finger';
+  bool get edgeTrigger => triggerMode == 'edges';
+  bool get twoFingerEnabled =>
+      triggerMode == 'two_finger' || c.settings.get(defs.navCompassTwoFinger);
+  double get edgeWidth => c.settings
+      .get(defs.navCompassEdgeWidth)
+      .toDouble()
+      .clamp(
+        defs.navCompassEdgeWidth.min!.toDouble(),
+        defs.navCompassEdgeWidth.max!.toDouble(),
+      );
 
   CompassView get currentView =>
       _layout.viewAt(current.value) ?? _layout.center;
@@ -117,6 +153,8 @@ class CompassController {
 
   final Map<String, ui.Image> _shots = {};
   final List<String> _shotOrder = [];
+  int _shotGeneration = 0;
+  final shotsCleared = ValueNotifier<int>(0);
 
   /// Snapshots kept at most: one for every view a full layout holds on
   /// larger tablets, capped to 5 on 1 GB panels where VRAM is tight.
@@ -129,11 +167,18 @@ class CompassController {
   /// drawn. Null when no stage layer is mounted (unit tests).
   Future<void> Function(CompassSlot slot)? animateSlot;
 
+  /// Notified whenever [pageTouched] records or upgrades a touch hint from
+  /// the active WebView or native plugin view.
+  VoidCallback? onPageHintUpdated;
+
   /// Stands in for [ScreenCapture.captureImage] in widget tests.
   @visibleForTesting
   Future<ui.Image?> Function({required int width})? captureOverride;
 
   StreamSubscription<SettingChanged>? _settingsSub;
+  StreamSubscription<ActiveUserChanged>? _activeUserSub;
+  StreamSubscription<UsersDirectoryChanged>? _usersDirSub;
+  StreamSubscription<ThemeStateChanged>? _themeSub;
   StreamSubscription<ActivityDetected>? _activitySub;
   StreamSubscription<UrlChanged>? _urlSub;
   Timer? _returnTimer;
@@ -150,6 +195,8 @@ class CompassController {
     c.launcher.visible,
     c.intercom.rosterVisible,
     c.nativeDashboards.current,
+    c.pluginViews.activeViewId,
+    c.pluginViews.revision,
   ];
 
   /// The stored layout as it runs. With the remote admin off and no Menu
@@ -158,20 +205,233 @@ class CompassController {
   /// With Enable timers off, a Timers center gives way to the dashboard
   /// the kiosk starts on. The view refuses to open then, and Compass would
   /// keep asking for it (issue #1508).
+  ({String path, String? view})? _personalNativeTarget() {
+    if (c.users.activeUser.value.dashboard.trim().isEmpty) return null;
+    final action = kioskLinkAction(c.effectiveStartUrl);
+    if (action?['type'] != 'native_dashboard') return null;
+    final path = '${action!['path'] ?? ''}'.trim();
+    if (path.isEmpty) return null;
+    final sub = action['view'] as String?;
+    return (path: path, view: sub != null && sub.isNotEmpty ? sub : null);
+  }
+
   CompassLayout _readLayout() {
     // A native start dashboard (a ks://dashboard start URL) is the view
     // that stands for the start dashboard.
-    final native = nativeDashboardPath(c.settings.get(defs.startUrl));
+    final native = nativeDashboardPath(c.effectiveStartUrl);
+    final hasPersonal = c.users.activeUser.value.dashboard.trim().isNotEmpty;
     final stored = CompassLayout.decode(
       c.settings.get(defs.navCompassLayout),
-    ).withNativeHome(native);
+    ).withPersonalDashboard(
+      nativePath: native,
+      hasPersonalObjectOverride: hasPersonal,
+    );
     final layout = c.settings.get(defs.remoteEnabled)
         ? stored
         : stored.withMenu();
-    if (layout.center.kind == 'timers' && !c.settings.get(defs.timersEnabled)) {
-      return layout.copyWith(center: CompassView.home).withNativeHome(native);
+    final resolved =
+        ((layout.center.kind == 'timers' &&
+                !c.settings.get(defs.timersEnabled)) ||
+            (layout.center.kind == 'plugin_view' &&
+                c.pluginViews.isDefinitelyUnavailable(layout.center.id)))
+        ? layout
+              .copyWith(center: CompassView.home)
+              .withPersonalDashboard(
+                nativePath: native,
+                hasPersonalObjectOverride: hasPersonal,
+              )
+        : layout;
+    if (c.users.rolePermissionsEnforced &&
+        !menuUnlocked.value &&
+        (c.kiosk.locked || !c.users.canAdminister)) {
+      return resolved.whereSidesAllowed((v) => _allowedLocked(v));
     }
-    return layout;
+    return resolved;
+  }
+
+  bool _hasAllowedOverlayOverCenter(CompassView before) {
+    bool allowedOther(bool up, CompassView overlay) =>
+        up && before.kind != overlay.kind && _allowedLocked(overlay);
+    if (allowedOther(menuVisible.value, CompassView.menu)) return true;
+    if (allowedOther(
+      c.musicLibrary.visible.value,
+      const CompassView('music_library'),
+    )) {
+      return true;
+    }
+    if (allowedOther(c.calendar.visible.value, const CompassView('calendar'))) {
+      return true;
+    }
+    if (allowedOther(c.todo.visible.value, const CompassView('todo'))) {
+      return true;
+    }
+    if (allowedOther(c.alarms.visible.value, const CompassView('alarms'))) {
+      return true;
+    }
+    if (allowedOther(c.voiceTimers.visible.value, const CompassView('timers'))) {
+      return true;
+    }
+    if (allowedOther(_nowPlayingUp, const CompassView('now_playing'))) {
+      return true;
+    }
+    final camera = c.camera.activeViewId.value;
+    if (camera != null &&
+        !(before.kind == 'camera' && before.id == camera) &&
+        _allowedLocked(CompassView('camera', id: camera))) {
+      return true;
+    }
+    final pluginView = c.pluginViews.activeViewId.value;
+    if (pluginView != null &&
+        !(before.kind == 'plugin_view' && before.id == pluginView) &&
+        _allowedLocked(CompassView('plugin_view', id: pluginView))) {
+      return true;
+    }
+    if (allowedOther(
+      c.launcher.visible.value,
+      const CompassView('app_launcher'),
+    )) {
+      return true;
+    }
+    if (allowedOther(
+      c.intercom.rosterVisible.value,
+      const CompassView('intercom'),
+    )) {
+      return true;
+    }
+    final native = c.nativeDashboards.current.value;
+    if (native != null &&
+        !(before.isNative && before.path == native.path) &&
+        _allowedLocked(CompassView('native_dashboard', path: native.path))) {
+      return true;
+    }
+    final overlayUrl = c.browser.overlayUrl.value;
+    if (overlayUrl != null) {
+      final isMa = isMusicAssistantOrigin(
+        overlayUrl,
+        c.settings.get(defs.sendspinMaUrl),
+      );
+      final kind = isMa
+          ? const CompassView('music_library')
+          : CompassView.home;
+      if (_allowedLocked(kind)) return true;
+    }
+    return false;
+  }
+
+  void _refreshActiveLayout({
+    bool switchToHome = false,
+    bool switchedDashboard = false,
+  }) {
+    final beforeLayout = _layout;
+    final before = currentView;
+    _layout = _readLayout();
+    if (switchedDashboard) {
+      _shots.remove(CompassView.home.key)?.dispose();
+      _shotOrder.remove(CompassView.home.key);
+    }
+    final disallowedMenu =
+        menuVisible.value && !_allowedLocked(CompassView.menu);
+    final disallowedCurrent =
+        !current.value.isCenter && !_allowedLocked(before);
+    if (disallowedMenu || disallowedCurrent) {
+      switchToHome = true;
+    }
+    // Sent home by their role, a user lands on the home view itself, not
+    // on the page the user before them left there.
+    if (switchToHome) _pageIsOn(null);
+    if (!switchToHome) {
+      final keptSlot = _layout.slotOf(before);
+      if (keptSlot != null) {
+        current.value = keptSlot;
+      } else if (_layout.viewAt(current.value) == null) {
+        current.value = CompassSlot.center;
+      }
+    } else if (_layout.viewAt(current.value) == null) {
+      current.value = CompassSlot.center;
+    }
+    _syncViewFlags();
+    _dropStaleShots();
+    if (!enabled) return;
+
+    // Close any native dashboard open on screen that was held by the previous
+    // Compass layout and is no longer held by the active layout (or is no
+    // longer allowed for the active role), while keeping user-opened dashboard
+    // link overlays intact.
+    final openNative = c.nativeDashboards.current.value;
+    final targetNative = nativeDashboardPath(c.effectiveStartUrl);
+    if (openNative != null) {
+      final openView = CompassView('native_dashboard', path: openNative.path);
+      final droppedFromLayout =
+          beforeLayout.holds(openView) && !_layout.holds(openView);
+      if (!_allowedLocked(openView) ||
+          (switchToHome && openNative.path != targetNative) ||
+          droppedFromLayout) {
+        c.nativeDashboards.close();
+        if (_nativeSeen == openNative.path) _nativeSeen = null;
+      }
+    }
+    final openPluginView = c.pluginViews.activeViewId.value;
+    if (openPluginView != null) {
+      final openView = CompassView('plugin_view', id: openPluginView);
+      final droppedFromLayout =
+          beforeLayout.holds(openView) && !_layout.holds(openView);
+      if (!_allowedLocked(openView) ||
+          c.pluginViews.isDefinitelyUnavailable(openPluginView) ||
+          droppedFromLayout) {
+        c.pluginViews.hideView();
+      }
+    }
+
+    if (switchToHome) {
+      menuVisible.value = false;
+      final homeTarget = targetNative != null
+          ? CompassView('native_dashboard', path: targetNative)
+          : CompassView.home;
+      final homeSlot = _layout.slotOf(homeTarget) ?? CompassSlot.center;
+      current.value = homeSlot;
+      _syncViewFlags();
+      unawaited(_bringUp());
+      return;
+    }
+    final now = currentView;
+    final personalSub = _personalNativeTarget();
+    final wantView = personalSub?.path == now.path ? personalSub?.view : null;
+    if (current.value.isCenter && _hasAllowedOverlayOverCenter(before)) {
+      // An allowed overlay covers the center right now. Keep that overlay on
+      // screen and update the center dashboard underneath when no secondary
+      // native dashboard occupies current.
+      final activeNative = c.nativeDashboards.current.value;
+      final linkNativeUp =
+          activeNative != null &&
+          !(before.isNative && activeNative.path == before.path) &&
+          !(now.isNative && activeNative.path == now.path);
+      if (now.isNative && !linkNativeUp) {
+        if (!_underScreensaver) {
+          c.nativeDashboards.open(now.path, view: wantView);
+          _nativeSeen = c.nativeDashboards.current.value?.path;
+        } else {
+          _bringUpOnWake = true;
+        }
+      } else if (now == CompassView.home &&
+          (switchedDashboard || before.isNative)) {
+        if (!_underScreensaver) {
+          unawaited(_showDashboard(now.path));
+        } else {
+          _bringUpOnWake = true;
+        }
+      }
+      return;
+    }
+    if (now.key != before.key ||
+        now.path != before.path ||
+        now.id != before.id ||
+        (switchedDashboard && now == CompassView.home) ||
+        (now.isNative &&
+            (c.nativeDashboards.current.value?.path != now.path ||
+                (wantView != null &&
+                    c.nativeDashboards.viewPath.value != wantView)))) {
+      unawaited(_bringUp());
+    }
   }
 
   void start() {
@@ -200,23 +460,10 @@ class CompassController {
       } else if (e.key == defs.haHoldMode.key ||
           e.key == defs.navCompassReturnMinutes.key) {
         _armReturn();
-      } else if (e.key == defs.navStyle.key && !enabled) {
-        _syncViewFlags();
-        menuVisible.value = false;
-        menuUnlocked.value = false;
-        current.value = CompassSlot.center;
-        _clearShots();
-        // The views Compass held open go with it: Classic starts on the
-        // dashboard. Left up, the center (Alarms, say) stayed over the
-        // dashboard, with a page opened by a link hidden under it.
-        unawaited(_closeLayoutViews());
-        // A swipe that landed on the Menu, the Music Library or the
-        // calendar left the dashboard out of the frame. Nothing in Classic
-        // brings it back, so the kiosk would show a black screen.
-        unawaited(coverPlane(false));
-      } else if (e.key == defs.navStyle.key) {
-        _syncViewFlags();
-        unawaited(_bringUp(gentle: true));
+      } else if (e.key == defs.uiTheme.key ||
+          e.key == defs.haTheme.key ||
+          e.key == defs.nativeDashboardsTheme.key) {
+        clearShots();
       }
     });
     current.addListener(_syncViewFlags);
@@ -237,6 +484,21 @@ class CompassController {
         .on<ActivityDetected>()
         .where((e) => e.source == 'touch')
         .listen((_) => _armReturn());
+    _activeUserSub = c.bus.on<ActiveUserChanged>().listen((e) {
+      if (menuUnlocked.value && !c.users.canAdminister) {
+        menuUnlocked.value = false;
+      }
+      clearShots();
+      final switchedDashboard =
+          e.dashboard.trim() != e.previousDashboard.trim();
+      _refreshActiveLayout(switchedDashboard: switchedDashboard);
+    });
+    _usersDirSub = c.bus.on<UsersDirectoryChanged>().listen((_) {
+      _refreshActiveLayout();
+    });
+    _themeSub = c.bus.on<ThemeStateChanged>().listen((_) {
+      clearShots();
+    });
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
     _urlSub = c.bus.on<UrlChanged>().listen((e) => _onPageMoved(e.url));
     c.homeAssistant.returnHomeOverride = _returnHomePath;
@@ -244,10 +506,13 @@ class CompassController {
     c.compassCloseToCenter = closeToCenter;
     c.compassCloseOverlays = closeOverlays;
     c.compassShowView = showView;
+    c.onNativePluginViewPointerDown = markNativeViewTouch;
+    c.plugins.onNativeViewTouchHint = pageTouched;
     for (final l in _watched) {
       l.addListener(_onOverlayChanged);
     }
     stage.addListener(_onStageChanged);
+    menuUnlocked.addListener(_onMenuUnlockedChanged);
     c.voiceTimers.timers.addListener(_onTimersChanged);
     c.voiceTimers.alerts.addListener(_onTimersChanged);
     menuVisible.addListener(() {
@@ -267,6 +532,7 @@ class CompassController {
   /// close and screensaver hold to Compass. The one in the center also
   /// drops its close button, which would only open it again.
   void _syncViewFlags() {
+    swipes.value = _layout.slots.length > 1;
     final kind = enabled ? currentView.kind : '';
     c.musicLibrary.compassView.value = kind == 'music_library';
     c.calendar.compassView.value = kind == 'calendar';
@@ -277,6 +543,10 @@ class CompassController {
     c.intercom.compassView.value = kind == 'intercom';
     c.camera.compassView.value = kind == 'camera';
     c.camera.compassViewId.value = kind == 'camera' ? currentView.id : null;
+    c.pluginViews.compassView.value = kind == 'plugin_view';
+    c.pluginViews.compassViewId.value = kind == 'plugin_view'
+        ? currentView.id
+        : null;
     c.nativeDashboards.compassPath.value = kind == 'native_dashboard'
         ? currentView.path
         : null;
@@ -301,11 +571,19 @@ class CompassController {
   /// to Compass: it leaves the screen alone while something else is up,
   /// such as Now Playing launched by a track or the screensaver, and the
   /// center opens once that closes.
+  void _onMenuUnlockedChanged() {
+    _refreshActiveLayout();
+  }
+
   Future<void> _bringUp({bool gentle = false}) async {
     if (!enabled || stage.value != null || _switching) return;
     // Opening a view would end the screensaver. Once it ends, the overlay
     // listener brings the view in hand up.
-    if (_underScreensaver) return;
+    if (_underScreensaver) {
+      if (!gentle) _bringUpOnWake = true;
+      return;
+    }
+    _bringUpOnWake = false;
     final view = currentView;
     if (gentle &&
         ((view.isDashboard && view.path.isEmpty) ||
@@ -322,13 +600,23 @@ class CompassController {
     c.compassCenter.value = '';
     c.nativeDashboards.compassKeptPaths.value = const [];
     animateSlot = null;
+    onPageHintUpdated = null;
     captureOverride = null;
     if (c.compassCloseToCenter == closeToCenter) c.compassCloseToCenter = null;
     if (c.compassCloseOverlays == closeOverlays) c.compassCloseOverlays = null;
     if (c.compassShowView == showView) c.compassShowView = null;
+    if (c.onNativePluginViewPointerDown == markNativeViewTouch) {
+      c.onNativePluginViewPointerDown = null;
+    }
+    if (c.plugins.onNativeViewTouchHint == pageTouched) {
+      c.plugins.onNativeViewTouchHint = null;
+    }
     _startTimer?.cancel();
     _verifyTimer?.cancel();
     _settingsSub?.cancel();
+    _activeUserSub?.cancel();
+    _usersDirSub?.cancel();
+    _themeSub?.cancel();
     _activitySub?.cancel();
     _urlSub?.cancel();
     if (c.homeAssistant.returnHomeOverride == _returnHomePath) {
@@ -344,10 +632,14 @@ class CompassController {
       l.removeListener(_onOverlayChanged);
     }
     stage.removeListener(_onStageChanged);
+    menuUnlocked.removeListener(_onMenuUnlockedChanged);
     c.voiceTimers.timers.removeListener(_onTimersChanged);
     c.voiceTimers.alerts.removeListener(_onTimersChanged);
     _clearShots();
+    shotsCleared.dispose();
     current.dispose();
+    swipes.dispose();
+    layerSize.dispose();
     planeCovered.dispose();
     overlaysHidden.dispose();
     menuVisible.dispose();
@@ -363,44 +655,60 @@ class CompassController {
   bool available(CompassView view) =>
       _allowedLocked(view) && _hasSomething(view);
 
-  /// What a locked kiosk lets a visitor reach, the same rules the drawer's
-  /// quick menu follows: each view needs its Allowed Action, and the Menu
-  /// shows only with Allow menu with quick actions on and something in it
-  /// to offer. Otherwise only the exit gesture (and its PIN) opens the
-  /// Menu, as it opens the full drawer. The dashboard is the kiosk itself
-  /// and always shows; so does the center, which a swipe never skips.
+  /// What a locked or role-restricted kiosk lets someone reach: each view
+  /// needs permission from the active user's role (Guest when no user is
+  /// signed in), and Quick Controls shows while locked only with Allow Quick
+  /// Controls while locked on and something to offer. Otherwise only the exit
+  /// gesture (and its PIN) unlocks Quick Controls.
   bool _allowedLocked(CompassView view) {
-    if (!c.kiosk.locked) return true;
-    bool allowed(defs.SettingDef<bool> action) => c.settings.get(action);
-    return switch (view.kind) {
-      'menu' =>
-        menuUnlocked.value ||
-            (allowed(defs.kioskAllowDrawer) &&
-                KioskDrawer.visibleItems(c, restricted: true).isNotEmpty),
-      'app_launcher' => allowed(defs.kioskAllowApps),
-      'camera' => allowed(defs.kioskAllowCamera),
-      'intercom' => allowed(defs.kioskAllowIntercom),
-      'alarms' => allowed(defs.kioskAllowAlarms),
-      'timers' => allowed(defs.kioskAllowTimers),
-      'calendar' => allowed(defs.kioskAllowCalendar),
-      'todo' => allowed(defs.kioskAllowTodo),
-      'music_library' => allowed(defs.kioskAllowMusicLibrary),
-      'now_playing' => allowed(defs.kioskAllowSendspinPlayer),
-      _ => true,
-    };
+    final restricted = c.users.rolePermissionsEnforced;
+    if (!restricted) return true;
+    if (menuUnlocked.value) return true;
+    if (view.kind == 'menu') {
+      if (c.kiosk.locked && !c.settings.get(defs.kioskAllowDrawer)) {
+        return false;
+      }
+      if (!c.kiosk.locked && c.users.canAdminister) return true;
+      return KioskDrawer.visibleItems(c, restricted: true).isNotEmpty ||
+          c.users.showSwitcherInMenus;
+    }
+    if (c.users.canAdminister) return true;
+    final perms = c.users.activeRole.permissions;
+    if (!c.users.canAccessOtherDashboards) {
+      if (view.kind == 'native_dashboard') {
+        return c.users.allowsNativeDashboardPath(
+          view.path,
+          effectiveStartUrl: c.effectiveStartUrl,
+        );
+      }
+      if (view.kind == 'dashboard') {
+        return c.users.allowsHaViewPath(
+          view.path,
+          effectiveStartUrl: c.effectiveStartUrl,
+          effectiveHomeViewPath: c.homeAssistant.viewPathOfUrl(
+            c.effectiveStartUrl,
+          ),
+        );
+      }
+    }
+    if (view.kind == 'plugin_view') {
+      return perms.allowsPluginView(view.id);
+    }
+    final kind = view.kind == 'app_launcher' ? 'apps' : view.kind;
+    return perms.allowsCompassKind(kind);
   }
 
   bool _hasSomething(CompassView view) => switch (view.kind) {
     'menu' => true,
     'native_dashboard' => c.nativeDashboards.byPath(view.path) != null,
+    'plugin_view' => c.pluginViews.isAvailable(view.id),
     'now_playing' =>
       compassKindConfigurable(c, view.kind) &&
           c.sendspin.nowPlaying.value != null &&
           !c.screensaver.nowPlayingBlocked,
     'camera' => compassCameraViews(c).any((v) => v.id == view.id),
     'app_launcher' =>
-      compassKindConfigurable(c, view.kind) &&
-          (c.kiosk.locked ? c.launcher.kioskApps : c.launcher.apps).isNotEmpty,
+      compassKindConfigurable(c, view.kind) && c.launcher.shown.isNotEmpty,
     'intercom' => c.intercom.enabled && c.intercom.available,
     _ => compassKindConfigurable(c, view.kind),
   };
@@ -481,6 +789,11 @@ class CompassController {
     if (camera != null && (view.kind != 'camera' || view.id != camera)) {
       return 'camera view $camera is open';
     }
+    final pluginView = c.pluginViews.activeViewId.value;
+    if (pluginView != null &&
+        (view.kind != 'plugin_view' || view.id != pluginView)) {
+      return 'plugin view $pluginView is open';
+    }
     return null;
   }
 
@@ -489,8 +802,40 @@ class CompassController {
   // swipe along its direction slides the native dashboard on screen to
   // its next or previous view. The dashboard reads and draws that swipe
   // itself (NativeDashboardScreen). Compass only stands down for it, and
-  // takes the swipe past the dashboard's first or last view as it always
-  // did.
+  // takes the swipe past the dashboard's first or last view, wherever on
+  // the screen it starts.
+  //
+  // Settings > Home Assistant > User Interface > Enable dashboard carousel
+  // is the same for the page's dashboards. The page reads and draws that
+  // swipe (carousel_script.dart) and says with each touch which ways it
+  // can go ([CompassPageHint.carousel]).
+
+  /// The native dashboard the carousel moves as the Compass view on screen,
+  /// with its view.
+  ({NativeDashboard dashboard, String view})? get _nativeCarousel {
+    final view = currentView;
+    if (!view.isNative) return null;
+    final shown = c.nativeDashboards.carouselShown;
+    return shown != null && shown.dashboard.path == view.path ? shown : null;
+  }
+
+  /// Whether the view on screen has a carousel, so a one-finger swipe away
+  /// from the screen edges may still be Compass's: the one past its first
+  /// or last view.
+  bool get carouselOn => currentView.isDashboard
+      ? c.settings.get(defs.haDashboardCarousel)
+      : _nativeCarousel != null;
+
+  /// Whether a swipe toward [move] goes past the first or last view of the
+  /// carousel on screen. For a dashboard in the page, whether it runs the
+  /// way its views lie: the page's hint has the rest.
+  bool carouselEnds(CompassMove move) {
+    final sideways = move == CompassMove.left || move == CompassMove.right;
+    if (currentView.isDashboard) return carouselOn && sideways;
+    return _nativeCarousel != null &&
+        sideways != c.nativeDashboards.carouselVertical.value &&
+        !carouselTakes(move);
+  }
 
   /// Whether a swipe toward [move] belongs to the dashboard carousel: it
   /// is on, the swipe runs along its direction and the native dashboard
@@ -512,8 +857,15 @@ class CompassController {
   /// The view a Compass swipe toward [move] opens the native dashboard
   /// [view] on, with the dashboard carousel on: its last view when the
   /// swipe comes in from past it, so the swipe back out of a dashboard
-  /// lands on the view it left. Null for the view it starts on.
+  /// lands on the view it left. Null for the view it starts on. A dashboard
+  /// in the page opens on [_lastView], which only the page can name.
   String? carouselEntry(CompassView view, CompassMove move) {
+    if (view.isDashboard) {
+      return move == CompassMove.left &&
+              c.settings.get(defs.haDashboardCarousel)
+          ? _lastView
+          : null;
+    }
     final dashboards = c.nativeDashboards;
     if (!dashboards.carousel.value || !view.isNative) return null;
     final back = dashboards.carouselVertical.value
@@ -524,6 +876,27 @@ class CompassController {
     if (dashboard == null) return null;
     final views = dashboards.carouselViews(dashboard);
     return views.isEmpty ? null : views.last.path;
+  }
+
+  static const _lastView = '*last';
+
+  /// [target], a dashboard view's path, or the path of its dashboard's last
+  /// view in the carousel. [target] itself for a Custom Page, a dashboard
+  /// that builds its own views and a page that does not answer in time.
+  Future<String> _lastViewOf(String target) async {
+    if (isCustomPagePath(target) || !c.browser.canCallAsync) return target;
+    final dashboard = viewRoute(target).split('/').first;
+    if (dashboard.isEmpty) return target;
+    try {
+      final key = await c.browser.callAsync(
+        lastDashboardViewJs(dashboard),
+        timeout: const Duration(milliseconds: 1000),
+      );
+      if (key is String && key.isNotEmpty) return '$dashboard/$key';
+    } catch (_) {
+      // No answer: the view the layout holds.
+    }
+    return target;
   }
 
   // ── Moving ──────────────────────────────────────────────────────────
@@ -633,6 +1006,7 @@ class CompassController {
   bool _anythingUpBut(CompassView view) {
     bool other(bool up, String kind) => up && view.kind != kind;
     final camera = c.camera.activeViewId.value;
+    final pluginView = c.pluginViews.activeViewId.value;
     final native = c.nativeDashboards.current.value;
     return (native != null && !(view.isNative && view.path == native.path)) ||
         other(c.musicLibrary.visible.value, 'music_library') ||
@@ -642,18 +1016,26 @@ class CompassController {
         other(c.voiceTimers.visible.value, 'timers') ||
         other(_nowPlayingUp, 'now_playing') ||
         (camera != null && !(view.kind == 'camera' && view.id == camera)) ||
+        (pluginView != null &&
+            !(view.kind == 'plugin_view' && view.id == pluginView)) ||
         other(c.launcher.visible.value, 'app_launcher') ||
         other(c.intercom.rosterVisible.value, 'intercom') ||
         other(menuVisible.value, 'menu');
   }
 
-  /// To the Menu, [unlocked] for the full one on a locked kiosk.
-  Future<void> goMenu({bool unlocked = false}) async {
+  /// To the Menu, [unlocked] for the full one on a locked kiosk. Returns
+  /// false when the layout does not hold Quick Controls.
+  Future<bool> goMenu({bool unlocked = false}) async {
+    final wasUnlocked = menuUnlocked.value;
+    if (unlocked) menuUnlocked.value = true;
     final slot = _layout.slotOf(CompassView.menu);
-    if (slot == null) return;
+    if (slot == null) {
+      if (unlocked && !wasUnlocked) menuUnlocked.value = false;
+      return false;
+    }
     // A locked kiosk without its quick menu opens the Menu only through
     // the exit gesture, which asks for [unlocked].
-    if (!unlocked && !available(CompassView.menu)) return;
+    if (!unlocked && !available(CompassView.menu)) return false;
     menuUnlocked.value = unlocked;
     final run = animateSlot;
     if (run != null) {
@@ -663,6 +1045,7 @@ class CompassController {
     }
     // show() drops the unlock with the Menu it reopens from scratch.
     menuUnlocked.value = unlocked;
+    return true;
   }
 
   Future<void> _open(CompassView view, {String? part}) async {
@@ -670,7 +1053,7 @@ class CompassController {
       case 'menu':
         menuVisible.value = true;
       case 'dashboard':
-        await _showDashboard(view.path);
+        await _showDashboard(view.path, last: part == _lastView);
       case 'music_library':
         await c.commands.execute('openMusicLibrary', const {});
       case 'calendar':
@@ -692,8 +1075,17 @@ class CompassController {
       case 'intercom':
         await c.commands.execute('intercomOpen', const {});
       case 'native_dashboard':
-        if (c.nativeDashboards.current.value?.path != view.path) {
-          c.nativeDashboards.open(view.path, view: part);
+        final personal = _personalNativeTarget();
+        final targetView =
+            part ?? (personal?.path == view.path ? personal?.view : null);
+        if (c.nativeDashboards.current.value?.path != view.path ||
+            (targetView != null &&
+                c.nativeDashboards.viewPath.value != targetView)) {
+          c.nativeDashboards.open(view.path, view: targetView);
+        }
+      case 'plugin_view':
+        if (c.pluginViews.activeViewId.value != view.id) {
+          c.pluginViews.showView(view.id);
         }
     }
   }
@@ -732,15 +1124,10 @@ class CompassController {
     if (native != null && !(view.isNative && view.path == native.path)) {
       c.nativeDashboards.close();
     }
-  }
-
-  /// Closes every view of the layout that is up. A page the layout does
-  /// not hold, such as a camera view a doorbell opened, stays.
-  Future<void> _closeLayoutViews() async {
-    for (final slot in _layout.slots) {
-      final view = _layout.viewAt(slot);
-      if (view == null || view.isDashboard || view.isMenu) continue;
-      if (_isUp(view)) await _close(view);
+    final pluginView = c.pluginViews.activeViewId.value;
+    if (pluginView != null &&
+        !(view.kind == 'plugin_view' && view.id == pluginView)) {
+      c.pluginViews.hideView();
     }
   }
 
@@ -768,6 +1155,10 @@ class CompassController {
         if (c.nativeDashboards.current.value?.path == view.path) {
           c.nativeDashboards.close();
         }
+      case 'plugin_view':
+        if (c.pluginViews.activeViewId.value == view.id) {
+          c.pluginViews.hideView();
+        }
     }
   }
 
@@ -786,15 +1177,88 @@ class CompassController {
   /// new view to wait for ([dashboardLanded]).
   bool _pageMoved = false;
 
-  Future<void> _showDashboard(String path) async {
-    _pageMoved = false;
+  /// The dashboard view the page is on, as [_pageSignOf] writes it: the
+  /// one Compass last took it to, whatever page of Home Assistant it went
+  /// on to from there. Null when nobody can say whose page it is.
+  String? _pageSign;
+
+  /// BrowserManager.pageLoads when [_pageSign] was written, for
+  /// [_readPageLoads].
+  int _pageLoads = -1;
+
+  /// What stands for the dashboard view at [path] and the page it leads
+  /// to. A new start URL, or another user's own dashboard, makes the home
+  /// view ("") another page.
+  String _pageSignOf(String path) {
     final target = path.isEmpty ? homePath : path;
+    return '$path\n${target.isEmpty ? c.browser.pageStartUrl : target}';
+  }
+
+  /// The page is on the dashboard view at [path] from now on, or on none
+  /// Compass knows of for null.
+  void _pageIsOn(String? path) {
+    _pageSign = path == null ? null : _pageSignOf(path);
+    _pageLoads = c.browser.pageLoads;
+  }
+
+  /// The app loaded the page without Compass asking: a command, a WebView
+  /// built again, a user sent back to their own dashboard. The start URL
+  /// is the home view's page. Any other address is a page of the
+  /// dashboard view in hand, as it is when a card leads there. Under
+  /// another view, the Timers say, nobody can tell whose page it is.
+  void _readPageLoads() {
+    if (c.browser.pageLoads == _pageLoads) return;
+    final start = c.browser.pageStartUrl;
+    final view = currentView;
+    _pageIsOn(
+      start.isNotEmpty && c.browser.lastPageLoad == start
+          ? ''
+          : view.isDashboard
+          ? view.path
+          : null,
+    );
+  }
+
+  /// Whether the page is still the one the dashboard view at [path] was
+  /// left with, so going back to that view moves nothing. Someone who
+  /// went from their dashboard to another page of Home Assistant, through
+  /// its sidebar or a card, finds that page again after a look at Quick
+  /// Controls or the calendar (issue #2071). Moving the page there took
+  /// them back to the start URL each time, with a full load when the
+  /// start URL names no dashboard and a wait for a view change that never
+  /// came when it names a dashboard without its view.
+  ///
+  /// The page moves as before when it was last on another dashboard view
+  /// of the layout, when it is on a path another place holds and when it
+  /// has nothing loaded.
+  bool _pageStays(String path) {
+    _readPageLoads();
+    if (_pageSign != _pageSignOf(path)) return false;
+    final url = c.browser.currentUrl;
+    if (url.isEmpty || c.browser.loadFailed.value) return false;
+    final route = compassRouteOfUrl(url, c.homeAssistant.customPages);
+    if (route == null) return true;
+    for (final slot in _layout.slots) {
+      final view = _layout.viewAt(slot);
+      if (view == null || !view.isDashboard || view.path == path) continue;
+      if (_routeOf(view) == route) return false;
+    }
+    return true;
+  }
+
+  /// With [last] a page that moves opens the dashboard on its last view.
+  Future<void> _showDashboard(String path, {bool last = false}) async {
+    _pageMoved = false;
+    if (_pageStays(path)) return;
+    var target = path.isEmpty ? homePath : path;
+    if (last && target.isNotEmpty) target = await _lastViewOf(target);
     if (target.isEmpty) {
       if (c.browser.currentUrl != c.browser.pageStartUrl) {
         await c.browser.runJs(_markViewJs);
         await c.commands.execute('loadUrl', {'url': c.browser.pageStartUrl});
         _pageMoved = true;
       }
+      _pageIsOn(path);
       return;
     }
     await c.browser.runJs(_markViewJs);
@@ -803,6 +1267,8 @@ class CompassController {
       awaitSelfHeal: false,
     );
     _pageMoved = moved == 'navigated';
+    // A page that did not move is asked again the next time.
+    _pageIsOn(moved == 'navigated' || moved == 'already' ? path : null);
   }
 
   /// How long a swipe keeps its snapshot up waiting for the page.
@@ -878,6 +1344,7 @@ class CompassController {
   /// path the layout does not hold changes nothing, the kiosk is still on
   /// the view it swiped to.
   void _onPageMoved(String url) {
+    _readPageLoads();
     if (!enabled || _switching || stage.value != null) return;
     if (!currentView.isDashboard) return;
     final path = compassRouteOfUrl(url, c.homeAssistant.customPages);
@@ -890,6 +1357,7 @@ class CompassController {
       if (view == null || !view.isDashboard || slot == current.value) continue;
       if (_routeOf(view) != path) continue;
       current.value = slot;
+      _pageIsOn(view.path);
       _armReturn();
       return;
     }
@@ -951,6 +1419,9 @@ class CompassController {
       );
       if (moved != 'navigated' && moved != 'already') return moved;
       current.value = slot;
+      // The page is this view's now, on a path the layout may not hold,
+      // and stays there when the kiosk comes back to the view.
+      _pageIsOn(view.path);
       await _closeAllBut(view);
     } finally {
       _switching = false;
@@ -972,6 +1443,9 @@ class CompassController {
 
   /// Return to center came due while the screensaver was up.
   bool _returnOnWake = false;
+
+  /// The active view changed under the screensaver and needs opening on wake.
+  bool _bringUpOnWake = false;
 
   /// The layout views up at the last look, for telling which one just came
   /// up when two are.
@@ -1006,10 +1480,17 @@ class CompassController {
       // show the Timers view (issue #1671).
       if (_returnOnWake && !current.value.isCenter && !_timerHeld) {
         _returnOnWake = false;
+        _bringUpOnWake = false;
         unawaited(goCenter());
         return;
       }
       _returnOnWake = false;
+      if (_bringUpOnWake && !_timerHeld) {
+        _bringUpOnWake = false;
+        unawaited(show(current.value));
+        return;
+      }
+      _bringUpOnWake = false;
     }
     _settleTimer?.cancel();
     // A native dashboard opens in one step, so the kiosk goes to it at
@@ -1112,6 +1593,7 @@ class CompassController {
       c.voiceTimers.visible.value ||
       _nowPlayingUp ||
       c.camera.activeViewId.value != null ||
+      c.pluginViews.activeViewId.value != null ||
       c.launcher.visible.value ||
       c.intercom.rosterVisible.value ||
       c.nativeDashboards.current.value != null ||
@@ -1125,6 +1607,7 @@ class CompassController {
     'timers' => c.voiceTimers.visible.value,
     'now_playing' => _nowPlayingUp,
     'camera' => c.camera.activeViewId.value == view.id,
+    'plugin_view' => c.pluginViews.activeViewId.value == view.id,
     'app_launcher' => c.launcher.visible.value,
     'intercom' => c.intercom.rosterVisible.value,
     'menu' => menuVisible.value,
@@ -1240,17 +1723,36 @@ class CompassController {
 
   CompassPageHint? _hint;
   DateTime? _hintAt;
+  DateTime? _nativeTouchAt;
+
+  void markNativeViewTouch() {
+    _nativeTouchAt = DateTime.now();
+  }
+
+  bool expectsPageHintSince(DateTime since) {
+    final at = _nativeTouchAt;
+    if (at == null) return false;
+    return !at.isBefore(since.subtract(const Duration(milliseconds: 24)));
+  }
 
   /// The page probe's report on the touch that just went down
-  /// (compass_page_script.dart).
+  /// (compass_page_script.dart or PluginViewHost).
   void pageTouched(Object? args) {
     _hint = CompassPageHint.fromJson(args);
     _hintAt = DateTime.now();
+    onPageHintUpdated?.call();
   }
 
-  void clearPageHint() {
+  void clearPageHint({bool clearNativeTouch = false}) {
     _hint = null;
     _hintAt = null;
+    final nativeAt = _nativeTouchAt;
+    if (clearNativeTouch ||
+        (nativeAt != null &&
+            DateTime.now().difference(nativeAt) >
+                const Duration(milliseconds: 24))) {
+      _nativeTouchAt = null;
+    }
   }
 
   /// The page's report, if one came in after [since]: the touch that went
@@ -1269,12 +1771,15 @@ class CompassController {
   /// PixelCopy on a dedicated native background thread so Flutter's UI and
   /// raster threads never stall re-rendering the scene.
   Future<ui.Image?> capture(CompassView view, {required int width}) async {
+    final generation = _shotGeneration;
     final override = captureOverride;
     final image = override != null
         ? await override(width: width)
         : await ScreenCapture.captureImage(width: width);
     if (image == null) return null;
-    _keep(view.key, image.clone());
+    if (generation == _shotGeneration) {
+      _keep(view.key, image.clone());
+    }
     return image;
   }
 
@@ -1299,12 +1804,16 @@ class CompassController {
     }
   }
 
+  void clearShots() => _clearShots();
+
   void _clearShots() {
+    _shotGeneration++;
     for (final image in _shots.values) {
       image.dispose();
     }
     _shots.clear();
     _shotOrder.clear();
+    shotsCleared.value++;
   }
 }
 
@@ -1520,6 +2029,7 @@ bool compassKindConfigurable(AppContainer c, String kind) => switch (kind) {
     c.settings.get(defs.launcherEnabled) && c.launcher.apps.isNotEmpty,
   'intercom' => c.intercom.enabled,
   'native_dashboard' => c.nativeDashboards.dashboards.value.isNotEmpty,
+  'plugin_view' => c.pluginViews.enabledViews.isNotEmpty,
   _ => false,
 };
 
@@ -1544,6 +2054,7 @@ IconData compassViewIcon(CompassView view) => switch (view.kind) {
   'app_launcher' => Icons.apps_outlined,
   'intercom' => Icons.speaker_phone_outlined,
   'native_dashboard' => Icons.dashboard_customize_outlined,
+  'plugin_view' => Icons.extension_outlined,
   _ => Icons.crop_square,
 };
 
@@ -1592,6 +2103,9 @@ String compassViewLabel(
     case 'native_dashboard':
       return c.nativeDashboards.byPath(view.path)?.title ??
           strings.compassKindNativeDashboard;
+    case 'plugin_view':
+      return c.pluginViews.byId(view.id)?.title ??
+          strings.compassKindPluginView;
   }
   return view.kind;
 }

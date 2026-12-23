@@ -3,6 +3,7 @@ package me.jxl.kiosk_satellite.plugins
 import android.content.Context
 import android.content.res.AssetManager
 import android.content.res.Configuration
+import android.graphics.Canvas
 import android.graphics.Path
 import android.graphics.Typeface
 import android.os.Build
@@ -39,6 +40,8 @@ internal class PluginOverlayViews(
     private val failed: (id: String, session: String, error: Throwable) -> Unit,
     /** A wrapped overlay measured a new size, in physical pixels. */
     private val measured: (Map<String, Any>) -> Unit,
+    /** An opaque overlay's view drew its first frame. The number is the platform view's id. */
+    private val drawn: (Int) -> Unit,
 ) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     companion object {
         const val VIEW_TYPE = "kiosk_satellite/plugin_overlay"
@@ -65,7 +68,7 @@ internal class PluginOverlayViews(
         }
     }
 
-    private val fonts = Fonts(assets)
+    private val fonts = PluginFonts(assets)
     private val icons = MdiPaths { letter ->
         val asset = FlutterInjector.instance().flutterLoader().getLookupKeyForAsset("assets/mdi/$letter.json")
         assets.open(asset).bufferedReader().use { it.readText() }
@@ -86,6 +89,8 @@ internal class PluginOverlayViews(
         val frame = OverlayFrame(context, wrapWidth, wrapHeight, insets, scale) { width, height ->
             measured(mapOf("id" to id, "session" to session, "key" to key, "generation" to generation, "width" to width, "height" to height))
         }
+        // Dart hides the dashboard under an opaque overlay only once its view is on screen.
+        if (params["opaque"] == true) frame.onDrawn = { drawn(viewId) }
         val factory = lookup(id, session, key, generation, params["kind"] == "screensaver")
             // Hidden or replaced between Dart building it and this request.
             ?: return object : PlatformView {
@@ -138,29 +143,6 @@ internal class PluginOverlayViews(
         return KsTheme(args?.get("dark") as? Boolean ?: true, context.resources.displayMetrics.density, colors, fonts, icons)
     }
 
-    /** Rubik, the KS typeface, at real weights from its variable wght axis. */
-    private class Fonts(private val assets: AssetManager) : KsTheme.Fonts {
-        private val path by lazy {
-            try { FlutterInjector.instance().flutterLoader().getLookupKeyForAsset("assets/fonts/Rubik.ttf") } catch (_: Throwable) { null }
-        }
-        private val cache = HashMap<Int, Typeface?>()
-
-        @Synchronized override fun typeface(weight: Int): Typeface? {
-            val rounded = (weight + 50) / 100 * 100
-            return cache.getOrPut(rounded) {
-                val asset = path ?: return@getOrPut null
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        Typeface.Builder(assets, asset).setFontVariationSettings("'wght' $rounded").build()
-                    } else {
-                        val base = Typeface.createFromAsset(assets, asset)
-                        if (rounded >= 600) Typeface.create(base, Typeface.BOLD) else base
-                    }
-                } catch (_: Throwable) { null }
-            }
-        }
-    }
-
     /**
      * Sizes the plugin's view. Flutter gives the frame an exact size. A side
      * the plugin asked to wrap is measured against the space the kiosk has,
@@ -177,6 +159,15 @@ internal class PluginOverlayViews(
         private val onMeasured: (Int, Int) -> Unit,
     ) : FrameLayout(context) {
         private var reported: Pair<Int, Int>? = null
+
+        /** Called once, after the first frame the plugin's view is drawn in. */
+        var onDrawn: (() -> Unit)? = null
+
+        override fun dispatchDraw(canvas: Canvas) {
+            super.dispatchDraw(canvas)
+            if (childCount == 0 || width == 0 || height == 0) return
+            onDrawn?.also { onDrawn = null }?.invoke()
+        }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val child = getChildAt(0)
@@ -202,6 +193,29 @@ internal class PluginOverlayViews(
         override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
             val child = getChildAt(0) ?: return
             child.layout(0, 0, child.measuredWidth, child.measuredHeight)
+        }
+    }
+}
+
+/** Rubik, the KS typeface, at real weights from its variable wght axis. */
+internal class PluginFonts(private val assets: AssetManager) : KsTheme.Fonts {
+    private val path by lazy {
+        try { FlutterInjector.instance().flutterLoader().getLookupKeyForAsset("assets/fonts/Rubik.ttf") } catch (_: Throwable) { null }
+    }
+    private val cache = HashMap<Int, Typeface?>()
+
+    @Synchronized override fun typeface(weight: Int): Typeface? {
+        val rounded = (weight + 50) / 100 * 100
+        return cache.getOrPut(rounded) {
+            val asset = path ?: return@getOrPut null
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    Typeface.Builder(assets, asset).setFontVariationSettings("'wght' $rounded").build()
+                } else {
+                    val base = Typeface.createFromAsset(assets, asset)
+                    if (rounded >= 600) Typeface.create(base, Typeface.BOLD) else base
+                }
+            } catch (_: Throwable) { null }
         }
     }
 }

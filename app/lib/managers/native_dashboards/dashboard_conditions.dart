@@ -8,6 +8,8 @@ class VisibilityInputs {
     required this.width,
     required this.now,
     this.peopleAtKiosk = const {},
+    this.activeUserId = 'guest',
+    this.activeRoleId = 'guest',
     this.kioskId = '',
     this.kioskStates = const {},
     this.subject,
@@ -22,6 +24,12 @@ class VisibilityInputs {
 
   /// The Ground Control people at the kiosk now, by id.
   final Set<String> peopleAtKiosk;
+
+  /// Currently active Kiosk Satellite user id (`guest` when unauthenticated).
+  final String activeUserId;
+
+  /// Effective role id of the currently active Kiosk Satellite user.
+  final String activeRoleId;
 
   /// This kiosk's fleet id.
   final String kioskId;
@@ -41,6 +49,8 @@ class VisibilityInputs {
     width: width,
     now: now,
     peopleAtKiosk: peopleAtKiosk,
+    activeUserId: activeUserId,
+    activeRoleId: activeRoleId,
     kioskId: kioskId,
     kioskStates: kioskStates,
     subject: entity ?? '',
@@ -53,6 +63,8 @@ class VisibilityInputs {
 class VisibilityPreview {
   const VisibilityPreview({
     this.people,
+    this.activeUser,
+    this.activeRole,
     this.time,
     this.screen,
     this.kiosk,
@@ -60,6 +72,8 @@ class VisibilityPreview {
   });
 
   final Set<String>? people;
+  final String? activeUser;
+  final String? activeRole;
   final DateTime? time;
 
   /// One of [screenBreakpoints]' keys.
@@ -69,6 +83,8 @@ class VisibilityPreview {
 
   bool get isEmpty =>
       people == null &&
+      activeUser == null &&
+      activeRole == null &&
       time == null &&
       screen == null &&
       kiosk == null &&
@@ -87,6 +103,8 @@ class VisibilityPreview {
     width: screenWidths[screen] ?? i.width,
     now: time ?? i.now,
     peopleAtKiosk: people ?? i.peopleAtKiosk,
+    activeUserId: activeUser ?? i.activeUserId,
+    activeRoleId: activeRole ?? i.activeRoleId,
     kioskId: kiosk ?? i.kioskId,
     kioskStates: states ?? i.kioskStates,
     subject: i.subject,
@@ -100,6 +118,8 @@ const visibilityConditionTypes = [
   'screen',
   'time',
   'person_at_kiosk',
+  'active_user',
+  'active_role',
   'this_kiosk',
   'kiosk_state',
   'and',
@@ -107,7 +127,13 @@ const visibilityConditionTypes = [
 ];
 
 /// What `kiosk_state` can ask about.
-const kioskStateKinds = ['timer_running', 'alarm_ringing', 'ha_unreachable'];
+const kioskStateKinds = [
+  'timer_running',
+  'timer_paused',
+  'timer_ringing',
+  'alarm_ringing',
+  'ha_unreachable',
+];
 
 /// Home Assistant's screen sizes for `screen`, as its visibility editor
 /// writes them into `media_query`.
@@ -170,6 +196,12 @@ bool conditionMet(Map<String, Object?> c, VisibilityInputs inputs) {
       return people.isEmpty
           ? inputs.peopleAtKiosk.isNotEmpty
           : people.any(inputs.peopleAtKiosk.contains);
+    case 'active_user':
+      final users = _strings(c['users']);
+      return users.isEmpty || users.contains(inputs.activeUserId);
+    case 'active_role':
+      final roles = _strings(c['roles']);
+      return roles.isEmpty || roles.contains(inputs.activeRoleId);
     case 'this_kiosk':
       return _strings(c['kiosks']).contains(inputs.kioskId);
     case 'kiosk_state':
@@ -204,44 +236,52 @@ Set<String> conditionEntities(Object? conditions, {String? subject}) => {
       ],
 };
 
-/// The colors a card's color rules give it: its icon's and its
-/// background's, as `color` and `background_color` name them. Null for a
-/// color no rule gives.
-typedef RuledColors = ({String? color, String? background});
+/// What a card's color rules give it: its icon's color, its background's
+/// and its icon, as `color`, `background_color` and `icon` name them. Null
+/// for one no rule gives.
+typedef RuledColors = ({String? color, String? background, String? icon});
+
+/// What a card with no color rules is given, and one whose rules are not
+/// met.
+const RuledColors unruled = (color: null, background: null, icon: null);
 
 /// A card's `color_rules`: each a `conditions` list, as `visibility`
-/// takes, with the `color` and the `background_color` the card wears while
-/// they are met.
+/// takes, with the `color`, the `background_color` and the `icon` the card
+/// wears while they are met.
 List<Map<String, Object?>> colorRulesOf(Object? rules) => [
   if (rules is List)
     for (final r in rules)
       if (r is Map) r.cast<String, Object?>(),
 ];
 
-/// The colors [rules] give a card or a row about [entity]: each from the
-/// first rule that names it and whose conditions are met. A rule with no
-/// conditions is always met, so it gives the colors when no rule before
-/// it does.
+/// The colors and the icon [rules] give a card or a row about [entity]:
+/// each from the first rule that names it and whose conditions are met. A
+/// rule with no conditions is always met, so it gives them when no rule
+/// before it does.
 RuledColors ruledColors(
   List<Map<String, Object?>> rules,
   String? entity,
   VisibilityInputs inputs,
 ) {
-  String? color, background;
-  if (rules.isEmpty) return (color: null, background: null);
+  String? color, background, icon;
+  if (rules.isEmpty) return unruled;
   final about = inputs.about(entity);
   for (final rule in rules) {
     final c = _colorName(rule['color']);
     final b = _colorName(rule['background_color']);
-    if ((color != null || c == null) && (background != null || b == null)) {
+    final g = _iconName(rule['icon']);
+    if ((color != null || c == null) &&
+        (background != null || b == null) &&
+        (icon != null || g == null)) {
       continue;
     }
     if (!visibilityMet(rule['conditions'], about)) continue;
     color ??= c;
     background ??= b;
-    if (color != null && background != null) break;
+    icon ??= g;
+    if (color != null && background != null && icon != null) break;
   }
-  return (color: color, background: background);
+  return (color: color, background: background, icon: icon);
 }
 
 /// [conditions] with each `state` condition that has no state yet under
@@ -272,6 +312,11 @@ List<Object?> withStartStates(
 ];
 
 String? _colorName(Object? v) => v is String && v.isNotEmpty ? v : null;
+
+String? _iconName(Object? v) => switch (v) {
+  final String name when name.trim().isNotEmpty => name.trim(),
+  _ => null,
+};
 
 /// The entity the condition [c] reads: its own, else [subject]. With no
 /// subject an empty name is still its own, as before there were subjects.

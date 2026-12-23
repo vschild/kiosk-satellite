@@ -156,6 +156,32 @@
       ]
     }
   },
+  "settingAlarmsKeepMusicTitle": "Keep music playing after Stop",
+  "@settingAlarmsKeepMusicTitle": {
+    "context": "Settings > Alarms",
+    "description": "Setting label: default switch that leaves an alarm's music playing on its speaker when you stop it.",
+    "x-locations": {
+      "device": [
+        "Settings > Alarms > Keep music playing after Stop"
+      ],
+      "remoteAdmin": [
+        "Alarms > Keep music playing after Stop"
+      ]
+    }
+  },
+  "settingAlarmsKeepMusicDescription": "Leave the alarm's music playing when you stop it. Snooze and Silence after still stop it.",
+  "@settingAlarmsKeepMusicDescription": {
+    "context": "Settings > Alarms",
+    "description": "Description of the Keep music playing after Stop setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Alarms > Keep music playing after Stop"
+      ],
+      "remoteAdmin": [
+        "Alarms > Keep music playing after Stop"
+      ]
+    }
+  },
   "settingAlarmsSnoozeMinutesTitle": "Snooze length",
   "@settingAlarmsSnoozeMinutesTitle": {
     "context": "Settings > Alarms",
@@ -179,6 +205,32 @@
       ],
       "remoteAdmin": [
         "Alarms > Snooze length"
+      ]
+    }
+  },
+  "settingAlarmsStopWordTitle": "Stop word action",
+  "@settingAlarmsStopWordTitle": {
+    "context": "Settings > Alarms",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Alarms > Stop word action"
+      ],
+      "remoteAdmin": [
+        "Alarms > Stop word action"
+      ]
+    }
+  },
+  "settingAlarmsStopWordDescription": "What saying \"stop\" does to a ringing alarm. Needs Stop word interruption on.",
+  "@settingAlarmsStopWordDescription": {
+    "context": "Settings > Alarms",
+    "description": "Setting description.",
+    "x-locations": {
+      "device": [
+        "Settings > Alarms > Stop word action"
+      ],
+      "remoteAdmin": [
+        "Alarms > Stop word action"
       ]
     }
   },

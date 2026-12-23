@@ -156,12 +156,6 @@ class _CoverCardState extends State<CoverCard> {
     final vertical = card.config['layout'] == 'vertical';
     final controls = coverControls(card, s);
     final mode = controls.isEmpty ? null : controls[_mode % controls.length];
-    final secondary = switch (card.config['secondary_info']) {
-      'none' => null,
-      'last-changed' =>
-        s?.lastChanged == null ? '' : changedAgo(context, s!.lastChanged!),
-      _ => stateText(scope, s),
-    };
     final disc = CardDisc(
       scope: scope,
       icon: card.icon ?? s?.icon ?? domainIcon(s, fallbackDomain: 'cover'),
@@ -176,15 +170,27 @@ class _CoverCardState extends State<CoverCard> {
       textAlign: vertical ? TextAlign.center : TextAlign.start,
       style: scope.titleText,
     );
-    final info = secondary == null
-        ? null
-        : Text(
-            secondary,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: vertical ? TextAlign.center : TextAlign.start,
-            style: scope.secondaryText,
-          );
+    final Widget? info = switch (card.config['secondary_info']) {
+      'none' => null,
+      'last-changed' => ChangedAgoBuilder(
+        since: s?.lastChanged,
+        preview: scope.preview,
+        builder: (context, ago) => Text(
+          ago,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: vertical ? TextAlign.center : TextAlign.start,
+          style: scope.secondaryText,
+        ),
+      ),
+      _ => Text(
+        stateText(scope, s),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textAlign: vertical ? TextAlign.center : TextAlign.start,
+        style: scope.secondaryText,
+      ),
+    };
     final head = vertical
         ? Column(
             mainAxisSize: MainAxisSize.min,
@@ -377,20 +383,25 @@ class _CoverButton extends StatelessWidget {
     final ctl = scope.theme.controls;
     final size = Size.square(scope.metrics.featureHeight);
     return Expanded(
-      child: Material(
-        color: ctl.fill,
-        shape: ctl.shape(size),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: scope.tapped(onTap),
-          child: Center(
-            child: MdiIcon(
-              name: icon,
-              size: 22,
-              color: onTap == null
-                  ? ctl.mutedIcon.withValues(alpha: .45)
-                  : ctl.icon,
-              fallback: Icons.circle_outlined,
+      child: LiftedControl(
+        theme: scope.theme,
+        corners: ctl.corners(size),
+        child: Material(
+          color: ctl.fill,
+
+          shape: ctl.shape(size),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: scope.tapped(onTap),
+            child: Center(
+              child: MdiIcon(
+                name: icon,
+                size: 22,
+                color: onTap == null
+                    ? ctl.mutedIcon.withValues(alpha: .45)
+                    : ctl.icon,
+                fallback: Icons.circle_outlined,
+              ),
             ),
           ),
         ),
@@ -417,18 +428,23 @@ class _ModeButton extends StatelessWidget {
     final size = Size.square(scope.metrics.featureHeight);
     return SizedBox.fromSize(
       size: size,
-      child: Material(
-        color: ctl.fill,
-        shape: ctl.shape(size),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: scope.tapped(onTap),
-          child: Center(
-            child: MdiIcon(
-              name: icon,
-              size: 20,
-              color: ctl.icon,
-              fallback: Icons.tune,
+      child: LiftedControl(
+        theme: scope.theme,
+        corners: ctl.corners(size),
+        child: Material(
+          color: ctl.fill,
+
+          shape: ctl.shape(size),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: scope.tapped(onTap),
+            child: Center(
+              child: MdiIcon(
+                name: icon,
+                size: 20,
+                color: ctl.icon,
+                fallback: Icons.tune,
+              ),
             ),
           ),
         ),

@@ -15,6 +15,8 @@ import '../gestures/gesture_mappings.dart';
 import '../launcher/app_launcher_manager.dart' show decodeLauncherAppDisplays;
 import '../settings/definitions.dart' as defs;
 import '../settings/settings_manager.dart';
+import '../users/user_manager.dart';
+import '../users/user_model.dart';
 import 'package:kiosk_satellite/core/lifecycle.dart';
 import '../wake_word/system_permissions.dart' show SystemPermissions;
 
@@ -165,10 +167,28 @@ class KioskManager extends Manager with WidgetsBindingObserver {
     _ => 0,
   };
 
+  /// Optional multi-user coordinator, set by the app container.
+  UserManager? users;
+
   /// Whether [pin] matches the configured PIN. An empty setting means no
   /// PIN is asked at all.
   bool get pinRequired => _settings.get(defs.kioskPin).isNotEmpty;
   bool pinMatches(String pin) => pin == _settings.get(defs.kioskPin);
+
+  /// Whether unlocking Kiosk Mode (or Lockdown Mode when [lockdown] is true)
+  /// requires a PIN: either the device kiosk PIN or a permitted user's PIN.
+  bool pinRequiredFor({bool lockdown = false}) =>
+      pinRequired || (users?.hasUnlockPin(lockdown: lockdown) ?? false);
+
+  /// Checks [pin] against permitted user PINs first, then the device kiosk PIN.
+  ({bool ok, KioskUser? user}) verifyUnlockPin(
+    String pin, {
+    bool lockdown = false,
+  }) {
+    final matchedUser = users?.matchUnlockPin(pin, lockdown: lockdown);
+    if (matchedUser != null) return (ok: true, user: matchedUser);
+    return (ok: pinRequired && pinMatches(pin), user: null);
+  }
 
   // ── Ground Control Vision Match ──
 
@@ -183,17 +203,16 @@ class KioskManager extends Manager with WidgetsBindingObserver {
   bool _chosenWasHere = false;
   Timer? _faceRelockTimer;
 
-  /// Whether the exit gesture skips the kiosk PIN now: Skip the PIN for
-  /// (Kiosk Mode) or Disable Lockdown Mode for (Lockdown Mode) on Chosen
-  /// people, and one of them recognized at the kiosk. Says so in the log
-  /// and to Ground Control's vision session when it does.
+  /// Whether the exit gesture skips the kiosk PIN now: Skip PIN when an admin
+  /// is recognized (Kiosk Mode) or Disable Lockdown Mode for allowed users
+  /// (Lockdown Mode), with a qualifying recognized user at the kiosk. Says so
+  /// in the log and to Ground Control's vision session when it does.
   bool faceSkipsPin({required bool lockdown}) {
     final rule = lockdown ? defs.lockdownFaceDisable : defs.kioskFaceSkipPin;
-    final people = lockdown ? defs.lockdownFacePeople : defs.kioskFacePeople;
-    if (!_settings.visible(rule) || _settings.get(rule) != 'people') {
+    if (!_settings.visible(rule) || !_settings.get(rule)) {
       return false;
     }
-    final who = _chosenHere(people);
+    final who = _allowedFaceFor(lockdown: lockdown);
     if (who == null) return false;
     log.info(
       name,
@@ -204,24 +223,32 @@ class KioskManager extends Manager with WidgetsBindingObserver {
     return true;
   }
 
-  /// A chosen person in view under [people], or null.
-  ({String id, String name})? _chosenHere(defs.SettingDef<String> people) {
-    final json = _settings.get(people);
-    if (!defs.chosenInView(_facesInView.keys.toSet(), json)) return null;
-    final chosen = {for (final p in defs.decodeVoiceMatchPeople(json)) p.id};
-    final id = _facesInView.keys.firstWhere(
-      (id) => chosen.isEmpty || chosen.contains(id),
-    );
-    return (id: id, name: _facesInView[id] ?? '');
+  /// A recognized user in view whose role qualifies for [lockdown] unlock or
+  /// Kiosk Mode PIN skip, or null. When Users & Roles has no users configured
+  /// yet, any enrolled Ground Control person in view qualifies.
+  ({String id, String name})? _allowedFaceFor({required bool lockdown}) {
+    final u = users;
+    if (u != null && u.multiUserConfigured) {
+      return u.matchingFaceInView(
+        _facesInView,
+        (_, role) => lockdown
+            ? (role.permissions.admin || role.permissions.unlockLockdown)
+            : role.permissions.admin,
+      );
+    }
+    if (_facesInView.isEmpty) return null;
+    final first = _facesInView.entries.first;
+    return (id: first.key, name: first.value);
   }
 
-  /// Disable Lockdown Mode for: Lockdown Mode off when a chosen person
-  /// arrives. With Turn Lockdown Mode back on, on again
-  /// [defs.lockdownFaceRelockAfter] after none is in view.
+  /// Disable Lockdown Mode for allowed users: Lockdown Mode off when an
+  /// allowed user whose role can disable Lockdown Mode arrives. With Turn
+  /// Lockdown Mode back on, on again [defs.lockdownFaceRelockAfter] after none
+  /// is in view.
   void _followFaces() {
     final on =
         _settings.visible(defs.lockdownFaceDisable) &&
-        _settings.get(defs.lockdownFaceDisable) == 'people';
+        _settings.get(defs.lockdownFaceDisable);
     final relock =
         on &&
         _settings.visible(defs.lockdownFaceRelock) &&
@@ -234,7 +261,7 @@ class KioskManager extends Manager with WidgetsBindingObserver {
       _chosenWasHere = false;
       return;
     }
-    final who = _chosenHere(defs.lockdownFacePeople);
+    final who = _allowedFaceFor(lockdown: true);
     if (who != null) {
       _faceRelockTimer?.cancel();
       _faceRelockTimer = null;
@@ -248,10 +275,10 @@ class KioskManager extends Manager with WidgetsBindingObserver {
     } else if (relock && !lockdownActive && _faceRelockTimer == null) {
       _faceRelockTimer = Timer(defs.lockdownFaceRelockAfter, () {
         _faceRelockTimer = null;
-        if (lockdownActive || _chosenHere(defs.lockdownFacePeople) != null) {
+        if (lockdownActive || _allowedFaceFor(lockdown: true) != null) {
           return;
         }
-        log.info(name, 'lockdown on: nobody chosen is at the kiosk');
+        log.info(name, 'lockdown on: no allowed user is at the kiosk');
         bus.publish(const FaceLockdownChanged(locked: true));
         unawaited(_settings.set(defs.lockdownEnabled, true));
       });
@@ -601,6 +628,24 @@ class KioskManager extends Manager with WidgetsBindingObserver {
               _backgroundChannel.invokeMethod<bool>('openSystemSettings'),
           notOpened: 'could not open settings',
           unavailable: 'Android settings is Android-only',
+        ),
+      ),
+    );
+
+    commands.register(
+      Command(
+        name: 'openPortalAiService',
+        description:
+            "Open Meta's AI service app over the kiosk on a Meta Portal, "
+            'where Enable AI logging turns on the faster person sensor '
+            '(issue #2015).',
+        handler: (_) => _openOverKiosk(
+          what: "Meta's AI service",
+          package: 'com.facebook.portal.aiservice',
+          open: () =>
+              _backgroundChannel.invokeMethod<bool>('openPortalAiService'),
+          notOpened: "Meta's AI service is not on this device",
+          unavailable: "Meta's AI service is Android-only",
         ),
       ),
     );
@@ -997,8 +1042,16 @@ class KioskManager extends Manager with WidgetsBindingObserver {
       if (event.key == defs.lockdownEnabled.key ||
           event.key.startsWith('lockdown.face_') ||
           event.key.startsWith('vision_match.') ||
-          event.key == defs.groundControlEnabled.key) {
+          event.key == defs.groundControlEnabled.key ||
+          event.key == defs.usersDirectory.key ||
+          event.key == defs.usersRoles.key ||
+          event.key == defs.usersAllowedProfiles.key) {
         _followFaces();
+      }
+      if (Platform.isAndroid &&
+          (event.key == defs.usersDirectory.key ||
+              event.key == defs.usersRoles.key)) {
+        unawaited(_apply());
       }
       if (event.key == defs.uiLanguage.key && pushFlags) {
         unawaited(_invoke<void>('lockShieldText', {'text': _lockShieldText}));
@@ -1007,6 +1060,11 @@ class KioskManager extends Manager with WidgetsBindingObserver {
       if (event.key == defs.lockdownEnabled.key && event.value != true) {
         _autoUnlockTimer?.cancel();
         _autoUnlockTimer = null;
+      }
+    });
+    bus.on<ActiveUserChanged>().listen((_) {
+      if (Platform.isAndroid) {
+        unawaited(_apply());
       }
     });
     if (!Platform.isAndroid) return;
@@ -1058,6 +1116,8 @@ class KioskManager extends Manager with WidgetsBindingObserver {
         // like the keys and touches Flutter sees itself.
         case 'pageKey':
           bus.publish(const ActivityDetected(source: 'key'));
+        case 'userInput':
+          bus.publish(const UserInputObserved());
       }
       return null;
     });
@@ -1421,7 +1481,11 @@ class KioskManager extends Manager with WidgetsBindingObserver {
       // everything else. Lockdown disarms them all: the exit gesture is
       // the only thing a locked screen listens for.
       'gestures':
-          !force || lockdown || (on && _settings.get(defs.kioskDisableGestures))
+          !force ||
+              lockdown ||
+              (users != null &&
+                  users!.rolePermissionsEnforced &&
+                  !users!.activeRole.permissions.gestures)
           ? const <Map<String, Object?>>[]
           : nativeGestureTriggers(
               decodeGestureMappings(_settings.get(defs.gestureMappings)),

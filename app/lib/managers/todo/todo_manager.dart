@@ -120,6 +120,14 @@ class TodoManager extends Manager {
   Map<String, String> Function(String id) personThings = _noThings;
   static Map<String, String> _noThings(String _) => const {};
 
+  /// Personal to-do list of the currently active Kiosk Satellite user when
+  /// set, used when opening To-do while no camera face focus is active.
+  String? Function()? activeUserTodoList;
+
+  /// Optional privacy filter checking whether a to-do list is visible to the
+  /// currently active user on this kiosk.
+  bool Function(TodoList list)? visibleToActiveUser;
+
   /// The list of the person Face Recognition names at the kiosk, while
   /// Settings > To-do > Focus on who is at the kiosk is on.
   final focus = ValueNotifier<String?>(null);
@@ -151,10 +159,10 @@ class TodoManager extends Manager {
   @override
   String get name => 'todo';
 
-  /// The lists this kiosk shows, in order.
+  /// The lists this kiosk shows to the active user, in order.
   List<TodoList> get shown => [
     for (final l in lists.value)
-      if (l.shown) l,
+      if (l.shown && (visibleToActiveUser?.call(l) ?? true)) l,
   ];
 
   TodoList? list(String entity) {
@@ -164,8 +172,18 @@ class TodoManager extends Manager {
     return null;
   }
 
-  bool get allowEdit => _settings.get(defs.todoAllowEdit);
-  bool get allowDelete => _settings.get(defs.todoAllowDelete);
+  /// Optional resolver supplying a to-do list's Home Assistant `person.*` link
+  /// from Users & Roles.
+  String Function(String entity, {String storedPerson})? resolvePerson;
+
+  /// Optional per-role overrides for adding/editing and deleting items.
+  bool Function()? allowEditOverride;
+  bool Function()? allowDeleteOverride;
+
+  bool get allowEdit =>
+      allowEditOverride?.call() ?? _settings.get(defs.todoAllowEdit);
+  bool get allowDelete =>
+      allowDeleteOverride?.call() ?? _settings.get(defs.todoAllowDelete);
 
   @override
   Future<void> init() async {
@@ -193,10 +211,6 @@ class TodoManager extends Manager {
             _requestSync(force: true);
             return;
           }
-          if (e.key == defs.kioskAllowTodo.key && e.value != true) {
-            visible.value = false;
-            return;
-          }
           if (e.key == defs.todoFaceFocus.key ||
               e.key.startsWith('vision_match.') ||
               e.key.startsWith('ground_control.') ||
@@ -206,6 +220,14 @@ class TodoManager extends Manager {
         }),
       )
       ..add(bus.on<FaceInViewChanged>().listen(_onFace))
+      ..add(
+        bus.on<ActiveUserChanged>().listen((_) => _onUserVisibilityChanged()),
+      )
+      ..add(
+        bus.on<UsersDirectoryChanged>().listen(
+          (_) => _onUserVisibilityChanged(),
+        ),
+      )
       ..add(
         // An abandoned view gives way to the screensaver, as the calendar
         // does. A Compass view stays under it.
@@ -244,9 +266,27 @@ class TodoManager extends Manager {
   }
 
   void _resolve() {
-    final next = resolveTodoLists(sources.value, directory.value, hidden.value);
+    final resolve = resolvePerson;
+    final effectiveSources = resolve == null
+        ? sources.value
+        : [
+            for (final s in sources.value)
+              s.copyWith(person: resolve(s.entity, storedPerson: s.person)),
+          ];
+    final next = resolveTodoLists(
+      effectiveSources,
+      directory.value,
+      hidden.value,
+    );
     if (!listEquals(next, lists.value)) lists.value = next;
     _refreshFocus();
+  }
+
+  void _onUserVisibilityChanged() {
+    _resolve();
+    _refreshFocus();
+    items.value = {...items.value};
+    if (_holders.isNotEmpty) _requestSync();
   }
 
   // ── What the screens draw ─────────────────────────────────────────────
@@ -325,15 +365,18 @@ class TodoManager extends Manager {
   }
 
   /// The list the view starts on: the one asked for, the person at the
-  /// kiosk's, or Settings' Open on.
-  String startList() {
-    final asked = opening;
-    final here = shown;
+  /// kiosk's, or Settings' Open on. The lists in the Calendar view start
+  /// [fresh], with no list asked for, and keep to [among], their own pick.
+  String startList({bool fresh = false, List<TodoList>? among}) {
+    final asked = fresh ? null : opening;
+    final here = among ?? shown;
     bool has(String? entity) =>
         entity != null && here.any((l) => l.entity == entity);
     if (asked == todoSmartToday || asked == todoSmartUpcoming) return asked!;
     if (has(asked)) return asked!;
     if (asked == null && has(focus.value)) return focus.value!;
+    final activeTodo = activeUserTodoList?.call();
+    if (asked == null && has(activeTodo)) return activeTodo!;
     switch (_settings.get(defs.todoOpenOn)) {
       case 'first':
         if (here.isNotEmpty) return here.first.entity;
@@ -723,6 +766,8 @@ class TodoManager extends Manager {
 
   /// The people whose pictures the lists wear.
   List<String> get _people => {
+    for (final l in lists.value)
+      if (l.person.isNotEmpty) l.person,
     for (final s in sources.value)
       if (s.person.isNotEmpty) s.person,
   }.toList()..sort();

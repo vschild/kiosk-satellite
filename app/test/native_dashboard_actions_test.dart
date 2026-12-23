@@ -116,6 +116,9 @@ void main() {
       label(button('sensor.temperature'), 'tap_action'),
       'Default (More info)',
     );
+    expect(label(button('input_text.a'), 'tap_action'), 'Default (Edit value)');
+    expect(label(button('number.a'), 'tap_action'), 'Default (Edit value)');
+    expect(label(button('number.a'), 'hold_action'), 'Default (More info)');
     expect(label(button('light.desk'), 'hold_action'), 'Default (More info)');
     // A Light card's controls are on it: a tap opens more info.
     expect(
@@ -206,6 +209,10 @@ void main() {
     'a Cover card opens its more info, the way it says the cover opens',
     () async {
       expect(defaultTapKind('cover', 'cover.blinds'), 'more-info');
+      // A Vacuum card too, and a tile of a vacuum, which a stray tap must
+      // not start.
+      expect(defaultTapKind('vacuum', 'vacuum.robo'), 'more-info');
+      expect(defaultTapKind('tile', 'vacuum.robo'), 'more-info');
       // A tile of a cover still toggles it.
       expect(defaultTapKind('tile', 'cover.blinds'), 'toggle');
       expect(coverOpens(null), 'left');
@@ -886,7 +893,13 @@ void main() {
     ]) {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
-      for (final skin in const ['default', 'notebook', 'glass', 'wood']) {
+      for (final skin in const [
+        'default',
+        'notebook',
+        'glass',
+        'wood',
+        'linen',
+      ]) {
         for (final brightness in Brightness.values) {
           manager.themeId.value = skin;
           await tester.pumpWidget(

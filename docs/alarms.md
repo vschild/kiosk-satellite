@@ -2,7 +2,7 @@
 
 Kiosk Satellite has alarms of its own. They live on the kiosk and ring without Home Assistant, a network or the dashboard. You get a list with a switch per alarm, a scroll wheel to pick the time, one page for the details and a full screen with Snooze and Stop when an alarm rings.
 
-Open the list from **Alarms** in the kiosk menu, from **Manage alarms** under **Settings, Alarms**, from the **Next alarm** screensaver widget, from the **Alarms** page of the remote admin or from a dashboard button pointed at `ks://alarms` (see [Dashboard Links](dashboard-links.md)). Point it at `ks://alarms/next` to open the alarm that rings next instead. The **Open the alarm list** and **Open the next alarm** [gesture actions](gestures.md) do the same.
+Open the list from **Alarms** in [Quick Controls](drawer-menu.md) or [Compass navigation](navigation.md), from **Manage alarms** under **Settings > Alarms**, from the **Next alarm** screensaver widget, from the **Alarms** page of the remote admin or from a dashboard button pointed at `ks://alarms` (see [Dashboard Links](dashboard-links.md)). Point it at `ks://alarms/next` to open the alarm that rings next instead. The **Open the alarm list** and **Open the next alarm** [gesture actions](gestures.md) do the same.
 
 ## Setting an alarm
 
@@ -16,6 +16,7 @@ Open the list from **Alarms** in the kiosk menu, from **Manage alarms** under **
 | Label | A name shown in the list and on the ringing screen. |
 | Alarm tone | **Default** follows the Alarm tone setting. **Built-in alarm** is the sound bundled with the app. Any sound in the sounds folder works too. Picking a tone plays it once at the alarm volume. |
 | Music | Music from your library rings instead of the tone. **Default** follows the Alarm music setting, **None** keeps to the tone and **Choose music** picks the alarm's own. See [Waking up to music](#waking-up-to-music). The row shows once Music Assistant, Home Assistant or a Sonos speaker is set up. |
+| Keep playing after Stop | Shows while the alarm rings with music. Leaves the music playing on its speaker when you stop the alarm instead of stopping it. Follows the **Keep music playing after Stop** default switch until you flip its own. |
 | Sunrise | The screen brightens gradually before the alarm rings. See [Sunrise](#sunrise). |
 | Ease in the volume | The tone or the music starts quiet and grows to the alarm volume over the **Ease in over** time. An alarm follows the default switch until you flip its own. |
 | Speak when it rings | Home Assistant speaks a phrase between the rings. See [Spoken phrase](#spoken-phrase). |
@@ -29,13 +30,13 @@ There is one alarm per time and repeat. Setting a time that already has an alarm
 
 The alarm wakes the screen, comes in front of the dashboard or another app and plays its tone on the Android alarm stream, so a muted media volume does not silence it. It rings until one of these happens:
 
-- **Stop** ends it. The stop word stops it too, the same way it stops a timer.
+- **Stop** ends it. The stop word stops it too, the same way it stops a timer. Set **Stop word action** under **Settings > Alarms** to **Snooze the alarm** if you want it to snooze instead, so a "stop" heard by mistake or mumbled half asleep does not end the alarm. Set it to **Ignore** if the stop word should leave alarms alone.
 - **Snooze** holds it off for the snooze length, then it rings again. In the list a snoozed alarm says until when and carries a **Stop** button.
 - **Silence after** runs out and it goes quiet on its own. It counts as stopped, not snoozed.
 
 To stop or snooze without reaching for the screen, map claps or Show fingers to the **Stop the alarm** or **Snooze the alarm** [gesture action](gestures.md).
 
-A tap anywhere else does nothing, so a brush of the hand never ends an alarm. Two alarms set to the same minute ring as one and show both labels. Under Lockdown Mode the screen takes no touch, so the stop word, Home Assistant or the remote admin stop the alarm there.
+A tap anywhere else does nothing, so a brush of the hand never ends an alarm. Two alarms set to the same minute ring as one and show both labels. Under Lockdown Mode the screen takes no touch, so use the stop word, Home Assistant or the remote admin there. With **Stop word action** on **Ignore**, only the last two work.
 
 An alarm rings on its own full screen view, with one exception: when the screensaver is **Clock** or **Weather Mood** and its **Let alarms take over** switch is on (the default), the alarm rings on that screensaver instead. It keeps everything the screensaver is set to, including the font, colors, shadow, background, Night mode and corner widgets. The date line becomes the alarm's label and Snooze and Stop come in under the clock in the screensaver's own colors. A screensaver dimmed by its own brightness setting comes back to normal brightness while the alarm rings and dims again after Stop or Snooze. On Weather Mood the weather bar makes way for the two buttons. If something else is on screen, the alarm starts the screensaver first.
 
@@ -50,6 +51,8 @@ A kiosk that was switched off or restarted through the whole Silence after windo
 If you wake up before your alarm, skip it from the screensaver. Shortly before an alarm, the **Clock** and **Weather Mood** screensavers show a **Skip** button with the alarm's time under the clock. Tap it and that one ring does not happen. A repeating alarm rings again on its next day and a one time alarm turns off. The screensaver stays up and the button goes away.
 
 **Skip button** under **Settings > Alarms** sets how early the button shows, 10 minutes before the alarm by default. Set it to Off to never show it. Two alarms set to the same minute are skipped together. During a sunrise, Skip also ends the sunrise. Editing a skipped alarm or turning it off and on brings its next ring back.
+
+You can also skip the next ring on a dashboard with the [Time Alarm card](native-dashboards.md#time-alarm-card). It shows which ring is skipped and has an **Undo** until its time is past.
 
 To skip from Home Assistant, press the **Skip next alarm** button the kiosk has in [ESPHome](esphome.md). It skips the next ring at any time, not only while the Skip button shows. Pressing it again skips the ring after that one.
 
@@ -69,6 +72,8 @@ An alarm can ring with music from your library instead of its tone. Set **Alarm 
 **None** on an alarm's Music row keeps that alarm to its tone. The X beside Alarm music takes the default out.
 
 When the alarm rings, Now Playing switches to the alarm's speaker, so the floating player and the volume keys follow the music. The alarm stays on screen, and Now Playing does not take over while it rings. The speaker plays at the alarm volume, easing in when **Ease in the volume** is on, and repeats until you stop the alarm. The alarm does not duck its own music the way it ducks other music under its tone. A voice turn still does. Stop and Snooze stop the music and take it out of the speaker's queue, so no paused track is left for Now Playing and the floating player. They put the speaker's volume, shuffle and repeat back the way they were and switch Now Playing back to the player it followed before. If you pick another player while the alarm rings, that pick stays.
+
+Turn on **Keep music playing after Stop** under **Settings, Alarms** (or **Keep playing after Stop** on an individual alarm) to leave the music playing when you stop the alarm, like a clock radio. Stop still ends the ringing screen, restores the speaker's volume, shuffle and repeat to what they were before the alarm and lets Now Playing keep following that speaker. Snooze and **Silence after** still stop the music.
 
 The alarm rings its tone instead when the music cannot play: the source or the speaker is out of reach, or the speaker does not start playing within a few seconds. Speak when it rings only works with the tone.
 
@@ -107,7 +112,7 @@ Home Assistant makes the speech with the **Text to speech engine**, **Language**
 
 | Setting | What it does |
 | --- | --- |
-| Show in the kiosk menu | Opens [Device > User Interface > Drawer menu items](drawer-menu.md), where the Alarms entry is turned on or off. On by default. |
+| Show in Quick Controls | Opens [Quick Controls items](drawer-menu.md), where the Alarms entry is turned on or off. On by default. |
 | 24-hour clock | Shows alarm times as 19:00 instead of 7:00 PM: the alarm list, the time wheel, the ringing screen, the next alarm widget, the alarms page in remote administration and `{time}` and `{hour}` in the spoken phrase. With it off, the time picker in remote administration takes the hour from 1 to 12 with AM or PM. The first start takes Android's clock setting, after that it is set here. |
 | Manage alarms | Opens the alarm list. Shows when the next alarm rings. |
 | Alarm volume | How loud alarms ring. It sets the Android alarm volume while an alarm rings and puts it back after, apart from the media and assistant volumes. |
@@ -115,7 +120,9 @@ Home Assistant makes the speech with the **Text to speech engine**, **Language**
 | Ease in over | How long the volume takes to grow, 5 to 120 seconds. Shows while Ease in the volume is on and applies to every alarm that eases in. |
 | Alarm tone | The tone an alarm set to Default plays: the built-in alarm or a sound from the sounds folder. **Add a sound** copies a file into the folder, the same way the notification and announcement sounds work. |
 | Alarm music | The music an alarm set to Default rings with instead of the tone, picked in the music picker. None by default. The tone rings when the music cannot play. |
+| Keep music playing after Stop | The default for alarms that ring with music and never chose: leave the music playing on its speaker when you stop the alarm, with the speaker's volume, shuffle and repeat put back and Now Playing still following that speaker. Snooze and **Silence after** still stop the music. Off by default. |
 | Snooze length | How long Snooze holds an alarm off, 1 to 60 minutes. 10 minutes by default. |
+| Stop word action | What saying "stop" does to a ringing alarm: **Stop the alarm** (the default), **Snooze the alarm** for the snooze length or **Ignore**. It needs **Stop word interruption** on under **Settings > Voice Satellite > Wake Word**. |
 | Silence after | How long an alarm rings when nobody stops it, 5 to 30 minutes. |
 | Sunrise on new alarms | Turns on Sunrise for every new alarm: alarms set on the kiosk, in the remote admin and by voice. Each alarm keeps its own Sunrise switch after that, so turning this off leaves the alarms already set as they are. Off by default. |
 | Sunrise length | How long the screen takes to brighten before a sunrise alarm, from 1 to 30 minutes. |
@@ -125,11 +132,11 @@ Home Assistant makes the speech with the **Text to speech engine**, **Language**
 | Language | The language alarms are spoken in, picked from the ones the engine lists. **Default** leaves it to the engine. Shown once an engine is picked by name. |
 | Voice | The voice that speaks alarms, picked from the ones the engine lists for the language. **Default** leaves it to the engine. |
 
-**Alarms** under **Kiosk Mode, Allowed Actions** decides whether the restricted kiosk menu offers the list too.
+**Alarms & Timers** (and **Create, edit and delete alarms**) on each role under [Users & Roles](users.md) decides whether non-admin users and locked **Guest** kiosks can open or edit alarms.
 
 The screensaver waits while the alarm list is open, so it never cuts off an alarm being set.
 
-[Fleet Management](fleet.md) syncs these defaults under its Alarms category. The drawer menu entries travel with the Device category. The alarms themselves stay on each kiosk.
+[Fleet Management](fleet.md) syncs these defaults under its Alarms category. Quick Controls items travel with the Device category. The alarms themselves stay on each kiosk.
 
 ## Next alarm widget
 
@@ -188,7 +195,7 @@ Stopping and snoozing a ringing alarm still works with the stop word, the screen
 
 ## Remote admin
 
-The **Alarms** page lists every alarm with a switch, an edit button and a delete button. **Set an alarm** and the edit button open one dialog with the time, repeat days, label, tone, music, sunrise, ease in, the speak switch and the phrase. The Music field opens the same music picker as the device. The same defaults as the device follow the list, including an **Upload** button for sounds from your computer. While an alarm rings, sits in its sunrise or is snoozed, the Overview shows a banner with Snooze and Stop.
+The **Alarms** page lists every alarm with a switch, an edit button and a delete button. **Set an alarm** and the edit button open one dialog with the time, repeat days, label, tone, music, keep playing after Stop, sunrise, ease in, the speak switch and the phrase. The Music field opens the same music picker as the device. The same defaults as the device follow the list, including an **Upload** button for sounds from your computer. While an alarm rings, sits in its sunrise or is snoozed, the Overview shows a banner with Snooze and Stop.
 
 ## Home Assistant
 
@@ -269,6 +276,7 @@ data:
 | `snoozed` | It was snoozed. `snoozed_until` holds when it rings again, in UTC. |
 | `stopped` | It was stopped during a ring, a snooze or a sunrise. |
 | `skipped` | Its next ring was skipped before it rang. |
+| `unskipped` | A skipped ring was brought back with **Undo**. |
 | `silenced` | Nobody stopped it before **Silence after** ran out. |
 
 `time` is the alarm's local time and `days` lists the days it repeats on, empty for a one time alarm. `device_id` is the kiosk's ESPHome device, added by Home Assistant.
@@ -289,3 +297,9 @@ actions:
 ```
 
 Apps on the kiosk itself, like Tasker or MacroDroid, get the same events as [Android Broadcasts](android-broadcasts.md#alarms). For the kiosk's other events, see [Home Assistant Events](events.md).
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| The agent says it cannot set alarms or has no alarm tool | The agent only gets scripts that are exposed to Assist, and importing the blueprint does not create one. Check that a script made from the blueprint exists under **Settings, Automations & scenes, Scripts** in Home Assistant and that it is exposed under **Settings, Voice assistants, Expose**. |

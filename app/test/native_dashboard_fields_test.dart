@@ -94,7 +94,7 @@ List<Object?> _probes(SettingRow row) {
             },
             {
               'condition': 'kiosk_state',
-              'state': ['timer_running'],
+              'state': ['timer_running', 'timer_paused', 'timer_ringing'],
             },
           ],
         },
@@ -105,6 +105,7 @@ List<Object?> _probes(SettingRow row) {
         {
           'color': 'red',
           'background_color': 'blue',
+          'icon': 'mdi:window-open',
           'conditions': [state],
         },
       ],
@@ -474,7 +475,7 @@ void main() {
           check(
             'type: tile\nentity: light.a\nfeatures:\n  - type: light-color\n'
             'tap_action:\n  action: url\n  url_path: https://x\n'
-            'visibility:\n  - condition: user\n    users: [a]\n',
+            'visibility:\n  - condition: location\n    places: [a]\n',
           ),
         ),
         [
@@ -482,8 +483,17 @@ void main() {
           ('unknownValue', 'action', 6),
           ('unknownKey', 'url_path', 7),
           ('unknownValue', 'condition', 9),
-          ('unknownKey', 'users', 10),
+          ('unknownKey', 'places', 10),
         ],
+      );
+      expect(
+        check(
+          'type: tile\nentity: light.a\n'
+          'visibility:\n'
+          '  - condition: active_user\n    users: [u_maya]\n'
+          '  - condition: active_role\n    roles: [admin]\n',
+        ),
+        isEmpty,
       );
     });
 
@@ -595,6 +605,7 @@ type: tile
 entity: light.a
 color_rules:
   - color: red
+    icon: mdi:lightbulb-on
     conditions:
       - condition: state
         state: "on"
@@ -975,7 +986,7 @@ idle_return:
         'title: Home\nskin: $value\nviews:\n  - path: a\n',
         scope: CodeScope.dashboard,
       );
-      for (final id in ['default', 'glass', 'notebook', 'wood']) {
+      for (final id in ['default', 'glass', 'notebook', 'wood', 'linen']) {
         expect(skin(id), isEmpty, reason: id);
       }
       // A plugin's skin by its shape: the plugin may be on another kiosk.
@@ -986,7 +997,7 @@ idle_return:
       expect(issue.args, {
         'key': 'skin',
         'value': 'woood',
-        'values': 'default, glass, notebook, wood, plugin:id/key',
+        'values': 'default, glass, notebook, wood, linen, plugin:id/key',
       });
       expect(issue.line, 2);
       expect(errors(skin('plugin:Neon')), [('unknownValue', 'skin', 2)]);

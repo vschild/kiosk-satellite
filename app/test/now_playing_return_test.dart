@@ -9,6 +9,8 @@ import 'package:kiosk_satellite/managers/settings/definitions.dart' as defs;
 import 'package:kiosk_satellite/managers/settings/settings_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fake_time.dart';
+
 /// Where the dashboard lands after Now Playing (issue #899). The
 /// screensaver and the Home Assistant manager run together over a stub
 /// evalJs that answers the location probes from [pathname] and follows
@@ -33,6 +35,7 @@ void main() {
       'ks.sendspin.fullscreen': true,
       'ks.sendspin.fullscreen_on_play': false,
       'ks.ha.return_home_enabled': true,
+      'ks.ha.return_home_seconds': 10,
       ...extra,
     });
     bus = EventBus();
@@ -79,7 +82,13 @@ void main() {
         handler: (_) async => const CommandResult.ok(0.8),
       ),
     );
-    ha = HomeAssistantManager(bus, commands, log, settings);
+    ha = HomeAssistantManager(
+      bus,
+      commands,
+      log,
+      settings,
+      returnHomeUnit: const Duration(milliseconds: 4),
+    );
     await ha.init();
     saver = ScreensaverManager(bus, commands, log, settings);
     await saver.init();
@@ -100,26 +109,36 @@ void main() {
     await pumpEventQueue();
   }
 
+  Future<void> waitReturnDue() =>
+      Future<void>.delayed(const Duration(milliseconds: 110));
+
   Future<void> dismiss() async {
     await saver.stop();
     await pumpEventQueue();
   }
 
   group('Default', () {
-    test('Now Playing still goes home as the screensaver starts', () async {
-      await build();
-      await music(true);
-      await startSaver();
-      expect(saver.nowPlayingShowing, isTrue);
-      expect(pathname, '/lovelace/home');
-      await dismiss();
-      expect(pushes, ['lovelace/home']);
-    });
+    fakeTimeTest(
+      'Now Playing stays on the current view before the timeout and goes '
+      'home once it expires',
+      () async {
+        await build();
+        await music(true);
+        await startSaver();
+        expect(saver.nowPlayingShowing, isTrue);
+        expect(pathname, '/lovelace/media');
+        await waitReturnDue();
+        expect(pathname, '/lovelace/home');
+        await dismiss();
+        expect(pushes, ['lovelace/home']);
+      },
+    );
 
-    test('a chosen view with Default selected is ignored', () async {
+    fakeTimeTest('a chosen view with Default selected is ignored', () async {
       await build({'ks.sendspin.fullscreen_return_view': 'lovelace/radio'});
       await music(true);
       await startSaver();
+      await waitReturnDue();
       await dismiss();
       expect(pathname, '/lovelace/home');
     });
@@ -128,35 +147,39 @@ void main() {
   group('a start URL with a popup hash (issue #1327)', () {
     const home = 'http://ha.test:8123/lovelace/home#room';
 
-    test('the screensaver lands on the view with its hash', () async {
+    fakeTimeTest('the return lands on the view with its hash', () async {
       await build({'ks.browser.start_url': home});
       await startSaver();
+      await waitReturnDue();
       expect(pushes, ['lovelace/home#room']);
     });
 
-    test('a page already on that hash stays put', () async {
+    fakeTimeTest('a page already on that hash stays put', () async {
       await build({'ks.browser.start_url': home});
       pathname = '/lovelace/home#room';
       await startSaver();
+      await waitReturnDue();
       expect(pushes, isEmpty);
     });
   });
 
   group('Last view', () {
-    test('Now Playing holds the return home and stays put', () async {
+    fakeTimeTest('Now Playing holds the return home and stays put', () async {
       await build({'ks.sendspin.fullscreen_return': 'last'});
       await music(true);
       await startSaver();
+      await waitReturnDue();
       expect(pushes, isEmpty);
       await dismiss();
       expect(pushes, isEmpty);
       expect(pathname, '/lovelace/media');
     });
 
-    test('music starting mid-session takes the page back', () async {
+    fakeTimeTest('music starting mid-session takes the page back', () async {
       await build({'ks.sendspin.fullscreen_return': 'last'});
       await startSaver();
-      // A plain screensaver: home behind the cover, as before.
+      await waitReturnDue();
+      // A plain screensaver: home behind the cover once the timeout expires.
       expect(pathname, '/lovelace/home');
       await music(true);
       expect(saver.nowPlayingShowing, isTrue);
@@ -164,10 +187,11 @@ void main() {
       expect(pushes, ['lovelace/home', 'lovelace/media']);
     });
 
-    test('music ending mid-session goes home on the way out', () async {
+    fakeTimeTest('music ending mid-session goes home on the way out', () async {
       await build({'ks.sendspin.fullscreen_return': 'last'});
       await music(true);
       await startSaver();
+      await waitReturnDue();
       expect(pushes, isEmpty);
       await music(false);
       expect(saver.isActive, isTrue);
@@ -175,23 +199,28 @@ void main() {
       expect(pushes, ['lovelace/home']);
     });
 
-    test('the page comes back with the popup it had open', () async {
+    fakeTimeTest('the page comes back with the popup it had open', () async {
       await build({'ks.sendspin.fullscreen_return': 'last'});
       pathname = '/lovelace/media#room';
       await startSaver();
+      await waitReturnDue();
       await music(true);
       await dismiss();
       expect(pushes, ['lovelace/home', 'lovelace/media#room']);
     });
 
-    test('a plain screensaver keeps going home', () async {
-      await build({'ks.sendspin.fullscreen_return': 'last'});
-      await startSaver();
-      await dismiss();
-      expect(pushes, ['lovelace/home']);
-    });
+    fakeTimeTest(
+      'a plain screensaver goes home once the timeout expires',
+      () async {
+        await build({'ks.sendspin.fullscreen_return': 'last'});
+        await startSaver();
+        await waitReturnDue();
+        await dismiss();
+        expect(pushes, ['lovelace/home']);
+      },
+    );
 
-    test('without Return to the dashboard nothing moves', () async {
+    fakeTimeTest('without Return to the dashboard nothing moves', () async {
       await build({
         'ks.sendspin.fullscreen_return': 'last',
         'ks.ha.return_home_enabled': false,
@@ -202,34 +231,40 @@ void main() {
       expect(pushes, isEmpty);
     });
 
-    test('a session opened for Now Playing ends where it began', () async {
-      await build({'ks.sendspin.fullscreen_return': 'last'});
-      await music(true);
-      await saver.start(forNowPlaying: true);
-      await pumpEventQueue();
-      // The music stopping ends the session with the view.
-      await music(false);
-      expect(saver.isActive, isFalse);
-      expect(pushes, isEmpty);
-      expect(pathname, '/lovelace/media');
-    });
+    fakeTimeTest(
+      'a session opened for Now Playing ends where it began',
+      () async {
+        await build({'ks.sendspin.fullscreen_return': 'last'});
+        await music(true);
+        await saver.start(forNowPlaying: true);
+        await pumpEventQueue();
+        // The music stopping ends the session with the view.
+        await music(false);
+        expect(saver.isActive, isFalse);
+        expect(pushes, isEmpty);
+        expect(pathname, '/lovelace/media');
+      },
+    );
 
-    test('the Home Assistant Dashboard screensaver goes back', () async {
-      await build({
-        'ks.sendspin.fullscreen_return': 'last',
-        'ks.screensaver.mode': 'dashboard',
-        'ks.screensaver.dashboard_view': 'wall/clock',
-      });
-      await music(true);
-      await startSaver();
-      expect(pathname, '/wall/clock');
-      await dismiss();
-      expect(pushes, ['wall/clock', 'lovelace/media']);
-    });
+    fakeTimeTest(
+      'the Home Assistant Dashboard screensaver goes back',
+      () async {
+        await build({
+          'ks.sendspin.fullscreen_return': 'last',
+          'ks.screensaver.mode': 'dashboard',
+          'ks.screensaver.dashboard_view': 'wall/clock',
+        });
+        await music(true);
+        await startSaver();
+        expect(pathname, '/wall/clock');
+        await dismiss();
+        expect(pushes, ['wall/clock', 'lovelace/media']);
+      },
+    );
   });
 
   group('Chosen view', () {
-    test('Now Playing lands on the chosen view', () async {
+    fakeTimeTest('Now Playing lands on the chosen view', () async {
       await build({
         'ks.sendspin.fullscreen_return': 'custom',
         'ks.sendspin.fullscreen_return_view': 'lovelace/radio',
@@ -241,7 +276,7 @@ void main() {
       expect(pushes, ['lovelace/radio']);
     });
 
-    test('it applies without Return to the dashboard', () async {
+    fakeTimeTest('it applies without Return to the dashboard', () async {
       await build({
         'ks.sendspin.fullscreen_return': 'custom',
         'ks.sendspin.fullscreen_return_view': '/lovelace/radio/',
@@ -253,52 +288,61 @@ void main() {
       expect(pushes, ['lovelace/radio']);
     });
 
-    test('music starting mid-session lands there too', () async {
+    fakeTimeTest('music starting mid-session lands there too', () async {
       await build({
         'ks.sendspin.fullscreen_return': 'custom',
         'ks.sendspin.fullscreen_return_view': 'lovelace/radio',
       });
       await startSaver();
+      await waitReturnDue();
       await music(true);
       await dismiss();
       expect(pushes, ['lovelace/home', 'lovelace/radio']);
     });
 
-    test('a plain screensaver keeps going home', () async {
-      await build({
-        'ks.sendspin.fullscreen_return': 'custom',
-        'ks.sendspin.fullscreen_return_view': 'lovelace/radio',
-      });
-      await startSaver();
-      await dismiss();
-      expect(pushes, ['lovelace/home']);
-    });
+    fakeTimeTest(
+      'a plain screensaver goes home once the timeout expires',
+      () async {
+        await build({
+          'ks.sendspin.fullscreen_return': 'custom',
+          'ks.sendspin.fullscreen_return_view': 'lovelace/radio',
+        });
+        await startSaver();
+        await waitReturnDue();
+        await dismiss();
+        expect(pushes, ['lovelace/home']);
+      },
+    );
 
-    test('no view picked behaves like Default', () async {
+    fakeTimeTest('no view picked behaves like Default', () async {
       await build({'ks.sendspin.fullscreen_return': 'custom'});
       await music(true);
       await startSaver();
+      await waitReturnDue();
       expect(pathname, '/lovelace/home');
       await dismiss();
       expect(pushes, ['lovelace/home']);
     });
 
-    test('the Home Assistant Dashboard screensaver lands there', () async {
-      await build({
-        'ks.sendspin.fullscreen_return': 'custom',
-        'ks.sendspin.fullscreen_return_view': 'lovelace/radio',
-        'ks.screensaver.mode': 'dashboard',
-        'ks.screensaver.dashboard_view': 'wall/clock',
-      });
-      await music(true);
-      await startSaver();
-      await dismiss();
-      expect(pushes, ['wall/clock', 'lovelace/radio']);
-    });
+    fakeTimeTest(
+      'the Home Assistant Dashboard screensaver lands there',
+      () async {
+        await build({
+          'ks.sendspin.fullscreen_return': 'custom',
+          'ks.sendspin.fullscreen_return_view': 'lovelace/radio',
+          'ks.screensaver.mode': 'dashboard',
+          'ks.screensaver.dashboard_view': 'wall/clock',
+        });
+        await music(true);
+        await startSaver();
+        await dismiss();
+        expect(pushes, ['wall/clock', 'lovelace/radio']);
+      },
+    );
   });
 
   group('alongside the screensaver', () {
-    test('the shared layout lands on the last view too', () async {
+    fakeTimeTest('the shared layout lands on the last view too', () async {
       await build({
         'ks.sendspin.fullscreen_return': 'last',
         'ks.sendspin.fullscreen_split': true,
@@ -315,7 +359,7 @@ void main() {
       expect(pathname, '/lovelace/media');
     });
 
-    test('the shared layout lands on the chosen view too', () async {
+    fakeTimeTest('the shared layout lands on the chosen view too', () async {
       await build({
         'ks.sendspin.fullscreen_return': 'custom',
         'ks.sendspin.fullscreen_return_view': 'lovelace/radio',
@@ -329,7 +373,7 @@ void main() {
       expect(pushes, ['lovelace/radio']);
     });
 
-    test('a schedule entry that hides Now Playing goes home', () async {
+    fakeTimeTest('a schedule entry that hides Now Playing goes home', () async {
       await build({
         'ks.sendspin.fullscreen_return': 'last',
         'ks.sendspin.fullscreen_split': true,
@@ -340,13 +384,14 @@ void main() {
       await music(true);
       await startSaver();
       expect(saver.nowPlayingShowing, isFalse);
+      await waitReturnDue();
       expect(pathname, '/lovelace/home');
       await dismiss();
       expect(pushes, ['lovelace/home']);
     });
   });
 
-  test('the setting is picked up live', () async {
+  fakeTimeTest('the setting is picked up live', () async {
     await build();
     await settings.set(defs.sendspinFullscreenReturn, 'last');
     await music(true);

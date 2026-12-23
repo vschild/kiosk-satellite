@@ -117,7 +117,7 @@
           </button>
           <button data-tab="navigation" class="no-headless">
             <span class="disc d2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5z"/></svg></span>
-            <span class="nav-text"><span class="nav-title">Navigation</span><span class="nav-sub">Classic or Compass</span></span>
+            <span class="nav-text"><span class="nav-title">Navigation</span><span class="nav-sub">Compass layout and Quick Controls</span></span>
           </button>
           <button data-tab="groundcontrol">
             <!-- The Kiosk Satellite mark, which Ground Control wears: the
@@ -125,6 +125,10 @@
                  rendition as assets/svg/kiosk-satellite.svg). -->
             <span class="disc d3"><svg viewBox="-6 -6 112 112" fill="currentColor"><path fill-rule="evenodd" d="M42.4 3.1 A12.4 12.4 0 0 1 57.6 3.1 L90.6 26.8 A12.4 12.4 0 0 1 96 37 V83.8 A12.4 12.4 0 0 1 83.6 96.2 H16.4 A12.4 12.4 0 0 1 4 83.8 V37 A12.4 12.4 0 0 1 9.4 26.8 Z M26.8 51.7 A4.3 4.3 0 0 1 35.4 51.7 V69.7 A4.3 4.3 0 0 1 26.8 69.7 Z M39.4 54 A4.3 4.3 0 0 1 48 54 V67.4 A4.3 4.3 0 0 1 39.4 67.4 Z M52 43.7 A4.3 4.3 0 0 1 60.6 43.7 V77.7 A4.3 4.3 0 0 1 52 77.7 Z M64.6 53.7 A4.3 4.3 0 0 1 73.2 53.7 V67.7 A4.3 4.3 0 0 1 64.6 67.7 Z"/></svg></span>
             <span class="nav-text"><span class="nav-title">Ground Control</span><span class="nav-sub" data-headless-text="Voice Match">Voice Match and Vision Match</span></span>
+          </button>
+          <button data-tab="users">
+            <span class="disc d2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+            <span class="nav-text"><span class="nav-title">Users &amp; Roles</span><span class="nav-sub">Local users, roles and account links</span></span>
           </button>
         </div>
         <div class="nav-group" role="group" aria-labelledby="navhead-home-assistant">
@@ -286,6 +290,7 @@
       <div class="alarm-banner hidden" id="alarmBanner" role="status"></div>
       <h2 class="card-title hidden" id="attentionTitle" data-overview-text="Needs attention">Needs attention</h2>
       <div class="card hidden" id="attentionCard"></div>
+      <div class="card hidden no-headless" id="overviewActiveUserCard"></div>
       <!-- The screen needs no heading: it is the page's first card and
            reads as what it is. -->
       <div class="card no-headless">
@@ -392,6 +397,7 @@
     <div class="tab" id="tab-nativedashboards"></div>
     <div class="tab" id="tab-navigation"></div>
     <div class="tab" id="tab-groundcontrol"></div>
+    <div class="tab" id="tab-users"></div>
     <div class="tab" id="tab-browser"></div>
     <div class="tab" id="tab-leds"></div>
     <div class="tab" id="tab-kiosk"></div>

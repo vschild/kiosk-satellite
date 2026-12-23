@@ -2,20 +2,6 @@
 
 Kiosk Satellite is a Home Assistant Assist satellite on its own, through its ESPHome server. It hears the wake word, streams your command to Home Assistant, plays the answer and draws the overlay itself. Nothing needs to be installed in Home Assistant and no dashboard has to be loaded for voice to work.
 
-## Why native
-
-Voice used to run inside the dashboard's WebView, through the [Voice Satellite integration](https://github.com/jxlarrea/voice-satellite-card-integration). Its engine loaded with the page, streamed the microphone through it and drew the overlay in HTML. On the wall tablets and Echo Shows most kiosks run on, that WebView was the bottleneck.
-
-| | Voice Satellite integration | Native |
-| --- | --- | --- |
-| Needs | The integration from HACS and a dashboard running it | ESPHome on in Kiosk Satellite |
-| Overlay | HTML and CSS in the WebView | Drawn natively on the GPU |
-| Waveform skin on an Echo Show 8 | About 9 fps | 56 fps, the panel's full rate |
-| Ink Blobs on an Echo Show 8 | Does not render | Renders |
-| Screensaver during a turn | Dismissed | Paused under the overlay |
-| Under the overlay | Keeps rendering | Pauses: Weather Mood, slideshows, web pages, camera grids and the dashboard hold |
-| In Home Assistant | A satellite of the integration | A standard Assist satellite, like a Voice PE |
-
 ## Set up
 
 1. On **Settings > ESPHome**, turn on the ESPHome server.
@@ -40,23 +26,6 @@ The microphone permission is required. **Keep listening in the background** also
 > [!NOTE]
 > Tool use lines and result panels (weather, stock, images, videos) come from Home Assistant's conversation log, which only an administrator's token can read. With a regular user's token, voice works and those parts do not show.
 
-## Migrate from the Voice Satellite integration
-
-A kiosk that ran the integration keeps running it on the dashboard until you migrate. Nothing migrates on its own.
-
-1. On **Settings > Voice Satellite**, tap **Migrate** on the notice at the top. The remote admin's Overview offers the same.
-2. Pick the integration's satellite this kiosk takes over.
-3. The wizard checks Home Assistant, the kiosk's ESPHome device, the token and the microphone.
-4. Choose the settings to bring over: Voice, Appearance, Conversation, Assistant and Timers.
-5. Review the automations and scripts that still point at the old satellite. The wizard lists them and never changes them.
-6. Tap **Switch now**. The kiosk takes over the Assistant, wake words and Finished speaking detection picks of the old satellite.
-
-Not carried over: custom CSS, the browser's microphone processing and the conversation memory length. Automations that trigger on the integration's `voice_satellite_timer` event move to [`esphome.kiosk_satellite_timer`](#timer-events), which carries the same `event_type`, `timer_id`, `name`, `total_seconds`, `seconds_left` and `is_active` fields. The old satellite stays in Home Assistant, unused. Once no other device uses the integration, uninstall it from HACS.
-
-**Run from the dashboard again**, at the bottom of the page while the integration is still installed, switches back. The settings made here stay for next time.
-
-When Home Assistant runs the integration, onboarding offers the same migration instead of the basic setup. Its selects are set once Home Assistant adds the kiosk.
-
 ## Settings
 
 | Page | Setting | What it does |
@@ -77,9 +46,10 @@ When Home Assistant runs the integration, onboarding offers the same migration i
 | | Fine-tune stop word sensitivity | Shown while **Stop word interruption** is on. Adjusts the stop word sensitivity in smaller steps on each kiosk, from -10 to +10, and 0 keeps the sensitivity as picked. Raise it if you often have to repeat "stop" and lower it if answers stop by mistake. |
 | | Wake Word Arbitration | When several kiosks hear the wake word, only the closest one answers. See [Wake word arbitration](#wake-word-arbitration). |
 | | Custom Models | Your own wake word models. See [Custom wake word models](custom-wake-words.md). |
-| Appearance | Assistant 1 skin | Kiosk Satellite, Default, Google Home, Home Assistant, Alexa, Siri, Retro Terminal, Waveform, Lens Flares, Ink Blobs, Jarvis, KITT, HAL 9000 or Voice Only. Jarvis draws a holographic HUD reactor that turns and pulses with your voice and the answer, and docked it floats above the conversation's text. KITT shows the voice box from Knight Rider's dash, three columns of red blocks that light outward from their middle with your voice and the answer, placed the same way. HAL 9000 shows HAL's eye from 2001: A Space Odyssey, a fisheye lens in a chrome ring whose red light flares with your voice and the answer, also placed the same way. Voice Only shows no text, only the Kiosk Satellite logo with its bars moving to your voice and the answer, for screens too small to read. Installed plugins that offer a [voice skin](https://github.com/jxlarrea/kiosk-satellite-plugins/blob/main/docs/voice-skins.md) follow under their own names. With one picked, the plugin draws the turn and KS shows only results such as images and weather. If the plugin stops, the overlay falls back to the Kiosk Satellite skin. **Preview** shows it for five seconds. |
+| Appearance | Assistant 1 skin | Kiosk Satellite, Aurora, Default, Google Home, Home Assistant, Alexa, Siri, Retro Terminal, Waveform, Lens Flares, Ink Blobs, Jarvis, KITT, HAL 9000 or Voice Only. Jarvis draws a holographic HUD reactor that turns and pulses with your voice and the answer, and docked it floats above the conversation's text. KITT shows the voice box from Knight Rider's dash, three columns of red blocks that light outward from their middle with your voice and the answer, placed the same way. HAL 9000 shows HAL's eye from 2001: A Space Odyssey, a fisheye lens in a chrome ring whose red light flares with your voice and the answer, also placed the same way. Aurora is a soft glow of colors along the bottom edge with a pale arc that rises with your voice and the answer. Docked, the glow fills the bottom of the bubble. It follows the light and dark theme. Voice Only shows no text, only the Kiosk Satellite logo with its bars moving to your voice and the answer, for screens too small to read. Installed plugins that offer a [voice skin](https://github.com/jxlarrea/kiosk-satellite-plugins/blob/main/docs/voice-skins.md) follow under their own names. With one picked, the plugin draws the turn and KS shows only results such as images and weather. If the plugin stops, the overlay falls back to the Kiosk Satellite skin. **Preview** shows it for five seconds. |
 | | Assistant 2 skin | The skin for turns Assistant 2 answers: those wake word 2 starts and a `vs_show` on pipeline 2. Every other turn uses **Assistant 1 skin**, including announcements and conversations Home Assistant starts, because Home Assistant runs those on Assistant 1. Pick a different skin for each to see at a glance which assistant heard you. |
 | | Theme, Background, Text size, Reactive activity bar | Light or dark, how much of the dashboard shows through, the text size and the bar that follows your voice and the answer. |
+| | Show speaker name, Show speaker profile picture | With [Voice Match](voice-match.md#name-and-picture) on, the name and the picture of the person talking before their command. |
 | Conversation | Show what you said, Show the answer, Show tool use, Hide sentiment tags | What the overlay shows. |
 | | Keep the answer on screen, Keep results on screen, Announcement time | How long each stays. Results at 0 stay until dismissed. |
 | Chimes | Play chimes, per-event sounds and volumes | The wake, done, error and announcement sounds, built in or from the sounds folder, each with its own volume under the assistant volume. The timer sound is under **Settings > Timers**. |
@@ -164,7 +134,7 @@ If a script declares a `ks_device_id` or `ks_device_name` field, the kiosk hides
 
 **OpenAI on Azure.** The bubble shows what you said through a separate transcription model, `gpt-4o-mini-transcribe`. On Azure it needs its own deployment, named exactly that, in the same resource as the realtime model. Without it the model still hears you and answers, but your words never show and the kiosk logs `transcription failed: DeploymentNotFound`.
 
-**On screen.** A conversation docks at the bottom of the screen in a bubble with the current exchange and the skin's bar along its bottom edge. It stays up until the conversation ends, and the dashboard stays visible and usable underneath. The bar drains in the last seconds before **End after silence** ends the conversation. Saying goodbye ends it too, and so does the close button. "Stop" cuts off an answer and keeps the conversation going.
+**On screen.** A conversation docks at the bottom of the screen in a bubble with the current exchange and the skin's bar along its bottom edge, or the glow with the Aurora skin. It stays up until the conversation ends, and the dashboard stays visible and usable underneath. The bar drains in the last seconds before **End after silence** ends the conversation. Saying goodbye ends it too, and so does the close button. "Stop" cuts off an answer and keeps the conversation going.
 
 **Reasoning effort** (OpenAI, Gemini and Vercel AI Gateway) sets how much the model reasons before it answers. More effort gets harder questions right more often. **Model default** leaves it to the model. With OpenAI it goes from Minimal to Extra high, only the gpt-realtime-2 models support it and Save & Validate fails with "Unsupported option for this model" on the others. With Gemini it goes from Minimal to High: `gemini-3.8-live-extended-thinking` takes Low to High, `gemini-3.1-flash-live-preview` takes all four, and `gemini-3.8-live` refuses it. Save & Validate shows Google's error for a level the model does not take. Through Vercel AI Gateway it reaches only the `openai/gpt-realtime-2` models.
 
@@ -368,7 +338,7 @@ data:
 
 On Home Assistant 2026.12 and later, the kiosk changes the timer by its ID through the kiosk's **Timers** entity in Home Assistant. Older versions only have the timer intents, which cannot find a timer by its ID. There the kiosk asks for the timer by name or by the duration it started with when it has no name. Those versions cannot tell apart two timers on the same kiosk with the same name or two unnamed timers that started with the same duration. The action then fails with an error that says so. Give timers names to keep them apart.
 
-The entities and actions appear only while Voice Satellite runs natively and is on.
+The entities and actions appear while Voice Satellite is on.
 
 ## Timer events
 

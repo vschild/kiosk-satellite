@@ -27,6 +27,7 @@ import me.jxl.kiosk.plugins.OverlayFactory
 import me.jxl.kiosk.plugins.OverlaySpec
 import me.jxl.kiosk.plugins.PlayerListener
 import me.jxl.kiosk.plugins.PluginHost
+import me.jxl.kiosk.plugins.PluginViewFactory
 import me.jxl.kiosk_satellite.Headless
 import org.json.JSONObject
 
@@ -241,6 +242,8 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
         fun closeStatusTiles() { statusTiles.close(); main.removeCallbacks(statusTileUpdate) }
         val overlays = PluginOverlays<OverlayFactory>()
         fun notifyOverlays() = emit("overlays", mapOf("id" to id, "session" to token, "overlays" to overlays.snapshot()), alive)
+        val views = PluginViews<PluginViewFactory>(manifest.nativeViewKeys)
+        fun notifyViews() = emit("pluginViews", mapOf("id" to id, "session" to token, "views" to views.snapshot()), alive)
         val triggers = PluginTriggers(manifest::hasTrigger)
         /** The same four per second for action settings, so two plugins that run each other's actions cannot spin. */
         val actionBudget = PluginTriggers({ true })
@@ -343,6 +346,14 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
             cameraThread ?: Executors.newSingleThreadExecutor { task -> Thread(task, "plugin-$id-camera").apply { isDaemon = true } }
                 .also { cameraThread = it }
         @Synchronized fun closeCameraThread() { cameraThread?.shutdownNow(); cameraThread = null }
+        /** The microphone claim this session holds. Guarded by [microphoneLock]. */
+        @Volatile var microphone: MicrophoneClaim? = null
+        private var microphoneThread: java.util.concurrent.ExecutorService? = null
+        /** Frames and microphone closes reach the plugin here, apart from its other callbacks. */
+        @Synchronized fun microphoneExecutor(): java.util.concurrent.ExecutorService =
+            microphoneThread ?: Executors.newSingleThreadExecutor { task -> Thread(task, "plugin-$id-mic").apply { isDaemon = true } }
+                .also { microphoneThread = it }
+        @Synchronized fun closeMicrophoneThread() { microphoneThread?.shutdownNow(); microphoneThread = null }
         private var shizukuClient: PluginShizuku.Client? = null
         /** After stop(): a command the plugin sent while stopping still finishes, then the helper closes. */
         @Synchronized fun drainShizuku() { shizukuClient?.drain(SHIZUKU_DRAIN_MS); shizukuClient = null }
@@ -502,6 +513,45 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                 check(alive.get() && "camera" in manifest.capabilities) { "SDK 1 camera access is required" }
                 worker.execute { endCamera(this@Session, null, "closed", notifyApp = true) }
             }
+            override fun openMicrophone(options: Map<String, Any>, listener: PluginHost.MicrophoneListener) {
+                check(alive.get() && "microphone" in manifest.capabilities) { "SDK 1 microphone access is required" }
+                val claim = MicrophoneClaim(this@Session, PluginMicrophoneRequest.parse(options), listener, microphoneClaims.incrementAndGet())
+                var replaced: MicrophoneClaim? = null
+                synchronized(microphoneLock) {
+                    replaced = microphone
+                    microphone = claim
+                    PluginMicrophoneFrames.sink = ::offerMicrophoneFrame
+                }
+                val hasMic = hasMicrophoneHardware(context)
+                main.post {
+                    replaced?.let { main.removeCallbacks(it.timeout) }
+                    if (!alive.get() || microphone !== claim) return@post
+                    if (claim.request.timeoutMs > 0) main.postDelayed(claim.timeout, claim.request.timeoutMs)
+                    channel.invokeMethod("microphoneOpen", mapOf(
+                        "id" to id, "session" to token, "claim" to claim.number,
+                        "passive" to claim.request.passive, "hasMicrophone" to hasMic,
+                    ), object : MethodChannel.Result {
+                        override fun success(result: Any?) {
+                            val reason = result as? String
+                            if (reason == null) {
+                                synchronized(microphoneLock) { if (alive.get() && microphone === claim) claim.ready = true }
+                            } else {
+                                worker.execute {
+                                    endMicrophone(this@Session, claim, reason.takeIf { it in PLUGIN_MICROPHONE_REASONS } ?: "microphone_failed", notifyApp = false)
+                                }
+                            }
+                        }
+                        override fun error(code: String, message: String?, details: Any?) =
+                            worker.execute { endMicrophone(this@Session, claim, "microphone_failed", notifyApp = true) }
+                        override fun notImplemented() =
+                            worker.execute { endMicrophone(this@Session, claim, "microphone_failed", notifyApp = false) }
+                    })
+                }
+            }
+            override fun closeMicrophone() {
+                check(alive.get() && "microphone" in manifest.capabilities) { "SDK 1 microphone access is required" }
+                worker.execute { endMicrophone(this@Session, null, "closed", notifyApp = true) }
+            }
             override fun scanBarcode(options: Map<String, Any>, callback: PluginHost.CommandCallback) {
                 check(alive.get() && "barcode" in manifest.capabilities) { "SDK 1 barcode access is required" }
                 val request = PluginBarcodeRequest.parse(options)
@@ -585,24 +635,32 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                 notifyPlayers()
             }
             override fun publishCardData(key: String, data: Map<String, Any>) {
-                check(alive.get() && manifest.capabilities.any { it == "dashboard.card" || it == "dashboard.skin" }) { "Dashboard card or skin access is required" }
+                check(alive.get() && manifest.capabilities.any { it == "dashboard.card" || it == "dashboard.skin" || it == "view" }) { "Dashboard card, skin or view access is required" }
                 cardData.publish(key, data)
                 notifyCardData()
             }
             override fun removeCardData(key: String) {
-                check(alive.get() && manifest.capabilities.any { it == "dashboard.card" || it == "dashboard.skin" }) { "Dashboard card or skin access is required" }
+                check(alive.get() && manifest.capabilities.any { it == "dashboard.card" || it == "dashboard.skin" || it == "view" }) { "Dashboard card, skin or view access is required" }
                 cardData.remove(key)
                 notifyCardData()
             }
             override fun publishCardRenderer(key: String, factory: me.jxl.kiosk.plugins.CardRenderer.Factory) {
-                check(alive.get() && "dashboard.card" in manifest.capabilities) { "Dashboard card access is required" }
+                check(alive.get() && manifest.capabilities.any { it == "dashboard.card" || it == "view" }) { "Dashboard card or view access is required" }
                 cardTextures.publish(token, key, factory)
                 emit("cardRenderers", mapOf("id" to id, "session" to token, "keys" to cardTextures.keys(token)), alive)
             }
             override fun removeCardRenderer(key: String) {
-                check(alive.get() && "dashboard.card" in manifest.capabilities) { "Dashboard card access is required" }
+                check(alive.get() && manifest.capabilities.any { it == "dashboard.card" || it == "view" }) { "Dashboard card or view access is required" }
                 cardTextures.remove(token, key)
                 emit("cardRenderers", mapOf("id" to id, "session" to token, "keys" to cardTextures.keys(token)), alive)
+            }
+            override fun registerView(key: String, factory: PluginViewFactory) {
+                check(alive.get() && "view" in manifest.capabilities) { "Plugin did not declare view access" }
+                views.register(key, factory)
+                notifyViews()
+            }
+            override fun unregisterView(key: String) {
+                if (views.unregister(key)) notifyViews()
             }
             override fun publishSeries(key: String, chart: Map<String, Any>) {
                 charts.publish(key, chart)
@@ -658,6 +716,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                     listOf(spec.insetLeft(), spec.insetTop(), spec.insetRight(), spec.insetBottom()),
                     spec.offsetX(), spec.offsetY(), spec.closeOnBack(), spec.layer() ?: "", spec.touchable(),
                     spec.closeOnOutsideTouch(), spec.passOutsideTouch(), spec.enter() ?: "", spec.exit() ?: "", spec.transitionDuration(),
+                    spec.opaque(),
                 ), factory)
                 notifyOverlays()
             }
@@ -898,6 +957,87 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
         }
     }
 
+    /** Multiple plugins may listen to the shared microphone capture at once. */
+    private val microphoneLock = Any()
+    private val microphoneClaims = AtomicInteger()
+    @Volatile private var microphonePaused = false
+
+    private inner class MicrophoneClaim(
+        val session: Session,
+        val request: PluginMicrophoneRequest,
+        val listener: PluginHost.MicrophoneListener,
+        val number: Int,
+    ) {
+        /** A frame is with the plugin. Frames that arrive meanwhile are skipped. */
+        val busy = AtomicBoolean(false)
+        @Volatile var ready = false
+        val timeout = Runnable { worker.execute { endMicrophone(session, this, "timeout", notifyApp = true) } }
+    }
+
+    private fun offerMicrophoneFrame(pcm: ByteArray, timestampNanos: Long) {
+        if (microphonePaused) return
+        val active = synchronized(microphoneLock) {
+            sessions.values.mapNotNull { it.microphone }.filter { it.ready && it.session.alive.get() }
+        }
+        if (active.isEmpty()) return
+        for (claim in active) {
+            val session = claim.session
+            if (!session.alive.get() || !claim.busy.compareAndSet(false, true)) continue
+            val frame = me.jxl.kiosk.plugins.MicrophoneFrame(
+                PluginMicrophoneFrames.SAMPLE_RATE,
+                PluginMicrophoneFrames.CHANNELS,
+                timestampNanos,
+                pcm.copyOf(),
+            )
+            try {
+                session.microphoneExecutor().execute {
+                    try {
+                        if (session.alive.get() && session.microphone === claim && !microphonePaused) {
+                            claim.listener.onFrame(frame)
+                        }
+                    } catch (error: Throwable) {
+                        microphoneFailed(session, error)
+                    } finally {
+                        claim.busy.set(false)
+                    }
+                }
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                claim.busy.set(false)
+            }
+        }
+    }
+
+    private fun endMicrophone(session: Session, claim: MicrophoneClaim?, reason: String, notifyApp: Boolean) {
+        val ended = synchronized(microphoneLock) {
+            val current = session.microphone
+            if (current == null || (claim != null && current !== claim)) null else {
+                session.microphone = null
+                if (sessions.values.none { it.microphone != null }) PluginMicrophoneFrames.sink = null
+                current
+            }
+        } ?: return
+        if (ended.request.timeoutMs > 0) main.removeCallbacks(ended.timeout)
+        if (notifyApp) emit("microphoneClose", mapOf("id" to session.id, "session" to session.token, "claim" to ended.number))
+        if (session.alive.get()) microphoneClosed(session, ended.listener, reason)
+    }
+
+    private fun microphoneClosed(session: Session, listener: PluginHost.MicrophoneListener, reason: String) {
+        try {
+            session.microphoneExecutor().execute {
+                try { if (session.alive.get()) listener.onClosed(reason) } catch (error: Throwable) { microphoneFailed(session, error) }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) { /* The session ended. */ }
+    }
+
+    private fun microphoneFailed(session: Session, error: Throwable) {
+        worker.execute {
+            if (session.alive.get() && sessions[session.id] === session) {
+                fail(session.id, error)
+                emit("changed", snapshot())
+            }
+        }
+    }
+
     /** The scan is over. A session that ended hears nothing. */
     private fun finishScan(scan: BarcodeScan, ok: Boolean, data: Any?, error: String?) {
         val session = scan.session
@@ -939,6 +1079,26 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
             }
         },
         measured = { size -> emit("overlaySize", size) },
+        drawn = { view -> emit("overlayDrawn", mapOf("view" to view)) },
+    )
+
+    internal val pluginViews = PluginViewHost(
+        context.assets,
+        lookup = { id, token, key, generation ->
+            sessions[id]?.takeIf { it.alive.get() && it.token == token }?.views?.get(key, generation)?.factory
+        },
+        failed = { id, token, error ->
+            worker.execute {
+                val session = sessions[id]
+                if (session != null && session.alive.get() && session.token == token) {
+                    fail(id, error)
+                    emit("changed", snapshot())
+                }
+            }
+        },
+        onHeader = { payload -> emit("viewHeader", payload) },
+        onClose = { payload -> emit("viewClose", payload) },
+        onTouchHint = { hint -> emit("viewTouch", hint) },
     )
 
     /** Flutter's textures, set by the application once its engine is up. */
@@ -973,7 +1133,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
             "cardTextureCreate" -> {
                 val id = id(args)
                 val session = sessions[id]?.takeIf { it.alive.get() } ?: throw IllegalStateException("The plugin is not running")
-                check("dashboard.card" in session.manifest.capabilities) { "The plugin brings no dashboard cards" }
+                check(session.manifest.capabilities.any { it == "dashboard.card" || it == "view" }) { "The plugin brings no dashboard cards or views" }
                 @Suppress("UNCHECKED_CAST")
                 cardTextures.create(
                     id, session.token, args["key"] as? String ?: throw IllegalArgumentException("Missing renderer key"),
@@ -1003,6 +1163,21 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                 try {
                     @Suppress("UNCHECKED_CAST")
                     result.success(cardTextureCall(call.method, call.arguments as? Map<String, Any?> ?: emptyMap()))
+                } catch (error: Throwable) {
+                    result.error("plugin_error", error.message ?: error.javaClass.simpleName, null)
+                }
+                return@setMethodCallHandler
+            }
+            if (call.method == "viewContext" || call.method == "viewAction" || call.method == "viewBack") {
+                try {
+                    val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
+                    val out: Any? = when (call.method) {
+                        "viewContext" -> { pluginViews.updateContext(args); null }
+                        "viewAction" -> { pluginViews.triggerAction(args); null }
+                        "viewBack" -> pluginViews.triggerBack(args)
+                        else -> null
+                    }
+                    result.success(out)
                 } catch (error: Throwable) {
                     result.error("plugin_error", error.message ?: error.javaClass.simpleName, null)
                 }
@@ -1123,9 +1298,23 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                             }
                             null
                         }
+                        "microphoneClosed" -> {
+                            val session = sessions[args["id"]]
+                            val number = (args["claim"] as? Number)?.toInt()
+                            val claim = session?.microphone
+                            if (session != null && session.token == args["session"] && claim != null && claim.number == number) {
+                                endMicrophone(session, claim, (args["reason"] as? String)?.takeIf { it in PLUGIN_MICROPHONE_REASONS } ?: "microphone_failed", notifyApp = false)
+                            }
+                            null
+                        }
+                        "microphonePaused" -> {
+                            microphonePaused = args["paused"] == true
+                            null
+                        }
                         "windowEvent" -> { windowEvent(id(args), args); null }
+                        "viewEvent" -> { viewEvent(id(args), args); null }
                         "overlayClosed" -> { overlayClosed(args); null }
-                        "overlayTheme" -> { main.post { overlayViews.setTheme(args) }; null }
+                        "overlayTheme" -> { main.post { overlayViews.setTheme(args); pluginViews.setTheme(args) }; null }
                         "stopAll" -> {
                             sessions.keys.toList().forEach { id ->
                                 try { stopSession(id) } catch (_: Throwable) { /* Continue stopping other plugins. */ }
@@ -1291,7 +1480,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
      */
     private fun dashboardAsset(id: String, name: String): ByteArray {
         check(pluginsEnabled && records.getJSONObject(id).optBoolean("enabled")) { "The plugin is off" }
-        check(manifest(id).capabilities.any { it == "dashboard.skin" || it == "dashboard.card" || it == "dashboard.template" }) { "The plugin brings no dashboard skins, cards or templates" }
+        check(manifest(id).capabilities.any { it == "dashboard.skin" || it == "dashboard.card" || it == "dashboard.template" || it == "view" }) { "The plugin brings no dashboard skins, cards, templates or views" }
         val file = PluginPackage.assetFile(directory(id), name)
         val bytes = file.readBytes()
         val expected = records.getJSONObject(id).optJSONObject("assetSha256")?.optString("assets/$name")
@@ -1332,6 +1521,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                 .put("charts", org.json.JSONArray(sessions[id]?.charts?.snapshot() ?: emptyList<Any>()))
                 .put("cardData", org.json.JSONObject(sessions[id]?.cardData?.snapshot() ?: emptyMap<String, Any?>()))
                 .put("cardRenderers", org.json.JSONArray(sessions[id]?.let { cardTextures.keys(it.token) } ?: emptyList<String>()))
+                .put("registeredViews", org.json.JSONArray(sessions[id]?.let { s -> s.views.snapshot().map { it + ("session" to s.token) } } ?: emptyList<Any>()))
                 .put("statusTiles", org.json.JSONArray(sessions[id]?.statusTiles?.snapshot() ?: emptyList<Any>()))
                 .put("lights", org.json.JSONArray(sessions[id]?.lights?.values?.toList() ?: emptyList<Any>()))
                 .put("values", manifest.masked(record.optJSONObject("config") ?: JSONObject()))
@@ -1415,7 +1605,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
             // Shizuku stays for stopSession, which opens it to each plugin's stop() and then drains it.
             sessions.forEach { (id, session) ->
                 session.alive.set(false)
-                session.closeCharts(); session.closeCardData(); cardTextures.close(session.token); session.closeStatusTiles(); session.triggers.close(); session.actionBudget.close(); session.closeEntities(); session.closeScreensavers(); session.closePlayers(); session.overlays.close(); session.closeSetup()
+                session.closeCharts(); session.closeCardData(); cardTextures.close(session.token); session.closeStatusTiles(); session.triggers.close(); session.actionBudget.close(); session.closeEntities(); session.closeScreensavers(); session.closePlayers(); session.overlays.close(); session.views.close(); session.closeSetup()
                 emit("hideWindow", mapOf("id" to id))
             }
             for (id in sessions.keys.toList()) {
@@ -1624,9 +1814,10 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
         val session = sessions.remove(id) ?: return
         session.alive.set(false)
         session.stopping = true
-        session.closeCharts(); session.closeCardData(); cardTextures.close(session.token); session.closeStatusTiles(); session.triggers.close(); session.actionBudget.close(); session.closeEntities(); session.closeScreensavers(); session.closePlayers(); session.overlays.close(); session.closeSetup()
+        session.closeCharts(); session.closeCardData(); cardTextures.close(session.token); session.closeStatusTiles(); session.triggers.close(); session.actionBudget.close(); session.closeEntities(); session.closeScreensavers(); session.closePlayers(); session.overlays.close(); session.views.close(); session.closeSetup()
         session.subscriptions.clear()
         endCamera(session, null, "closed", notifyApp = true)
+        endMicrophone(session, null, "closed", notifyApp = true)
         session.scan?.let { scan ->
             emit("barcodeCancel", mapOf("id" to id, "session" to session.token, "scan" to scan.id))
             finishScan(scan, false, null, "canceled")
@@ -1643,6 +1834,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
             session.drainShizuku()
             session.executor.shutdownNow()
             session.closeCameraThread()
+            session.closeMicrophoneThread()
         }
     }
 
@@ -1890,6 +2082,17 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
         val session = sessions[id] ?: return
         try { session.call { session.plugin!!.onEvent(event, emptyMap()) } }
         catch (error: Throwable) { fail(id, error); throw error }
+    }
+
+    /** Delivers view.action, view.tab, view.shown or view.hidden to code plugins backing a declarative view. */
+    private fun viewEvent(id: String, args: Map<String, Any?>) {
+        val event = args["event"] as? String ?: return
+        require(event in setOf("view.action", "view.tab", "view.shown", "view.hidden")) { "Unknown view event" }
+        val session = sessions[id] ?: return
+        if (!session.alive.get() || session.plugin == null) return
+        val payload = (args["payload"] as? Map<String, Any?>) ?: emptyMap()
+        try { session.call { session.plugin!!.onEvent(event, payload) } }
+        catch (error: Throwable) { fail(id, error); emit("changed", snapshot()); throw error }
     }
 
     /** Back closed an overlay. Stale requests for a replaced overlay are ignored. */

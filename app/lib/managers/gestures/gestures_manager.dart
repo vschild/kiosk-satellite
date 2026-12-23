@@ -175,17 +175,27 @@ class GesturesManager extends Manager {
           e.key == defs.cameraEnabled.key ||
           e.key == defs.lockdownEnabled.key ||
           e.key == defs.kioskEnabled.key ||
-          e.key == defs.kioskDisableGestures.key) {
+          e.key == defs.usersDirectory.key ||
+          e.key == defs.usersRoles.key ||
+          e.key == defs.usersAllowedProfiles.key ||
+          e.key == defs.visionMatchFaceRecognition.key) {
         _resetHand();
       }
       if (e.key == defs.gestureMappings.key ||
           e.key == defs.clapStrictness.key ||
           e.key == defs.lockdownEnabled.key ||
           e.key == defs.kioskEnabled.key ||
-          e.key == defs.kioskDisableGestures.key) {
+          e.key == defs.usersDirectory.key ||
+          e.key == defs.usersRoles.key) {
         _micPrompted = false; // a changed gate is permission to ask again
         _syncClapper();
       }
+    });
+
+    _userSub = bus.on<ActiveUserChanged>().listen((_) {
+      _resetHand();
+      _micPrompted = false;
+      _syncClapper();
     });
 
     _wakeStateSub = bus.on<WakeWordStateChanged>().listen((e) {
@@ -229,15 +239,16 @@ class GesturesManager extends Manager {
     await _micSub?.cancel();
     await _palmSub?.cancel();
     await _pluginSub?.cancel();
+    await _userSub?.cancel();
     await _sub?.cancel();
   }
 
   /// Whether the non-touch triggers are armed at all: Lockdown Mode and
-  /// kiosk mode's Disable Gestures silence them like the touch ones.
+  /// kiosk mode's Disable Gestures (or the active role) silence them like
+  /// the touch ones.
   bool get _armed =>
       !_settings.get(defs.lockdownEnabled) &&
-      !(_settings.get(defs.kioskEnabled) &&
-          _settings.get(defs.kioskDisableGestures));
+      (fingerCameraArmed != null ? fingerCameraArmed!() : true);
 
   void _resetHand() {
     _handHold.reset();
@@ -270,8 +281,8 @@ class GesturesManager extends Manager {
           if (!_fingersAllowed) {
             log.info(
               name,
-              'a hand showing $wanted finger(s) skipped: none of the people '
-              'chosen under Finger gestures for is recognized at the kiosk',
+              'a hand showing $wanted finger(s) skipped: finger gestures are '
+              'not allowed for the active or recognized role',
             );
             continue;
           }
@@ -282,31 +293,26 @@ class GesturesManager extends Manager {
     }
   }
 
-  /// Screensaver > Face Detection > Only chosen people dismiss it: while
+  /// Screensaver > Face Detection > Only allowed users dismiss it: while
   /// that screensaver is up, a gesture could end it or open something over
-  /// it, so only finger gestures limited to the chosen people under Finger
-  /// gestures for run. Claps, touch gestures and anyone's fingers do not.
+  /// it, so only finger gestures from an allowed user in view whose role
+  /// permits gestures run. Claps and touch gestures do not.
   bool _gestureGetsPastLock(GestureMapping mapping) {
     if (!_screensaverUp ||
         !_settings.visible(defs.screensaverFaceLock) ||
         !_settings.get(defs.screensaverFaceLock)) {
       return true;
     }
-    return mapping.triggerType == 'fingers' &&
-        _settings.visible(defs.gesturesFaceWho) &&
-        _settings.get(defs.gesturesFaceWho) == 'people';
+    if (mapping.triggerType != 'fingers') return false;
+    return faceUnlocksScreensaverGesture != null
+        ? faceUnlocksScreensaverGesture!(_inView)
+        : _inView.isNotEmpty;
   }
 
-  /// Gestures > Ground Control Vision Match > Finger gestures for: on
-  /// Chosen people, a Show fingers gesture runs only while one of them is
-  /// recognized at the kiosk.
-  bool get _fingersAllowed {
-    if (!_settings.visible(defs.gesturesFaceWho) ||
-        _settings.get(defs.gesturesFaceWho) != 'people') {
-      return true;
-    }
-    return defs.chosenInView(_inView, _settings.get(defs.gesturesFacePeople));
-  }
+  /// Evaluated via Users & Roles: active role plus any allowed user currently
+  /// recognized at the kiosk when Face Recognition is active.
+  bool get _fingersAllowed =>
+      fingersAllowedForFaces != null ? fingersAllowedForFaces!(_inView) : true;
 
   /// Whether clap detection should be listening right now.
   bool get _clapsWanted =>
@@ -314,8 +320,7 @@ class GesturesManager extends Manager {
       !_wakeMuted &&
       !_settings.batterySaverState.pauseBackgroundAudio &&
       !_settings.get(defs.lockdownEnabled) &&
-      !(_settings.get(defs.kioskEnabled) &&
-          _settings.get(defs.kioskDisableGestures));
+      (touchAndClapsAllowed != null ? touchAndClapsAllowed!() : true);
 
   Set<int> _detectorTargets() =>
       clapTargets(decodeGestureMappings(_settings.get(defs.gestureMappings)));
@@ -425,11 +430,21 @@ class GesturesManager extends Manager {
       log.warn(name, 'gesture ${e.id} has no mapping');
       return;
     }
+    if (mapping.triggerType != 'fingers' &&
+        touchAndClapsAllowed != null &&
+        !touchAndClapsAllowed!()) {
+      log.info(
+        name,
+        'gesture ${describeGestureTrigger(mapping.trigger)} skipped: gestures '
+        'are not allowed for the active role',
+      );
+      return;
+    }
     if (!_gestureGetsPastLock(mapping)) {
       log.info(
         name,
         'gesture ${describeGestureTrigger(mapping.trigger)} skipped: only '
-        'the chosen people dismiss the screensaver',
+        'allowed users dismiss the screensaver',
       );
       return;
     }
@@ -482,15 +497,48 @@ class GesturesManager extends Manager {
     return runGestureAction(action);
   }
 
+  /// Whether touch and clap gestures are allowed right now (evaluated via the
+  /// active role when Users & Roles is configured, or Kiosk Mode otherwise).
+  bool Function()? touchAndClapsAllowed;
+
+  /// Whether camera hand-hold evaluation is armed right now.
+  bool Function()? fingerCameraArmed;
+
+  /// Whether finger gestures are allowed for the recognized faces in view.
+  bool Function(Set<String> facesInView)? fingersAllowedForFaces;
+
+  /// Whether a recognized face in view has role permission to run a finger
+  /// gesture past a face-locked screensaver.
+  bool Function(Set<String> facesInView)? faceUnlocksScreensaverGesture;
+
+  /// Optional role permission check applied to dashboard/media actions.
+  bool Function(Map<String, Object?> action)? roleAllowsAction;
+
+  StreamSubscription<ActiveUserChanged>? _userSub;
+
   /// Run one action object. Public so the editors' "Try it" affordances
   /// (device and remote) can exercise an action without a gesture.
   Future<CommandResult> runGestureAction(Map<String, Object?> action) async {
+    if (roleAllowsAction != null && !roleAllowsAction!(action)) {
+      return const CommandResult.fail('Not allowed for the active role');
+    }
     final a = action;
     switch ('${a['type']}') {
+      case 'profile_switcher':
+        return _run('openProfileSwitcher', {
+          if (a['userId'] is String) 'userId': a['userId'],
+        });
       case 'plugin_action':
         return _runHa(a, 'runPluginCommand', {
           'id': a['pluginId'],
           'command': a['command'],
+        });
+      case 'plugin_view':
+        if (a['mode'] == 'hide') return _run('hidePluginView', const {});
+        return _run('openPluginView', {
+          'id': a['id'],
+          if (a['mode'] is String) 'mode': a['mode'],
+          if (a['args'] is List) 'args': a['args'],
         });
       case 'navigate':
         // Someone at the kiosk asked for the view, so a kiosk with no
@@ -641,8 +689,12 @@ class GesturesManager extends Manager {
         // fails with nothing to browse: no source is set up.
         return _run('openMusicLibrary', const {});
       case 'native_dashboard':
-        // A ks://dashboard link: a native dashboard over the kiosk, on the
-        // view the link names.
+        // Go to a dashboard view on a native one, or a ks://dashboard
+        // link: a native dashboard over the kiosk, on the view it names.
+        // Like haNavigate, nothing may cover it: a clap or an At a Glance
+        // tap runs with the screensaver up (issue #2101).
+        await _run('stopScreensaver', const {});
+        await _run('hideCameraView', const {});
         return _run('openNativeDashboard', {
           'path': a['path'],
           if (a['view'] is String) 'view': a['view'],

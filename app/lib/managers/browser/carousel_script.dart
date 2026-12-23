@@ -1,17 +1,30 @@
+import 'dart:convert';
+
 /// Dashboard carousel: swipe left or right anywhere on a lovelace view to
 /// move to the neighboring view, so a small screen can drop the header
-/// tabs (HA kiosk mode) without losing navigation.
+/// tabs (HA kiosk mode) without losing navigation. The twin of the native
+/// dashboards' carousel: one swipe moves one view, letting go past a third
+/// of the way or with a flick lands on it and a shorter swipe slides back.
+///
+/// It stops at the first and last view. A swipe past them is Compass's,
+/// which moves to its view on that side. The Compass probe
+/// (compass_page_script.dart) asks [window.__ksCarouselReach] as a touch
+/// goes down and tells the app which ways the carousel can go, so one
+/// finger never moves both. A swipe pulled in from the edge of the screen
+/// is Compass's too while its Swipe trigger is Screen edges:
+/// `window.__ksCompassEdge` is the width of that edge as a share of the
+/// screen, 0 when Compass takes none.
 ///
 /// Everything happens inside the page. There is only one WebView, so the
 /// animation cannot slide two live WebViews past each other; instead the
 /// view container inside hui-root moves. The gesture follows the finger:
 /// once a touch proves itself horizontal (20px travel, twice the vertical
 /// drift), the current view tracks the finger via a continuous rAF loop
-/// easing toward the latest touch position — touch events arrive slower
+/// easing toward the latest touch position - touch events arrive slower
 /// and less regularly than the display refreshes (they ride the
 /// embedder's platform-view dispatch), so setting the transform per event
 /// makes a fast finger leap 20-40px per step while a slow one glides.
-/// Releasing past the commit distance — or flicking — carries the view
+/// Releasing past the commit distance - or flicking - carries the view
 /// out from wherever the finger left it; releasing short springs it back.
 /// Transform and opacity only, so the whole thing stays on the compositor
 /// (the reactive-bar lesson: never animate anything that re-rasterizes).
@@ -19,8 +32,8 @@
 /// The neighbor previews are built AT IDLE, never during the gesture.
 /// hui-root keeps the view elements it has already built (`_viewCache`,
 /// why revisiting a view is instant); ~400ms after every navigation
-/// settles, the neighbors with a cached element are mounted — hass
-/// refreshed, that is idle time — in wrappers parked at +-100% INSIDE the
+/// settles, the neighbors with a cached element are mounted - hass
+/// refreshed, that is idle time - in wrappers parked at +-100% INSIDE the
 /// container, at near-zero opacity. Parked-but-painted matters twice:
 /// mounting a whole dashboard view costs a style/layout/raster storm that
 /// must not land inside a fast swipe (a slow swipe pays the same cost
@@ -30,11 +43,11 @@
 /// painted where visibility:hidden would discard it; the drag then only
 /// flips opacity, which costs nothing. A neighbor without a pre-built
 /// wrapper (first visit, rebuild raced the gesture) is built on demand at
-/// drag lock — the old, jankier path, but only ever once per route.
+/// drag lock - the old, jankier path, but only ever once per route.
 ///
 /// On commit the strip carries on until the neighbor sits centered, the
 /// soft navigation fires, and HA's own swap appendChild()s that same
-/// cached element — DOM elements live in one place, so it MOVES out of
+/// cached element - DOM elements live in one place, so it MOVES out of
 /// the wrapper into the container. The MutationObserver callback is a
 /// microtask, i.e. it runs before the next paint: resetting the transform
 /// there is atomic with the swap and the handoff shows no seam. The swap
@@ -42,11 +55,11 @@
 /// observer cannot be fooled by background re-appends or wrapper
 /// bookkeeping. LOAD-BEARING: hui-root's _selectView removes the
 /// container's LAST CHILD as "the current view" on every swap, so a
-/// wrapper must never sit last — it gets removed in the view's place and
+/// wrapper must never sit last - it gets removed in the view's place and
 /// the old view never leaves (two half-width views side by side). Every
 /// wrapper is inserted before lastChild: after hui-view-background (so it
 /// paints above it), never in the swap's line of fire. Anything
-/// unexpected — no cache, a connected element, a thrown accessor —
+/// unexpected - no cache, a connected element, a thrown accessor -
 /// degrades to the no-preview path, which parks the container offscreen
 /// invisible until a childList mutation says the new view is really in
 /// the tree (HA's swap is asynchronous to the navigation; sliding in
@@ -55,26 +68,25 @@
 ///
 /// Navigation is the same soft SPA path the view rotation uses
 /// (pushState + location-changed), read against the view list the loaded
-/// frontend itself holds (hui-root.lovelace.config.views) — no websocket
+/// frontend itself holds (hui-root.lovelace.config.views) - no websocket
 /// round trip, and strategy dashboards whose views the frontend generated
 /// client-side just work. Subviews and views the header hides from the
-/// logged-in user are skipped; fewer than two eligible views leaves the
-/// script inert.
+/// logged-in user are skipped. A dashboard with one view left has nothing
+/// to slide, so every swipe on it is past an end.
 ///
 /// Touch listeners mirror the pull-to-refresh probe: capture-phase and
 /// passive, so the page can neither swallow them nor be slowed by them.
 /// Passive also means the page may still scroll a little vertically while
-/// a drag is live — accepted; active listeners would let this script jank
-/// HA's own scrolling. A gesture starting on an open dialog, an
-/// interactive control (sliders above all) or an element that scrolls
-/// horizontally itself is never claimed — those keep their own gestures.
-/// Media elements and cards that run their own swipe gestures also yield
-/// by default, but the opt-in `__ksCarouselOverCards` flag (#238, the
-/// fullscreen camera card that left nowhere to swipe) claims them for
-/// the carousel: a locked drag then stopPropagation()s the touch AND
-/// pointer streams — allowed from a passive listener, and capture-phase
-/// on window runs before anything the card listens on — so the card
-/// never sees the drag it lost.
+/// a drag is live - accepted; active listeners would let this script jank
+/// HA's own scrolling. Whether a card owns the touch (a slider, a dialog,
+/// a sideways scroller, a card with swipes of its own) is the probe's
+/// answer, `window.__ksCompassOwnsSideways()`, which can still turn to yes
+/// while the finger moves: the view then slides back. With the opt-in
+/// `__ksCarouselOverCards` flag (#238, the fullscreen camera card that left
+/// nowhere to swipe) media and cards that only react to swipes give theirs
+/// up: a locked drag then stopPropagation()s the touch AND pointer
+/// streams, which a passive listener may do, and capture on window runs
+/// before anything the card listens on.
 ///
 /// Cost note: while the toggle is on, up to two already-visited views
 /// stay mounted (invisible) between gestures, so their cards keep any
@@ -83,20 +95,21 @@
 ///
 /// Gated by `window.__ksCarouselEnabled`, seeded at document start,
 /// re-asserted on every load and updated live on toggle, so the setting
-/// needs no reload — the same contract as `__ksPtrEnabled`.
+/// needs no reload.
 const dashboardCarouselScript = '''
 (function () {
   if (window.__ksCarousel) return;
   window.__ksCarousel = true;
 
   var LOCK_DX = 20;    // travel that locks a touch as a horizontal drag
-  var COMMIT_DX = 70;  // release offset that commits the view change
+  var COMMIT = 0.3;    // share of the screen a release commits past
+  var FLICK_MIN = 0.04; // share of the screen a flick travels at least
   var FLICK_DX = 60;   // travel for the no-drag fast-flick fallback
   var RATIO = 2;       // how decisively horizontal the gesture must be
-  var FLICK_V = 0.5;   // px/ms: a fast release commits below COMMIT_DX
+  var FLICK_V = 0.5;   // px/ms: a fast release commits below COMMIT
   // Parked wrapper opacity. Deliberately ABOVE Chromium's
   // effectively-invisible cutoff (~0.0026, below which the subtree is
-  // not painted at all — parking at 0.002 silently discarded the
+  // not painted at all - parking at 0.002 silently discarded the
   // pre-paint and the reveal re-rastered mid-swipe, the exact storm the
   // strip exists to avoid). 2% is imperceptible but keeps the layer
   // painted and warm.
@@ -107,15 +120,22 @@ const dashboardCarouselScript = '''
   var drag = null;     // live follow state, see touchmove
   var animating = false;
 
+  // The page's width, read at rest: innerWidth can cost a layout, which
+  // the touch path must not pay.
+  var vw = window.innerWidth || 1;
+  addEventListener('resize', function () { vw = window.innerWidth || vw; },
+    { passive: true });
+
   // Pre-built neighbor previews: [{el, wrapper, side}]. Rebuilt at idle
   // after every navigation; consumed/repaired around commits.
   var strip = [];
+  var stripHost = null; // the container the strip is mounted in
   var undoPos = false; // container position was ours to set, restore it
   var settleTimer = null;
 
   // Diagnostics ring: per-event input latency (handler run minus event
   // timestamp) and follow-loop frame gaps, readable from the admin's
-  // evalJs as window.__ksCarouselStats after a real-finger gesture —
+  // evalJs as window.__ksCarouselStats after a real-finger gesture -
   // synthetic adb swipes cannot reproduce real event pressure, so the
   // only honest smoothness data comes from instrumenting the user's own
   // swipe.
@@ -137,7 +157,7 @@ const dashboardCarouselScript = '''
       var diff = d.target - d.shown;
       // Frame-time-adaptive easing: at fast frame rates this smooths the
       // event-to-frame rate mismatch; when frames stretch the factor
-      // reaches 1 and the view tracks the finger directly — fixed-factor
+      // reaches 1 and the view tracks the finger directly - fixed-factor
       // easing at a low frame rate compounds into visible lag.
       var k = Math.min(1, (dt / 16) * 0.5);
       if (Math.abs(diff) < 0.5) { d.shown = d.target; }
@@ -147,14 +167,22 @@ const dashboardCarouselScript = '''
     })();
   }
 
+  // The dashboard on screen. Home Assistant keeps the default dashboard's
+  // panel in the page, hidden, while another panel shows, so the one not
+  // hidden is it.
   function huiRoot() {
     try {
       var ha = document.querySelector('home-assistant');
       var main = ha && ha.shadowRoot &&
         ha.shadowRoot.querySelector('home-assistant-main');
-      var panel = main && main.shadowRoot &&
-        main.shadowRoot.querySelector('ha-panel-lovelace');
-      huiRoot.panel = panel || null;
+      var panels = main && main.shadowRoot
+        ? main.shadowRoot.querySelectorAll('ha-panel-lovelace') : [];
+      var panel = null;
+      for (var i = 0; i < panels.length; i++) {
+        panel = panels[i];
+        if (!(panel.style && panel.style.display === 'none')) break;
+      }
+      huiRoot.panel = panel;
       return panel && panel.shadowRoot &&
         panel.shadowRoot.querySelector('hui-root');
     } catch (_) { return null; }
@@ -164,60 +192,25 @@ const dashboardCarouselScript = '''
   // is on screen). Inline-style read only: this guard runs inside the
   // touch path, where a layout read (getClientRects, as an earlier
   // version used) pays a whole-document flush whenever HA's own periodic
-  // renders left layout dirty — ~86ms mid-swipe, caught by profiling.
+  // renders left layout dirty - ~86ms mid-swipe, caught by profiling.
   function panelHidden() {
     var p = huiRoot.panel;
     return !!(p && p.style && p.style.display === 'none');
   }
 
-  // Elements whose own gesture must win over the carousel. Name fragments
-  // rather than an exact list: HA and custom cards ship endless slider and
-  // dialog variants, and a missed one here means a light dims while the
-  // view flies away.
-  //
-  // Two tiers. BLOCK always wins: deliberate interactions (sliders above
-  // all, per the reporter of #238) and natively scrolling cards, whose
-  // scroll only preventDefault could stop and these listeners are
-  // passive. YIELD wins only by default: media elements and cards that
-  // run their own swipe gestures through JS listeners. A fullscreen
-  // camera card is a fullscreen <video>, which made it a dead zone for
-  // view navigation — the opt-in `__ksCarouselOverCards` flag claims
-  // those swipes for the carousel instead, and the locked drag then eats
-  // the event streams (see the gesture handlers) so the card cannot also
-  // react.
-  var BLOCK = /^(input|textarea|select|button|a)\$/;
-  var YIELD = /^(video|audio|canvas|iframe)\$/;
-  function blockedPath(e) {
-    var greedy = window.__ksCarouselOverCards === true;
-    var path = e.composedPath ? e.composedPath() : [];
-    for (var i = 0; i < path.length; i++) {
-      var n = path[i];
-      if (!(n instanceof Element)) continue;
-      var name = n.localName || '';
-      // Some cards build sliders from plain divs and only name them in
-      // the class (Bubble Card's `bubble-range-slider` inside a
-      // `slider-container`), so the class and ARIA role count too.
-      var cls = n.getAttribute('class') || '';
-      if (BLOCK.test(name) ||
-          name.indexOf('slider') !== -1 ||
-          cls.indexOf('slider') !== -1 ||
-          n.getAttribute('role') === 'slider' ||
-          name.indexOf('dialog') !== -1 ||
-          name.indexOf('-map') !== -1) {
-        return true;
-      }
-      if (!greedy &&
-          (YIELD.test(name) || name.indexOf('swipe') !== -1)) {
-        return true;
-      }
-      // A card that scrolls sideways on its own (a horizontal stack, a
-      // table) keeps its scroll gesture.
-      if (n.scrollWidth > n.clientWidth + 8) {
-        var ox = getComputedStyle(n).overflowX;
-        if (ox === 'auto' || ox === 'scroll') return true;
-      }
-    }
-    return false;
+  // Whether the page owns this touch (the Compass probe's answer).
+  function owned() {
+    return !!window.__ksCompassOwnsSideways &&
+      window.__ksCompassOwnsSideways();
+  }
+
+  // Whether a swipe from [x] toward [dir] is one Compass takes from the
+  // edge of the screen: from the right edge for the next view, from the
+  // left edge for the previous one.
+  function fromEdge(x, dir) {
+    var edge = (window.__ksCompassEdge || 0) * vw;
+    if (!(edge > 0)) return false;
+    return dir > 0 ? x >= vw - edge : x <= edge;
   }
 
   function viewContainer(hr) {
@@ -242,11 +235,12 @@ const dashboardCarouselScript = '''
   }
 
   // Eligible views and where the current route sits among them, or null
-  // when the carousel has nothing to do here (single view, off-dashboard).
+  // when the page is not on one of them (off-dashboard, a subview). One
+  // view alone is both the first and the last.
   function routeInfo(hr) {
     var cfg = hr.lovelace && hr.lovelace.config;
     var views = cfg && cfg.views;
-    if (!views || views.length < 2) return null;
+    if (!views || !views.length) return null;
     var eligible = [];
     for (var i = 0; i < views.length; i++) {
       var v = views[i] || {};
@@ -258,25 +252,40 @@ const dashboardCarouselScript = '''
         index: i,
       });
     }
-    if (eligible.length < 2) return null;
+    if (!eligible.length) return null;
     var parts = location.pathname.split('/');
     var urlPath = parts[1] || '';
     if (!urlPath) return null;
     var route = decodeURIComponent(parts[2] || '');
-    var cur = 0;
+    // A bare dashboard path opens on the first view.
+    var cur = route ? -1 : 0;
     for (var j = 0; j < eligible.length; j++) {
       if (eligible[j].key === route || String(eligible[j].index) === route) {
         cur = j;
         break;
       }
     }
+    if (cur < 0) return null;
     return { eligible: eligible, cur: cur, urlPath: urlPath };
   }
 
+  // The view [dir] (1 next, -1 previous) leads to, null past the ends.
   function neighbor(info, dir) {
-    return info.eligible[
-      (info.cur + dir + info.eligible.length) % info.eligible.length];
+    return info.eligible[info.cur + dir] || null;
   }
+
+  // Asked by the Compass probe as a touch goes down: which ways the
+  // carousel can go. Null leaves every swipe to Compass. While a swipe
+  // still lands the next touch is nobody's.
+  window.__ksCarouselReach = function () {
+    if (window.__ksCarouselEnabled !== true) return null;
+    if (animating) return { p: true, n: true };
+    var hr = huiRoot();
+    var info = hr && !panelHidden() ? routeInfo(hr) : null;
+    return info
+      ? { p: !!neighbor(info, -1), n: !!neighbor(info, 1) }
+      : null;
+  };
 
   function clearStyles(s) {
     s.transition = '';
@@ -286,7 +295,7 @@ const dashboardCarouselScript = '''
   }
 
   // Tell the app a drag/animation started or ended: the native side puts
-  // the scrollbars to sleep for the duration — drift and the parked
+  // the scrollbars to sleep for the duration - drift and the parked
   // preview's content extent awaken them over an animation that is not a
   // scroll. Idempotent both ways.
   function dragUi(active) {
@@ -297,7 +306,7 @@ const dashboardCarouselScript = '''
     } catch (_) {}
   }
 
-  // ── Page indicator dots ─────────────────────────────────────────────
+  // -- Page indicator dots ---------------------------------------------
   // Bottom-center pill showing the eligible views and where the cycle
   // stands, visible only around a swipe. Lives on document.body, NOT
   // inside the moving container: a transform creates a fixed-position
@@ -381,7 +390,7 @@ const dashboardCarouselScript = '''
     window.dispatchEvent(new CustomEvent('location-changed'));
   }
 
-  // ── The pre-built preview strip ─────────────────────────────────────
+  // -- The pre-built preview strip -------------------------------------
 
   // A cached view element is borrowable when it is parked: detached, or
   // already sitting in one of OUR wrappers.
@@ -405,7 +414,7 @@ const dashboardCarouselScript = '''
   // zoom-multiplied pixels under a CSS zoom (the #147 lesson), so divide
   // it back out. The zoom-level setting no longer uses CSS zoom (it is a
   // viewport scale since #259, which keeps gBCR consistent), but a user's
-  // injected JS can still set one — the compensation self-neutralizes to
+  // injected JS can still set one - the compensation self-neutralizes to
   // dividing by 1 otherwise.
   function computeTop(container) {
     if (container.scrollTop > 0) return container.scrollTop;
@@ -422,7 +431,7 @@ const dashboardCarouselScript = '''
     // Parked on the LEFT always, whichever side it will reveal on:
     // right-hanging content extends the document's reported horizontal
     // scroll range even under overflow-x:hidden, and Android awakens
-    // BOTH scrollbars on every scroll whenever a range exists — so a
+    // BOTH scrollbars on every scroll whenever a range exists - so a
     // preview parked at left:100% made plain vertical scrolling flash a
     // horizontal bar. Left-hanging content adds no range (the same CSS
     // asymmetry behind the original stutter). The flip to the right
@@ -431,7 +440,7 @@ const dashboardCarouselScript = '''
     //
     // will-change gives the wrapper its own compositor layer: painted
     // once while parked, so revealing is an opacity flip on the
-    // compositor and sliding never repaints — without it the reveal
+    // compositor and sliding never repaints - without it the reveal
     // repaints the whole preview into the container's layer mid-swipe.
     wrap.style.cssText =
       'position:absolute;left:-100%;' +
@@ -443,7 +452,7 @@ const dashboardCarouselScript = '''
 
   // Mount [el] as the preview on [side] of [container]. Reuses its
   // existing wrapper when it has one (re-siding is a position change on
-  // an absolutely positioned box — no subtree relayout).
+  // an absolutely positioned box - no subtree relayout).
   function mountPreview(hr, container, el, side) {
     try {
       var entry = entryFor(el);
@@ -465,10 +474,11 @@ const dashboardCarouselScript = '''
       // NEVER as the last child: hui-root's _selectView removes
       // `lastChild` as "the current view" on every swap. A wrapper
       // sitting last gets removed in the view's place and the old view
-      // never leaves — two half-width views side by side (observed on
+      // never leaves - two half-width views side by side (observed on
       // .5). Before the last child the wrapper is safe from HA's swap
       // and still paints above hui-view-background, which comes first.
       container.insertBefore(wrap, container.lastChild);
+      stripHost = container;
       ensureClip();
       // Everything parks on side -1; the reveal re-sides via the reuse
       // branch above when the drag wants the right edge.
@@ -496,14 +506,13 @@ const dashboardCarouselScript = '''
     if (i !== -1) strip.splice(i, 1);
   }
 
-  function teardownStrip(container) {
+  function teardownStrip() {
     while (strip.length) unmount(strip[0]);
     dropClip();
     dropDots();
-    if (undoPos && container) {
-      container.style.position = '';
-      undoPos = false;
-    }
+    if (undoPos && stripHost) stripHost.style.position = '';
+    undoPos = false;
+    stripHost = null;
   }
 
   function parkStrip() {
@@ -519,7 +528,7 @@ const dashboardCarouselScript = '''
   }
 
   // (Re)build the previews for the current route, at idle. The heavy part
-  // — style, layout and first raster of up to two full views — happens
+  // - style, layout and first raster of up to two full views - happens
   // HERE, precisely so it cannot happen mid-gesture: a mount inside a
   // fast swipe stalls the main thread for its first frames, which is
   // invisible under a slow finger and pure jank under a fast one.
@@ -531,10 +540,10 @@ const dashboardCarouselScript = '''
 
   // THE direction-asymmetry bug: a wrapper parked at left:100% extends
   // the DOCUMENT's scrollable overflow to the right (content hanging off
-  // the left edge never does — CSS's classic asymmetry), so the page
+  // the left edge never does - CSS's classic asymmetry), so the page
   // became horizontally scrollable (scrollWidth doubled, verified live)
   // and every next-direction swipe was a native compositor scroll
-  // FIGHTING the carousel's transform — stutter no paint or layout fix
+  // FIGHTING the carousel's transform - stutter no paint or layout fix
   // could touch, invisible to JS-driven sweeps because only real touch
   // scrolls. HA never scrolls the document horizontally, so clamp it
   // while previews exist; the preview only ever needs to be visible
@@ -545,7 +554,7 @@ const dashboardCarouselScript = '''
     st.id = '__ksCarouselClip';
     // overscroll-behavior-x: the container hanging past the right edge
     // mid-drag briefly creates a horizontal range, and a rightward
-    // gesture then counts as overscroll-at-left-edge — Android 12+
+    // gesture then counts as overscroll-at-left-edge - Android 12+
     // answers with its stretch effect, visibly dragging the WHOLE
     // surface (fixed elements included) a few pixels with the finger.
     // Only ever in the prev direction: leftward-hanging content makes
@@ -563,17 +572,15 @@ const dashboardCarouselScript = '''
     if (st) st.remove();
   }
   function rebuildStrip() {
-    var hrForTeardown = huiRoot();
-    var contForTeardown = hrForTeardown && viewContainer(hrForTeardown);
-    if (window.__ksCarouselEnabled === false) {
-      teardownStrip(contForTeardown);
+    if (window.__ksCarouselEnabled !== true) {
+      teardownStrip();
       return;
     }
     if (drag || animating) { scheduleRebuild(); return; }
     // Mounting is main-thread-heavy; wait for the fingers to actually be
     // gone, or rapid back-and-forth swiping eats the stall mid-gesture.
     if (performance.now() - lastTouch < 800) { scheduleRebuild(); return; }
-    var hr = hrForTeardown;
+    var hr = huiRoot();
     if (!hr || !hr.getClientRects().length) {
       // A cold load takes a while to grow a hui-root; keep trying for a
       // bit so the first swipe already has its strip.
@@ -587,20 +594,21 @@ const dashboardCarouselScript = '''
       if (strip[p].el.parentNode !== strip[p].wrapper) unmount(strip[p]);
     }
     var container = viewContainer(hr);
+    // Another dashboard: the views borrowed from the last one go back.
+    if (stripHost && stripHost !== container) teardownStrip();
     var info = container && routeInfo(hr);
-    if (!info) { teardownStrip(container); return; }
+    if (!info) { teardownStrip(); return; }
     var cache;
     try { cache = hr._viewCache; } catch (_) { cache = null; }
-    if (!cache) { teardownStrip(container); return; }
+    if (!cache) { teardownStrip(); return; }
     var want = [];
     var sides = [1, -1];
     for (var i = 0; i < sides.length; i++) {
-      var el = cache[neighbor(info, sides[i]).index];
-      // With two eligible views both directions share one neighbor; the
-      // single wrapper re-sides at drag lock instead.
+      var beside = neighbor(info, sides[i]);
+      var el = beside && cache[beside.index];
       // Deliberately NO hass refresh here: assigning hass re-renders the
       // whole view synchronously, and "idle" is not idle when someone is
-      // swiping back and forth — the refresh landed exactly under the
+      // swiping back and forth - the refresh landed exactly under the
       // next test swipe. Parked previews show the states their cache
       // holds; HA re-sets hass on every commit append, so a landed view
       // is always fresh.
@@ -614,8 +622,8 @@ const dashboardCarouselScript = '''
     for (var j = strip.length - 1; j >= 0; j--) {
       if (want.indexOf(strip[j].el) === -1) unmount(strip[j]);
     }
-    // Re-align tops here, at idle — the one place layout reads are
-    // allowed — and only after an actual scroll: computeTop reads
+    // Re-align tops here, at idle - the one place layout reads are
+    // allowed - and only after an actual scroll: computeTop reads
     // geometry, and paying that flush on every between-swipe rebuild is
     // what the profiler caught as a ~90ms injected setTimeout.
     if (scrollDirty && strip.length) {
@@ -644,7 +652,7 @@ const dashboardCarouselScript = '''
   window.__ksCarouselSync = scheduleRebuild;
   scheduleRebuild(); // the initial build once the frontend settles
 
-  // ── Commit paths ────────────────────────────────────────────────────
+  // -- Commit paths ----------------------------------------------------
 
   // Fallback phase 2: park offscreen invisible, wait for HA to really
   // swap the view (childList on the container), then slide the new one
@@ -684,8 +692,8 @@ const dashboardCarouselScript = '''
   }
 
   // With a live preview: carry the strip until the neighbor is centered,
-  // navigate, and reset the transform inside the observer microtask —
-  // before the browser paints the swapped DOM — so the handoff is
+  // navigate, and reset the transform inside the observer microtask -
+  // before the browser paints the swapped DOM - so the handoff is
   // seamless.
   function commitSeamless(d, dir, info) {
     var next = neighbor(info, dir);
@@ -693,8 +701,10 @@ const dashboardCarouselScript = '''
     animating = true;
     var s = d.container.style;
     var w = Math.max(d.container.clientWidth || window.innerWidth, 1);
+    // As long as the way left, like the native carousel.
+    var ms = Math.round(120 + 140 * Math.max(0, 1 - Math.abs(d.dx) / w));
     s.willChange = 'transform';
-    s.transition = 'transform 130ms ease-out';
+    s.transition = 'transform ' + ms + 'ms cubic-bezier(.215,.61,.355,1)';
     s.transform = 'translateX(' + (dir * -w) + 'px)';
     setTimeout(function () {
       var mo = null;
@@ -744,7 +754,7 @@ const dashboardCarouselScript = '''
       } catch (_) {}
       setTimeout(fallback, 500);
       navigate(info.urlPath, next.key);
-    }, 140);
+    }, ms + 10);
   }
 
   // Without a preview: carry the view out from wherever the finger left
@@ -774,12 +784,11 @@ const dashboardCarouselScript = '''
 
   function commit(d, dir) {
     var info = routeInfo(d.hr);
-    if (!info) { snapBack(d); return; }
+    if (!info || !neighbor(info, dir)) { snapBack(d); return; }
     dragUi(true); // idempotent; covers the no-drag flick path too
     // The target dot lights up as the swap starts, so the indicator
     // lands with the view.
-    showDots(info.eligible.length,
-      (info.cur + dir + info.eligible.length) % info.eligible.length);
+    showDots(info.eligible.length, info.cur + dir);
     if (d.preview && d.preview.side === dir &&
         d.preview.el.parentNode === d.preview.wrapper) {
       commitSeamless(d, dir, info);
@@ -794,6 +803,8 @@ const dashboardCarouselScript = '''
     s.transition = 'transform 150ms ease-out';
     s.transform = '';
     setTimeout(function () {
+      // The next drag has the container already.
+      if (drag || animating) return;
       parkStrip();
       clearStyles(s);
       dragUi(false);
@@ -802,7 +813,7 @@ const dashboardCarouselScript = '''
   }
 
   // The drag's preview for [dir]: the pre-built entry when the strip has
-  // it (just an opacity flip — the fast path this whole strip exists
+  // it (just an opacity flip - the fast path this whole strip exists
   // for), built on demand otherwise (first visit; pays the mount cost
   // mid-gesture, once).
   function previewFor(d, dir) {
@@ -810,10 +821,11 @@ const dashboardCarouselScript = '''
     if (!info) return null;
     var cache;
     try { cache = d.hr._viewCache; } catch (_) { return null; }
-    var el = cache && cache[neighbor(info, dir).index];
+    var beside = neighbor(info, dir);
+    var el = beside && cache && cache[beside.index];
     if (!el) return null;
     var entry = mountPreview(d.hr, d.container, el, dir);
-    // Opacity flip ONLY — no reads. An earlier version re-aligned the
+    // Opacity flip ONLY - no reads. An earlier version re-aligned the
     // preview's top here via getBoundingClientRect, and that single read
     // forced a whole-document layout flush (~85ms with the strip
     // mounted, caught live by long-animation-frame profiling) right at
@@ -824,26 +836,32 @@ const dashboardCarouselScript = '''
     return entry;
   }
 
-  // ── Gesture ─────────────────────────────────────────────────────────
+  // -- Gesture ---------------------------------------------------------
+
+  // Let go of a drag that is not to land: the view slides back.
+  function dropDrag() {
+    start = null;
+    if (!drag) return;
+    drag.alive = false;
+    window.__ksCarouselDragging = false;
+    snapBack(drag);
+    drag = null;
+  }
 
   addEventListener('touchstart', function (e) {
     lastTouch = performance.now();
     start = null;
-    if (window.__ksCarouselEnabled === false || animating || drag) return;
-    if (e.touches.length !== 1) return;
-    if (blockedPath(e)) return;
+    if (e.touches.length !== 1) { dropDrag(); return; }
+    if (window.__ksCarouselEnabled !== true || animating || drag) return;
+    if (owned()) return;
     start = { x: e.touches[0].clientX, y: e.touches[0].clientY };
   }, { passive: true, capture: true });
 
   addEventListener('touchmove', function (e) {
-    if (e.touches.length !== 1) { // a pinch, not a swipe
-      if (drag) {
-        drag.alive = false;
-        window.__ksCarouselDragging = false;
-        snapBack(drag);
-        drag = null;
-      }
-      start = null;
+    // A pinch or a two-finger Compass swipe, or a card that took the touch
+    // for itself after it went down.
+    if (e.touches.length !== 1 || ((start || drag) && owned())) {
+      dropDrag();
       return;
     }
     var t = e.touches[0];
@@ -854,17 +872,20 @@ const dashboardCarouselScript = '''
       if (Math.abs(dx0) < LOCK_DX || Math.abs(dx0) < RATIO * Math.abs(dy0)) {
         return;
       }
+      var way = dx0 < 0 ? 1 : -1;
+      if (fromEdge(start.x, way)) { start = null; return; }
       var hr = huiRoot();
       // The panel resolver caches panels: a lovelace root can answer the
       // query while a settings page is on screen.
       var lockInfo = hr && !panelHidden() ? routeInfo(hr) : null;
-      if (!lockInfo) {
+      // Past the first or last view the swipe is Compass's.
+      if (!lockInfo || !neighbor(lockInfo, way)) {
         start = null;
         return;
       }
       var container = viewContainer(hr);
       if (!container) { start = null; return; }
-      window.__ksCarouselDragging = true; // the PTR probe stands down
+      window.__ksCarouselDragging = true;
       dragUi(true);
       showDots(lockInfo.eligible.length, lockInfo.cur);
       container.style.willChange = 'transform';
@@ -873,6 +894,7 @@ const dashboardCarouselScript = '''
       // from rest instead of jumping by the lock distance.
       drag = {
         hr: hr, container: container, preview: null, pvDir: 0,
+        prev: !!neighbor(lockInfo, -1), next: !!neighbor(lockInfo, 1),
         x0: t.clientX, dx: 0, vx: 0, px: t.clientX, pt: e.timeStamp,
         target: 0, shown: 0, alive: true,
       };
@@ -889,6 +911,9 @@ const dashboardCarouselScript = '''
       drag.pt = e.timeStamp;
     }
     drag.dx = t.clientX - drag.x0;
+    // The finger went back past where it started, with no view that way:
+    // the view stays put.
+    if (drag.dx < 0 ? !drag.next : !drag.prev) drag.dx = 0;
     drag.target = drag.dx;
     // Reveal (or re-side) the neighbor preview for the direction the
     // finger is actually heading; a reversal swaps sides.
@@ -900,7 +925,7 @@ const dashboardCarouselScript = '''
     }
     // Opt-in exclusivity: past this point the drag is locked, so keep
     // the card underneath from reacting to the same gesture. Only ever
-    // for locked drags — taps, vertical scrolls and rejected touches
+    // for locked drags - taps, vertical scrolls and rejected touches
     // flow untouched.
     if (window.__ksCarouselOverCards === true) e.stopPropagation();
   }, { passive: true, capture: true });
@@ -908,7 +933,7 @@ const dashboardCarouselScript = '''
   // Cards increasingly drive their gestures with pointer events, a
   // dispatch stream separate from touch: silencing touchmove does
   // nothing to a pointermove-driven library (embla, the advanced camera
-  // card's engine, among them). Same rule as the touch eaters — only
+  // card's engine, among them). Same rule as the touch eaters - only
   // while a drag is locked and the opt-in flag is on. pointerup fires
   // before its touchend, so `drag` is still live when it arrives.
   function eatPointer(e) {
@@ -932,15 +957,15 @@ const dashboardCarouselScript = '''
       d.alive = false;
       window.__ksCarouselDragging = false;
     }
-    if (window.__ksCarouselEnabled === false) {
+    if (window.__ksCarouselEnabled !== true) {
       if (d) snapBack(d);
       return;
     }
     if (d) {
       if (window.__ksCarouselOverCards === true) e.stopPropagation();
       var flick = Math.abs(d.vx) > FLICK_V &&
-        d.vx * d.dx > 0 && Math.abs(d.dx) > LOCK_DX;
-      if (Math.abs(d.dx) >= COMMIT_DX || flick) {
+        d.vx * d.dx > 0 && Math.abs(d.dx) > FLICK_MIN * vw;
+      if (Math.abs(d.dx) > COMMIT * vw || flick) {
         commit(d, d.dx < 0 ? 1 : -1);
       } else {
         snapBack(d);
@@ -957,26 +982,53 @@ const dashboardCarouselScript = '''
     if (Math.abs(dx) < FLICK_DX || Math.abs(dx) < RATIO * Math.abs(dy)) {
       return;
     }
+    var dir = dx < 0 ? 1 : -1;
+    if (fromEdge(st.x, dir)) return;
     var hr = huiRoot();
     if (!hr || panelHidden()) return;
+    var info = routeInfo(hr);
+    if (!info || !neighbor(info, dir)) return;
     // The card saw the whole ultra-fast flick (nothing ever locked), but
     // eating the release still stops touch-driven libraries, which only
     // act on it.
     if (window.__ksCarouselOverCards === true) e.stopPropagation();
     commit({ hr: hr, container: viewContainer(hr), dx: dx, preview: null },
-      dx < 0 ? 1 : -1);
+      dir);
   }, { passive: true, capture: true });
 
-  // The native side claiming the gesture (the drawer's edge swipe, a
-  // Flutter overlay) cancels the page's stream; spring back and forget.
-  addEventListener('touchcancel', function () {
-    start = null;
-    if (drag) {
-      drag.alive = false;
-      window.__ksCarouselDragging = false;
-      snapBack(drag);
-      drag = null;
-    }
-  }, { passive: true, capture: true });
+  // The native side claiming the gesture (a Flutter overlay, the browser's
+  // own scroll) cancels the page's stream; spring back and forget.
+  addEventListener('touchcancel', dropDrag, { passive: true, capture: true });
 })();
+''';
+
+/// The last view of [dashboard] the carousel stops at, as the segment Home
+/// Assistant navigates by, for `callAsyncJavaScript`. Read over the page's
+/// own connection, as its user, so a view hidden from them is left out like
+/// the header leaves out its tab. Empty for a dashboard that builds its own
+/// views or cannot be read.
+String lastDashboardViewJs(String dashboard) =>
+    '''
+var ha = document.querySelector('home-assistant');
+var hass = ha && ha.hass;
+if (!hass || !hass.callWS) return '';
+try {
+  var name = ${jsonEncode(dashboard)};
+  var config = await hass.callWS({
+    type: 'lovelace/config',
+    url_path: name === 'lovelace' ? null : name,
+  });
+  var views = (config && config.views) || [];
+  var user = hass.user && hass.user.id;
+  for (var i = views.length - 1; i >= 0; i--) {
+    var v = views[i] || {};
+    var shown = v.visible === undefined || v.visible === true ||
+      (Array.isArray(v.visible) && !!user &&
+       v.visible.some(function (e) { return e && e.user === user; }));
+    if (v.subview === true || !shown) continue;
+    return encodeURIComponent(
+      v.path != null && v.path !== '' ? String(v.path) : String(i));
+  }
+} catch (_) {}
+return '';
 ''';

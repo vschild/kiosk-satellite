@@ -880,7 +880,6 @@ void main() {
           'btproxy.key',
           'sendspin.client_id',
           'sendspin.player',
-          'ha.satellite_entity',
           'camera.device',
           'motion.camera',
           'audio.mic_device',
@@ -923,7 +922,6 @@ void main() {
         expect(pushed.keys, contains('kiosk.enabled'));
         expect(pushed.keys, contains('ha.url'));
         expect(pushed.keys, isNot(contains('ha.token')));
-        expect(pushed.keys, isNot(contains('ha.satellite_entity')));
         expect(pushed.keys, isNot(contains('browser.start_url')));
         expect(pushed.keys, isNot(contains('screensaver.mode')));
         expect(pushed.keys, isNot(contains('device.name')));
@@ -971,7 +969,7 @@ void main() {
             'categories': [],
             'credentials': ['ha.token', 'bogus'],
           })!.describe(),
-          'Categories: 0 of 24. Credentials: 1 of 10. Excluded: 54.',
+          'Categories: 0 of 25. Credentials: 1 of 12. Excluded: 54.',
         );
         expect(
           withCreds['browser.start_url'],
@@ -1325,6 +1323,142 @@ void main() {
         );
       },
     );
+
+    group('Keep followers on this version (#2094)', () {
+      late DateTime clock;
+      late Map<String, Object?> update;
+      late Map<String, Object?> found;
+
+      int asked(String command) =>
+          sent.where((q) => q.url.path == '/api/commands/$command').length;
+      Future<void> poll() => commands.execute('fleetSyncNow', const {});
+
+      Future<void> lead() async {
+        peers.single['version'] = '2026.9.18';
+        await build(
+          prefs: {
+            'ks.fleet.leader': true,
+            'ks.fleet.auto_update': true,
+            'ks.fleet.followers': jsonEncode([
+              {
+                'id': 'bed',
+                'name': 'Bedroom',
+                'address': '192.168.1.71',
+                'port': 2324,
+                'token': 't',
+              },
+            ]),
+          },
+        );
+        clock = DateTime(2026, 9, 20, 12);
+        fleet.now = () => clock;
+        update = {'availableVersion': null, 'progress': null};
+        found = {'reachable': true, 'availableVersion': '2026.9.19'};
+        answers['GET /api/fleet/status'] = (_) => {
+          'id': 'bed',
+          'version': '2026.9.18',
+          'leaderId': 'me',
+          'update': update,
+        };
+        answers['POST /api/commands/checkUpdateNow'] = (_) => {
+          'ok': true,
+          'data': found,
+        };
+        answers['POST /api/commands/installUpdate'] = (_) => {
+          'ok': true,
+          'data': true,
+        };
+      }
+
+      test('a follower that has not found the release checks, then installs '
+          'it', () async {
+        await lead();
+        await poll();
+        expect(asked('checkUpdateNow'), 1);
+        expect(asked('installUpdate'), 1);
+      });
+
+      test('a check that found nothing is tried again, less often each '
+          'time', () async {
+        await lead();
+        found = {'reachable': false, 'availableVersion': null};
+        await poll();
+        await poll();
+        expect(asked('checkUpdateNow'), 1);
+        clock = clock.add(const Duration(minutes: 15));
+        await poll();
+        expect(asked('checkUpdateNow'), 2);
+        clock = clock.add(const Duration(minutes: 15));
+        await poll();
+        expect(asked('checkUpdateNow'), 2);
+        expect(asked('installUpdate'), 0);
+        clock = clock.add(const Duration(minutes: 15));
+        found = {'reachable': true, 'availableVersion': '2026.9.19'};
+        await poll();
+        expect(asked('checkUpdateNow'), 3);
+        expect(asked('installUpdate'), 1);
+      });
+
+      test('a failed install is tried again', () async {
+        await lead();
+        await poll();
+        update = {'availableVersion': '2026.9.19', 'lastOutcome': 'failed'};
+        await poll();
+        expect(asked('installUpdate'), 1);
+        clock = clock.add(const Duration(minutes: 15));
+        await poll();
+        expect(asked('installUpdate'), 2);
+      });
+
+      test('an install that never got an answer is tried again, whatever '
+          'came of an earlier one', () async {
+        await lead();
+        answers.remove('POST /api/commands/installUpdate');
+        update = {'availableVersion': '2026.9.19', 'lastOutcome': 'cancelled'};
+        await poll();
+        clock = clock.add(const Duration(minutes: 15));
+        await poll();
+        expect(asked('installUpdate'), 2);
+      });
+
+      for (final outcome in ['confirm', 'cancelled']) {
+        test('an install that ended in $outcome is left alone', () async {
+          await lead();
+          await poll();
+          update = {'availableVersion': '2026.9.19', 'lastOutcome': outcome};
+          await poll();
+          // The follower restarts and forgets the outcome.
+          update = {'availableVersion': '2026.9.19', 'lastOutcome': null};
+          clock = clock.add(const Duration(days: 2));
+          await poll();
+          expect(asked('installUpdate'), 1);
+        });
+      }
+
+      test('a running download is not interrupted', () async {
+        await lead();
+        update = {'availableVersion': '2026.9.19', 'progress': 0.4};
+        await poll();
+        expect(asked('checkUpdateNow'), 0);
+        expect(asked('installUpdate'), 0);
+      });
+
+      test('a release newer than the leader is not installed', () async {
+        await lead();
+        update = {'availableVersion': '2026.9.20', 'progress': null};
+        await poll();
+        expect(asked('checkUpdateNow'), 0);
+        expect(asked('installUpdate'), 0);
+      });
+
+      test('nothing is asked with the setting off', () async {
+        await lead();
+        await settings.set(defs.fleetAutoUpdate, false);
+        await poll();
+        expect(asked('checkUpdateNow'), 0);
+        expect(asked('installUpdate'), 0);
+      });
+    });
 
     test('a follower that stopped honoring the token reads as left', () async {
       await build(
@@ -2404,7 +2538,7 @@ void main() {
     expect(FleetSyncManager.syncs(defs.groundControlEnabled, gcOnly), isTrue);
     expect(FleetSyncManager.syncs(defs.groundControlAddress, gcOnly), isTrue);
     expect(FleetSyncManager.syncs(defs.voiceMatchEnabled, gcOnly), isTrue);
-    expect(FleetSyncManager.syncs(defs.voiceMatchPeople, gcOnly), isTrue);
+    expect(FleetSyncManager.syncs(defs.voiceMatchPolicy, gcOnly), isTrue);
     expect(FleetSyncManager.syncs(defs.visionMatchEnabled, gcOnly), isTrue);
     const voiceOnly = SyncProfile(categories: {'Voice Satellite'});
     expect(FleetSyncManager.syncs(defs.voiceMatchEnabled, voiceOnly), isFalse);

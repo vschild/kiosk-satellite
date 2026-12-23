@@ -22,6 +22,7 @@ import '../sendspin/music_assistant_api.dart';
 import '../settings/definitions.dart' as defs;
 import '../sendspin/sendspin_manager.dart' show SendspinManager;
 import '../settings/settings_manager.dart';
+import '../users/user_model.dart';
 import 'countdown_stamp.dart';
 import 'lux_limiter.dart';
 
@@ -134,6 +135,7 @@ class EspEntitySurface {
   // Learned at build time; commands and states need them afterwards.
   List<Map<String, Object?>> _cameraViews = const [];
   List<String> _dashboardViews = const [];
+  List<({String id, String name})> _userOptions = const [];
 
   /// Coalesces the page's dashboard-change reports (a create fires
   /// several, a reconnect one) into a single re-read, after the frontend
@@ -167,10 +169,6 @@ class EspEntitySurface {
   /// screensaver's event.
   bool _nowPlayingShown = false;
 
-  /// Whether the Voice Satellite entities are in this run's catalog, so a
-  /// push never names an entity Home Assistant was never told about.
-  bool _voiceSatellite = false;
-
   /// Whether the catalog served lists the Restart device button (issue
   /// #528); the manager compares later Shizuku reports against it.
   bool get rebootButtonListed => _rebootListed;
@@ -183,10 +181,6 @@ class EspEntitySurface {
   /// Whether this device has a camera flashlight, so the Flashlight switch
   /// is in this run's catalog.
   bool _flashlightListed = false;
-
-  /// Coalesces the burst of wake-word state changes one voice turn makes
-  /// into a single read of the page's engine state.
-  Timer? _vsNudge;
 
   /// Uptime anchors last pushed, so a poll only republishes when the
   /// start moment genuinely moved (a 5-second tolerance:
@@ -675,14 +669,6 @@ class EspEntitySurface {
     // (issue #339). Off, the camera answers a "Camera off" frame and the
     // motion sensor reads unknown.
     _deviceCameraPresent = cameraPresent;
-    // The Voice Satellite controls exist where a satellite is bound: the
-    // setup wizard and the settings page both record the binding here, and
-    // a kiosk with none has no engine to start (issue #288). Reading the
-    // page instead would make the catalog depend on what was on screen the
-    // moment the server started.
-    _voiceSatellite =
-        _settings.get(defs.haSatelliteEntity).trim().isNotEmpty &&
-        _settings.get(defs.voiceRuntime) == 'dashboard';
     // The Restart device button exists only where a restart can land
     // (issue #528): device owner, or a granted Shizuku connection. Asked at
     // build like the hardware probes; the manager restarts the server when
@@ -707,6 +693,7 @@ class EspEntitySurface {
     await _refreshCameraViews();
     _nativeOptions = await _readNativeOptions();
     await _refreshDashboardViews();
+    await _refreshUserOptions();
 
     Map<String, Object?> button(
       String id,
@@ -803,18 +790,10 @@ class EspEntitySurface {
         'unit': '%',
         'mode': 2,
       },
-      if (_voiceSatellite)
-        {
-          'type': 'switch',
-          'objectId': 'voice_satellite',
-          'name': 'Voice Satellite',
-          'icon': 'mdi:account-voice',
-        },
       // The turn in Home Assistant's assist_satellite states, for Assist
       // turns and realtime conversations alike. A realtime conversation
       // runs no pipeline, so the satellite entity Home Assistant keeps
-      // stays idle through it. Never beside the switch above, which only
-      // the dashboard runtime lists.
+      // stays idle through it.
       if (_voiceNative) ...[
         {
           'type': 'text_sensor',
@@ -957,6 +936,21 @@ class EspEntitySurface {
         'icon': 'mdi:calendar-month',
         'options': [for (final (label, _) in _calendarViews) label],
       },
+      if (_userOptions.length > 1) ...[
+        {
+          'type': 'select',
+          'objectId': 'active_user',
+          'name': 'Active user',
+          'icon': 'mdi:account-circle-outline',
+          'options': [for (final u in _userOptions) u.name],
+        },
+        {
+          'type': 'text_sensor',
+          'objectId': 'active_role',
+          'name': 'Active role',
+          'icon': 'mdi:shield-account-outline',
+        },
+      ],
       if (_dashboardViews.isNotEmpty) ...[
         {
           'type': 'select',
@@ -1091,6 +1085,18 @@ class EspEntitySurface {
           'objectId': 'person',
           'name': 'Person',
           'deviceClass': 'occupancy',
+        },
+      // How many people the same sensor sees (issue #2015). Only the AI
+      // metrics frames carry a count, so it reads unknown on a Portal with
+      // Enable AI logging off.
+      if (personPresent)
+        {
+          'type': 'sensor',
+          'objectId': 'people_count',
+          'name': 'People count',
+          'icon': 'mdi:account-multiple',
+          'accuracyDecimals': 0,
+          'stateClass': 1,
         },
       // The GPS position (issue #363). Six decimals is about a tenth of
       // a meter; the default of none would round a coordinate to a whole
@@ -1234,14 +1240,6 @@ class EspEntitySurface {
             'icon': e.value.$2,
             'category': 1,
           },
-      if (_voiceSatellite)
-        {
-          'type': 'switch',
-          'objectId': 'voice_satellite_auto_start',
-          'name': 'Voice Satellite auto start',
-          'icon': 'mdi:play-circle-outline',
-          'category': 1,
-        },
       // The intercom: its state, the other kiosk's name, Do not disturb as
       // a switch (the answer mode's third choice) and the answer mode as a
       // select below. The emulation has no event entity, so the state
@@ -1600,6 +1598,8 @@ class EspEntitySurface {
     'close_camera_view',
     'active_camera_view',
     'calendar_view',
+    'active_user',
+    'active_role',
     'dashboard_view',
     'default_dashboard',
     'screenshot',
@@ -1666,9 +1666,7 @@ class EspEntitySurface {
   /// automations by name.
   /// Whether the kiosk serves native Voice Satellite: its vs_ entities
   /// and actions exist only then.
-  bool get _voiceNative =>
-      _settings.get(defs.voiceRuntime) == 'native' &&
-      _settings.voiceSatelliteOn;
+  bool get _voiceNative => _settings.voiceSatelliteOn;
 
   /// Native Voice Satellite with Enable timers on: the timer sensors, the
   /// Mute timers switch and the timer actions exist only then.
@@ -1912,6 +1910,18 @@ class EspEntitySurface {
     },
     // Drops that page, whoever put it up; nothing up is not an error.
     {'name': 'close_url', 'supportsResponse': true, 'args': []},
+    // A native dashboard's popup over whatever is on screen, named with
+    // its dashboard, such as home#entrance (issue #2089). Answers so a
+    // popup that does not exist reaches the automation as an error.
+    {
+      'name': 'open_popup',
+      'supportsResponse': true,
+      'args': [
+        {'name': 'popup', 'type': 'string'},
+      ],
+    },
+    // Closes the popup on screen, whoever opened it; none is not an error.
+    {'name': 'close_popup', 'supportsResponse': true, 'args': []},
     // A shell command line through Shizuku, as adb shell would run it.
     // Answers with exit_code, stdout and stderr; a command that ran and
     // failed is still a success, and only one that could not run (no
@@ -2231,6 +2241,26 @@ class EspEntitySurface {
         final result = await commands.execute('hideOverlayPage', const {});
         if (!result.ok) throw StateError(result.error ?? 'refused');
         return const {};
+      case 'open_popup':
+        // Meant to be seen, as open_url's page is: the screen comes on and
+        // what draws over a popup closes, a camera view and a link page.
+        for (final name in const [
+          'stopScreensaver',
+          'screenOn',
+          'hideCameraView',
+          'hideOverlayPage',
+        ]) {
+          await commands.execute(name, const {});
+        }
+        final result = await commands.execute('openNativePopup', {
+          'popup': '${args['popup'] ?? ''}',
+        });
+        if (!result.ok) throw StateError(result.error ?? 'refused');
+        return const {};
+      case 'close_popup':
+        final result = await commands.execute('closeNativePopup', const {});
+        if (!result.ok) throw StateError(result.error ?? 'refused');
+        return const {};
       case 'shizuku_command':
         final result = await commands.execute('runShizukuCommand', {
           'command': '${args['command'] ?? ''}',
@@ -2336,7 +2366,7 @@ class EspEntitySurface {
           if (_nativeShown == null) _send('dashboard_view', null);
           return;
         }
-        _send('url', e.url);
+        _sendPage(e.url);
         // A native dashboard over the page is what the select shows.
         if (_nativeShown != null) return;
         final match = matchDashboardView(e.url, _dashboardViews);
@@ -2365,7 +2395,7 @@ class EspEntitySurface {
         );
       }),
     );
-    _subs.add(bus.on<PageChanged>().listen((e) => _send('url', e.url)));
+    _subs.add(bus.on<PageChanged>().listen((e) => _sendPage(e.url)));
     // The dashboard set may have moved, or the page's connection is back
     // after an outage: the only moments the list is re-read. Never on a
     // timer, since a changed list re-registers the device (issue #362).
@@ -2396,12 +2426,18 @@ class EspEntitySurface {
     );
     _subs.add(bus.on<NoiseLevelChanged>().listen((e) => _sendNoise(e.dbfs)));
     _subs.add(bus.on<LocationChanged>().listen(_sendLocation));
-    _subs.add(
-      bus.on<PersonSensorChanged>().listen((e) => _sendPerson(e.present)),
-    );
+    _subs.add(bus.on<PersonSensorChanged>().listen(_sendPerson));
     _subs.add(
       bus.on<CalendarViewChanged>().listen(
         (e) => _send('calendar_view', _calendarViewLabel(e.view)),
+      ),
+    );
+    _subs.add(
+      bus.on<ActiveUserChanged>().listen((_) => unawaited(_sendActiveUser())),
+    );
+    _subs.add(
+      bus.on<UsersDirectoryChanged>().listen(
+        (_) => unawaited(_onUsersDirectoryChanged()),
       ),
     );
     _subs.add(
@@ -2447,20 +2483,6 @@ class EspEntitySurface {
       }),
     );
     _subs.add(bus.on<WakeWordDetected>().listen((_) => _interaction.mark()));
-    // Voice Satellite starting or stopping moves the wake-word handoff, so
-    // this is the moment the engine switch is wrong; a voice turn moves it
-    // several times, hence the coalescing.
-    if (_voiceSatellite) {
-      _subs.add(
-        bus.on<WakeWordStateChanged>().listen((_) {
-          _vsNudge?.cancel();
-          _vsNudge = Timer(
-            const Duration(milliseconds: 700),
-            () => unawaited(_sendVoiceSatellite()),
-          );
-        }),
-      );
-    }
     _subs.add(
       bus.on<VoiceInteractionChanged>().listen((e) {
         if (InteractionStamp.countsAsVoice(e)) _interaction.mark();
@@ -2563,8 +2585,6 @@ class EspEntitySurface {
     _motionOff = null;
     _btNudge?.cancel();
     _btNudge = null;
-    _vsNudge?.cancel();
-    _vsNudge = null;
     _viewsNudge?.cancel();
     _viewsNudge = null;
     _nativeNudge?.cancel();
@@ -2581,6 +2601,7 @@ class EspEntitySurface {
   /// screensaver is stopped only when it is up, since stopping it lights
   /// the screen.
   Future<void> _closeOverlays() async {
+    await commands.execute('closeNativePopup', const {});
     // Under Compass the views of the layout stay: the kiosk goes to the
     // center instead (CompassController.closeOverlays).
     final compass = await commands.execute('compassCloseOverlays', const {});
@@ -2738,20 +2759,6 @@ class EspEntitySurface {
         await commands.execute('setVolume', {
           'percent': ((value as num?) ?? 0),
         });
-      case 'voice_satellite':
-        await commands.execute('vsEngine', {
-          'action': value == true ? 'start' : 'stop',
-        });
-        // Starting is a next-frame affair in the page, and a start with no
-        // session behind it silently does nothing: re-read rather than
-        // echo the request (issue #288).
-        await Future<void>.delayed(const Duration(milliseconds: 1200));
-        await _sendVoiceSatellite();
-      case 'voice_satellite_auto_start':
-        await commands.execute('vsSetBrowserSettings', {
-          'settings': {'auto_start': value == true},
-        });
-        await _sendVoiceSatellite();
       case 'intercom_do_not_disturb':
         await commands.execute('intercomSetDnd', {'on': value == true});
       case 'postpone_screensaver':
@@ -2818,6 +2825,17 @@ class EspEntitySurface {
         } else {
           await commands.execute('openCalendar', {'view': view});
         }
+      case 'active_user':
+        final picked = _userOptions
+            .where((u) => u.name == '$value')
+            .firstOrNull;
+        if (picked != null) {
+          await commands.execute('usersSwitchActive', {
+            'userId': picked.id,
+            'bypassPin': true,
+          });
+        }
+        await _sendActiveUser();
       case 'close_camera_view':
         await commands.execute('hideCameraView', const {});
       case String id when id.startsWith('camera_view_'):
@@ -3051,6 +3069,12 @@ class EspEntitySurface {
     }
   }
 
+  /// Home Assistant refuses a state longer than 255 characters, writes an
+  /// error to its log and shows the entity as unknown (issue #2095), so a
+  /// longer address is cut there.
+  Future<void> _sendPage(String url) =>
+      _send('url', url.length > 255 ? url.substring(0, 255) : url);
+
   Future<void> _send(String objectId, Object? value) async {
     if (_isExcluded(objectId)) return;
     try {
@@ -3195,6 +3219,9 @@ class EspEntitySurface {
             : null,
       ),
     );
+    if (_userOptions.length > 1) {
+      await _sendActiveUser();
+    }
     await _sendDefaultDashboard();
     // The server (re)started: that IS a fresh sighting, and readable
     // connectivity is by definition on.
@@ -3235,7 +3262,7 @@ class EspEntitySurface {
     }
     if (url.startsWith('http')) {
       _pageUrl = url;
-      await _send('url', url);
+      await _sendPage(url);
     }
     // A native dashboard on screen is what the select shows.
     final native = await commands.execute('nativeDashboardShown', const {});
@@ -3275,25 +3302,6 @@ class EspEntitySurface {
         : const {};
     final slots = (data['connectionSlots'] as num?)?.toInt() ?? 0;
     if (slots > 0) await _send('bt_max_connections', slots);
-  }
-
-  /// The Voice Satellite engine switch and its auto-start twin, read from
-  /// the page hook the settings screen uses. Nothing is pushed when the
-  /// hook does not answer: the page may be mid-load or showing something
-  /// other than the dashboard, and last known beats a wrong answer.
-  Future<void> _sendVoiceSatellite() async {
-    if (!_voiceSatellite) return;
-    final result = await commands.execute('vsEngineState', const {});
-    final data = result.data;
-    if (!result.ok || data is! Map) return;
-    final engine = data['engine'];
-    if (engine is Map) {
-      await _send('voice_satellite', engine['running'] == true);
-    }
-    final config = data['config'];
-    if (config is Map && config['auto_start'] != null) {
-      await _send('voice_satellite_auto_start', config['auto_start'] == true);
-    }
   }
 
   /// Screen orientation, sent only when it changes: the window's metrics
@@ -3465,10 +3473,12 @@ class EspEntitySurface {
     return '${cut.trimRight()}$more';
   }
 
-  /// The person sensor's state onto the Person binary sensor.
-  Future<void> _sendPerson(bool present) async {
+  /// The person sensor's state onto the Person binary sensor, and its
+  /// count onto People count.
+  Future<void> _sendPerson(PersonSensorChanged e) async {
     if (!_settings.get(defs.personSensorEnabled)) return;
-    await _send('person', present);
+    await _send('person', e.present);
+    await _send('people_count', e.people);
   }
 
   /// The sensor's current state at attach, so the entity reads a value
@@ -3480,10 +3490,9 @@ class EspEntitySurface {
     final result = await commands.execute('getPersonSensor', const {});
     if (!result.ok || result.data is! Map) return;
     final status = result.data as Map;
-    await _send(
-      'person',
-      status['running'] == true ? status['present'] == true : null,
-    );
+    final running = status['running'] == true;
+    await _send('person', running ? status['present'] == true : null);
+    await _send('people_count', running ? status['people'] : null);
   }
 
   /// A fix from the receiver, onto the six location sensors at once.
@@ -3615,6 +3624,102 @@ class EspEntitySurface {
         if (view is Map && (view['cameraIds'] as List?)?.isNotEmpty == true)
           view.cast<String, Object?>(),
     ];
+  }
+
+  Future<List<({String id, String name})>> _computeUserOptions() async {
+    final res = await commands.execute('usersStatus', const {});
+    if (res.ok && res.data is Map) {
+      final map = res.data as Map;
+      if (map['hasOnlyDefaultAdmin'] == true) return const [];
+      final usersRaw = map['users'];
+      if (usersRaw is! List || usersRaw.isEmpty) return const [];
+      final selectableIds = {
+        for (final id in (map['selectableIds'] as List? ?? const [])) '$id',
+      };
+      final all = <({String id, String name})>[
+        for (final item in usersRaw)
+          if (item is Map &&
+              '${item['id'] ?? ''}'.isNotEmpty &&
+              '${item['name'] ?? ''}'.trim().isNotEmpty &&
+              (selectableIds.isEmpty ||
+                  selectableIds.contains('${item['id']}')))
+            (id: '${item['id']}', name: '${item['name']}'.trim()),
+        if (selectableIds.isEmpty || selectableIds.contains(guestUserId))
+          (id: guestUserId, name: KioskUser.guest.name),
+      ];
+      return all.length > 1 ? all : const [];
+    }
+    final decodedUsers = decodeUsers(_settings.get(defs.usersDirectory));
+    if (decodedUsers.isEmpty) return const [];
+    if (decodedUsers.length == 1 &&
+        decodedUsers.single == KioskUser.defaultAdmin &&
+        decodeGuestUser(_settings.get(defs.usersGuest)) == KioskUser.guest &&
+        _settings.get(defs.usersDefaultProfile).trim() == defaultAdminUserId &&
+        decodeUserSecrets(_settings.get(defs.usersPins)).isEmpty &&
+        decodeUserSecrets(
+          _settings.get(defs.usersHaTokens),
+          allowGuest: true,
+        ).isEmpty &&
+        decodeUserSecrets(
+          _settings.get(defs.usersMaTokens),
+          allowGuest: true,
+        ).isEmpty) {
+      return const [];
+    }
+    final allowed = decodeAllowedProfiles(
+      _settings.get(defs.usersAllowedProfiles),
+    );
+    final roles = decodeRoles(_settings.get(defs.usersRoles));
+    bool isAdmin(String roleId) {
+      for (final r in roles) {
+        if (r.id == roleId) return r.permissions.admin;
+      }
+      return false;
+    }
+    final all = <({String id, String name})>[
+      for (final u in decodedUsers)
+        if (allowed.isEmpty || allowed.contains(u.id) || isAdmin(u.roleId))
+          (id: u.id, name: u.name),
+      if (allowed.isEmpty || allowed.contains(guestUserId))
+        (id: guestUserId, name: KioskUser.guest.name),
+    ];
+    return all.length > 1 ? all : const [];
+  }
+
+  Future<void> _refreshUserOptions() async {
+    _userOptions = await _computeUserOptions();
+  }
+
+  Future<void> _onUsersDirectoryChanged() async {
+    final next = await _computeUserOptions();
+    final oldNames = [for (final u in _userOptions) u.name].join('\n');
+    final newNames = [for (final u in next) u.name].join('\n');
+    if (oldNames != newNames) {
+      onCatalogChanged?.call();
+      return;
+    }
+    _userOptions = next;
+    if (_userOptions.length > 1) {
+      await _sendActiveUser();
+    }
+  }
+
+  Future<void> _sendActiveUser() async {
+    if (_userOptions.length <= 1) return;
+    final res = await commands.execute('getActiveUser', const {});
+    if (res.ok && res.data is Map) {
+      final data = res.data as Map;
+      final userName = '${data['name'] ?? KioskUser.guest.name}';
+      final role = data['role'];
+      final roleName = role is Map
+          ? '${role['name'] ?? KioskRole.builtInGuest.name}'
+          : KioskRole.builtInGuest.name;
+      await _send('active_user', userName);
+      await _send('active_role', roleName);
+      return;
+    }
+    await _send('active_user', KioskUser.guest.name);
+    await _send('active_role', KioskRole.builtInGuest.name);
   }
 
   /// The dashboard/view option list for this server run: the persisted
@@ -3953,7 +4058,6 @@ class EspEntitySurface {
           : null;
       if (count is num) await _send('btproxy_nearby', count.toInt());
     }
-    await _sendVoiceSatellite();
     // Every completed poll IS a sighting.
     await _send('last_seen', DateTime.now().toUtc().toIso8601String());
   }

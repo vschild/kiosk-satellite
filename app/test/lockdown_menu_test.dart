@@ -31,15 +31,18 @@ void main() {
           'ks.kiosk.enabled': restricted,
           'ks.kiosk.pin': '1234',
           'ks.kiosk.allow_drawer': true,
-          // Leave Lockdown as the only available quick action.
-          for (final setting in defs.allSettings)
-            if (setting.key.startsWith('kiosk.allow_') &&
-                setting.key != defs.kioskAllowDrawer.key &&
-                setting.key != defs.kioskAllowLockdown.key)
-              'ks.${setting.key}': false,
         });
         final container = AppContainer();
         await container.settings.init();
+        await container.users.init();
+        // A fresh install starts on the seeded Admin user, whose menu is
+        // never restricted. The locked panel runs as Guest, the role whose
+        // permissions this test changes below. Guest is the default
+        // profile there, so no idle timer waits to switch back to Admin.
+        if (restricted) {
+          await container.settings.set(defs.usersDefaultProfile, 'guest');
+          container.users.switchActiveUser('guest');
+        }
         container.device.appVersion = 'test';
         container.jsApi = JsApiManager(
           container.bus,
@@ -71,9 +74,16 @@ void main() {
             lockChannel,
             null,
           );
+          await container.users.dispose();
           await container.settings.dispose();
           await container.bus.dispose();
           await container.log.dispose();
+        });
+
+        await container.commands.execute('usersSaveRole', {
+          'id': 'guest',
+          'name': 'Guest',
+          'permissions': {'controls': true},
         });
 
         await tester.pumpWidget(
@@ -86,33 +96,37 @@ void main() {
         expect(find.text('Lockdown Mode'), findsNothing);
         expect(container.settings.get(defs.lockdownEnabled), isFalse);
         expect(defs.lockdownMenu.dependsOn, isNull);
-        // The old switch is a link now; a caller still writing it turns
-        // the row on and off in Drawer menu items.
 
         await container.settings.setFromJson(defs.lockdownMenu.key, true);
         await tester.pumpAndSettle();
-        // Back opens the menu, as a remote's back key does (issue #745).
+        // Back opens Quick Controls from the center view.
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
-        // Let the press-again toast run out.
         await tester.pump(const Duration(seconds: 4));
         await tester.pumpAndSettle();
         expect(
           tester.widget<KioskDrawer>(find.byType(KioskDrawer)).restricted,
           restricted,
         );
-        // The menu holds more rows than the test screen shows.
         await tester.ensureVisible(find.text('Lockdown Mode'));
         await tester.pumpAndSettle();
         expect(find.text('Lockdown Mode').hitTestable(), findsOneWidget);
 
-        await container.settings.set(defs.kioskAllowLockdown, false);
+        await container.commands.execute('usersSaveRole', {
+          'id': 'guest',
+          'name': 'Guest',
+          'permissions': {'controls': false},
+        });
         await tester.pumpAndSettle();
         expect(
           find.text('Lockdown Mode'),
           restricted ? findsNothing : findsOneWidget,
         );
-        await container.settings.set(defs.kioskAllowLockdown, true);
+        await container.commands.execute('usersSaveRole', {
+          'id': 'guest',
+          'name': 'Guest',
+          'permissions': {'controls': true},
+        });
         await tester.pumpAndSettle();
 
         await container.settings.setFromJson(defs.lockdownMenu.key, false);

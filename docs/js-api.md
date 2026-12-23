@@ -2,8 +2,6 @@
 
 Kiosk Satellite seamlessly injects the `window.kioskSatellite` object into every page at document start. This API is entirely **promise based** (meaning all methods return promises, even if they resolve immediately) and relies on **DOM `CustomEvent`s** for signals. This eliminates the need for string evaluation callback registration (like Fully Kiosk's `fully.bind()`).
 
-The primary consumer of this API is Voice Satellite's kiosk abstraction (`src/kiosk/index.js`), which utilizes it as a third platform adapter alongside `'fullykiosk'` and `'kiosker'`.
-
 ## Detection
 
 ```javascript
@@ -81,7 +79,7 @@ Every method returns a `Promise`. To match the defensive coding style of Voice S
 
 | Method | Returns | Description |
 |---|---|---|
-| `getFaceRecognition()` | Object or `null` | Who [Face Recognition](vision-match.md#face-recognition) sees at the kiosk. Only pages on Home Assistant and [custom pages](custom-pages.md) get it. Any other site, and any frame inside a page, gets `null`. |
+| `getFaceRecognition()` | Object or `null` | Who [Face Recognition](vision-match.md#face-recognition) sees at the kiosk. Only pages on Home Assistant and [custom pages](custom-pages.md) get it. Any other site and any frame inside a page gets `null`. |
 
 `getFaceRecognition()` answers:
 
@@ -90,7 +88,7 @@ Every method returns a `Promise`. To match the defensive coding style of Voice S
 | `enabled` | `boolean` | Face Recognition is on. Everything else is empty or `null` while it is off. |
 | `name` | `string` | The person at the kiosk, as named in Ground Control. Empty when nobody known is in view. The same name as the **Face** sensor. |
 | `person` | `string` | Their Home Assistant person, such as `person.ana`, or empty. |
-| `color` | `string \| null` | Their color in Ground Control as `#RRGGBB`. |
+| `color` | `string \| null` | Their profile color as `#RRGGBB`. |
 | `people` | `[{name, person, color}]` | Everyone recognized in view, the person at the kiosk first. The same people as the **People in view** sensor. |
 | `present` | `boolean \| null` | Someone is in front of the kiosk, looking at it or not. `null` while **Presence sensors** is off. |
 | `looking` | `boolean \| null` | A face looks at the screen. `null` while **Presence sensors** is off. |
@@ -113,8 +111,8 @@ Both describe a person the same way:
 |---|---|---|
 | `id` | `string \| null` | Their id in Ground Control. It stays the same when the person is renamed. `null` for a voice nobody enrolled. |
 | `name` | `string` | Their name in Ground Control. Empty for a voice nobody enrolled. |
-| `color` | `string \| null` | Their color in Ground Control as `#RRGGBB`. |
-| `person` | `string` | Their Home Assistant person, such as `person.ana`, set on Ground Control's People page. Empty when none is set. |
+| `color` | `string \| null` | Their profile color as `#RRGGBB`. |
+| `person` | `string` | Their Home Assistant person, such as `person.ana`, from their linked profile under [Users & Roles](users.md) (or Ground Control's People page when unlinked). Empty when none is set. |
 | `personName` | `string` | That person's name in Home Assistant. Empty when none is set or Home Assistant can't be reached. |
 | `user` | `string \| null` | The id of the Home Assistant user that person belongs to. `null` when the person has no user. |
 | `score` | `number \| null` | How close the face or voice was to theirs when it was recognized, from 0 to 1. |
@@ -134,9 +132,10 @@ Both describe a person the same way:
 | Field | Type | Description |
 |---|---|---|
 | `enabled` | `boolean` | Voice Match is on and Ground Control is connected. |
-| `show` | `boolean` | **Show who is talking** is on. |
+| `show` | `boolean` | **Show who is talking** and **Show speaker name** are on. |
+| `showPicture` | `boolean` | **Show who is talking** and **Show speaker profile picture** are on. |
 | `state` | `string` | `none` before the first voice command and after one where nobody was recognized, `matching` while a command waits for its voice to be recognized, `recognized` for an enrolled voice and `unknown` for a voice nobody enrolled. |
-| `speaker` | person or `null` | Who is talking, with `by` added: `voice`, `wake_word`, `only_person` or `face`, how the voice was recognized. `null` while `state` is `none` or `matching`. A voice nobody enrolled has only a `score`. |
+| `speaker` | person or `null` | Who is talking, with `by` added: `voice`, `wake_word`, `only_person` or `face`, how the voice was recognized, and `picture`, `true` when their Home Assistant person has a picture. `null` while `state` is `none` or `matching`. A voice nobody enrolled has only a `score`. |
 
 The speaker stays after the command ends until the next one starts, like the **Speaker** sensor. `kiosksatellite:vision-match` and `kiosksatellite:voice-match` carry the same objects whenever they change. `kiosksatellite:vision-arrival` fires with `{event, who}` when someone recognized arrives at the kiosk (`arrived`) and when they leave (`left`), on the same rule as the [face event](events.md#face). All three reach only the pages that `getVisionMatch()` answers. A photo or a recording of an enrolled person can be recognized as them, so don't use these to unlock anything. See [Face Recognition Is Not Security](vision-match.md#face-recognition-is-not-security).
 
@@ -147,9 +146,34 @@ window.addEventListener('kiosksatellite:voice-match', (e) => {
 });
 ```
 
+### Active User
+
+| Method | Returns | Description |
+|---|---|---|
+| `getActiveUser()` | Object or `null` | The user profile and role currently active on the kiosk under **Settings > Users & Roles**. Only pages on Home Assistant and [custom pages](custom-pages.md) get it. Any other site and any frame inside a page gets `null`. |
+
+`getActiveUser()` answers:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | The user's id on the kiosk, or `'guest'` while **Guest** is active. |
+| `name` | `string` | The user's display name. |
+| `isGuest` | `boolean` | `true` while **Guest** is active. |
+| `color` | `string` | The user's accent color as `'R,G,B'`, such as `'107,114,128'`. |
+| `personEntity` | `string` | Their Home Assistant person entity, such as `person.ana`, or empty when none is set. |
+| `role` | `{id, name, permissions}` | The user's active role and its boolean permission flags (`admin`, `switchProfiles`, `unlockLockdown`, `dashboards`, `media`, `alarmsTimers`, `calendarTodo`, `cameras`, `intercom`, `apps`, `controls` and `gesturesGlance`). |
+
+`kiosksatellite:active-user` carries the same object whenever the active user or their role changes. It reaches only the pages that `getActiveUser()` answers. PINs and personal tokens are never included.
+
+```javascript
+window.addEventListener('kiosksatellite:active-user', (e) => {
+  updateUserHeader(e.detail.name, e.detail.role.name);
+});
+```
+
 ### Face Position
 
-`kiosksatellite:face-position` says where the largest face in view is, so a page can follow the person in front of the kiosk. It fires each time the camera looks for faces and finds one, and once with `{present: false}` when the face is gone. Looks happen about twice a second at most and slower on devices where a look takes longer, such as about once a second on an Echo Show 8. The camera looks for faces while **Dismiss on face** watches the screensaver, while **Postpone screensaver on face** runs, and while Face Recognition or Presence sensors is on. With [Vision Match](vision-match.md), Ground Control does the looking. Only pages on Home Assistant and [custom pages](custom-pages.md) get the event.
+`kiosksatellite:face-position` says where the largest face in view is, so a page can follow the person in front of the kiosk. It fires each time the camera looks for faces and finds one and once with `{present: false}` when the face is gone. Looks happen about twice a second at most and slower on devices where a look takes longer, such as about once a second on an Echo Show 8. The camera looks for faces while **Dismiss on face** watches the screensaver, while **Postpone screensaver on face** runs and while Face Recognition or Presence sensors is on. With [Vision Match](vision-match.md), Ground Control does the looking. Only pages on Home Assistant and [custom pages](custom-pages.md) get the event.
 
 | Field | Type | Description |
 |---|---|---|
@@ -171,11 +195,11 @@ Motion events report via the `kiosksatellite:motion` event (detailed below). Fac
 
 ### Wake Word
 
-Wake word configuration is strictly **inherited from Voice Satellite**. It is never chosen directly in Kiosk Satellite. Voice Satellite supports three engines (microWakeWord, openWakeWord, and vsWakeWord). Each engine uses its own model catalog served by the VS integration as static paths under `<ha>/voice_satellite/models/` (providing a model file and JSON manifest). Voice Satellite pushes the active engine and models to the app, and the app automatically downloads what it needs from those URLs.
+Native [Voice Satellite](voice-satellite.md) configures wake words directly under **Settings > Voice Satellite > Wake Word** and does not require these methods. The methods below remain available for pages running the Voice Satellite integration in Home Assistant when native Voice Satellite is off. Each engine (microWakeWord, openWakeWord and vsWakeWord) uses its own model catalog served by the Voice Satellite integration as static paths under `<ha>/voice_satellite/models/` (providing a model file and JSON manifest). The integration pushes the active engine and models to the app and the app downloads what it needs from those URLs.
 
 | Method | Returns | Description |
 |---|---|---|
-| `setWakeWordConfig({engine, models, stopModel, energyGate, nativePipeline})` | `{available, stopWordAvailable}` | Pushes the satellite's wake configuration. The `engine` string must be `'microWakeWord'`, `'openWakeWord'`, or `'vsWakeWord'`. `models` is an array mapping `[{id, wakeWord, manifestUrl}]` (handling up to two words, as VS routes them to separate pipeline slots). Setting `nativePipeline: true` tells the app the card understands the delegated pipeline transport, allowing the app's settings to indicate whether voice turns run natively. A card predating this feature sends nothing. The method resolves to `{available: false}` if the app cannot listen for the pushed config (due to lacking a native runner, denied microphone permissions, or failed model downloads). **Voice Satellite must then fall back to using its own browser engine**. Pushing the config again acts as a retry: it clears previous failures and takes the microphone back after a release. |
+| `setWakeWordConfig({engine, models, stopModel, energyGate, nativePipeline})` | `{available, stopWordAvailable}` | Pushes the satellite's wake configuration. The `engine` string must be `'microWakeWord'`, `'openWakeWord'` or `'vsWakeWord'`. `models` is an array mapping `[{id, wakeWord, manifestUrl}]` (handling up to two words, as Voice Satellite routes them to separate pipeline slots). Setting `nativePipeline: true` tells the app the integration understands the delegated pipeline transport, allowing the app's settings to indicate whether voice turns run natively. An integration release predating this feature sends nothing. The method resolves to `{available: false}` if the app cannot listen for the pushed config (due to lacking a native runner, denied microphone permissions or failed model downloads). **Voice Satellite must then fall back to using its own browser engine**. Pushing the config again acts as a retry: it clears previous failures and takes the microphone back after a release. |
 | `setWakeWordActive(active)` | `boolean` | Resumes (`true`) or suspends (`false`) native listening. The microphone remains open to ensure an instant resume between turns. **The page must call `setWakeWordActive(true)` when its voice session returns to an idle state** (see the handoff protocol). |
 | `releaseWakeWord({reason})` | `boolean` | Executes a hard microphone off: it stops detecting **and completely closes the microphone** (unlike `setWakeWordActive(false)`). This is used when a satellite is muted, or when the browser forcibly takes detection back. The `reason` string (`'muted'` or `'browser'`) is shown to the user. Because both situations look identical from the app's side, **only Voice Satellite can specify which occurred**. If no reason is provided, the app simply reports "the microphone was released". Calling `setWakeWordConfig` takes the microphone back. |
 | `getWakeWordState()` | Object | Returns the current state of the engine. See the object structure below. |
@@ -199,7 +223,6 @@ Wake word configuration is strictly **inherited from Voice Satellite**. It is ne
   releaseReason: 'muted',
   muted: true,               // The satellite is muted (releaseReason is 'muted')
   stopWord: 'Stop',
-  nativePipeline: false,     // True if voice turns will run their transport natively (the card announced it via `nativePipeline: true` and the app accepted it)
   models: [{ id, wakeWord, manifestUrl, confidenceScale, cutoff }],
 }
 ```
@@ -217,25 +240,6 @@ This handles the output half of the audio handoff. The web page passes a URL ove
 | `prefetchSound(url)` | `boolean` | Warms the cache so the very first `playSound` call for that `url` starts with zero fetch delay. |
 | `stopSound(id)` | `boolean` | Stops a playing sound early. A `sound-ended` event will still fire. |
 | `setSoundVolume(id, volume)` | `boolean` | Accepted for compatibility, but the `volume` value is strictly ignored. The app's Assistant volume fader dictates loudness and applies live to playing sounds automatically. |
-
-### Pipeline Delegation
-
-The app is capable of running the transport for a Voice Satellite assist pipeline turn natively. It subscribes to `voice_satellite/run_pipeline` on its own authenticated Home Assistant websocket and uploads raw microphone PCM as binary frames. This means that during a voice turn, no audio data crosses the JavaScript bridge in either direction. The web page retains control over everything else: the session policy, the visual overlay UI, and every single pipeline event (which the app forwards verbatim). The native audio methods perfectly mirror the page's own send, buffer, and mute choreography, ensuring the chime mute window, cross device deduplication, and seamless one shot buffering operate exactly as they normally would.
-
-This delegation negotiates completely transparently, just like the wake word handoff. A page that knows these methods will use them; an older page will stick to the browser path, requiring zero configuration. If the app cannot take the turn (e.g., it is not configured for Home Assistant, the wake word engine is down, or the remote diagnostic kill switch `vs.native_pipeline` is flipped off), all methods will fail (resolving to `false`). Voice Satellite will then gracefully fall back to running the pipeline over the dashboard's own connection.
-
-| Method | Returns | Description |
-|---|---|---|
-| `pipelineRun(params)` | `{runId}` or `false` | Subscribes a new run. The `params` object is the standard `voice_satellite/run_pipeline` payload (`entity_id`, `start_stage`, `end_stage`, `sample_rate`, plus optional parameters like `conversation_id`, `extra_system_prompt`, `wake_word_phrase`, `wake_word_slot`, `intent_input`, and `pipeline_id`). Subscription events surface as `kiosksatellite:pipeline` events. The synthetic `init` event's binary handler ID remains strictly in the app, as the app owns the upload transport. Only one run can happen at a time; launching a new run instantly displaces a stale one. |
-| `pipelineStop(runId)` | `boolean` | Unsubscribes the run and immediately halts its audio upload. |
-| `pipelineOpenMic()` | `{sampleRate}` or `false` | Opens the delegated capture. Microphone chunks flow into the app side buffer (handling pre-roll first, trimmed to the wake word's exact end). The app dispatches per-chunk speech levels back to the page for the reactive visual bar. Fails if the wake word engine is not actively running. |
-| `pipelineCloseMic()` | `boolean` | Closes the delegated capture and drops all buffered audio. |
-| `pipelineSetMuted(muted)` | `boolean` | While `true`, the app drops all microphone chunks on arrival without ever buffering them. The web page brackets its wake chime with this command so the chime cannot accidentally leak into STT. |
-| `pipelineStartBuffering({reset})` | `boolean` | Starts capturing chunks into the buffer before actual sending starts (creating the seamless one shot window). Passing `reset` clears the buffer completely first. |
-| `pipelineStopBuffering({clear})` | `boolean` | Stops capturing chunks. Passing `clear` aggressively drops whatever was already buffered. |
-| `pipelineClearBuffer()` | `boolean` | Drops buffered audio directly. Useful for clearing out stale chime window audio just before a stream resumes. |
-| `pipelineStartSending(runId)` | `boolean` | Begins the upload process, transmitting buffered chunks first, followed by live audio. The app handles waiting out the `init` event internally. |
-| `pipelineStopSending()` | `boolean` | Pauses the active upload. The chime window utilizes this function. |
 
 ### Home Assistant Connection
 
@@ -294,6 +298,7 @@ The API dispatches `CustomEvent`s directly on the `window` object:
 | `kiosksatellite:vision-match` | the `getVisionMatch()` shape | Who Vision Match sees at the kiosk changed. Home Assistant and custom pages only. See [Vision Match and Voice Match](#vision-match-and-voice-match). |
 | `kiosksatellite:vision-arrival` | `{event, who}` | Someone recognized arrived at the kiosk (`event` is `arrived`) or left it (`left`). `who` is the person. Home Assistant and custom pages only. See [Vision Match and Voice Match](#vision-match-and-voice-match). |
 | `kiosksatellite:voice-match` | the `getVoiceMatch()` shape | A voice command started or its voice was recognized. Home Assistant and custom pages only. See [Vision Match and Voice Match](#vision-match-and-voice-match). |
+| `kiosksatellite:active-user` | the `getActiveUser()` shape | The active user profile or their role changed. Home Assistant and custom pages only. See [Active User](#active-user). |
 | `kiosksatellite:proximity` | `{held}` | An object came close to the proximity sensor while Dismiss on proximity had it watching. Repeats every 5 seconds while the object remains close. `held` is `true` on repeat events and `false` on the initial approach. |
 | `kiosksatellite:person` | `{held}` | Someone is visible to the device's own person sensor (currently supported on Meta Portals) while Enable person sensor or Dismiss on person is on. Repeats every 2 seconds while they remain in view. `held` is `true` on repeat events and `false` upon arrival. |
 | `kiosksatellite:screenon` / `:screenoff` | `{}` | The screen power state changed. |
@@ -310,9 +315,6 @@ The API dispatches `CustomEvent`s directly on the `window` object:
 | `kiosksatellite:intercom-mic` | `{hold}` | With `hold` true the intercom wants the microphone the page holds through `getUserMedia`, for a call or a broadcast, and waits two seconds for the page to stop its tracks before the call goes on listen only. With `hold` false the call is over and the page may open its capture again. Voice Satellite lets go of its own capture on this event and brings it back after. |
 | `kiosksatellite:ha-closed` | `{reason}` | The connection behind `ha.call` and `ha.subscribe` closed. Waiting commands reject with `connection_lost`. With subscriptions open, it reconnects and subscribes them again. |
 | `kiosksatellite:ha-ready` | `{}` | That connection came back after a drop and its subscriptions were sent again. |
-| `kiosksatellite:pipeline` | `{runId, message}` | Delivers one raw event verbatim from a delegated run's subscription. This includes the synthetic `init`, `run-start`, STT partials, `intent-progress` deltas, `tts-end`, and any errors. |
-| `kiosksatellite:pipeline-closed` | `{runId, reason}` | The delegated run's transport died mid-run (meaning the app's websocket abruptly closed). Because subscriptions cannot be resumed, the page must restart the turn entirely, just as the page's own reconnect recovery logic would. |
-| `kiosksatellite:pipeline-level` | `{level, levels?}` | Provides speech weighted microphone levels during a delegated turn, intended for the reactive visual bar. These are batched (~4 times a second). The `levels` array contains `[{o, v}]` where `o` is the millisecond offset from the batch's first entry. The page replays this locally so the bar animates smoothly at chunk cadence, sitting exactly one batch window behind live audio. A single `{level}` payload is processed immediately (used for the absolute zero a mute forces). The app uses the exact same band-split math the page applies to raw chunks, ensuring the visual bar renders identically. |
 
 Example listener implementation:
 
@@ -364,13 +366,7 @@ function ksPresent() {
 ```
 
 It requires an additional VS-side hook (sitting outside the current surface of the kiosk wrapper): it must listen for `kiosksatellite:wakeword` to trigger `triggerWake(session)`, and it must explicitly call `setWakeWordActive(true)` upon returning to `State.IDLE`.
-## Voice Satellite timers
-
-`setVoiceTimers({entityId, timers})` hands countdown pills to Kiosk. Each timer contains `id`, `name`, `totalSeconds`, `startedAt` and `isActive`. `startedAt` is epoch milliseconds. For paused timers, `totalSeconds` is the remaining time and the start timestamp is ignored. An empty array clears the countdown pills. The integration hides its browser pills only after this method resolves `true`.
-
-`setVoiceTimerAlert({entityId, timers, muted})` shows finished timers and plays the bundled Voice Satellite alert locally every three seconds unless muted. It uses the same timer shape. An empty array dismisses the alert and stops its sound. Alerts and countdowns are separate snapshots so finishing one timer does not remove the others. The integration keeps its interaction hold and stop word handling until dismissal.
-
-`kiosksatellite:timer-action` carries `{entityId, id, action}`. Actions are `pause`, `resume`, `cancel` and `dismiss`. The integration applies running timer actions to Home Assistant and sends the resulting snapshot. `dismiss` clears the finished alert. `voiceTimerActionFailed(entityId)` shows a local error if an action fails.
+## Timers on a dashboard
 
 ### Native timers on a dashboard
 

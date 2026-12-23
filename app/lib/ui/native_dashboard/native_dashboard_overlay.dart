@@ -21,15 +21,12 @@ import 'dashboard_layout.dart';
 import 'dock_widgets.dart';
 import 'dashboard_theme.dart';
 import 'glass_material.dart';
+import 'holder_cards.dart';
 import 'skins_worn.dart';
 import 'texture_view.dart';
 
-/// Whether the screensaver's view [view] covers a native dashboard, which
-/// then stops drawing and animating until it ends. Dim only lowers the
-/// backlight and Home Assistant Dashboard mode shows the page itself, so the
-/// dashboard stays visible under both.
-bool screensaverHidesDashboard(String? view) =>
-    view != null && view != 'dim' && view != 'dashboard';
+export '../../managers/native_dashboards/native_dashboard_manager.dart'
+    show screensaverHidesDashboard;
 
 /// A native dashboard over the kiosk, shown while
 /// [NativeDashboardManager.current] holds one. Opened by a `ks://dashboard`
@@ -1012,7 +1009,7 @@ class _NativeDashboardScreenState extends State<NativeDashboardScreen>
                 final scope = CardScope(
                   widget.manager,
                   theme,
-                  cardRadius == null ? m : m.withRadius(cardRadius),
+                  m.forTheme(theme),
                 ).on(dashboard, widget.viewPath);
                 // Visibility conditions re-check as what they read changes.
                 return ListenableBuilder(
@@ -1048,6 +1045,7 @@ class _NativeDashboardScreenState extends State<NativeDashboardScreen>
                                       outer.biggest,
                                       screen,
                                       scope.metrics,
+                                      dashboard: dashboard,
                                       shows: shows,
                                     );
                                     final box = BoxConstraints.tight(
@@ -1072,9 +1070,10 @@ class _NativeDashboardScreenState extends State<NativeDashboardScreen>
                                             Positioned.fromRect(
                                               rect: r,
                                               child: DockMoreButton(
-                                                scope: d.dock.flat
-                                                    ? scope.square
-                                                    : scope,
+                                                scope: scope.forDock(
+                                                  d.dock,
+                                                  vertical: d.vertical,
+                                                ),
                                                 onTap: () => unawaited(
                                                   showFoldedDocks(
                                                     context,
@@ -1102,9 +1101,10 @@ class _NativeDashboardScreenState extends State<NativeDashboardScreen>
                                                 24,
                                                 DashboardCardView(
                                                   card: d.dock.cards[c.card],
-                                                  scope: d.dock.flat
-                                                      ? scope.square
-                                                      : scope,
+                                                  scope: scope.forDock(
+                                                    d.dock,
+                                                    vertical: d.vertical,
+                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -1193,22 +1193,27 @@ class _NativeDashboardScreenState extends State<NativeDashboardScreen>
                                           RepaintBoundary(
                                             child: SizedBox(
                                               height: layout.height,
-                                              child: Stack(
-                                                children: [
-                                                  for (final p in layout.cards)
-                                                    Positioned.fromRect(
-                                                      rect: p.rect,
-                                                      child: DashboardCardView(
-                                                        key: ValueKey(
-                                                          p.card.id,
-                                                        ),
-                                                        card: p.card,
-                                                        scope: own.forSection(
-                                                          p.section,
-                                                        ),
+                                              child: PageDotsHost(
+                                                child: Stack(
+                                                  children: [
+                                                    for (final p
+                                                        in layout.cards)
+                                                      Positioned.fromRect(
+                                                        rect: p.rect,
+                                                        child:
+                                                            DashboardCardView(
+                                                              key: ValueKey(
+                                                                p.card.id,
+                                                              ),
+                                                              card: p.drawn,
+                                                              scope: own
+                                                                  .forSection(
+                                                                    p.section,
+                                                                  ),
+                                                            ),
                                                       ),
-                                                    ),
-                                                ],
+                                                  ],
+                                                ),
                                               ),
                                             ),
                                           ),
@@ -1524,14 +1529,14 @@ class _Placements {
     }
     for (var i = 0; i < cards.length; i++) {
       final a = cards[i], b = other.cards[i];
-      if (!identical(a.card, b.card) || a.rect != b.rect) return false;
+      if (!identical(a.drawn, b.drawn) || a.rect != b.rect) return false;
     }
     return true;
   }
 
   @override
   int get hashCode => Object.hashAll([
-    for (final c in cards) Object.hash(identityHashCode(c.card), c.rect),
+    for (final c in cards) Object.hash(identityHashCode(c.drawn), c.rect),
   ]);
 }
 

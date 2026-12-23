@@ -24,6 +24,12 @@ const localizationCredits = <String, List<Map<String, String>>>{
       "login": "Limoniak"
     }
   ],
+  "hu": [
+    {
+      "name": "gnagy78",
+      "login": "gnagy78"
+    }
+  ],
   "it": [
     {
       "name": "spita90",
@@ -46,6 +52,12 @@ const localizationCredits = <String, List<Map<String, String>>>{
     {
       "name": "Iaroslav Iadryshnikov",
       "login": "MrYadro"
+    }
+  ],
+  "sl": [
+    {
+      "name": "vednolacni",
+      "login": "vednolacni"
     }
   ],
   "uk": [

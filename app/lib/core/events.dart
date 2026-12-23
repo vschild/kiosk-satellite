@@ -88,8 +88,9 @@ class ScreensaverStateChanged extends AppEvent {
   });
   final bool active;
 
-  /// The session starts with Now Playing up, so the return to the dashboard
-  /// can make way for the Now Playing dismissal target (issue #899).
+  /// Whether the session is showing Now Playing when it starts or ends, so
+  /// the return to the dashboard can make way for the Now Playing dismissal
+  /// target (issue #899).
   final bool nowPlaying;
 
   @override
@@ -572,6 +573,14 @@ class ActivityDetected extends AppEvent {
   final String source; // 'touch' | 'motion' | 'remote' | 'page'
 }
 
+/// Physical touch or hardware button input observed at the device window,
+/// including volume keys and WebView scrolls that do not count as
+/// screensaver dismissal activity. Internal: adaptive brightness holds
+/// darkening back while a hand is at the device.
+class UserInputObserved extends AppEvent {
+  const UserInputObserved();
+}
+
 /// The owner whose interactions end together when it is replaced.
 /// Who reported an interaction: the dashboard page (the Voice Satellite
 /// integration), Sendspin, a command, or the native voice satellite.
@@ -657,6 +666,7 @@ class VoiceSpeakerChanged extends AppEvent {
     this.id,
     this.by,
     this.score,
+    this.person,
   });
 
   /// Empty when a turn starts and for a voice nobody enrolled. That one
@@ -673,8 +683,13 @@ class VoiceSpeakerChanged extends AppEvent {
   /// How the voice was placed: `voice`, `wake_word` or `only_person`.
   final String? by;
 
-  /// The person's ring color in Voice Match, `#RRGGBB`.
+  /// The color of their user under Users & Roles, or their ring color in
+  /// Ground Control without one, `#RRGGBB`.
   final String? color;
+
+  /// Their Home Assistant person (`person.ana`), from their user or from
+  /// Ground Control. Null when not known.
+  final String? person;
 }
 
 /// Voice Match asks this kiosk to record a person's voice (the Voice Match
@@ -1174,11 +1189,18 @@ class PersonDetected extends AppEvent {
 }
 
 /// The device's person sensor reported someone in view, or the room empty
-/// again (discussion #353). Internal: the settings rows read the state;
-/// [PersonDetected] is what the screensaver consumes.
+/// again (discussion #353), or the number of people in view changed.
+/// Internal: the settings rows read the state; [PersonDetected] is what the
+/// screensaver consumes.
 class PersonSensorChanged extends AppEvent {
-  const PersonSensorChanged({required this.present});
+  const PersonSensorChanged({required this.present, this.people});
   final bool present;
+
+  /// How many people are in view, from the Portal's AI metrics log (issue
+  /// #2015). Null while that log is not being written, which is the
+  /// default: the presence heartbeat the sensor falls back to has no
+  /// count.
+  final int? people;
 }
 
 /// Something came close to the panel: the device's proximity sensor
@@ -1289,51 +1311,6 @@ class AudioChunk extends AppEvent {
     'sampleRate': sampleRate,
     'preRoll': preRoll,
   };
-}
-
-// ── Native pipeline transport ──────────────────────────────────────────
-
-/// One event from a delegated voice_satellite/run_pipeline subscription,
-/// forwarded verbatim to the page. Internal-only (no wireName), like
-/// [AudioChunk]: streaming intent-progress deltas would otherwise flood the
-/// remote admin feed. The JS API bridge dispatches it explicitly as
-/// `kiosksatellite:pipeline`.
-class PipelineEvent extends AppEvent {
-  const PipelineEvent({required this.runId, required this.message});
-  final String runId;
-  final Map<String, Object?> message;
-
-  @override
-  Map<String, Object?> toJson() => {'runId': runId, 'message': message};
-}
-
-/// A delegated run's transport died underneath it (the app's HA websocket
-/// closed mid-run). Subscriptions cannot be resumed, so the page's pipeline
-/// recovery restarts the turn. Internal-only; dispatched explicitly as
-/// `kiosksatellite:pipeline-closed`.
-class PipelineClosed extends AppEvent {
-  const PipelineClosed({required this.runId, required this.reason});
-  final String runId;
-  final String reason;
-
-  @override
-  Map<String, Object?> toJson() => {'runId': runId, 'reason': reason};
-}
-
-/// Speech-weighted mic levels during a delegated turn, batched (~4/s).
-/// The page's reactive bar animates to audio it never receives. [levels]
-/// carries per-chunk entries as {o: ms offset from the first, v: level};
-/// the page replays them locally so the bar still moves at chunk cadence
-/// while the bridge is called a third as often. [level] is the newest
-/// value, for zero-forcing and older consumers. Internal-only; dispatched
-/// explicitly as `kiosksatellite:pipeline-level`.
-class PipelineMicLevel extends AppEvent {
-  const PipelineMicLevel({required this.level, this.levels = const []});
-  final double level;
-  final List<Map<String, Object?>> levels;
-
-  @override
-  Map<String, Object?> toJson() => {'level': level, 'levels': levels};
 }
 
 /// The stop word fired during an interruptible state (TTS, media, a ringing
@@ -1877,4 +1854,66 @@ class SharedTimerDismissRequested extends AppEvent {
 /// The device certificate was replaced or renewed.
 class TlsIdentityChanged extends AppEvent {
   const TlsIdentityChanged();
+}
+
+/// The active user or their resolved role changed on this kiosk.
+class ActiveUserChanged extends AppEvent {
+  const ActiveUserChanged({
+    required this.userId,
+    required this.name,
+    required this.roleId,
+    this.dashboard = '',
+    this.previousDashboard = '',
+  });
+
+  final String userId;
+  final String name;
+  final String roleId;
+  final String dashboard;
+  final String previousDashboard;
+
+  @override
+  String get wireName => 'active-user';
+
+  @override
+  Map<String, Object?> toJson() => {
+    'userId': userId,
+    'name': name,
+    'roleId': roleId,
+  };
+}
+
+/// The users directory, roles or per-user tokens/PINs changed.
+class UsersDirectoryChanged extends AppEvent {
+  const UsersDirectoryChanged();
+}
+
+/// Vision Match automatically switched the active profile to [name].
+class FaceProfileSwitched extends AppEvent {
+  const FaceProfileSwitched({required this.id, required this.name});
+
+  final String id;
+  final String name;
+}
+
+/// Vision Match recognized [name] and asks to show a tappable recognition
+/// card offering to switch to [userId].
+class FaceProfilePromptRequested extends AppEvent {
+  const FaceProfilePromptRequested({
+    required this.id,
+    required this.name,
+    required this.userId,
+  });
+
+  final String id;
+  final String name;
+  final String userId;
+}
+
+/// A gesture, `ks://` link or dashboard card asked to open the Profile
+/// Switcher overlay, or switch directly to [targetUserId] when set.
+class ProfileSwitcherRequested extends AppEvent {
+  const ProfileSwitcherRequested({this.targetUserId});
+
+  final String? targetUserId;
 }

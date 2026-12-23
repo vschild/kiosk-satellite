@@ -10,6 +10,7 @@ library;
 
 import 'dashboard_conditions.dart';
 import 'dashboard_energy.dart';
+import 'dashboard_popup.dart' show popupPositions;
 import 'plugin_cards.dart';
 
 /// The schema this app writes and reads. A newer schema is refused rather
@@ -31,6 +32,8 @@ const nativeCardTypes = {
   'clock-weather',
   'picture-entity',
   'cover',
+  'vacuum',
+  'fan',
   'navigation',
   'glance',
   'picture',
@@ -38,8 +41,10 @@ const nativeCardTypes = {
   'clock',
   'mini-media-player',
   'timers',
+  'time-alarm',
   'calendar',
   'todo',
+  'profile-switcher',
   'energy-flow',
   'markdown',
   'template',
@@ -288,11 +293,14 @@ class NativeDashboard {
     _ => null,
   };
 
-  /// Whether the dashboard's popups open in the middle of the screen, from
-  /// its `popup_position`. Only `center` does that. With `bottom` or no
-  /// value a popup is a sheet against the bottom edge. A popup with a
-  /// `position` of its own opens there ([DashboardCard.popupCentered]).
-  bool get popupsCentered => raw['popup_position'] == 'center';
+  /// Where the dashboard's popups open, from its `popup_position`: one of
+  /// [popupPositions]. With no value, or one the app does not know, a
+  /// popup is a sheet against the bottom edge. A popup with a `position`
+  /// of its own opens there ([DashboardCard.popupPosition]).
+  String get popupPosition => switch (raw['popup_position']) {
+    final String p when popupPositions.contains(p) => p,
+    _ => 'bottom',
+  };
 
   /// The room the dashboard's views keep between their cards ([between]
   /// `cards`) or between their sections (`sections`) in logical pixels,
@@ -312,10 +320,11 @@ class NativeDashboard {
 
 /// What a dashboard's or a view's `background` ([raw]) draws behind the
 /// cards: `skin` for the skin's own background, `color` with its `color`,
-/// or `image` with the address in its `image`, a full URL or a path on
-/// Home Assistant such as `/local/wall.jpg`. Null when there is none, or
-/// when it names a color or an image and gives none, and the background
-/// is then the one it would have without it.
+/// `gradient` with a preset's name or CSS in its `gradient`, or `image`
+/// with the address in its `image`, a full URL or a path on Home Assistant
+/// such as `/local/wall.jpg`. Null when there is none, or when it names a
+/// kind and gives nothing for it, and the background is then the one it
+/// would have without it.
 ({String kind, String value})? ownBackground(Object? raw) {
   if (raw is! Map) return null;
   String? text(String key) => switch (raw[key]) {
@@ -328,6 +337,10 @@ class NativeDashboard {
       final String c => (kind: 'color', value: c),
       _ => null,
     },
+    'gradient' => switch (text('gradient')) {
+      final String g => (kind: 'gradient', value: g),
+      _ => null,
+    },
     'image' => switch (text('image')) {
       final String i => (kind: 'image', value: i),
       _ => null,
@@ -337,7 +350,7 @@ class NativeDashboard {
 }
 
 /// The kinds of background a dashboard or a view can have of its own.
-const ownBackgroundKinds = ['skin', 'color', 'image'];
+const ownBackgroundKinds = ['skin', 'color', 'gradient', 'image'];
 
 /// The least and the most a view's own `ui_scale` and `text_scale` and a
 /// card's own `text_scale` can be, in percent: the range of the two
@@ -593,6 +606,26 @@ class DashboardDock {
     'end' => 'end',
     _ => 'start',
   };
+
+  /// The room the dock keeps between its cards and its own edge on [side]
+  /// (`top`, `left`, `bottom` or `right` of the screen) in logical pixels,
+  /// from its `margins`. Null keeps the usual room. A flat dock keeps
+  /// none.
+  double? margin(String side) => switch (raw['margins']) {
+    final Map m => switch (m[side]) {
+      final num v when v.isFinite && v >= 0 => v.toDouble().clamp(
+        0,
+        dockMarginMost.toDouble(),
+      ),
+      _ => null,
+    },
+    _ => null,
+  };
+
+  /// The room the dock keeps between its cards in logical pixels, from the
+  /// `cards` of its `spacing`. Null keeps the usual room. A flat dock
+  /// keeps none.
+  double? get cardSpacing => ownSpacing(raw['spacing'], 'cards');
 }
 
 class DashboardSection {
@@ -646,7 +679,13 @@ class DashboardSection {
 }
 
 class DashboardCard {
-  DashboardCard._(this.config, this.id, {this.ruled});
+  DashboardCard._(
+    this.config,
+    this.id, {
+    this.ruled,
+    this.dotsOf,
+    this.dotsInHeading = false,
+  });
 
   factory DashboardCard.fromJson(
     Map<String, Object?> json,
@@ -659,12 +698,28 @@ class DashboardCard {
   final Map<String, Object?> config;
   final String id;
 
-  /// The colors the card's color rules give it now, once they were
-  /// checked: [withRuled] made this card. Null on a card as it is stored.
+  /// The colors and the icon the card's color rules give it now, once they
+  /// were checked: [withRuled] made this card. Null on a card as it is
+  /// stored.
   final RuledColors? ruled;
 
-  /// The card's `color_rules`: the colors it wears while their conditions
-  /// are met, in place of its own.
+  /// On a heading, the Swipe card whose page dots stand at its right end.
+  /// Set by [linkPageDots], null on a card as it is stored.
+  final DashboardCard? dotsOf;
+
+  /// On a Swipe card, whether its page dots stand in the heading above it
+  /// and not under its cards. Set by [linkPageDots].
+  final bool dotsInHeading;
+
+  /// Whether a Swipe card asks for its page dots in the heading above it,
+  /// from its `dots_position`.
+  bool get wantsDotsInHeading =>
+      type == 'swipe' &&
+      config['show_dots'] != false &&
+      config['dots_position'] == 'heading';
+
+  /// The card's `color_rules`: the colors and the icon it wears while
+  /// their conditions are met, in place of its own.
   late final List<Map<String, Object?>> colorRules = colorRulesOf(
     config['color_rules'],
   );
@@ -675,8 +730,8 @@ class DashboardCard {
   bool get rulesColorRows => rowRuledCardTypes.contains(type);
 
   /// This card with its color rules checked: wearing [colors] as its
-  /// `color` and `background_color` where they give one. A card whose
-  /// rules color its rows keeps its own.
+  /// `color`, `background_color` and `icon` where they give one. A card
+  /// whose rules color its rows keeps its own.
   DashboardCard withRuled(RuledColors colors) => DashboardCard._(
     rulesColorRows
         ? config
@@ -684,9 +739,12 @@ class DashboardCard {
             ...config,
             'color': ?colors.color,
             'background_color': ?colors.background,
+            'icon': ?colors.icon,
           }),
     id,
     ruled: colors,
+    dotsOf: dotsOf,
+    dotsInHeading: dotsInHeading,
   );
 
   /// Whether the card's icon color comes from a color rule, so it shows
@@ -711,12 +769,11 @@ class DashboardCard {
     return own.startsWith('#') ? own.substring(1) : own;
   }
 
-  /// Where a popup opens, from its own `position`: true for `center`,
-  /// false for `bottom`, and null with neither, when it opens where its
-  /// dashboard's popups do ([NativeDashboard.popupsCentered]).
-  bool? get popupCentered => switch (config['position']) {
-    'center' => true,
-    'bottom' => false,
+  /// Where a popup opens, from its own `position`: one of
+  /// [popupPositions], and null with none, when it opens where its
+  /// dashboard's popups do ([NativeDashboard.popupPosition]).
+  String? get popupPosition => switch (config['position']) {
+    final String p when popupPositions.contains(p) => p,
     _ => null,
   };
 
@@ -800,26 +857,60 @@ class DashboardCard {
         if (f is Map && f['type'] is String) f['type'] as String,
   ];
 
+  /// Whether the tile has its text in a Text input field, so the state
+  /// under its name would only repeat it.
+  bool get showsTextField =>
+      const {'input_text', 'text'}.contains(entity?.split('.').first) &&
+      config['features'] is List &&
+      (config['features'] as List)
+          .take(maxTileFeatures)
+          .any((f) => f is Map && f['type'] == 'text-input');
+
   /// Whether a tile shows its first feature beside its name, as Home
   /// Assistant's `features_position: inline`, rather than in rows under
   /// it. A vertical tile keeps them under it, as in Home Assistant.
   bool get featuresInline =>
       config['features_position'] == 'inline' &&
       config['vertical'] != true &&
+      !squareTile &&
       features.isNotEmpty;
+
+  /// Whether a Tile or a Button card stands in a square of the grid: its
+  /// icon at the top left, a corner of its own at the top right and its
+  /// name and state at the bottom.
+  bool get squareTile =>
+      (type == 'tile' || type == 'button') && config['layout'] == 'square';
+
+  /// Whether the card lies on the page with no card behind it, from its
+  /// `show_background`. The types that draw no card, or are all picture,
+  /// have nothing to turn off, and a Badges card's own `show_background`
+  /// is about its badges.
+  bool get bare =>
+      config['show_background'] == false && cardHasBackground(type);
 
   /// The card's size on its section's 12 column grid: `grid_options` when
   /// set, else the size Home Assistant gives the type.
   /// Whether the card's height comes from its content, as Home Assistant's
   /// `grid_options` `rows: auto`: the default for a Button, a Mini graph
-  /// and a Clock and weather card, unless the card sets its rows.
+  /// and a Clock and weather card, unless the card sets its rows. A
+  /// Navigation card with no `grid_options` fills its dock, and fits its
+  /// buttons once `grid_options` has no fixed rows.
   bool get autoHeight {
     final options = config['grid_options'];
     final rows = options is Map ? options['rows'] : null;
     if (rows == 'auto') return true;
     if (rows is int) return false;
-    return fitsContent(type);
+    if (type == 'navigation') return options is Map;
+    return canFitContent;
   }
+
+  /// Whether this card can size its height to its content: one of
+  /// [fitsContent], or a vertical or square Tile or a vertical Template
+  /// card.
+  bool get canFitContent =>
+      fitsContent(type) ||
+      (type == 'tile' && (config['vertical'] == true || squareTile)) ||
+      (type == 'template' && config['layout'] == 'vertical');
 
   /// Whether a card of [type] can be as tall as its content: one of
   /// [contentHeightTypes], or a plugin's card whose manifest sets its
@@ -841,6 +932,9 @@ class DashboardCard {
     'clock-weather',
     'picture-entity',
     'cover',
+    'vacuum',
+    'fan',
+    'navigation',
     'glance',
     'picture',
     'badges',
@@ -849,8 +943,10 @@ class DashboardCard {
     'clock',
     'mini-media-player',
     'timers',
+    'time-alarm',
     'calendar',
     'todo',
+    'profile-switcher',
     'energy-flow',
     'markdown',
   };
@@ -908,6 +1004,9 @@ class DashboardCard {
     // The kiosk's timers across the section, as tall as the timers it
     // lists.
     'timers' => (12, 2),
+    // The kiosk's alarms across the section, as tall as the alarms it
+    // lists, or one row for the next alarm alone.
+    'time-alarm' => (12, config['layout'] == 'compact' ? 1 : 3),
     // The kiosk's calendars across the section, as tall as the events
     // they list, or one row for the next event alone.
     'calendar' => (12, config['layout'] == 'compact' ? 1 : 3),
@@ -924,8 +1023,20 @@ class DashboardCard {
     // A picture across the section, as Home Assistant's.
     'picture-entity' => (12, 4),
     'cover' => (6, 2),
+    // A compact one is a row across the section, its buttons beside its
+    // name.
+    'vacuum' => (config['layout'] == 'compact' ? 12 : 6, 2),
+    // A fan with its controls beside or under its name across the section,
+    // half of it when its icon or its ring stands over them.
+    'fan' => switch (config['layout']) {
+      'compact' => (12, 1),
+      'vertical' => (6, 3),
+      'ring' => (6, 5),
+      _ => (12, 2),
+    },
     // A bar of buttons across a section.
     'navigation' => (12, 2),
+    'profile-switcher' => config['layout'] == 'chips' ? (12, 2) : (6, 1),
     // Entities side by side, a picture across the section, and a row of
     // badges as tall as its chips.
     'glance' => (12, 2),
@@ -943,7 +1054,7 @@ class DashboardCard {
       6,
       featuresInline
           ? 1
-          : (config['vertical'] == true ? 2 : 1) +
+          : (config['vertical'] == true || squareTile ? 2 : 1) +
                 features.length.clamp(0, maxTileFeatures),
     ),
   };
@@ -1000,6 +1111,10 @@ class DashboardCard {
     ?entity,
     ?_string(config['image_entity']),
     ?_string(config['toggle_entity']),
+    // A Vacuum card's battery sensor.
+    if (type == 'vacuum') ?_string(config['battery_entity']),
+    // A Fan card's light.
+    if (type == 'fan') ?_string(config['light_entity']),
     // A Clock and weather card's temperature now, and the sun, which
     // tells day from night for its weather now.
     if (type == 'clock-weather') ...[
@@ -1013,6 +1128,21 @@ class DashboardCard {
         else if (row is Map && row['entity'] is String)
           row['entity'] as String,
     for (final row in _entityRows) row['entity'] as String,
+    // A Tile card's corner, and the readings under its name.
+    ?_string(config['corner_entity']),
+    for (final row in listOf(config['state_entities']))
+      if (row is String)
+        row
+      else if (row is Map && row['entity'] is String)
+        row['entity'] as String,
+    // The entity a color dot follows, on a Tile or a Heading card.
+    ?_string(config['dot_entity']),
+    // What a Mini graph shades its graph for.
+    ?_string(config['shade_entity']),
+    // What the badges of a Navigation card's buttons count.
+    if (type == 'navigation')
+      for (final b in listOf(config['buttons']))
+        if (b is Map) ...badgeEntities(b['badge_entities']),
     // A Map card with nothing to show centers on home.
     if (type == 'map') 'zone.home',
     // An Energy flow card's sensors, each in its part's own settings.
@@ -1072,6 +1202,10 @@ double? ownSpacing(Object? raw, String between) => switch (raw) {
 const dockSizeLeast = 24;
 const dockSizeMost = 640;
 
+/// The room a dock keeps between its cards and one of its edges at most,
+/// in logical pixels.
+const dockMarginMost = 64;
+
 /// Whether a badge of a Badges card shows its state: its own `show_state`,
 /// else the card's, on unless turned off.
 bool badgeShowsState(
@@ -1116,11 +1250,84 @@ bool badgeShowsIcon(
   _ => card['show_icon'] != false,
 };
 
+/// The card types with no card of their own to leave out: words and lines
+/// on the page, a picture from edge to edge, and the cards that only hold
+/// others. A Markdown card has Home Assistant's `text_only`, and a Badges
+/// card draws chips.
+const _noBackgroundTypes = {
+  'heading',
+  'separator',
+  'markdown',
+  'badges',
+  'picture',
+  'map',
+  ...holderCardTypes,
+};
+
+/// Whether a card of [type] draws a card behind what it shows, which its
+/// `show_background` can leave out.
+bool cardHasBackground(String type) => !_noBackgroundTypes.contains(type);
+
+/// The entities a Navigation button's badge counts, from its
+/// `badge_entities`: a list of ids, or one id alone.
+List<String> badgeEntities(Object? raw) => raw == null
+    ? const []
+    : [
+        for (final id in raw is String ? [raw] : listOf(raw))
+          if (id is String && id.isNotEmpty) id,
+      ];
+
 /// Whether a Badges card draws each badge as a chip, on unless
 /// `show_background` is off. Off, a badge is its icon and its text on the
 /// page, as Home Assistant's heading badges are.
 bool badgesShowBackground(Map<String, Object?> card) =>
     card['show_background'] != false;
+
+/// The linked copy of each card [linkPageDots] made and the card it was
+/// linked to, so the same cards give the same copies each time.
+final _dotLinks = Expando<(DashboardCard, DashboardCard)>();
+
+DashboardCard _linkedDots(
+  DashboardCard card,
+  DashboardCard other,
+  DashboardCard Function() make,
+) {
+  final kept = _dotLinks[card];
+  if (kept != null && identical(kept.$1, other)) return kept.$2;
+  final made = make();
+  _dotLinks[card] = (other, made);
+  return made;
+}
+
+/// [cards] of one section or popup, in order, with the page dots of its
+/// Swipe cards linked to its headings. The dots of a Swipe card that asks
+/// for them there ([DashboardCard.wantsDotsInHeading]) go in the closest
+/// heading before it. A heading takes the dots of one Swipe card, the
+/// first. A Swipe card with no heading left keeps its dots under its cards.
+List<DashboardCard> linkPageDots(List<DashboardCard> cards) {
+  if (!cards.any((c) => c.wantsDotsInHeading)) return cards;
+  final out = [...cards];
+  int? heading;
+  for (final (i, card) in cards.indexed) {
+    if (card.type == 'heading') {
+      heading = i;
+    } else if (heading != null && card.wantsDotsInHeading) {
+      final at = heading;
+      out[at] = _linkedDots(
+        cards[at],
+        card,
+        () => DashboardCard._(cards[at].config, cards[at].id, dotsOf: card),
+      );
+      out[i] = _linkedDots(
+        card,
+        cards[at],
+        () => DashboardCard._(card.config, card.id, dotsInHeading: true),
+      );
+      heading = null;
+    }
+  }
+  return out;
+}
 
 /// The card types whose color rules color each entity of their list.
 const rowRuledCardTypes = {'entities', 'glance', 'badges'};
@@ -1177,11 +1384,16 @@ String? defaultTapKind(String type, String? entity) {
   if (type == 'picture') return 'more-info';
   if (type == 'markdown') return null;
   if (type == 'template') return 'more-info';
-  // A Cover card's own buttons move it: a tap opens its more info.
-  if (type == 'light' || type == 'thermostat' || type == 'cover') {
+  // A Cover card's own buttons move it, and a Fan or a Vacuum card's run
+  // it: a tap opens its more info.
+  if (const {'light', 'thermostat', 'cover', 'fan', 'vacuum'}.contains(type)) {
     return 'more-info';
   }
   switch (entity.split('.').first) {
+    // A text or a number is typed into a dialog.
+    case 'input_text' || 'text' || 'input_number' || 'number'
+        when const {'tile', 'button', 'pill'}.contains(type):
+      return 'edit';
     case 'script' || 'scene':
       return 'run';
     case 'button' || 'input_button':

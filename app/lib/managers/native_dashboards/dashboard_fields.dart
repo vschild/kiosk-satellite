@@ -15,10 +15,13 @@
 library;
 
 import '../settings/definitions.dart'
-    show isPluginDashboardSkin, nativeDashboardsTheme;
+    show fontFamilyOptions, isPluginDashboardSkin, nativeDashboardsTheme;
 import 'dashboard_editing.dart' show cardEntityDomains, cardNeedsEntity;
 import 'dashboard_energy.dart';
+import 'dashboard_gradient.dart';
 import 'dashboard_model.dart';
+import 'dashboard_popup.dart';
+import 'dashboard_users.dart' show profileSwitcherLayouts;
 import 'dashboard_yaml.dart';
 import 'plugin_cards.dart';
 
@@ -32,8 +35,9 @@ import 'plugin_cards.dart';
 /// is held to them too when [numbersToo]. A number stays from [min] to
 /// [max]. An object [needs] the keys named. [format] is what a text must
 /// read as: `entity`, `color`, `icon`, `time`, `service`, `path` (a view
-/// of the dashboard, a popup's `#hash` or a link) or `media` (a screen
-/// condition's query).
+/// of the dashboard, a popup's `#hash` or a link), `media` (a screen
+/// condition's query), `size` (a percent such as `70%`) or `height` (a
+/// percent, `content` or `full`).
 class Field {
   const Field(
     this.kinds, {
@@ -87,7 +91,13 @@ const _shapes = <String, Map<String, Field>>{
 const _weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 /// What a `kiosk_state` condition can ask about.
-const kioskStateNames = ['timer_running', 'alarm_ringing', 'ha_unreachable'];
+const kioskStateNames = [
+  'timer_running',
+  'timer_paused',
+  'timer_ringing',
+  'alarm_ringing',
+  'ha_unreachable',
+];
 
 /// A visibility condition, of any kind.
 const conditionFields = <String, Field>{
@@ -99,6 +109,8 @@ const conditionFields = <String, Field>{
       'screen',
       'time',
       'person_at_kiosk',
+      'active_user',
+      'active_role',
       'this_kiosk',
       'kiosk_state',
       'and',
@@ -119,6 +131,8 @@ const conditionFields = <String, Field>{
     items: Field('s', values: _weekdays),
   ),
   'people': Field('sl', items: _text),
+  'users': Field('sl', items: _text),
+  'roles': Field('sl', items: _text),
   'kiosks': Field('sl', items: _text),
   'conditions': _conditions,
 };
@@ -168,6 +182,7 @@ const actionFields = <String, Field>{
       'more-info',
       'popup',
       'navigate',
+      'fullscreen',
       'none',
     ],
   ),
@@ -227,6 +242,7 @@ const _colorRules = Field(
       'conditions': _conditions,
       'color': _color,
       'background_color': _color,
+      'icon': _icon,
     },
   ),
 );
@@ -256,14 +272,15 @@ Field _rows([Map<String, Field> more = const {}]) => Field(
   ),
 );
 
-/// A dashboard's or a view's own background: the skin's, a color or an
-/// image.
+/// A dashboard's or a view's own background: the skin's, a color, a
+/// gradient or an image.
 const _ownBackground = Field(
   'm',
   needs: ['type'],
   shape: {
     'type': Field('s', values: ownBackgroundKinds),
     'color': _color,
+    'gradient': Field('s', format: 'gradient'),
     'image': _text,
   },
 );
@@ -284,6 +301,50 @@ const _ownScale = Field('i', min: ownScaleLeast, max: ownScaleMost);
 /// A card's own Icon scale, in percent.
 const _ownIconScale = Field('i', min: ownScaleLeast, max: ownIconScaleMost);
 
+/// A popup's width or maximum height: logical pixels, or a percent of the
+/// screen's side as text.
+const _popupSize = Field('ns', format: 'size', min: 1);
+
+/// A popup's height: as tall as its cards, its maximum height, logical
+/// pixels or a percent of the screen's height.
+const _popupHeight = Field('ns', format: 'height', min: 1);
+
+const _popupMargin = Field('n', min: 0, max: popupMarginMost);
+
+const _popupPosition = Field('s', values: popupPositions);
+const _popupMargins = Field(
+  'm',
+  shape: {
+    'top': _popupMargin,
+    'left': _popupMargin,
+    'bottom': _popupMargin,
+    'right': _popupMargin,
+  },
+);
+const _popupRadius = Field('n', min: 0, max: popupRadiusMost);
+const _popupBackdrop = Field(
+  'm',
+  shape: {
+    'dim': Field('n', min: 0, max: 1),
+    'blur': Field('n', min: 0, max: popupBlurMost),
+  },
+);
+
+/// The look of a popup, as a Popup card names it. Its sheet's color is
+/// its `background_color`, which every card takes. A dashboard names each
+/// with `popup_` in front ([popupDefaultKeys]).
+const _popupLook = <String, Field>{
+  'position': _popupPosition,
+  'width': _popupSize,
+  'height': _popupHeight,
+  'max_height': _popupSize,
+  'margins': _popupMargins,
+  'radius': _popupRadius,
+  'backdrop': _popupBackdrop,
+  'close_button': _flag,
+  'close_on_backdrop': _flag,
+};
+
 /// The keys of the dashboard itself. `schema`, `id` and `path` are the
 /// app's to set, and `views` and `docks` are checked part by part.
 const dashboardFields = <String, Field>{
@@ -301,7 +362,18 @@ const dashboardFields = <String, Field>{
     },
   ),
   'close_button': _flag,
-  'popup_position': Field('s', values: ['bottom', 'center']),
+  // The look of its popups, each a Popup card's key with `popup_` in
+  // front.
+  'popup_position': _popupPosition,
+  'popup_width': _popupSize,
+  'popup_height': _popupHeight,
+  'popup_max_height': _popupSize,
+  'popup_margins': _popupMargins,
+  'popup_radius': _popupRadius,
+  'popup_background_color': _color,
+  'popup_backdrop': _popupBackdrop,
+  'popup_close_button': _flag,
+  'popup_close_on_backdrop': _flag,
   'short_names': _flag,
   'skin': Field('s', format: 'skin'),
   'spacing': _spacing,
@@ -318,6 +390,7 @@ const dashboardFields = <String, Field>{
 const dashboardOwnKeys = {'schema', 'id', 'path'};
 
 const _margin = Field('n', min: 0, max: viewMarginMost);
+const _dockMargin = Field('n', min: 0, max: dockMarginMost);
 
 const viewFields = <String, Field>{
   'path': _text,
@@ -361,6 +434,17 @@ const dockFields = <String, Field>{
   'size': Field('n', min: dockSizeLeast, max: dockSizeMost),
   'style': Field('s', values: ['floating', 'flat']),
   'alignment': Field('s', values: ['start', 'center', 'end']),
+  'margins': Field(
+    'm',
+    shape: {
+      'top': _dockMargin,
+      'left': _dockMargin,
+      'bottom': _dockMargin,
+      'right': _dockMargin,
+    },
+  ),
+  // Between its cards alone.
+  'spacing': Field('m', shape: {'cards': Field('n', min: 0, max: spacingMost)}),
   'cards': Field('l'),
   'visibility': _conditions,
 };
@@ -375,6 +459,8 @@ const commonCardFields = <String, Field>{
   'icon': _icon,
   'color': _color,
   'background_color': _color,
+  // No card behind what it shows. A Badges card's is about its badges.
+  'show_background': _flag,
   'visibility': _conditions,
   'color_rules': _colorRules,
   'grid_options': _gridOptions,
@@ -407,6 +493,24 @@ const _tapAndHold = <String, Field>{
   'hold_action': _action,
 };
 
+/// The small buttons of a Pill card and of a popup's header.
+const _subButtons = Field(
+  'l',
+  items: Field(
+    'm',
+    shape: {
+      'entity': _entity,
+      'name': _text,
+      'icon': _icon,
+      'show_name': _flag,
+      'show_state': _flag,
+      'show_icon': _flag,
+      'show_background': _flag,
+      ..._tapAndHold,
+    },
+  ),
+);
+
 const _fits = Field('s', values: ['cover', 'contain', 'fill']);
 
 /// The seconds between renders of a Markdown or Template card's
@@ -418,6 +522,22 @@ const _templateRefresh = Field(
 );
 const _ends = Field('s', values: ['start', 'center', 'end']);
 const _clockFormat = Field('sn', values: ['12', '24'], numbersToo: true);
+
+/// The buttons a vacuum shows, of the commands it supports.
+const _vacuumCommands = Field(
+  'l',
+  items: Field(
+    's',
+    values: [
+      'start_pause',
+      'stop',
+      'clean_spot',
+      'clean_area',
+      'locate',
+      'return_home',
+    ],
+  ),
+);
 
 /// A feature of a Tile card.
 const _tileFeatures = Field(
@@ -435,26 +555,37 @@ const _tileFeatures = Field(
           'cover-position',
           'select-options',
           'fan-speed',
+          'fan-preset-modes',
+          'fan-oscillate',
+          'fan-direction',
           'toggle',
           'climate-hvac-modes',
           'target-temperature',
           'lock-commands',
+          'vacuum-commands',
           'alarm-modes',
           'numeric-input',
+          'text-input',
           'media-player-volume-slider',
         ],
       ),
-      // HVAC modes: buttons or a dropdown. Numeric input: buttons or a
-      // slider.
+      // HVAC and preset modes: buttons or a dropdown. Numeric input:
+      // buttons or a slider.
       'style': Field('s', values: ['icons', 'dropdown', 'buttons', 'slider']),
+      // Text input: a pencil at the end of the field.
+      'show_edit_icon': _flag,
       // Media player volume: the part of the range the bar covers, in
       // percent.
       'min_value': Field('n', min: 0, max: 100),
       'max_value': Field('n', min: 0, max: 100),
       'step': Field('n', min: 0.001),
       'hvac_modes': _textList,
+      // Fan preset modes: the modes to show.
+      'preset_modes': _textList,
       // Cover open and close: the buttons that ask first.
       'confirmation': _coverConfirmation,
+      // Vacuum commands: the buttons to show.
+      'commands': _vacuumCommands,
       // Alarm modes: the modes to show.
       'modes': Field(
         'l',
@@ -504,15 +635,20 @@ const _climateFeatures = Field(
 
 /// The keys of each card type, besides [commonCardFields].
 final Map<String, Map<String, Field>> cardFields = {
-  'heading': const {
+  'heading': {
     'heading': _textOrNumber,
     'icon': _icon,
-    'heading_style': Field('s', values: ['title', 'subtitle']),
+    'heading_style': const Field('s', values: ['title', 'subtitle']),
     'alignment': _ends,
+    // What stands at its right end: the readings of its entities, or how
+    // many of them are on.
+    'info': const Field('s', values: ['entities', 'count']),
+    'entities': _rows(),
+    'dot_entity': _entity,
   },
   'button': const {
     'entity': _entity,
-    'layout': Field('s', values: ['vertical', 'horizontal']),
+    'layout': Field('s', values: ['vertical', 'horizontal', 'square']),
     'show_icon': _flag,
     'show_name': _flag,
     'show_state': _flag,
@@ -531,17 +667,27 @@ final Map<String, Map<String, Field>> cardFields = {
     'title': _textOrNumber,
     'entities': _rows(const {'show_name': _flag}),
     'color_when_off': _flag,
+    // A pencil beside the texts and numbers a tap edits.
+    'show_edit_icon': _flag,
     'icon_scale': _ownIconScale,
   },
-  'tile': const {
+  'tile': {
     'entity': _entity,
+    // Square, where Home Assistant's own two layouts are `vertical`.
+    'layout': const Field('s', values: ['square']),
+    'corner': const Field('s', values: ['icon', 'entity', 'button', 'switch']),
+    'corner_entity': _entity,
+    'corner_icon': _icon,
+    'corner_action': _action,
     'vertical': _flag,
     'show_name': _flag,
     'hide_state': _flag,
-    'state_content': Field('sl', items: _text),
+    'state_content': const Field('sl', items: _text),
+    'state_entities': _rows(),
+    'dot_entity': _entity,
     'show_entity_picture': _flag,
     'features': _tileFeatures,
-    'features_position': Field('s', values: ['bottom', 'inline']),
+    'features_position': const Field('s', values: ['bottom', 'inline']),
     'icon_scale': _ownIconScale,
     ..._tapAndHold,
   },
@@ -653,10 +799,52 @@ final Map<String, Map<String, Field>> cardFields = {
     'confirmation': _coverConfirmation,
     ..._tapAndHold,
   },
+  'vacuum': {
+    'entity': _entity,
+    'layout': const Field(
+      's',
+      values: ['horizontal', 'vertical', 'compact', 'large'],
+    ),
+    'secondary_info': const Field(
+      's',
+      values: ['state', 'last-changed', 'none'],
+    ),
+    'commands': _vacuumCommands,
+    'entities': _rows(),
+    'show_fan_speed': _flag,
+    'battery_entity': _entity,
+    'icon_animation': _flag,
+    ..._tapAndHold,
+  },
+  'fan': const {
+    'entity': _entity,
+    'layout': Field('s', values: ['horizontal', 'vertical', 'compact', 'ring']),
+    'secondary_info': Field('s', values: ['state', 'last-changed', 'none']),
+    'controls': Field(
+      'l',
+      items: Field(
+        's',
+        values: ['speed', 'preset_modes', 'oscillate', 'direction', 'power'],
+      ),
+    ),
+    'light_entity': _entity,
+    'icon_animation': _flag,
+    ..._tapAndHold,
+  },
   'mini-graph': {
-    'entities': _rows(const {'show_state': _flag}),
+    'entities': _rows(const {'show_state': _flag, 'dashed': _flag}),
+    'shade_entity': _entity,
+    'band': const Field(
+      'm',
+      shape: {'from': _number, 'to': _number, 'name': _text},
+    ),
+    'stacked': _flag,
+    'labels_side': const Field('s', values: ['left', 'right']),
+    'legend_position': const Field('s', values: ['row', 'state']),
     'hours_to_show': const Field('n', min: 0.1, max: maxHistoryHours),
     'points_per_hour': const Field('n', min: 0.001, max: 3600),
+    // A point or bar for each hour or day instead of `points_per_hour`.
+    'group_by': const Field('s', values: ['interval', 'hour', 'date']),
     'aggregate_func': const Field(
       's',
       values: ['avg', 'max', 'min', 'first', 'last'],
@@ -693,6 +881,7 @@ final Map<String, Map<String, Field>> cardFields = {
         'average': _flag,
         'labels': _flag,
         'time_labels': _flag,
+        'latest': _flag,
       },
     ),
   },
@@ -707,6 +896,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'hide_am_pm': _flag,
     'show_seconds': _flag,
     'show_current': _flag,
+    'weather_scene': _flag,
     ..._tapAndHold,
   },
   'clock': const {
@@ -716,6 +906,12 @@ final Map<String, Map<String, Field>> cardFields = {
     'show_seconds': _flag,
     'show_date': _flag,
     'alignment': _ends,
+    // The Clock screensaver's Font Family and Font weight values (#2055).
+    'font': Field('s', values: ['default', ...fontFamilyOptions]),
+    'font_weight': Field(
+      's',
+      values: ['default', 'light', 'regular', 'medium', 'bold', 'black'],
+    ),
   },
   'gauge': const {
     'entity': _entity,
@@ -779,22 +975,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'min_value': _number,
     'max_value': _number,
     'step': Field('n', min: 0.001),
-    'sub_button': Field(
-      'l',
-      items: Field(
-        'm',
-        shape: {
-          'entity': _entity,
-          'name': _text,
-          'icon': _icon,
-          'show_name': _flag,
-          'show_state': _flag,
-          'show_icon': _flag,
-          'show_background': _flag,
-          ..._tapAndHold,
-        },
-      ),
-    ),
+    'sub_button': _subButtons,
     ..._tapAndHold,
   },
   'popup': const {
@@ -802,13 +983,19 @@ final Map<String, Map<String, Field>> cardFields = {
     'entity': _entity,
     'hash': _text,
     'auto_close': Field('n', min: 1000, max: 86400000),
-    'position': Field('s', values: ['bottom', 'center']),
+    ..._popupLook,
+    // Next to the card touched to open it.
+    'anchor': Field('s', values: ['tap']),
+    'show_header': _flag,
+    'subtitle': _text,
+    'sub_button': _subButtons,
     'tap_action': _action,
   },
   'swipe': const {
     'cards': Field('l'),
     'autoplay': Field('n', min: 1, max: 86400),
     'show_dots': _flag,
+    'dots_position': Field('s', values: ['below', 'heading']),
     'loop': _flag,
     'icon_scale': _ownIconScale,
   },
@@ -844,6 +1031,7 @@ final Map<String, Map<String, Field>> cardFields = {
           'name': _textOrNumber,
           'navigation_path': Field('s', format: 'path'),
           'icon_color': _color,
+          'badge_entities': Field('sl', items: _entity),
         },
       ),
     ),
@@ -864,6 +1052,17 @@ final Map<String, Map<String, Field>> cardFields = {
     'timer_input': Field('s', values: ['buttons', 'keypad']),
     'quick_timers': Field('lb', items: Field('n', min: 1, max: 1439)),
   },
+  'time-alarm': const {
+    'title': _textOrNumber,
+    'layout': Field(
+      's',
+      values: ['list', 'tiles', 'next', 'ring', 'flip', 'week', 'compact'],
+    ),
+    'alarms': Field('i', min: 1, max: 12),
+    'show_off': _flag,
+    'alarm_input': Field('s', values: ['wheel', 'keypad']),
+    'show_skip': _flag,
+  },
   'calendar': const {
     'title': _textOrNumber,
     'layout': Field('s', values: ['agenda', 'up-next', 'week', 'compact']),
@@ -882,12 +1081,18 @@ final Map<String, Map<String, Field>> cardFields = {
     ),
     'entity': Field('s', format: 'entity'),
     'lists': Field('l', items: Field('s', format: 'entity')),
+    'more_lists': Field('l', items: Field('s', format: 'entity')),
     'items': Field('i', min: 1, max: 30),
     'show_completed': _flag,
     'show_due': _flag,
     'add_button': _flag,
     'confirm': _flag,
     ..._tapAndHold,
+  },
+  'profile-switcher': const {
+    'name': _textOrNumber,
+    'layout': Field('s', values: profileSwitcherLayouts),
+    'show_role': _flag,
   },
   // Each part of the diagram is an object of its own, with its sensor
   // under `entity`.
@@ -1856,6 +2061,20 @@ class _Checker {
         }
       case 'path':
         _link(value, at, where);
+      case 'size' || 'height':
+        final words = field.format == 'height'
+            ? const ['content', 'full']
+            : const <String>[];
+        if (!words.contains(value) && PopupLength.parse(value) == null) {
+          final values = [...words, '320', '70%'].join(', ');
+          _add(
+            'unknownValue',
+            '"$key" does not take "$value". It takes $values.',
+            at,
+            where,
+            args: {'key': key, 'value': value, 'values': values},
+          );
+        }
       case 'bound':
         if (graphBound(value) == null) {
           _add(
@@ -1864,6 +2083,17 @@ class _Checker {
             at,
             where,
             args: {'key': key},
+          );
+        }
+      case 'gradient':
+        if (!isGradient(value)) {
+          _add(
+            'badGradient',
+            '"$key" must be the name of a gradient such as $defaultGradient, '
+                'a linear-gradient or a radial-gradient.',
+            at,
+            where,
+            args: {'key': key, 'example': defaultGradient},
           );
         }
     }

@@ -18,11 +18,10 @@ import 'time_picker.dart';
 import 'toast.dart';
 
 /// Whether this kiosk lets people add and change events from the screen:
-/// Settings > Calendar > Editing, both off by default.
-bool calendarCanEdit(AppContainer c) => c.settings.get(defs.calendarAllowEdit);
+/// Settings > Calendar > Editing, overridden per role when configured.
+bool calendarCanEdit(AppContainer c) => c.users.effectiveCalendarAllowEdit;
 
-bool calendarCanDelete(AppContainer c) =>
-    c.settings.get(defs.calendarAllowDelete);
+bool calendarCanDelete(AppContainer c) => c.users.effectiveCalendarAllowDelete;
 
 /// The calendars New event offers: the ones whose integration takes new
 /// events, and the ones [event] is already on.
@@ -110,7 +109,11 @@ Future<bool> confirmCalendarDelete(
   final s = l10n(context);
   final cal = container.calendar;
   final overlay = Overlay.of(context, rootOverlay: true);
-  final names = [for (final id in event.calendars) cal.source(id)?.name ?? id];
+  // The calendars it comes off: a read-only one keeps its copy.
+  final names = [
+    for (final id in event.calendars)
+      if (cal.calendarAllows(id, calendarDeletes)) cal.source(id)?.name ?? id,
+  ];
   final repeats = event.recurrenceId != null;
   final lines = [
     if (!repeats) ...[
@@ -427,6 +430,11 @@ class _EventEditorState extends State<_EventEditor> {
     }
 
     final writable = calendarWritable(cal, widget.event);
+    // A calendar the event is on that takes no changes from this kiosk
+    // keeps its copy as it is, so its chip is shown and cannot be tapped.
+    bool locked(CalendarSource source) =>
+        widget.event?.calendars.contains(source.entity) == true &&
+        !cal.calendarAllows(source.entity, calendarUpdates);
     final chips = [
       for (final source in writable)
         CalendarChip(
@@ -441,11 +449,20 @@ class _EventEditorState extends State<_EventEditor> {
             size: _calendars.contains(source.entity) ? 28 : 26,
             muted: !_calendars.contains(source.entity),
           ),
-          onTap: () => setState(() {
-            if (!_calendars.remove(source.entity)) {
-              _calendars.add(source.entity);
-            }
-          }),
+          trailing: locked(source)
+              ? Icon(
+                  Icons.lock_outline,
+                  size: 16,
+                  color: scheme.onSurfaceVariant,
+                )
+              : null,
+          onTap: locked(source)
+              ? null
+              : () => setState(() {
+                  if (!_calendars.remove(source.entity)) {
+                    _calendars.add(source.entity);
+                  }
+                }),
         ),
     ];
     final repeats = [

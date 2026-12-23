@@ -36,6 +36,8 @@
   "calendarOpenHint": "Zeigt den Kalender auf diesem Kiosk.",
   "calendarEditName": "Name",
   "calendarEditColor": "Farbe",
+  "calendarEditReadOnlyTitle": "Schreibgeschützt",
+  "calendarEditReadOnlyDescription": "Termine lassen sich von diesem Kiosk aus nicht hinzufügen, ändern oder löschen.",
   "calendarEditPerson": "Person",
   "calendarEditPersonHint": "Zeigt das Bild der Person auf den Kalender-Chips.",
   "calendarEditPersonNone": "Keine",
@@ -101,5 +103,6 @@
   "calendarScopeFollowing": "Dieser und alle folgenden Termine",
   "calendarScopeAll": "Alle Termine",
   "calendarEditingSection": "Bearbeiten",
+  "calendarTodoAllLists": "Alle Listen",
   "calendarUpNextFor": "Als Nächstes für {name}"
 }
