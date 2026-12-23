@@ -19,15 +19,31 @@ The app sets `schema`, `id` and `path`. They are not shown in the editor.
 | `idle_return.view` | text |
 | `idle_return.seconds` | number, 10 to 86400 |
 | `close_button` | `true` or `false` |
-| `popup_position` | `bottom`, `center` |
+| `popup_position` | `bottom`, `center`, `top`, `left`, `right`, `top-left`, `top-right`, `bottom-left`, `bottom-right` |
+| `popup_width` | pixels as a number or a percent such as `70%` |
+| `popup_height` | `content`, `full`, pixels as a number or a percent such as `70%` |
+| `popup_max_height` | pixels as a number or a percent such as `70%` |
+| `popup_margins` | object |
+| `popup_margins.top` | number, 0 to 2000 |
+| `popup_margins.left` | number, 0 to 2000 |
+| `popup_margins.bottom` | number, 0 to 2000 |
+| `popup_margins.right` | number, 0 to 2000 |
+| `popup_radius` | number, 0 to 64 |
+| `popup_background_color` | color |
+| `popup_backdrop` | object |
+| `popup_backdrop.dim` | number, 0 to 1 |
+| `popup_backdrop.blur` | number, 0 to 40 |
+| `popup_close_button` | `true` or `false` |
+| `popup_close_on_backdrop` | `true` or `false` |
 | `short_names` | `true` or `false` |
 | `skin` | text |
 | `spacing` | object |
 | `spacing.cards` | number, 0 to 64 |
 | `spacing.sections` | number, 0 to 64 |
 | `background` | object. Needs `type`. |
-| `background.type` | `skin`, `color`, `image` |
+| `background.type` | `skin`, `color`, `gradient`, `image` |
 | `background.color` | color |
+| `background.gradient` | gradient name such as `aurora` or a CSS gradient |
 | `background.image` | text |
 | `created_size` | object |
 | `created_size.width` | number, at least 1 |
@@ -54,8 +70,9 @@ The app sets `schema`, `id` and `path`. They are not shown in the editor.
 | `max_columns` | whole number, 1 to 4 |
 | `column_widths` | list of numbers, at least 0.001 |
 | `background` | object. Needs `type`. |
-| `background.type` | `skin`, `color`, `image` |
+| `background.type` | `skin`, `color`, `gradient`, `image` |
 | `background.color` | color |
+| `background.gradient` | gradient name such as `aurora` or a CSS gradient |
 | `background.image` | text |
 | `ui_scale` | whole number, 50 to 200 |
 | `text_scale` | whole number, 50 to 200 |
@@ -84,6 +101,13 @@ A view's `header` and `footer` take the same keys.
 | `size` | number, 24 to 640 |
 | `style` | `floating`, `flat` |
 | `alignment` | `start`, `center`, `end` |
+| `margins` | object |
+| `margins.top` | number, 0 to 64 |
+| `margins.left` | number, 0 to 64 |
+| `margins.bottom` | number, 0 to 64 |
+| `margins.right` | number, 0 to 64 |
+| `spacing` | object |
+| `spacing.cards` | number, 0 to 64 |
 | `cards` | list of cards |
 | `visibility` | list of [conditions](#visibility-conditions) |
 
@@ -99,11 +123,13 @@ A card with no `type` is a Tile. `tab_name` and `tab_icon` name a card on a tab 
 | `icon` | icon |
 | `color` | color |
 | `background_color` | color |
+| `show_background` | `true` or `false` |
 | `visibility` | list of [conditions](#visibility-conditions) |
 | `color_rules` | list of objects |
 | `color_rules[].conditions` | list of [conditions](#visibility-conditions) |
 | `color_rules[].color` | color |
 | `color_rules[].background_color` | color |
+| `color_rules[].icon` | icon |
 | `grid_options` | object |
 | `grid_options.columns` | whole number, 1 to 12 |
 | `grid_options.rows` | whole number, 1 to 12 or `auto` |
@@ -125,6 +151,13 @@ The keys of each card type, besides those of every card.
 | `icon` | icon |
 | `heading_style` | `title`, `subtitle` |
 | `alignment` | `start`, `center`, `end` |
+| `info` | `entities`, `count` |
+| `entities` | list of entity IDs or objects. Needs `entity`. |
+| `entities[].entity` | entity ID |
+| `entities[].name` | text |
+| `entities[].icon` | icon |
+| `entities[].color` | color |
+| `dot_entity` | entity ID |
 
 ### Button
 
@@ -133,7 +166,7 @@ The keys of each card type, besides those of every card.
 | Key | Value |
 | --- | --- |
 | `entity` | entity ID |
-| `layout` | `vertical`, `horizontal` |
+| `layout` | `vertical`, `horizontal`, `square` |
 | `show_icon` | `true` or `false` |
 | `show_name` | `true` or `false` |
 | `show_state` | `true` or `false` |
@@ -185,6 +218,7 @@ The keys of each card type, besides those of every card.
 | `entities[].color` | color |
 | `entities[].show_name` | `true` or `false` |
 | `color_when_off` | `true` or `false` |
+| `show_edit_icon` | `true` or `false` |
 | `icon_scale` | whole number, 50 to 400 |
 
 ### Tile
@@ -194,22 +228,36 @@ The keys of each card type, besides those of every card.
 | Key | Value |
 | --- | --- |
 | `entity` | entity ID |
+| `layout` | `square` |
+| `corner` | `icon`, `entity`, `button`, `switch` |
+| `corner_entity` | entity ID |
+| `corner_icon` | icon |
+| `corner_action` | an [action](#actions) |
 | `vertical` | `true` or `false` |
 | `show_name` | `true` or `false` |
 | `hide_state` | `true` or `false` |
 | `state_content` | text or list of texts |
+| `state_entities` | list of entity IDs or objects. Needs `entity`. |
+| `state_entities[].entity` | entity ID |
+| `state_entities[].name` | text |
+| `state_entities[].icon` | icon |
+| `state_entities[].color` | color |
+| `dot_entity` | entity ID |
 | `show_entity_picture` | `true` or `false` |
 | `features` | list of objects. Needs `type`. |
-| `features[].type` | `light-brightness`, `light-color-temp`, `cover-open-close`, `cover-position`, `select-options`, `fan-speed`, `toggle`, `climate-hvac-modes`, `target-temperature`, `lock-commands`, `alarm-modes`, `numeric-input`, `media-player-volume-slider` |
+| `features[].type` | `light-brightness`, `light-color-temp`, `cover-open-close`, `cover-position`, `select-options`, `fan-speed`, `fan-preset-modes`, `fan-oscillate`, `fan-direction`, `toggle`, `climate-hvac-modes`, `target-temperature`, `lock-commands`, `vacuum-commands`, `alarm-modes`, `numeric-input`, `text-input`, `media-player-volume-slider` |
 | `features[].style` | `icons`, `dropdown`, `buttons`, `slider` |
+| `features[].show_edit_icon` | `true` or `false` |
 | `features[].min_value` | number, 0 to 100 |
 | `features[].max_value` | number, 0 to 100 |
 | `features[].step` | number, at least 0.001 |
 | `features[].hvac_modes` | list of texts |
+| `features[].preset_modes` | list of texts |
 | `features[].confirmation` | object |
 | `features[].confirmation.open` | `true` or `false` |
 | `features[].confirmation.close` | `true` or `false` |
 | `features[].confirmation.text` | text or number |
+| `features[].commands` | list of `start_pause`, `stop`, `clean_spot`, `clean_area`, `locate`, `return_home` |
 | `features[].modes` | list of `armed_home`, `armed_away`, `armed_night`, `armed_vacation`, `armed_custom_bypass`, `disarmed` |
 | `features_position` | `bottom`, `inline` |
 | `icon_scale` | whole number, 50 to 400 |
@@ -257,6 +305,7 @@ The keys of each card type, besides those of every card.
 | `entities[].color_rules[].conditions` | list of [conditions](#visibility-conditions) |
 | `entities[].color_rules[].color` | color |
 | `entities[].color_rules[].background_color` | color |
+| `entities[].color_rules[].icon` | icon |
 | `entities[].tap_action` | an [action](#actions) |
 | `entities[].hold_action` | an [action](#actions) |
 | `alignment` | `start`, `center`, `end` |
@@ -404,6 +453,42 @@ Takes any other key too, for its templates to read as `config`.
 | `tap_action` | an [action](#actions) |
 | `hold_action` | an [action](#actions) |
 
+### Vacuum
+
+`type: vacuum`
+
+| Key | Value |
+| --- | --- |
+| `entity` | entity ID |
+| `layout` | `horizontal`, `vertical`, `compact`, `large` |
+| `secondary_info` | `state`, `last-changed`, `none` |
+| `commands` | list of `start_pause`, `stop`, `clean_spot`, `clean_area`, `locate`, `return_home` |
+| `entities` | list of entity IDs or objects. Needs `entity`. |
+| `entities[].entity` | entity ID |
+| `entities[].name` | text |
+| `entities[].icon` | icon |
+| `entities[].color` | color |
+| `show_fan_speed` | `true` or `false` |
+| `battery_entity` | entity ID |
+| `icon_animation` | `true` or `false` |
+| `tap_action` | an [action](#actions) |
+| `hold_action` | an [action](#actions) |
+
+### Fan
+
+`type: fan`
+
+| Key | Value |
+| --- | --- |
+| `entity` | entity ID |
+| `layout` | `horizontal`, `vertical`, `compact`, `ring` |
+| `secondary_info` | `state`, `last-changed`, `none` |
+| `controls` | list of `speed`, `preset_modes`, `oscillate`, `direction`, `power` |
+| `light_entity` | entity ID |
+| `icon_animation` | `true` or `false` |
+| `tap_action` | an [action](#actions) |
+| `hold_action` | an [action](#actions) |
+
 ### Mini graph
 
 `type: mini-graph`
@@ -416,8 +501,18 @@ Takes any other key too, for its templates to read as `config`.
 | `entities[].icon` | icon |
 | `entities[].color` | color |
 | `entities[].show_state` | `true` or `false` |
+| `entities[].dashed` | `true` or `false` |
+| `shade_entity` | entity ID |
+| `band` | object |
+| `band.from` | number |
+| `band.to` | number |
+| `band.name` | text |
+| `stacked` | `true` or `false` |
+| `labels_side` | `left`, `right` |
+| `legend_position` | `row`, `state` |
 | `hours_to_show` | number, 0.1 to 8784 |
 | `points_per_hour` | number, 0.001 to 3600 |
+| `group_by` | `interval`, `hour`, `date` |
 | `aggregate_func` | `avg`, `max`, `min`, `first`, `last` |
 | `decimals` | whole number, 0 to 10 |
 | `line_width` | number, 1 to 10 |
@@ -442,6 +537,7 @@ Takes any other key too, for its templates to read as `config`.
 | `show.average` | `true` or `false` |
 | `show.labels` | `true` or `false` |
 | `show.time_labels` | `true` or `false` |
+| `show.latest` | `true` or `false` |
 
 ### Clock and weather
 
@@ -459,6 +555,7 @@ Takes any other key too, for its templates to read as `config`.
 | `hide_am_pm` | `true` or `false` |
 | `show_seconds` | `true` or `false` |
 | `show_current` | `true` or `false` |
+| `weather_scene` | `true` or `false` |
 | `tap_action` | an [action](#actions) |
 | `hold_action` | an [action](#actions) |
 
@@ -474,6 +571,8 @@ Takes any other key too, for its templates to read as `config`.
 | `show_seconds` | `true` or `false` |
 | `show_date` | `true` or `false` |
 | `alignment` | `start`, `center`, `end` |
+| `font` | `default`, `rubik`, `nunito`, `inter`, `oswald`, `roboto_slab`, `system`, `serif`, `condensed`, `monospace`, `casual`, `cursive`, `lcd` |
+| `font_weight` | `default`, `light`, `regular`, `medium`, `bold`, `black` |
 
 ### Gauge
 
@@ -580,7 +679,34 @@ Takes any other key too, for its templates to read as `config`.
 | `entity` | entity ID |
 | `hash` | text |
 | `auto_close` | number, 1000 to 86400000 |
-| `position` | `bottom`, `center` |
+| `position` | `bottom`, `center`, `top`, `left`, `right`, `top-left`, `top-right`, `bottom-left`, `bottom-right` |
+| `width` | pixels as a number or a percent such as `70%` |
+| `height` | `content`, `full`, pixels as a number or a percent such as `70%` |
+| `max_height` | pixels as a number or a percent such as `70%` |
+| `margins` | object |
+| `margins.top` | number, 0 to 2000 |
+| `margins.left` | number, 0 to 2000 |
+| `margins.bottom` | number, 0 to 2000 |
+| `margins.right` | number, 0 to 2000 |
+| `radius` | number, 0 to 64 |
+| `backdrop` | object |
+| `backdrop.dim` | number, 0 to 1 |
+| `backdrop.blur` | number, 0 to 40 |
+| `close_button` | `true` or `false` |
+| `close_on_backdrop` | `true` or `false` |
+| `anchor` | `tap` |
+| `show_header` | `true` or `false` |
+| `subtitle` | text |
+| `sub_button` | list of objects |
+| `sub_button[].entity` | entity ID |
+| `sub_button[].name` | text |
+| `sub_button[].icon` | icon |
+| `sub_button[].show_name` | `true` or `false` |
+| `sub_button[].show_state` | `true` or `false` |
+| `sub_button[].show_icon` | `true` or `false` |
+| `sub_button[].show_background` | `true` or `false` |
+| `sub_button[].tap_action` | an [action](#actions) |
+| `sub_button[].hold_action` | an [action](#actions) |
 | `tap_action` | an [action](#actions) |
 
 ### Swipe
@@ -592,6 +718,7 @@ Takes any other key too, for its templates to read as `config`.
 | `cards` | list of cards |
 | `autoplay` | number, 1 to 86400 |
 | `show_dots` | `true` or `false` |
+| `dots_position` | `below`, `heading` |
 | `loop` | `true` or `false` |
 | `icon_scale` | whole number, 50 to 400 |
 
@@ -648,6 +775,7 @@ Takes any other key too, for its templates to read as `config`.
 | `buttons[].name` | text or number |
 | `buttons[].navigation_path` | view path, `#popup` or link |
 | `buttons[].icon_color` | color |
+| `buttons[].badge_entities` | text or list of texts |
 | `show_name` | `true` or `false` |
 | `icon_size` | number, 12 to 64 |
 
@@ -675,6 +803,19 @@ Takes any other key too, for its templates to read as `config`.
 | `timer_input` | `buttons`, `keypad` |
 | `quick_timers` | list of numbers, 1 to 1439 or `true` or `false` |
 
+### Time Alarm
+
+`type: time-alarm`
+
+| Key | Value |
+| --- | --- |
+| `title` | text or number |
+| `layout` | `list`, `tiles`, `next`, `ring`, `flip`, `week`, `compact` |
+| `alarms` | whole number, 1 to 12 |
+| `show_off` | `true` or `false` |
+| `alarm_input` | `wheel`, `keypad` |
+| `show_skip` | `true` or `false` |
+
 ### Calendar
 
 `type: calendar`
@@ -701,6 +842,7 @@ Takes any other key too, for its templates to read as `config`.
 | `layout` | `list`, `chips`, `today`, `lists`, `compact`, `count` |
 | `entity` | entity ID |
 | `lists` | list of texts |
+| `more_lists` | list of texts |
 | `items` | whole number, 1 to 30 |
 | `show_completed` | `true` or `false` |
 | `show_due` | `true` or `false` |
@@ -708,6 +850,16 @@ Takes any other key too, for its templates to read as `config`.
 | `confirm` | `true` or `false` |
 | `tap_action` | an [action](#actions) |
 | `hold_action` | an [action](#actions) |
+
+### Profile switcher
+
+`type: profile-switcher`
+
+| Key | Value |
+| --- | --- |
+| `name` | text or number |
+| `layout` | `compact`, `chips` |
+| `show_role` | `true` or `false` |
 
 ### Energy flow
 
@@ -806,7 +958,7 @@ An entry of a `visibility` list or of the `conditions` of a color rule. Each con
 
 | Key | Value |
 | --- | --- |
-| `condition` | `state`, `numeric_state`, `screen`, `time`, `person_at_kiosk`, `this_kiosk`, `kiosk_state`, `and`, `or` |
+| `condition` | `state`, `numeric_state`, `screen`, `time`, `person_at_kiosk`, `active_user`, `active_role`, `this_kiosk`, `kiosk_state`, `and`, `or` |
 | `entity` | entity ID |
 | `state` | text or number or `true` or `false` or list of values |
 | `state_not` | text or number or `true` or `false` or list of values |
@@ -817,6 +969,8 @@ An entry of a `visibility` list or of the `conditions` of a color rule. Each con
 | `before` | time such as `08:30` |
 | `weekday` | `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun` or list of `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun` |
 | `people` | text or list of texts |
+| `users` | text or list of texts |
+| `roles` | text or list of texts |
 | `kiosks` | text or list of texts |
 | `conditions` | list of [conditions](#visibility-conditions) |
 
@@ -826,7 +980,7 @@ What `tap_action`, `hold_action` and `double_tap_action` hold. Each action uses 
 
 | Key | Value |
 | --- | --- |
-| `action` | `toggle`, `perform-action`, `call-service`, `kiosk-action`, `player`, `more-info`, `popup`, `navigate`, `none` |
+| `action` | `toggle`, `perform-action`, `call-service`, `kiosk-action`, `player`, `more-info`, `popup`, `navigate`, `fullscreen`, `none` |
 | `confirmation` | `true` or `false` or object |
 | `confirmation.text` | text or number |
 | `perform_action` | action such as `light.turn_on` |

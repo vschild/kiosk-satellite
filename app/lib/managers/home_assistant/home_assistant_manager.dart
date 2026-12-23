@@ -38,6 +38,7 @@ class HomeAssistantManager extends Manager {
     super.log,
     this._settings, {
     this._holdReleaseUnit = const Duration(minutes: 1),
+    this._returnHomeUnit = const Duration(seconds: 1),
   });
 
   final SettingsManager _settings;
@@ -74,6 +75,9 @@ class HomeAssistantManager extends Manager {
   /// One "minute" of the hold auto-release clock; injectable so tests can
   /// shrink it (the screensaver's screenOffUnit pattern).
   final Duration _holdReleaseUnit;
+
+  /// One "second" of the return-home clock; injectable so tests can shrink it.
+  final Duration _returnHomeUnit;
 
   @override
   String get name => 'home_assistant';
@@ -132,24 +136,10 @@ class HomeAssistantManager extends Manager {
     return error;
   }
 
-  bool _remoteVoiceObserved = false;
-  Set<String> _remoteVoiceIds = {};
-  StreamSubscription<RemoteObserversChanged>? _remoteObservers;
-
   @override
   Future<void> init() async {
-    _remoteObservers = bus.on<RemoteObserversChanged>().listen((event) {
-      _remoteVoiceObserved = event.topics.contains('voice');
-      if (!_remoteVoiceObserved) {
-        _pluginEntities.unwatch('__remote_voice', null);
-        _remoteVoiceIds.clear();
-      } else {
-        _watchRemoteVoice();
-      }
-    });
     connectionOk.addListener(() {
       bus.publish(const RemoteStatusChanged('ha'));
-      if (connectionOk.value) unawaited(_leaveDashboardRuntime());
       if (connectionOk.value) iconSets.homeAssistantBack();
     });
     commands.register(
@@ -249,67 +239,6 @@ class HomeAssistantManager extends Manager {
             'configured': configured,
             'connected': connectionOk.value,
           }),
-        ),
-      )
-      ..register(
-        Command(
-          name: 'haDetectVoiceSatellite',
-          description:
-              'Whether the Voice Satellite integration is installed on the '
-              'connected Home Assistant instance.',
-          handler: (_) async => CommandResult.ok(await detectVoiceSatellite()),
-        ),
-      )
-      ..register(
-        Command(
-          name: 'applyVsRecommended',
-          description:
-              'Apply the recommended settings for a Voice Satellite kiosk: '
-              'resilience, refresh, mixed content, mic, autoplay, boot '
-              'start, keep-awake, wake word, remote management and the '
-              'dashboard optimizations.',
-          handler: (_) async {
-            const recommended = <String, Object>{
-              'browser.auto_reload_on_error': true,
-              'browser.pull_to_refresh': true,
-              'browser.pull_to_refresh_clear_cache': true,
-              'browser.allow_mixed_content': true,
-              'browser.ignore_ssl_errors': true,
-              'web.microphone': true,
-              'web.autoplay': true,
-              'kiosk.start_on_boot': true,
-              'screen.keep_on': true,
-              'wake_word.enabled': true,
-              'wake_word.background': true,
-              'remote.enabled': true,
-              'browser.disable_suspend': true,
-              'browser.freeze_on_screensaver': true,
-              'browser.ws_filter': true,
-            };
-            var applied = 0;
-            for (final entry in recommended.entries) {
-              if (await _settings.setFromJson(entry.key, entry.value)) {
-                applied++;
-              } else {
-                log.warn(name, 'recommended setting rejected: ${entry.key}');
-              }
-            }
-            return CommandResult.ok({'applied': applied});
-          },
-        ),
-      )
-      ..register(
-        Command(
-          name: 'haListVoiceSatellites',
-          description:
-              'The assist_satellite entities the Voice Satellite '
-              'integration provides.',
-          handler: (_) async {
-            final satellites = await listVoiceSatellites();
-            return satellites == null
-                ? const CommandResult.fail('could not list satellites')
-                : CommandResult.ok(satellites);
-          },
         ),
       )
       ..register(
@@ -755,174 +684,6 @@ class HomeAssistantManager extends Manager {
                 : CommandResult.ok(node);
           },
         ),
-      )
-      ..register(
-        Command(
-          name: 'vsControls',
-          description:
-              'Everything the Voice Satellite settings page controls: the '
-              'satellite binding, its sibling select entities (pipelines, '
-              'wake word engine and models) with current values and '
-              'options, and the browser-local appearance settings from the '
-              'page.',
-          handler: (_) async {
-            if (!configured) {
-              return const CommandResult.fail('Home Assistant not configured');
-            }
-            return CommandResult.ok(await vsControlsSnapshot());
-          },
-        ),
-      )
-      ..register(
-        Command(
-          name: 'vsSetBrowserSettings',
-          description:
-              'Change the browser-local Voice Satellite settings (auto '
-              'start, muted microphone warning, debug logging, skin, theme '
-              'mode, reactive bar, text scale) through '
-              'the page hook, which persists them to the Home Assistant '
-              'panel profile and applies them live.',
-          params: const {'settings': 'partial config object'},
-          handler: (p) async {
-            final settings = p['settings'];
-            if (settings is! Map || settings.isEmpty) {
-              return const CommandResult.fail('settings object required');
-            }
-            final code =
-                'JSON.stringify(window.__vsExternalSettings '
-                '? window.__vsExternalSettings.apply(${jsonEncode(settings)}) '
-                ': null)';
-            final result = await _evalJs({'code': code});
-            final data = result.ok ? result.data : null;
-            if (data is String && data.isNotEmpty && data != 'null') {
-              return CommandResult.ok(jsonDecode(data));
-            }
-            return const CommandResult.fail(
-              'the page has no Voice Satellite settings hook — the kiosk '
-              'must be showing Home Assistant with a current Voice '
-              'Satellite version',
-            );
-          },
-        ),
-      )
-      ..register(
-        Command(
-          name: 'vsEngineState',
-          description:
-              'What the page reports about Voice Satellite right now: '
-              'whether the engine is running, whether it could start, the '
-              'satellite it is bound to and the browser-local settings. '
-              'One evaluation in the page, where vsControls also walks the '
-              'Home Assistant registry.',
-          handler: (_) async {
-            final result = await _evalJs({
-              'code':
-                  'JSON.stringify(window.__vsExternalSettings '
-                  '? window.__vsExternalSettings.get() : null)',
-            });
-            final data = result.ok ? result.data : null;
-            if (data is String && data.isNotEmpty && data != 'null') {
-              final decoded = jsonDecode(data);
-              if (decoded is Map) {
-                // The skin catalog is for pickers; callers of this command
-                // want the state, and it is the bulky half of the answer.
-                decoded.remove('skins');
-                return CommandResult.ok(decoded);
-              }
-            }
-            return const CommandResult.fail(
-              'the page has no Voice Satellite settings hook — the kiosk '
-              'must be showing Home Assistant with a current Voice '
-              'Satellite version',
-            );
-          },
-        ),
-      )
-      ..register(
-        Command(
-          name: 'vsEngine',
-          description:
-              'Start or stop the Voice Satellite engine in the page, '
-              "through the same path as the panel's own Start and Stop "
-              'buttons.',
-          params: const {'action': "'start' or 'stop'"},
-          handler: (p) async {
-            final action = '${p['action'] ?? ''}'.trim();
-            if (action != 'start' && action != 'stop') {
-              return const CommandResult.fail('action must be start or stop');
-            }
-            final fn = action == 'start' ? 'startEngine' : 'stopEngine';
-            final code =
-                'JSON.stringify(window.__vsExternalSettings '
-                '? window.__vsExternalSettings.$fn() : null)';
-            final result = await _evalJs({'code': code});
-            final data = result.ok ? result.data : null;
-            if (data is String && data.isNotEmpty && data != 'null') {
-              return CommandResult.ok(jsonDecode(data));
-            }
-            return const CommandResult.fail(
-              'the page has no Voice Satellite settings hook — the kiosk '
-              'must be showing Home Assistant with a current Voice '
-              'Satellite version',
-            );
-          },
-        ),
-      )
-      ..register(
-        Command(
-          name: 'vsSetSatellite',
-          description:
-              'Rebind this kiosk to another assist_satellite entity, or '
-              'clear the binding with an empty entity_id: rewrites the '
-              'page binding, keeps the app fallback in step, and reloads '
-              'the page so Voice Satellite renegotiates.',
-          params: const {'entity_id': 'the assist_satellite entity, or empty'},
-          handler: (p) async {
-            final entity = '${p['entity_id'] ?? ''}'.trim();
-            if (entity.isNotEmpty && !entity.startsWith('assist_satellite.')) {
-              return const CommandResult.fail(
-                'an assist_satellite entity is required',
-              );
-            }
-            if (entity.isEmpty) {
-              // Clearing must hit both halves of the page binding: the
-              // dedicated key and the panel-config copy resolveEntity
-              // falls back to, which would otherwise revive it.
-              await _evalJs({
-                'code': '''
-(function () {
-  localStorage.removeItem('vs-satellite-entity');
-  try {
-    var raw = localStorage.getItem('vs-panel-config');
-    if (raw) {
-      var cfg = JSON.parse(raw);
-      delete cfg.satellite_entity;
-      localStorage.setItem('vs-panel-config', JSON.stringify(cfg));
-    }
-  } catch (e) {}
-})()''',
-              });
-            } else {
-              await _evalJs({
-                'code':
-                    "localStorage.setItem('vs-satellite-entity', "
-                    '${jsonEncode(entity)})',
-              });
-            }
-            // The engine binds the satellite at start, so the page must
-            // come back up for the renegotiation (profile hydration
-            // included; a cleared binding leaves the engine dormant).
-            // When the fallback setting changes, the kiosk screen
-            // rebuilds the WebView so the seed user script is fresh — a
-            // plain reload would re-run the stale one and undo a clear.
-            final previous = _settings.get(defs.haSatelliteEntity).trim();
-            await _settings.setFromJson(defs.haSatelliteEntity.key, entity);
-            if (previous == entity) {
-              await commands.execute('reload', const {});
-            }
-            return const CommandResult.ok();
-          },
-        ),
       );
 
     // Day/night theme. Settled now, so the dashboard's first load starts on
@@ -998,8 +759,6 @@ class HomeAssistantManager extends Manager {
     bus.on<ScreensaverStateChanged>().listen((e) {
       _screensaverActive = e.active;
       if (e.active) {
-        _returnHomeTimer?.cancel();
-        _returnHomeTimer = null;
         unawaited(_onScreensaverStart(nowPlaying: e.nowPlaying));
       } else {
         // The touch that dismissed the screensaver gets its grace window
@@ -1012,7 +771,11 @@ class HomeAssistantManager extends Manager {
             DateTime.now().difference(touched) < _dismissTouchWindow) {
           _pauseRotationForTouch();
         }
-        _configureReturnHome();
+      }
+    });
+    bus.on<FullscreenViewChanged>().listen((e) {
+      if (_screensaverActive && e.view == 'nowPlaying' && e.shown) {
+        _saverNowPlaying = true;
       }
     });
     // Touch pauses rotation for the configured window so the current view
@@ -1028,12 +791,20 @@ class HomeAssistantManager extends Manager {
           _pauseRotationForTouch();
         }
       }
+      _saverHomeHeld = false;
       _configureReturnHome();
     });
     // Any navigation counts as activity for the return-home clock: the
     // user moving through views is exactly the "in use" it must not
     // interrupt (our own return resets it too, harmlessly).
-    bus.on<UrlChanged>().listen((_) => _configureReturnHome());
+    bus.on<UrlChanged>().listen((e) {
+      if (_saverInternalNavPath != null &&
+          _matchesNavPath(e.url, _saverInternalNavPath!)) {
+        _saverInternalNavPath = null;
+        return;
+      }
+      _configureReturnHome();
+    });
     // A voice interaction pauses rotation for its whole duration: Voice
     // Satellite drives VoiceInteractionChanged on both edges of the turn.
     // Media playback is not one: music from Sendspin or the page plays
@@ -1258,10 +1029,10 @@ class HomeAssistantManager extends Manager {
 
   // ── Return to the dashboard (issue #83) ─────────────────────────────
   // An independent idle clock, deliberately not the screensaver's: it must
-  // work with the screensaver off or set long. Reset by touch, navigation
-  // and voice; held while a voice turn or camera view runs; and handed to
-  // the screensaver when that fires first (the return then happens behind
-  // the cover at start). Stands down while view rotation is on — rotation
+  // work with the screensaver off, set long or already showing. Reset by
+  // touch, navigation and voice. Held while a voice turn, camera view or
+  // Hold mode runs. Honored on its own timeout whether the screensaver
+  // is up or not. Stands down while view rotation is on, since rotation
   // owns navigation on an idle kiosk.
 
   Timer? _returnHomeTimer;
@@ -1275,19 +1046,26 @@ class HomeAssistantManager extends Manager {
   /// The start URL's navigation path ("url_path/view-route"), or null when
   /// it carries none (a bare origin has no view to soft-navigate to).
   /// Public: the settings UIs show it as the return target.
-  String? homeViewPath() {
-    final start = _settings.get(defs.startUrl);
+  String? homeViewPath() => viewPathOfUrl(_settings.get(defs.startUrl));
+
+  /// The navigation path of [start], or null when [start] is empty, a
+  /// native dashboard link or a bare origin with no view path.
+  String? viewPathOfUrl(String start) {
     final uri = Uri.tryParse(start);
-    if (uri == null) return null;
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return null;
+    }
     // A start page on another server is one of the custom pages, or no
     // view at all.
     if (baseUrl.isNotEmpty && !start.startsWith('$baseUrl/')) {
-      final external = externalPageNavPath(start, customPages);
-      if (external != null) return external;
+      return externalPageNavPath(start, customPages);
     }
     final path = landingPathOfUri(uri);
     return path.isEmpty ? null : path;
   }
+
+  /// Effective start URL override for the active user profile.
+  String Function()? startUrlOverride;
 
   /// Compass navigation's word on where the return lands: the dashboard
   /// view of the place in hand, since a layout holds several and each is
@@ -1296,7 +1074,9 @@ class HomeAssistantManager extends Manager {
   String? Function()? returnHomeOverride;
 
   /// Where Return to home dashboard view lands right now.
-  String? _returnHomePath() => returnHomeOverride?.call() ?? homeViewPath();
+  String? _returnHomePath() =>
+      returnHomeOverride?.call() ??
+      viewPathOfUrl(startUrlOverride?.call() ?? _settings.get(defs.startUrl));
 
   /// Compass navigation's turn at haNavigate: it moves the page to the
   /// path, takes the kiosk to the dashboard view that shows it and puts
@@ -1313,21 +1093,41 @@ class HomeAssistantManager extends Manager {
     _returnHomeTimer = null;
     // No page, nothing to return.
     if (!_returnHomeConfigured || !pageInUse()) return;
-    if (_screensaverActive ||
-        _voiceInteracting ||
-        _cameraViewActive ||
-        _holdActive) {
+    if (_voiceInteracting || _cameraViewActive || _holdActive) {
       return;
     }
     final seconds = _settings
         .get(defs.haReturnHomeSeconds)
         .toInt()
         .clamp(10, 86400);
-    _returnHomeTimer = Timer(Duration(seconds: seconds), () {
+    _returnHomeTimer = Timer(_returnHomeUnit * seconds, () {
       _returnHomeTimer = null;
-      log.info(name, 'idle: returning to the dashboard');
-      unawaited(_returnHome());
+      unawaited(_onReturnHomeDue());
     });
+  }
+
+  Future<void> _onReturnHomeDue() async {
+    if (!_returnHomeConfigured || !pageInUse() || _holdActive) return;
+    if (_saverDashboardPath != null || _saverDashboardUp) {
+      _saverHomeHeld = true;
+      return;
+    }
+    if (_screensaverActive) {
+      if (_saverNowPlaying && _nowPlayingTarget() != null) {
+        _saverHomeHeld = true;
+        return;
+      }
+      if (_settings.get(defs.sendspinFullscreenReturn) == 'last' &&
+          _saverStartPath == null) {
+        _saverStartPath = await _currentViewPath();
+        if (!_screensaverActive || !_returnHomeConfigured || _holdActive) {
+          return;
+        }
+      }
+      _saverWentHome = true;
+    }
+    log.info(name, 'idle: returning to the dashboard');
+    await _returnHome();
   }
 
   // ── Hold mode (issue #266) ──────────────────────────────────────────
@@ -1371,16 +1171,16 @@ class HomeAssistantManager extends Manager {
   }
 
   // ── Where a screensaver dismissal lands ─────────────────────────────
-  // The screensaver reaching idle first does the return to the dashboard
-  // at its start, quietly behind the cover, so the wake reveals the home
-  // view with no visible navigation. Only rendering is frozen under the
-  // pause optimization (JS pushed from Dart still executes), so this works
-  // with the dashboard WebView hidden. Now Playing can ask for another
-  // landing (issue #899): the view the kiosk showed as the screensaver
-  // started, or a chosen one. A session that starts on Now Playing holds
-  // the return home back, and the dismissal settles the page while the
-  // overlay still covers it: the Now Playing target when the session ends
-  // on it, home otherwise.
+  // The return-home timer keeps running while the screensaver is up and
+  // navigates home quietly behind the cover once its timeout expires, so
+  // waking after that reveals the home view with no visible navigation.
+  // Only rendering is frozen under the pause optimization (JS pushed from
+  // Dart still executes), so this works with the dashboard WebView hidden.
+  // Now Playing can ask for another landing (issue #899): the view the
+  // kiosk showed as the screensaver started or a chosen one. A session
+  // showing Now Playing holds a due return home back. Dismissal
+  // settles the page while the overlay still covers it: the Now Playing
+  // target when the session ends on it, home otherwise.
 
   /// Counts screensaver starts and dismissals, so a start still reading the
   /// page when its dismissal lands stands down.
@@ -1390,35 +1190,39 @@ class HomeAssistantManager extends Manager {
   /// only.
   String? _saverStartPath;
 
-  /// The session's start moved the page home.
+  /// The return-home timer moved the page home during this session.
   bool _saverWentHome = false;
 
-  /// The session's start held the return home back for Now Playing.
+  /// The return-home timer came due during this session while Now Playing
+  /// or the Home Assistant Dashboard screensaver held it back.
   bool _saverHomeHeld = false;
+
+  /// The session has shown Now Playing.
+  bool _saverNowPlaying = false;
+
+  /// Navigation path pushed by the Home Assistant Dashboard screensaver on
+  /// its way in or out, so its own UrlChanged does not reset the idle clock.
+  String? _saverInternalNavPath;
+
+  bool _matchesNavPath(String url, String navPath) {
+    final external = externalPageNavPath(url, customPages);
+    if (external != null) return external == navPath;
+    final uri = Uri.tryParse(url);
+    return uri != null && landingPathOfUri(uri) == navPath;
+  }
 
   Future<void> _onScreensaverStart({required bool nowPlaying}) async {
     final seq = ++_saverSeq;
     _saverStartPath = null;
     _saverWentHome = false;
-    _saverHomeHeld = false;
+    if (!_saverDashboardUp) _saverHomeHeld = false;
+    _saverNowPlaying = nowPlaying;
     if (_settings.get(defs.sendspinFullscreenReturn) == 'last') {
       // The Home Assistant Dashboard screensaver has already moved the
       // page, and kept where it was.
       _saverStartPath = _saverDashboardReturn ?? await _currentViewPath();
       if (seq != _saverSeq) return;
     }
-    // The Home Assistant Dashboard screensaver has just moved the page to
-    // its own view, which is what must show now. The return lands on its
-    // way out instead (leaveScreensaver).
-    if (!_returnHomeConfigured || _holdActive || _saverDashboardPath != null) {
-      return;
-    }
-    if (nowPlaying && _nowPlayingTarget() != null) {
-      _saverHomeHeld = true;
-      return;
-    }
-    _saverWentHome = true;
-    await _returnHome();
   }
 
   /// Where a dismissal that ends on Now Playing takes the page, or null to
@@ -1448,21 +1252,30 @@ class HomeAssistantManager extends Manager {
     _saverStartPath = null;
     _saverWentHome = false;
     _saverHomeHeld = false;
+    _saverNowPlaying = false;
     if (_saverDashboardPath != null) {
-      await leaveScreensaverDashboard(to: target);
+      await leaveScreensaverDashboard(to: target, homeDue: homeHeld);
+      if (target != null &&
+          (_settings.get(defs.sendspinFullscreenReturn) != 'last' ||
+              wentHome ||
+              homeHeld)) {
+        _configureReturnHome();
+      }
       return;
     }
     _saverDashboardUp = false;
     _saverDashboardReturn = null;
     if (!configured) return;
     if (target != null) {
-      // Last view moves only a page the start moved: otherwise it is
+      // Last view moves only a page the session moved: otherwise it is
       // still where it was, and a link overlay up there stays.
       if (_settings.get(defs.sendspinFullscreenReturn) == 'last' && !wentHome) {
+        if (homeHeld) _configureReturnHome();
         return;
       }
       log.info(name, 'Now Playing dismissed; to "$target"');
       await navigateToViewPath(target, awaitSelfHeal: false);
+      _configureReturnHome();
       return;
     }
     if (homeHeld && _returnHomeConfigured && !_holdActive) {
@@ -1544,26 +1357,32 @@ class HomeAssistantManager extends Manager {
     log.info(name, 'screensaver shows "$viewPath"');
     // Awaited up to the navigation itself, not the seconds-long self-heal
     // after it, which the screensaver's start must not wait out.
-    await navigateToViewPath(viewPath, awaitSelfHeal: false);
+    _saverInternalNavPath = viewPath;
+    final moved = await navigateToViewPath(viewPath, awaitSelfHeal: false);
+    if (moved != 'navigated') _saverInternalNavPath = null;
   }
 
   /// Take the page back as the screensaver ends: to [to] when Now Playing
   /// asks for a landing, else to the dashboard's home view when Return to
-  /// the dashboard is on (its return was handed to this moment), otherwise
-  /// to where it was. Only while the page still shows the screensaver's
-  /// view: a navigation from Home Assistant in the meantime (browser_mod,
-  /// a card) is where the person should land.
-  Future<void> leaveScreensaverDashboard({String? to}) async {
+  /// the dashboard came due while the screensaver was up, otherwise to
+  /// where it was. Only while the page still shows the screensaver's view:
+  /// a navigation from Home Assistant in the meantime (browser_mod, a card)
+  /// is where the person should land.
+  Future<void> leaveScreensaverDashboard({
+    String? to,
+    bool homeDue = false,
+  }) async {
     _saverDashboardUp = false;
     final shown = _saverDashboardPath;
     final previous = _saverDashboardReturn;
     _saverDashboardPath = null;
     _saverDashboardReturn = null;
     if (shown == null || previous == null) return;
-    final back =
-        to ??
-        (_returnHomeConfigured && !_holdActive ? _returnHomePath() : null) ??
-        previous;
+    final goHome =
+        to == null && homeDue && _returnHomeConfigured && !_holdActive
+        ? _returnHomePath()
+        : null;
+    final back = to ?? goHome ?? previous;
     final base = await _pageBase();
     final still = await _evalJs({
       'code':
@@ -1586,7 +1405,12 @@ class HomeAssistantManager extends Manager {
     });
     if (!still.ok || '${still.data}' != 'true') return;
     log.info(name, 'screensaver ended; back to "$back"');
-    await navigateToViewPath(back, awaitSelfHeal: false);
+    final restoringPrevious = to == null && goHome == null;
+    if (restoringPrevious) _saverInternalNavPath = back;
+    final moved = await navigateToViewPath(back, awaitSelfHeal: false);
+    if (restoringPrevious && moved != 'navigated') {
+      _saverInternalNavPath = null;
+    }
   }
 
   /// Monotonic navigation stamp: the delayed self-heal check in
@@ -1612,9 +1436,6 @@ class HomeAssistantManager extends Manager {
     await commands.execute('hideCameraView', const {});
     final shown = await commands.execute('showLinkPage', {'url': url});
     if (!shown.ok) return shown;
-    if (_settings.get(defs.navStyle) != 'compass') {
-      await commands.execute('closeNativeDashboard', const {});
-    }
     return const CommandResult.ok('link-page');
   }
 
@@ -1903,54 +1724,6 @@ class HomeAssistantManager extends Manager {
       return fallback;
     }
     return h * 60 + m;
-  }
-
-  bool? _vsDetected;
-
-  /// Whether the Voice Satellite integration is installed on the connected
-  /// HA instance (probes its static frontend path). Cached per app run.
-  /// A kiosk that had a satellite assigned when native Voice Satellite
-  /// arrived stayed on the dashboard runtime, and only the integration's
-  /// migration moves it on. Once the integration is uninstalled that way is
-  /// gone and the page only offers to install it again, so switch the kiosk
-  /// to native here. Only on Home Assistant's own 404 for the integration's
-  /// script: a network error says nothing. Voice stays off until its owner
-  /// turns it on.
-  Future<void> _leaveDashboardRuntime() async {
-    if (_settings.get(defs.voiceRuntime) != 'dashboard' || baseUrl.isEmpty) {
-      return;
-    }
-    try {
-      final response = await http
-          .head(Uri.parse('$baseUrl/voice_satellite/voice-satellite-card.js'))
-          .timeout(const Duration(seconds: 5));
-      if (response.statusCode != 404) return;
-    } catch (_) {
-      return;
-    }
-    if (_settings.get(defs.voiceRuntime) != 'dashboard') return;
-    _vsDetected = false;
-    await _settings.set(defs.voiceRuntime, 'native');
-    log.info(
-      name,
-      'the Voice Satellite integration is not installed; Voice Satellite '
-      'now runs natively',
-    );
-  }
-
-  Future<bool> detectVoiceSatellite() async {
-    if (_vsDetected != null) return _vsDetected!;
-    if (baseUrl.isEmpty) return false;
-    try {
-      final response = await http
-          .head(Uri.parse('$baseUrl/voice_satellite/voice-satellite-card.js'))
-          .timeout(const Duration(seconds: 5));
-      _vsDetected = response.statusCode == 200;
-    } catch (_) {
-      _vsDetected = false;
-    }
-    if (_vsDetected!) log.info(name, 'Voice Satellite detected');
-    return _vsDetected!;
   }
 
   /// Null when reachable and authorized, otherwise an error description.
@@ -2731,266 +2504,6 @@ class HomeAssistantManager extends Manager {
       .map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1))
       .join(' ');
 
-  /// The voice_satellite integration's assist_satellite entities, via the
-  /// entity registry (the only place platform ownership is recorded).
-  Future<List<Map<String, Object?>>?> listVoiceSatellites() async {
-    if (!configured) return null;
-    try {
-      final result = await _wsCommand({'type': 'config/entity_registry/list'});
-      if (result is! List) return null;
-      // Registry names are usually null for these; the slug reads fine
-      // once title-cased (living_room_tablet → Living Room Tablet).
-      String prettify(String entityId) => entityId
-          .split('.')
-          .last
-          .split('_')
-          .map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1))
-          .join(' ');
-      final satellites = [
-        for (final e in result.cast<Map>())
-          if (e['platform'] == 'voice_satellite' &&
-              (e['entity_id'] as String? ?? '').startsWith('assist_satellite.'))
-            {
-              'entity_id': e['entity_id'],
-              'name':
-                  e['name'] ??
-                  e['original_name'] ??
-                  prettify(e['entity_id'] as String),
-            },
-      ];
-      satellites.sort((a, b) => '${a['name']}'.compareTo('${b['name']}'));
-      return satellites;
-    } catch (e) {
-      log.warn(name, 'listVoiceSatellites failed: $e');
-      return null;
-    }
-  }
-
-  /// The Voice Satellite control surface in one read: the satellite this
-  /// kiosk identifies as, the satellites to choose from, the satellite's
-  /// sibling select entities keyed by their stable translation_key
-  /// (pipeline, pipeline_2, wake_word_detection, wake_word_model,
-  /// wake_word_model_2) with current value and options, and the
-  /// browser-local settings from the page hook. Every part degrades to
-  /// null/empty on its own so the settings page can say precisely what is
-  /// missing (no satellite, no page hook) instead of failing whole.
-  /// Registry-derived half of [vsControlsSnapshot], cached: the satellites
-  /// to choose from and the chosen satellite's sibling entity map. The
-  /// registry list is the whole instance (a megabyte-plus of JSON on a big
-  /// install) over a fresh TLS websocket, and the snapshot used to fetch
-  /// it twice and then /api/states (everything again, bigger) on every
-  /// call. The remote admin page refreshes this snapshot on each wake-word
-  /// state push - which fires at TTS start AND end of every voice turn -
-  /// so each turn parsed megabytes of JSON on the UI thread of the very
-  /// tablet that was trying to animate its reactive bar and play its done
-  /// chime. Registries change when integrations are added, not per turn;
-  /// five minutes of staleness here is invisible, the per-turn freeze
-  /// was not.
-  ({
-    String satellite,
-    List<Map<String, Object?>>? satellites,
-    Map<String, String> wanted,
-    DateTime at,
-  })?
-  _vsControlsCache;
-
-  void _watchRemoteVoice() {
-    if (!_remoteVoiceObserved) return;
-    final cache = _vsControlsCache;
-    if (cache == null) return;
-    final ids = {...cache.wanted.values};
-    for (final id in _remoteVoiceIds.difference(ids)) {
-      _pluginEntities.unwatch('__remote_voice', id);
-    }
-    for (final id in ids.difference(_remoteVoiceIds)) {
-      _pluginEntities.watch('__remote_voice', id);
-    }
-    _remoteVoiceIds = ids;
-  }
-
-  Future<Map<String, Object?>> vsControlsSnapshot() async {
-    // The page's own binding wins (localStorage, changeable in the Voice
-    // Satellite panel); the wizard's stored pick is the fallback.
-    var satellite = '';
-    final stored = await _evalJs({
-      'code': "localStorage.getItem('vs-satellite-entity')",
-    });
-    final storedData = stored.ok ? stored.data : null;
-    if (storedData is String && storedData.isNotEmpty && storedData != 'null') {
-      satellite = storedData;
-    }
-    if (satellite.isEmpty) {
-      satellite = _settings.get(defs.haSatelliteEntity).trim();
-    }
-
-    final cached = _vsControlsCache;
-    final cacheHit =
-        cached != null &&
-        cached.satellite == satellite &&
-        DateTime.now().difference(cached.at) < const Duration(minutes: 5);
-    final satellites = cacheHit
-        ? cached.satellites
-        : await listVoiceSatellites();
-
-    // The satellite's sibling selects, located by device rather than by
-    // entity_id (ids are user-renamable; the device and translation_key
-    // are stable). Same resolution the card's own settings gate uses.
-    var wanted = const <String, String>{};
-    if (cacheHit) {
-      wanted = cached.wanted;
-    } else if (satellite.isNotEmpty) {
-      try {
-        final registry = await _wsCommand({
-          'type': 'config/entity_registry/list',
-        });
-        if (registry is List) {
-          final entries = registry.cast<Map>();
-          final own = entries.firstWhere(
-            (e) => e['entity_id'] == satellite,
-            orElse: () => const {},
-          );
-          final deviceId = own['device_id'];
-          if (deviceId != null) {
-            // Only the entities the settings page controls; the device
-            // carries many more. Older HA lists omit translation_key;
-            // the original name is the fallback identity then.
-            const controlledSelects = {
-              'pipeline',
-              'pipeline_2',
-              'vad_sensitivity',
-              'wake_word_detection',
-              'wake_word_model',
-              'wake_word_model_2',
-              'wake_word_sensitivity',
-            };
-            const controlledSwitches = {'mute', 'stop_word', 'noise_gate'};
-            const byName = {
-              'pipeline 1': 'pipeline',
-              'pipeline 2': 'pipeline_2',
-              'finished speaking detection': 'vad_sensitivity',
-              'wake word detection': 'wake_word_detection',
-              'wake word 1': 'wake_word_model',
-              'wake word 2': 'wake_word_model_2',
-              'wake word sensitivity': 'wake_word_sensitivity',
-              'mute': 'mute',
-              'stop word interruption': 'stop_word',
-              'wake word noise gate': 'noise_gate',
-            };
-            final resolved = <String, String>{}; // key -> entity_id
-            for (final e in entries) {
-              if (e['device_id'] != deviceId ||
-                  e['platform'] != 'voice_satellite') {
-                continue;
-              }
-              final id = '${e['entity_id']}';
-              final key =
-                  e['translation_key'] as String? ??
-                  byName['${e['original_name'] ?? ''}'.toLowerCase()];
-              if (key == null) continue;
-              final ok = id.startsWith('select.')
-                  ? controlledSelects.contains(key)
-                  : id.startsWith('switch.') &&
-                        controlledSwitches.contains(key);
-              if (ok) resolved[key] = id;
-            }
-            wanted = resolved;
-          }
-        }
-        _vsControlsCache = (
-          satellite: satellite,
-          satellites: satellites,
-          wanted: wanted,
-          at: DateTime.now(),
-        );
-      } catch (e) {
-        log.warn(name, 'vsControls sibling lookup failed: $e');
-      }
-    }
-
-    _watchRemoteVoice();
-
-    // Fresh states for just the sibling entities plus the satellite itself
-    // (its attributes carry the integration version): a dozen one-kilobyte
-    // reads on one keep-alive connection, never the whole state table.
-    final entities = <String, Object?>{};
-    String? version;
-    if (wanted.isNotEmpty) {
-      final client = http.Client();
-      try {
-        Future<Map<String, Object?>?> read(String id) async {
-          try {
-            final response = await client
-                .get(
-                  Uri.parse('$baseUrl/api/states/$id'),
-                  headers: {
-                    'Authorization': 'Bearer ${_settings.get(defs.haToken)}',
-                  },
-                )
-                .timeout(const Duration(seconds: 10));
-            if (response.statusCode != 200) return null;
-            final decoded = jsonDecode(response.body);
-            return decoded is Map ? decoded.cast<String, Object?>() : null;
-          } catch (_) {
-            return null;
-          }
-        }
-
-        final ownState = await read(satellite);
-        final attrs = ownState?['attributes'];
-        if (attrs is Map && attrs['integration_version'] != null) {
-          version = '${attrs['integration_version']}';
-        }
-        for (final entry in wanted.entries) {
-          final state = await read(entry.value);
-          final attributes = state?['attributes'];
-          entities[entry.key] = {
-            'entity_id': entry.value,
-            'state': state?['state'],
-            'available':
-                state?['state'] != null && state?['state'] != 'unavailable',
-            'options': attributes is Map
-                ? attributes['options'] ?? const []
-                : const [],
-          };
-        }
-      } finally {
-        client.close();
-      }
-    }
-
-    // The browser-local half, via the hook the Voice Satellite bundle
-    // installs. Absent, the reason matters to the UIs: a running Voice
-    // Satellite without the hook is an outdated bundle (say "update"),
-    // no engine at all is a page that is not the dashboard.
-    Object? browser;
-    var browserState = 'unavailable';
-    final hook = await _evalJs({
-      'code':
-          'JSON.stringify(window.__vsExternalSettings '
-          '? {state: "ok", data: window.__vsExternalSettings.get()} '
-          ': {state: window.__vsEngine ? "outdated" : "unavailable"})',
-    });
-    final hookData = hook.ok ? hook.data : null;
-    if (hookData is String && hookData.isNotEmpty && hookData != 'null') {
-      try {
-        final decoded = jsonDecode(hookData);
-        if (decoded is Map) {
-          browserState = '${decoded['state'] ?? 'unavailable'}';
-          browser = decoded['data'];
-        }
-      } catch (_) {}
-    }
-
-    return {
-      'satellite': satellite,
-      'satellites': satellites ?? const [],
-      'entities': entities,
-      'version': version,
-      'browser': browser,
-      'browserState': browserState,
-    };
-  }
-
   /// The url_path a native dashboard has in the dashboard lists.
   static const nativeDashboardPrefix = 'ks://dashboard/';
 
@@ -3542,7 +3055,6 @@ class HomeAssistantManager extends Manager {
 
   @override
   Future<void> dispose() async {
-    await _remoteObservers?.cancel();
     await _hub.close();
     _pluginEntities.dispose();
     _themeTimer?.cancel();

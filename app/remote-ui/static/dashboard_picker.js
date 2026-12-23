@@ -690,11 +690,12 @@ export function pickDashboard({ title, selected = null, mode = 'select', showing
 
 // The picker inline (the setup wizard): tapping a view reports it through
 // onPick and checks it. Returns the element.
-export function dashboardPicker({ value, onPick }) {
+export function dashboardPicker({ value, onPick, native = false }) {
   let picker = null;
   picker = buildPicker({
     selected: value ? [value] : [],
     refresh: false,
+    native,
     onPick: (path) => { picker.setSelected([path]); onPick(path); },
   });
   picker.root.classList.add('dp-inline');
@@ -713,7 +714,7 @@ export function dashboardPicker({ value, onPick }) {
 // one of the dashboards reads Choose a view rather than missing, and the
 // picker opens in go mode with that view marked Showing.
 export function dashboardField({ value = '', title, onPick, mode = 'select', showing = null,
-  native = false }) {
+  native = false, placeholder = '' }) {
   const box = el('button', 'dp-field');
   box.type = 'button';
   let current = value;
@@ -727,7 +728,7 @@ export function dashboardField({ value = '', title, onPick, mode = 'select', sho
     if (!current || (mode === 'go' && !m)) {
       lead.appendChild(svgPath('M3,11H11V3H3M5,5H9V9H5M13,21H21V13H13M15,15H19V19H15M3,21H11V13H3M5,15H9V19H5M13,3V11H21V3M15,5H19V9H15Z', 20));
       text.classList.add('placeholder');
-      text.textContent = haText('Choose a view');
+      text.textContent = placeholder || haText('Choose a view');
     } else if (!m) {
       lead.appendChild(missing
         ? svgPath('M13,14H11V10H13M13,18H11V16H13M1,21H23L12,2L1,21Z', 20)
@@ -760,7 +761,7 @@ export function dashboardField({ value = '', title, onPick, mode = 'select', sho
       })
       : null;
     const picked = mode === 'go'
-      ? await pickDashboard({ title, mode: 'go', showing: current || null, showingUpdate: fresh })
+      ? await pickDashboard({ title, mode: 'go', showing: current || null, showingUpdate: fresh, native })
       : await pickDashboard({ title, selected: current, native });
     if (picked == null || picked === current) return;
     current = picked;
@@ -775,7 +776,8 @@ export function dashboardField({ value = '', title, onPick, mode = 'select', sho
 
 // A settings row whose value is a dashboard view: the name, the field and
 // the description, with a line in error color when the stored view is gone.
-export function dashboardViewRow({ name, desc, value, title = name, onPick, native = false }) {
+export function dashboardViewRow({ name, desc, value, title = name, onPick, native = false,
+  placeholder = '', allowClear = false }) {
   const row = el('div', 'row dp-field-row');
   const info = el('div', 'info');
   const nameEl = el('div', 'name', name);
@@ -784,10 +786,44 @@ export function dashboardViewRow({ name, desc, value, title = name, onPick, nati
   missingEl.hidden = true;
   info.append(nameEl, missingEl);
   if (desc) info.appendChild(el('div', 'desc', desc));
-  const field = dashboardField({ value, title, onPick, native });
+  let current = value || '';
+  let clearBtn = null;
+  const syncClear = () => {
+    if (clearBtn) clearBtn.hidden = !current;
+  };
+  const field = dashboardField({
+    value: current,
+    title,
+    native,
+    placeholder,
+    onPick: (picked) => {
+      current = picked || '';
+      syncClear();
+      onPick(current);
+    },
+  });
   field.el.addEventListener('dp-painted', (e) => { missingEl.hidden = !e.detail.missing; });
-  missingEl.hidden = !(value && catalog && !matchDashboard(catalog, value));
-  row.append(info, field.el);
+  missingEl.hidden = !(current && catalog && !matchDashboard(catalog, current));
+  if (allowClear) {
+    const wrap = el('div', 'plugin-choice users-row-control users-picker-choice');
+    clearBtn = el('button', 'icon-btn');
+    clearBtn.type = 'button';
+    const clearLabel = t('commonClear');
+    clearBtn.title = clearLabel;
+    clearBtn.setAttribute('aria-label', clearLabel);
+    clearBtn.appendChild(svgPath('M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z', 20));
+    clearBtn.addEventListener('click', () => {
+      current = '';
+      field.setValue('');
+      syncClear();
+      onPick('');
+    });
+    syncClear();
+    wrap.append(field.el, clearBtn);
+    row.append(info, wrap);
+  } else {
+    row.append(info, field.el);
+  }
   return row;
 }
 
@@ -826,9 +862,12 @@ export function dashboardViewListRow(value, trailing, leading) {
   return row;
 }
 
-// The page the kiosk shows right now, as a navigation path on the Home
-// Assistant origin, for go mode's Showing mark.
+// The view the kiosk shows right now, for go mode's Showing mark: the link
+// of a native dashboard, which is over the page, else the page as a
+// navigation path on the Home Assistant origin.
 export async function currentDashboardPath(base) {
+  const native = await cmd('nativeDashboardShown').catch(() => null);
+  if (native?.ok && native.data?.link) return native.data.link;
   try {
     const info = await (await api('/api/info')).json();
     return dashboardPathOfUrl(info.currentUrl || '', base);

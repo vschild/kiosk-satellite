@@ -118,7 +118,6 @@ void main() {
         ],
       }),
     );
-    await c.settings.setFromJson(defs.navStyle.key, 'compass');
     c.commands.register(
       Command(
         name: 'openTimers',
@@ -284,12 +283,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     expect(wallScreenFinder, findsOneWidget);
 
-    // Switching to Classic drops offstage Compass warm dashboards.
-    await c.settings.setFromJson(defs.navStyle.key, 'classic');
-    await tester.pump();
-    await tester.pump();
-    expect(wallScreenFinder, findsNothing);
-
     disposed = true;
     compass.dispose();
     await tester.pumpWidget(const SizedBox());
@@ -398,7 +391,7 @@ void main() {
       return shot!.clone();
     };
     await tester.timedDragFrom(
-      const Offset(700, 300),
+      const Offset(988, 300),
       const Offset(-220, 0),
       const Duration(milliseconds: 40),
       frequency: 120,
@@ -412,13 +405,13 @@ void main() {
     // 2. Chained back-to-back swipe: start right[0] -> center, and before the
     // reveal tail ends (at 280ms), immediately swipe center -> left[0] (menu).
     await tester.timedDragFrom(
-      const Offset(250, 300),
+      const Offset(12, 300),
       const Offset(500, 0),
       const Duration(milliseconds: 120),
     );
     await tester.pump(const Duration(milliseconds: 260));
     await tester.timedDragFrom(
-      const Offset(250, 300),
+      const Offset(12, 300),
       const Offset(500, 0),
       const Duration(milliseconds: 120),
     );
@@ -485,13 +478,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 100));
 
-    // Under Compass (with Menu closed), zero KioskDrawer widgets are built.
+    // With Quick Controls closed, zero KioskDrawer widgets are built.
     expect(find.byType(KioskDrawer, skipOffstage: false), findsNothing);
-
-    // Switching to Classic mounts the side drawer pane again.
-    await c.settings.setFromJson(defs.navStyle.key, 'classic');
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.byType(KioskDrawer, skipOffstage: false), findsOneWidget);
   });
 }

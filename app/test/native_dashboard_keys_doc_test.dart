@@ -26,6 +26,8 @@ const _cardNames = {
   'light': 'Light',
   'thermostat': 'Thermostat',
   'cover': 'Cover',
+  'vacuum': 'Vacuum',
+  'fan': 'Fan',
   'mini-graph': 'Mini graph',
   'clock-weather': 'Clock and weather',
   'clock': 'Clock',
@@ -42,8 +44,10 @@ const _cardNames = {
   'navigation': 'Navigation',
   'mini-media-player': 'Mini media player',
   'timers': 'Timers',
+  'time-alarm': 'Time Alarm',
   'calendar': 'Calendar',
   'todo': 'To-do',
+  'profile-switcher': 'Profile switcher',
   'energy-flow': 'Energy flow',
 };
 
@@ -71,6 +75,12 @@ String _value(Field f, String key) {
   if (key == 'docks') return 'list of [docks](#dock)';
   if (list && key == 'sections') return 'list of [sections](#section)';
   if (key == 'header' || key == 'footer') return 'a [section](#section)';
+  // A popup's sizes: pixels as a number, or a percent of the screen.
+  if (f.format == 'size')
+    return 'pixels as a number or a percent such as `70%`';
+  if (f.format == 'height') {
+    return '`content`, `full`, pixels as a number or a percent such as `70%`';
+  }
   String plain(num n) => n == n.roundToDouble() ? '${n.round()}' : '$n';
   final range = f.min != null && f.max != null
       ? ', ${plain(f.min!)} to ${plain(f.max!)}'
@@ -85,6 +95,7 @@ String _value(Field f, String key) {
     'service' => 'action such as `light.turn_on`',
     'path' => 'view path, `#popup` or link',
     'bound' => '`~` and a number for a soft bound',
+    'gradient' => 'gradient name such as `aurora` or a CSS gradient',
     _ => 'text',
   };
   final parts = <String>[];

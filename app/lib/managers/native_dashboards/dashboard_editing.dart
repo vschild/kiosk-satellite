@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import 'dashboard_builder.dart' show dashboardSlug;
+import 'dashboard_gradient.dart';
 import 'dashboard_model.dart';
 import 'plugin_cards.dart';
 
@@ -658,18 +659,22 @@ Map<String, Object?> withDashboardSpacing(
   return next;
 }
 
-/// [doc] with its popups in the middle of the screen or against the bottom
-/// edge. Only the middle is written (`popup_position: center`), so a
-/// dashboard that never changed it keeps its document.
-Map<String, Object?> withPopupPosition(
-  Map<String, Object?> doc, {
-  required bool centered,
-}) {
+/// [doc] with [value] as what its popups take for the look key [key], such
+/// as `width`, kept as `popup_` and the key. Nothing, an empty
+/// text or an empty object removes it, so a dashboard that never changed
+/// it keeps its document.
+Map<String, Object?> withPopupDefault(
+  Map<String, Object?> doc,
+  String key,
+  Object? value,
+) {
   final next = copyDashboardDoc(doc);
-  if (centered) {
-    next['popup_position'] = 'center';
+  if (value == null ||
+      (value is String && value.isEmpty) ||
+      (value is Map && value.isEmpty)) {
+    next.remove('popup_$key');
   } else {
-    next.remove('popup_position');
+    next['popup_$key'] = value;
   }
   return next;
 }
@@ -681,7 +686,8 @@ const ownBackgroundColor = '#1e3a8a';
 /// A dashboard's or a view's `background` once its kind is [kind]: null,
 /// for none of its own, with a kind that is not one of
 /// [ownBackgroundKinds]. A color keeps the one [old] had or starts as
-/// [ownBackgroundColor], and an image keeps the address [old] had.
+/// [ownBackgroundColor], a gradient the same with [defaultGradient], and an
+/// image keeps the address [old] had.
 Map<String, Object?>? backgroundOfKind(Object? old, String kind) {
   String? had(String key) => switch (old) {
     final Map m when m[key] is String => m[key] as String,
@@ -690,14 +696,18 @@ Map<String, Object?>? backgroundOfKind(Object? old, String kind) {
   return switch (kind) {
     'skin' => {'type': 'skin'},
     'color' => {'type': 'color', 'color': had('color') ?? ownBackgroundColor},
+    'gradient' => {
+      'type': 'gradient',
+      'gradient': had('gradient') ?? defaultGradient,
+    },
     'image' => {'type': 'image', 'image': ?had('image')},
     _ => null,
   };
 }
 
-/// A dashboard's or a view's `background` ([old]) with the color or the
-/// address of its kind ([key]: `color` or `image`) set to [value], or
-/// without it when [value] is empty.
+/// A dashboard's or a view's `background` ([old]) with the color, the
+/// gradient or the address of its kind ([key]: `color`, `gradient` or
+/// `image`) set to [value], or without it when [value] is empty.
 Map<String, Object?>? backgroundWith(Object? old, String key, Object? value) {
   if (old is! Map) return null;
   final text = value is String ? value.trim() : '';
@@ -803,6 +813,8 @@ Map<String, Object?> withViewField(
 const editableCardTypes = [
   'tile',
   'cover',
+  'vacuum',
+  'fan',
   'light',
   'thermostat',
   'button',
@@ -814,8 +826,10 @@ const editableCardTypes = [
   'clock',
   'mini-media-player',
   'timers',
+  'time-alarm',
   'calendar',
   'todo',
+  'profile-switcher',
   'energy-flow',
   'picture-entity',
   'heading',
@@ -847,6 +861,8 @@ List<String> cardEntityDomains(String type) => switch (type) {
   'clock-weather' => const ['weather'],
   'picture-entity' => const ['camera'],
   'cover' => const ['cover'],
+  'vacuum' => const ['vacuum'],
+  'fan' => const ['fan'],
   'mini-media-player' => const ['media_player'],
   _ => const [],
 };
@@ -863,6 +879,8 @@ bool cardNeedsEntity(String type) => const {
   'clock-weather',
   'picture-entity',
   'cover',
+  'vacuum',
+  'fan',
 }.contains(type);
 
 /// A new card of [type], before its entity is picked.
@@ -908,7 +926,8 @@ Map<String, Object?>? _pluginCard(String type) {
 /// The feature types a tile of [entity] offers in its settings, in the
 /// order the tile draws them. With the entity's [attributes], a feature
 /// the entity cannot do is left out: a color temperature for a light with
-/// none, a position for a cover that only opens and closes.
+/// none, a position for a cover that only opens and closes,
+/// oscillation for a fan that stands still.
 List<String> tileFeaturesFor(
   String? entity, [
   Map<String, Object?>? attributes,
@@ -930,12 +949,21 @@ List<String> tileFeaturesFor(
       // Home Assistant's SET_POSITION.
       if (supported == null || supported & 4 != 0) 'cover-position',
     ],
-    'fan' => const ['fan-speed', 'toggle'],
+    'fan' => [
+      'fan-speed',
+      // Home Assistant's PRESET_MODE, OSCILLATE and DIRECTION.
+      if (supported == null || supported & 8 != 0) 'fan-preset-modes',
+      if (supported == null || supported & 2 != 0) 'fan-oscillate',
+      if (supported == null || supported & 4 != 0) 'fan-direction',
+      'toggle',
+    ],
     'input_select' || 'select' => const ['select-options'],
     'climate' => const ['climate-hvac-modes', 'target-temperature'],
     'lock' => const ['lock-commands'],
+    'vacuum' => const ['vacuum-commands'],
     'alarm_control_panel' => const ['alarm-modes'],
     'number' || 'input_number' => const ['numeric-input'],
+    'text' || 'input_text' => const ['text-input'],
     'media_player' => const ['media-player-volume-slider'],
     'switch' ||
     'input_boolean' ||
@@ -1315,6 +1343,36 @@ Map<String, Object?>? cardInside(Map<String, Object?> card, List<int> path) {
     at = (list[i] as Map).cast<String, Object?>();
   }
   return at;
+}
+
+/// Whether the page dots of the Swipe card at [at], or at [path] inside it,
+/// have a heading to go in ([linkPageDots]). The cards of a dock and those
+/// inside another card but a popup have none above them.
+bool swipeHasHeading(Map<String, Object?> doc, CardAt at, List<int> path) {
+  final List<Object?> beside;
+  final int place;
+  if (path.isEmpty) {
+    if (dockOfSection(at.section) != null) return false;
+    beside = _cards(doc, at.view, at.section);
+    place = at.card;
+  } else {
+    final holder = cardInside(
+      cardAt(doc, at),
+      path.sublist(0, path.length - 1),
+    );
+    if (holder?['type'] != 'popup') return false;
+    beside = holder!['cards'] as List;
+    place = path.last;
+  }
+  // As if it asked for them there, whatever it is set to.
+  final cards = [
+    for (final (i, c) in beside.indexed)
+      DashboardCard.fromJson({
+        if (c is Map) ...c.cast<String, Object?>(),
+        if (i == place) ...{'show_dots': true, 'dots_position': 'heading'},
+      }, '$i'),
+  ];
+  return linkPageDots(cards)[place].dotsInHeading;
 }
 
 /// The Text scale in percent the card at [path] inside [card] takes from

@@ -3,7 +3,7 @@ import { api, cmd, state } from './core.js';
 import { cameraAction, cameraListRow, cameraToggle } from './cameras.js';
 import { attachTtsPickers } from './intercom.js';
 import { attachSoundSelect, attachSoundUpload } from './settings.js';
-import { musicPickName, pickMusic } from './music_picker.js';
+import { musicField, musicPickName, pickMusic } from './music_picker.js';
 import { hintRow, modalShell, showToast, timeBox } from './widgets.js';
 
 /* ---- Alarms ----
@@ -176,32 +176,6 @@ async function deleteAlarm(alarm) {
   return true;
 }
 
-/* ---- music ----
-   The entity field's look for a pick: the music mark, the name and a
-   chevron. The mark takes the accent once there is music. */
-function musicField({ onClick }) {
-  const box = document.createElement('button');
-  box.type = 'button';
-  box.className = 'dp-field ep-field alarm-music-field';
-  const lead = document.createElement('span');
-  lead.className = 'dp-field-icon';
-  lead.innerHTML = `<svg ${STROKE} width="20" height="20"><path d="M9 17.5V5.5l10-2v12M9 17.5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0zM19 15.5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0z"/></svg>`;
-  const text = document.createElement('span');
-  text.className = 'dp-field-text';
-  const chev = document.createElement('span');
-  chev.className = 'dp-field-chev';
-  chev.innerHTML = `<svg ${STROKE} width="20" height="20"><path d="M6 9l6 6 6-6"/></svg>`;
-  box.append(lead, text, chev);
-  box.addEventListener('click', onClick);
-  return {
-    el: box,
-    paint: (label, picked) => {
-      text.textContent = label;
-      lead.classList.toggle('primary', !!picked);
-    },
-  };
-}
-
 // The Alarm music default, null for none.
 function defaultMusic() {
   const raw = `${byKey('alarms.music')?.value || ''}`.trim();
@@ -364,10 +338,18 @@ function openEditor(existing) {
   // once there is music to show, as on the device.
   const music = { own: existing?.music && existing.music !== 'none' ? existing.music : null,
     mode: existing?.music === 'none' ? 'none' : existing?.music ? 'own' : 'default' };
+  const keepMusicDefault = byKey('alarms.keep_music')?.value === true;
+  let keepMusicTouched = typeof existing?.keepMusic === 'boolean';
+  const keepMusic = cameraToggle(t('alarmsKeepMusic'),
+    typeof existing?.keepMusic === 'boolean' ? existing.keepMusic : keepMusicDefault,
+    t('alarmsKeepMusicHint'));
+  keepMusic.input.addEventListener('change', () => { keepMusicTouched = true; });
   const musicBox = musicField({ label: '', onClick: () => chooseMusic(music, () => paintMusic()) });
   const paintMusic = () => {
     const fallback = defaultMusic();
-    musicBox.paint(alarmMusicText(music, fallback), music.mode === 'own' || (music.mode === 'default' && !!fallback));
+    const hasMusic = (music.mode === 'own' && !!music.own) || (music.mode === 'default' && !!fallback);
+    musicBox.paint(alarmMusicText(music, fallback), hasMusic);
+    keepMusic.wrap.style.display = hasMusic ? '' : 'none';
   };
   paintMusic();
   const musicRow = field(t('alarmsMusic'), musicBox.el);
@@ -417,8 +399,8 @@ function openEditor(existing) {
   showPhrase();
 
   form.append(field(t('alarmsTime'), time.el), field(t('alarmsRepeat'), discs),
-    field(t('alarmsLabel'), label), field(t('alarmsTone'), tone), musicRow, sunrise.wrap,
-    ease.wrap, speak.wrap, phraseField);
+    field(t('alarmsLabel'), label), field(t('alarmsTone'), tone), musicRow, keepMusic.wrap,
+    sunrise.wrap, ease.wrap, speak.wrap, phraseField);
   shell.body.appendChild(form);
 
   // The refusal stays in view under the form, above the fixed actions.
@@ -442,6 +424,7 @@ function openEditor(existing) {
       on: edit ? existing.on !== false : true,
     };
     if (easeTouched) alarm.ease = ease.input.checked;
+    if (keepMusicTouched) alarm.keepMusic = keepMusic.input.checked;
     if (music.mode === 'none') alarm.music = 'none';
     else if (music.mode === 'own' && music.own) alarm.music = music.own;
     if (edit) alarm.id = existing.id;

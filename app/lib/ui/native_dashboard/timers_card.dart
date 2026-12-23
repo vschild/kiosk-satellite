@@ -44,6 +44,11 @@ String quickTimerLabel(UiStrings l, int minutes) =>
     ? l.nativeDashboardsTimerHours('${minutes ~/ 60}')
     : l.nativeDashboardsTimerMinutes('$minutes');
 
+/// The title written over a Timers or a Time Alarm card. Blank leaves the
+/// header out.
+String cardTitleOf(Map<String, dynamic> card) =>
+    '${card['title'] ?? ''}'.trim();
+
 /// How a Timers card draws each timer: a bar under its time, its row or
 /// tile filling with what is left, a dial of ticks, or flip cards.
 const timersStyles = ['bar', 'fill', 'ring', 'flip'];
@@ -84,11 +89,11 @@ class TimersSizes {
   /// columns.
   double tile(String style) => (style == 'flip' ? 230 : 150) * m.rowHeight / 56;
 
-  /// The header and the quick timers, as the card stands with no timer.
+  /// The header, for a card with a title, and the quick timers, as the card
+  /// stands with no timer.
   double estimate(DashboardCard card) =>
       2 * pad +
-      header +
-      gap +
+      (cardTitleOf(card.config).isEmpty ? 0 : header + gap) +
       (quickTimersOf(card).isEmpty ? m.name * 1.4 : chip);
 }
 
@@ -298,7 +303,7 @@ class _TimersCardState extends State<TimersCard>
     final canStart = timers != null && timers.enabled && timers.canStart;
     final composing = canStart && _seconds != null;
     final quick = canStart ? quickTimersOf(widget.card) : const <int>[];
-    final title = '${config['title'] ?? ''}'.trim();
+    final title = cardTitleOf(config);
     final ctl = t.controls;
     final red = t.namedColor('red') ?? const Color(0xFFE5484D);
     final amber = t.namedColor('amber') ?? const Color(0xFFFFB300);
@@ -309,6 +314,11 @@ class _TimersCardState extends State<TimersCard>
       height: 1.1,
     );
 
+    final pillText = text.copyWith(
+      fontSize: m.name,
+      fontWeight: FontWeight.w600,
+    );
+
     Widget icon(String name, double size, Color color) => MdiIcon(
       name: name,
       size: size,
@@ -317,6 +327,7 @@ class _TimersCardState extends State<TimersCard>
     );
 
     /// A round button in the skin's controls, or a bare one over a fill.
+    /// A [wide] one is as wide as its row gives it.
     Widget button({
       required Widget child,
       required String label,
@@ -324,21 +335,30 @@ class _TimersCardState extends State<TimersCard>
       Color? fill,
       double? size,
       bool bare = false,
+      bool wide = false,
     }) {
       final d = size ?? z.button;
       return Semantics(
         button: true,
         label: label,
-        child: SizedBox.square(
-          dimension: d,
-          child: Material(
-            color: bare ? Colors.transparent : fill ?? ctl.fill,
-            shape: bare ? const CircleBorder() : ctl.shape(Size.square(d)),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap == null ? null : scope.tapped(onTap),
-              // The label says it: the glyph or "+1" adds nothing.
-              child: ExcludeSemantics(child: Center(child: child)),
+        child: SizedBox(
+          width: wide ? null : d,
+          height: d,
+          child: LiftedControl(
+            theme: t,
+            on: ctl.lifted && !bare,
+            corners: ctl.corners(wide ? Size(d * 2, d) : Size.square(d)),
+            child: Material(
+              color: bare ? Colors.transparent : fill ?? ctl.fill,
+              shape: bare
+                  ? const StadiumBorder()
+                  : ctl.shape(wide ? Size(d * 2, d) : Size.square(d)),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onTap == null ? null : scope.tapped(onTap),
+                // The label says it: the glyph or "+1" adds nothing.
+                child: ExcludeSemantics(child: Center(child: child)),
+              ),
             ),
           ),
         ),
@@ -355,40 +375,47 @@ class _TimersCardState extends State<TimersCard>
       double? height,
     }) {
       final h = height ?? z.button;
+      final ink = onTap == null
+          ? color.withValues(alpha: color.a * .55)
+          : color;
       return Semantics(
         button: true,
         enabled: onTap != null,
         child: SizedBox(
           height: h,
-          child: Material(
-            color: onTap == null ? fill.withValues(alpha: .4) : fill,
-            shape: ctl.shape(Size(h * 3, h)),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap == null ? null : scope.tapped(onTap),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: h * .42),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (glyph != null) ...[
-                      icon(glyph, h * .5, color),
-                      SizedBox(width: h * .14),
-                    ],
-                    Flexible(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.copyWith(
-                          fontSize: m.name,
-                          fontWeight: FontWeight.w600,
-                          color: color,
+          child: LiftedControl(
+            theme: t,
+            corners: ctl.corners(Size(h * 3, h)),
+            child: Material(
+              // Fainter than it was: a skin's fill may be see-through.
+              color: onTap == null ? fill.withValues(alpha: fill.a * .4) : fill,
+              shape: ctl.shape(Size(h * 3, h)),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onTap == null ? null : scope.tapped(onTap),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: h * .42),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (glyph != null) ...[
+                        icon(glyph, h * .5, ink),
+                        SizedBox(width: h * .14),
+                      ],
+                      // Smaller rather than cut on a narrow card.
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            style: pillText.copyWith(color: ink),
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -444,12 +471,13 @@ class _TimersCardState extends State<TimersCard>
       );
     }
 
-    /// +1, Pause or Resume and Cancel, or Dismiss once it rang.
+    /// +1, Pause or Resume and Cancel, or Dismiss once it rang. [wide]
+    /// Dismiss takes the row's width and [share] has the others share it.
     List<Widget> controls(
       VoiceTimer timer, {
       bool bare = false,
-      bool cancel = true,
       bool wide = false,
+      bool share = false,
     }) {
       final x = look(timer);
       if (x.finished) {
@@ -460,50 +488,58 @@ class _TimersCardState extends State<TimersCard>
           fill: red,
           color: Colors.white,
         );
-        return [wide ? Expanded(child: dismiss) : dismiss];
+        return [wide || share ? Expanded(child: dismiss) : dismiss];
       }
+      Widget part(Widget child) => share ? Expanded(child: child) : child;
       final editable =
           timer.id.startsWith('$_sample:') || timers!.canEdit(timer);
       final space = SizedBox(width: z.gap * .5);
       return [
         if (editable && timer.active) ...[
-          button(
-            label: '+${l.nativeDashboardsTimerMinutes('1')}',
-            onTap: () => _setRemaining(timer, x.left + 60),
-            bare: bare,
-            child: Text(
-              '+1',
-              style: text.copyWith(
-                fontSize: z.button * .36,
-                fontWeight: FontWeight.w700,
-                color: ctl.icon,
+          part(
+            button(
+              label: '+${l.nativeDashboardsTimerMinutes('1')}',
+              onTap: () => _setRemaining(timer, x.left + 60),
+              bare: bare,
+              wide: share,
+              child: Text(
+                '+1',
+                style: text.copyWith(
+                  fontSize: z.button * .36,
+                  fontWeight: FontWeight.w700,
+                  color: ctl.icon,
+                ),
               ),
             ),
           ),
           space,
         ],
-        button(
-          label: timer.active ? l.voiceTimerPause : l.voiceTimerResume,
-          onTap: () => _control(timer, timer.active ? 'pause' : 'resume'),
-          bare: bare,
-          fill: timer.active
-              ? null
-              : amber.withValues(alpha: t.dark ? .28 : .22),
-          child: icon(
-            timer.active ? 'mdi:pause' : 'mdi:play',
-            z.button * .5,
-            ctl.icon,
+        part(
+          button(
+            label: timer.active ? l.voiceTimerPause : l.voiceTimerResume,
+            onTap: () => _control(timer, timer.active ? 'pause' : 'resume'),
+            bare: bare,
+            wide: share,
+            fill: timer.active
+                ? null
+                : amber.withValues(alpha: t.dark ? .28 : .22),
+            child: icon(
+              timer.active ? 'mdi:pause' : 'mdi:play',
+              z.button * .5,
+              ctl.icon,
+            ),
           ),
         ),
-        if (cancel) ...[
-          space,
+        space,
+        part(
           button(
             label: l.voiceTimerCancel,
             onTap: () => _control(timer, 'cancel'),
             bare: bare,
+            wide: share,
             child: icon('mdi:close', z.button * .48, ctl.icon),
           ),
-        ],
+        ),
       ];
     }
 
@@ -574,7 +610,7 @@ class _TimersCardState extends State<TimersCard>
       final ticks = size > z.row * 1.5 ? 60 : 36;
       CustomPaint paint(double glow) => CustomPaint(
         size: Size.square(size),
-        painter: _DialPainter(
+        painter: TickDialPainter(
           share: x.share,
           color: x.tone,
           track: x.tone.withValues(alpha: t.dark ? .2 : .16),
@@ -685,73 +721,104 @@ class _TimersCardState extends State<TimersCard>
       ),
     );
 
+    /// The ground of a timer in a tint of its color, which glows once it
+    /// rang.
+    Widget tinted(VoiceTimer timer, Widget child, {double? pad}) {
+      final x = look(timer);
+      final radius = m.radius * .6;
+      return glowing(
+        x.finished,
+        Container(
+          padding: EdgeInsets.all(pad ?? z.pad),
+          decoration: x.finished
+              ? null
+              : BoxDecoration(
+                  color: x.tone.withValues(alpha: t.dark ? .07 : .05),
+                  borderRadius: BorderRadius.circular(radius),
+                ),
+          child: child,
+        ),
+        radius: radius,
+      );
+    }
+
+    /// A row that fills with its color as far as the time left reaches,
+    /// with a bright edge where it ends.
+    Widget filled(VoiceTimer timer, Widget child, {double? height}) {
+      final x = look(timer);
+      final fill = DecoratedBox(
+        decoration: BoxDecoration(
+          color: x.tone.withValues(alpha: t.dark ? .24 : .2),
+          border: x.share < 1
+              ? Border(right: BorderSide(color: x.tone, width: 2))
+              : null,
+        ),
+      );
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(
+          math.min((height ?? double.infinity) / 2, m.radius * .6),
+        ),
+        child: SizedBox(
+          height: height,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: ColoredBox(
+                  color: x.tone.withValues(alpha: t.dark ? .12 : .08),
+                ),
+              ),
+              Positioned.fill(
+                child: x.finished
+                    ? AnimatedBuilder(
+                        animation: _pulse,
+                        builder: (context, _) => Opacity(
+                          opacity: .55 + .45 * _pulse.value,
+                          child: fill,
+                        ),
+                      )
+                    : FractionallySizedBox(
+                        alignment: AlignmentDirectional.centerStart,
+                        widthFactor: x.share,
+                        child: fill,
+                      ),
+              ),
+              child,
+            ],
+          ),
+        ),
+      );
+    }
+
     // One row a timer.
     Widget row(VoiceTimer timer) {
       final x = look(timer);
       final timeColor = x.finished ? red : t.text;
       switch (style) {
         case 'fill':
-          // The row fills with its color as far as the time left reaches,
-          // with a bright edge where it ends.
           final h = z.row * 1.04;
-          final radius = BorderRadius.circular(math.min(h / 2, m.radius * .6));
-          final fill = DecoratedBox(
-            decoration: BoxDecoration(
-              color: x.tone.withValues(alpha: t.dark ? .24 : .2),
-              border: x.share < 1
-                  ? Border(right: BorderSide(color: x.tone, width: 2))
-                  : null,
-            ),
-          );
-          return ClipRRect(
-            borderRadius: radius,
-            child: SizedBox(
-              height: h,
-              child: Stack(
+          return filled(
+            timer,
+            height: h,
+            Padding(
+              padding: EdgeInsetsDirectional.only(
+                start: (h - z.badge) / 2,
+                end: z.gap * .5,
+              ),
+              child: Row(
                 children: [
-                  Positioned.fill(
-                    child: ColoredBox(
-                      color: x.tone.withValues(alpha: t.dark ? .12 : .08),
-                    ),
-                  ),
-                  Positioned.fill(
-                    child: x.finished
-                        ? AnimatedBuilder(
-                            animation: _pulse,
-                            builder: (context, _) => Opacity(
-                              opacity: .55 + .45 * _pulse.value,
-                              child: fill,
-                            ),
-                          )
-                        : FractionallySizedBox(
-                            alignment: AlignmentDirectional.centerStart,
-                            widthFactor: x.share,
-                            child: fill,
-                          ),
-                  ),
-                  Padding(
-                    padding: EdgeInsetsDirectional.only(
-                      start: (h - z.badge) / 2,
-                      end: z.gap * .5,
-                    ),
-                    child: Row(
+                  badge(x.tone, x.glyph, solid: true),
+                  SizedBox(width: z.gap * 1.2),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        badge(x.tone, x.glyph, solid: true),
-                        SizedBox(width: z.gap * 1.2),
-                        Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              timeText(x.time, timeColor, z.time),
-                              detailText(x.detail),
-                            ],
-                          ),
-                        ),
-                        ...controls(timer, bare: true),
+                        timeText(x.time, timeColor, z.time),
+                        detailText(x.detail),
                       ],
                     ),
                   ),
+                  ...controls(timer, bare: true),
                 ],
               ),
             ),
@@ -849,16 +916,191 @@ class _TimersCardState extends State<TimersCard>
       }
     }
 
+    /// A timer on a card too narrow for [row]: its buttons share a line
+    /// under its name and time.
+    Widget narrowRow(VoiceTimer timer) {
+      final x = look(timer);
+      final timeColor = x.finished ? red : t.text;
+      final buttons = Row(
+        children: controls(timer, share: true, bare: style == 'fill'),
+      );
+      Widget words(double size, {bool strong = false}) {
+        final time = FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: timeText(x.time, timeColor, size),
+        );
+        final detail = detailText(x.detail, strong: strong);
+        return Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: strong ? [detail, time] : [time, detail],
+          ),
+        );
+      }
+
+      switch (style) {
+        case 'fill':
+          return filled(
+            timer,
+            Padding(
+              padding: EdgeInsets.all(z.gap),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      badge(x.tone, x.glyph, solid: true),
+                      SizedBox(width: z.gap),
+                      words(z.time),
+                    ],
+                  ),
+                  SizedBox(height: z.gap * .6),
+                  buttons,
+                ],
+              ),
+            ),
+          );
+        case 'ring':
+          return tinted(
+            timer,
+            pad: z.gap,
+            Column(
+              children: [
+                Row(
+                  children: [
+                    dial(
+                      timer,
+                      z.row * .9,
+                      child: icon(x.glyph, z.row * .3, x.tone),
+                    ),
+                    SizedBox(width: z.gap),
+                    words(z.time),
+                  ],
+                ),
+                SizedBox(height: z.gap),
+                buttons,
+              ],
+            ),
+          );
+        case 'flip':
+          return tinted(
+            timer,
+            pad: z.gap,
+            Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    icon(x.glyph, m.name * 1.2, x.tone),
+                    SizedBox(width: z.gap * .6),
+                    Flexible(child: detailText(x.detail, strong: true)),
+                  ],
+                ),
+                SizedBox(height: z.gap * .8),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: flips(timer, z.row * .8),
+                ),
+                SizedBox(height: z.gap),
+                buttons,
+              ],
+            ),
+          );
+        default:
+          return tinted(
+            timer,
+            pad: z.gap,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    badge(x.tone, x.glyph),
+                    SizedBox(width: z.gap),
+                    words(m.name * 1.15, strong: true),
+                  ],
+                ),
+                SizedBox(height: z.gap * .6),
+                bar(timer, m.rowHeight < 56 ? 5 : 6),
+                SizedBox(height: z.gap * .6),
+                buttons,
+              ],
+            ),
+          );
+      }
+    }
+
+    /// The width [value] takes in [style] with the text around it.
+    double widthOf(BuildContext context, String value, TextStyle style) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: value,
+          style: DefaultTextStyle.of(context).style.merge(style),
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    /// The least a card has inside for [row]: room for the longest time,
+    /// Time's up, the widest buttons and some of the name. It does not go
+    /// by the timers there are, so a card keeps its look when one rings.
+    double rowNeeds(BuildContext context) {
+      final size = style == 'bar' ? m.name * 1.15 : z.time;
+      final time = tabular.copyWith(fontSize: size);
+      final longest = math.max(
+        widthOf(context, l.voiceTimerTimesUp, time),
+        widthOf(context, '0:00:00', time),
+      );
+      final buttons = math.max(
+        z.button * 3 + z.gap,
+        widthOf(context, l.voiceTimerDismiss, pillText) + z.button * 1.48,
+      );
+      final name = m.name * 3 + z.gap;
+      return buttons +
+          switch (style) {
+            // The time is over the name.
+            'fill' => z.badge + z.row * .2 + z.gap * 1.7 + longest,
+            'ring' => z.row * 1.04 + z.gap * 1.2 + longest,
+            'flip' => z.badge + z.gap * 2 + z.row * 2 + name,
+            _ => z.badge + z.gap * 2.4 + longest + name,
+          };
+    }
+
+    Widget rows(List<VoiceTimer> list) => LayoutBuilder(
+      builder: (context, box) {
+        final narrow = box.maxWidth < rowNeeds(context);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (i, timer) in list.indexed) ...[
+              if (i > 0) SizedBox(height: z.gap),
+              narrow ? narrowRow(timer) : row(timer),
+            ],
+          ],
+        );
+      },
+    );
+
     // One tile a timer, side by side.
     Widget tile(VoiceTimer timer, double width) {
       final x = look(timer);
       final timeColor = x.finished ? red : t.text;
       final radius = BorderRadius.circular(m.radius * .6);
+      final inner = width - 2 * z.pad;
       final buttons = Row(
         mainAxisAlignment: MainAxisAlignment.center,
-        children: controls(timer, wide: true),
+        children: controls(
+          timer,
+          wide: true,
+          share: inner < z.button * 3 + z.gap,
+        ),
       );
-      final inner = width - 2 * z.pad;
       final Widget body;
       switch (style) {
         case 'fill':
@@ -990,20 +1232,7 @@ class _TimersCardState extends State<TimersCard>
             ],
           );
       }
-      return glowing(
-        x.finished,
-        Container(
-          padding: EdgeInsets.all(z.pad),
-          decoration: x.finished
-              ? null
-              : BoxDecoration(
-                  color: x.tone.withValues(alpha: t.dark ? .07 : .05),
-                  borderRadius: radius,
-                ),
-          child: body,
-        ),
-        radius: m.radius * .6,
-      );
+      return tinted(timer, body);
     }
 
     Widget tiles(List<VoiceTimer> list) => LayoutBuilder(
@@ -1040,7 +1269,7 @@ class _TimersCardState extends State<TimersCard>
           SizedBox(width: z.gap),
           Expanded(
             child: Text(
-              title.isEmpty ? l.voiceTimers : title,
+              title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: scope.titleText,
@@ -1066,6 +1295,22 @@ class _TimersCardState extends State<TimersCard>
       ),
     );
 
+    /// How many of [labels] fit side by side in [width] and stay readable.
+    int chipsFit(
+      BuildContext context,
+      List<String> labels,
+      double width, {
+      bool glyph = false,
+    }) {
+      final style = _Chip.styleOf(scope);
+      final widest = labels
+          .map((v) => widthOf(context, v, style))
+          .fold(0.0, math.max);
+      final gap = z.gap * .6;
+      final need = _Chip.least(widest, z.chip, glyph: glyph);
+      return math.max(1, ((width + gap) / (need + gap)).floor());
+    }
+
     Widget composer() {
       final keypad = timersKeypad(config);
       final seconds = _composed;
@@ -1077,6 +1322,73 @@ class _TimersCardState extends State<TimersCard>
         fill: t.primary,
         color: on(t.primary),
         height: z.key * .9,
+      );
+      // Start with [clear] before it. The header's cross closes a new timer
+      // and without one it has its own. A narrow card has Start in a line
+      // of its own.
+      Widget finish({Widget? clear}) => LayoutBuilder(
+        builder: (context, box) {
+          final gap = SizedBox(width: z.gap, height: z.gap);
+          final narrow = box.maxWidth < z.key * 5;
+          if (title.isNotEmpty) {
+            if (clear == null) return start;
+            return narrow
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [start, gap, clear],
+                  )
+                : Row(
+                    children: [
+                      clear,
+                      gap,
+                      Expanded(child: start),
+                    ],
+                  );
+          }
+          final close = narrow && clear == null
+              ? pill(
+                  label: l.commonCancel,
+                  onTap: _openComposer,
+                  fill: ctl.fill,
+                  color: ctl.icon,
+                  height: z.key * .9,
+                )
+              : button(
+                  label: l.commonCancel,
+                  onTap: _openComposer,
+                  size: z.key * .9,
+                  child: icon('mdi:close', z.key * .43, ctl.icon),
+                );
+          if (!narrow) {
+            return Row(
+              children: [
+                close,
+                gap,
+                if (clear != null) ...[clear, gap],
+                Expanded(child: start),
+              ],
+            );
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              start,
+              gap,
+              if (clear == null)
+                close
+              else
+                Row(
+                  children: [
+                    close,
+                    gap,
+                    Expanded(child: clear),
+                  ],
+                ),
+            ],
+          );
+        },
       );
       final List<Widget> parts;
       if (keypad) {
@@ -1166,20 +1478,16 @@ class _TimersCardState extends State<TimersCard>
             ],
           ),
           SizedBox(height: z.gap * .7),
-          Row(
-            children: [
-              pill(
-                label: l.commonClear,
-                onTap: _digits.isEmpty
-                    ? null
-                    : () => setState(() => _digits = ''),
-                fill: ctl.fill,
-                color: ctl.icon,
-                height: z.key * .9,
-              ),
-              SizedBox(width: z.gap),
-              Expanded(child: start),
-            ],
+          finish(
+            clear: pill(
+              label: l.commonClear,
+              onTap: _digits.isEmpty
+                  ? null
+                  : () => setState(() => _digits = ''),
+              fill: ctl.fill,
+              color: ctl.icon,
+              height: z.key * .9,
+            ),
           ),
         ];
       } else {
@@ -1187,49 +1495,80 @@ class _TimersCardState extends State<TimersCard>
           () => _seconds = ((_seconds ?? 0) + by).clamp(0, _maxSeconds),
         );
         final step = z.key;
+        final time = FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(voiceTimerTime(seconds), style: big),
+        );
+        Widget by(int minutes, {bool wide = false}) => button(
+          label:
+              '${minutes < 0 ? '-' : '+'}'
+              '${l.nativeDashboardsTimerMinutes('1')}',
+          onTap: minutes > 0 || seconds > 0 ? () => add(minutes * 60) : null,
+          size: step,
+          wide: wide,
+          child: icon(
+            minutes < 0 ? 'mdi:minus' : 'mdi:plus',
+            step * .46,
+            ctl.icon,
+          ),
+        );
+        final space = SizedBox(width: z.gap * .6);
         parts = [
-          Row(
-            children: [
-              button(
-                label: '-${l.nativeDashboardsTimerMinutes('1')}',
-                onTap: seconds > 0 ? () => add(-60) : null,
-                size: step,
-                child: icon('mdi:minus', step * .46, ctl.icon),
-              ),
-              Expanded(
-                child: Center(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(voiceTimerTime(seconds), style: big),
+          // The time has a line of its own on a narrow card.
+          LayoutBuilder(
+            builder: (context, box) => box.maxWidth < z.key * 5
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      time,
+                      SizedBox(height: z.gap),
+                      Row(
+                        children: [
+                          Expanded(child: by(-1, wide: true)),
+                          space,
+                          Expanded(child: by(1, wide: true)),
+                        ],
+                      ),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      by(-1),
+                      Expanded(child: Center(child: time)),
+                      by(1),
+                    ],
                   ),
-                ),
-              ),
-              button(
-                label: '+${l.nativeDashboardsTimerMinutes('1')}',
-                onTap: () => add(60),
-                size: step,
-                child: icon('mdi:plus', step * .46, ctl.icon),
-              ),
-            ],
           ),
           SizedBox(height: z.gap),
-          Row(
-            children: [
-              for (final (i, minutes) in const [5, 10, 30].indexed) ...[
-                if (i > 0) SizedBox(width: z.gap * .6),
-                Expanded(
-                  child: _Chip(
-                    label: '+${quickTimerLabel(l, minutes)}',
-                    height: z.chip,
-                    scope: scope,
-                    onTap: () => add(minutes * 60),
-                  ),
-                ),
-              ],
-            ],
+          LayoutBuilder(
+            builder: (context, box) {
+              const amounts = [5, 10, 30];
+              final full = [
+                for (final v in amounts) '+${quickTimerLabel(l, v)}',
+              ];
+              // Where minutes in words do not fit, the number alone, as on
+              // a running timer's +1.
+              final words = chipsFit(context, full, box.maxWidth) >= 3;
+              return Row(
+                children: [
+                  for (final (i, minutes) in amounts.indexed) ...[
+                    if (i > 0) space,
+                    Expanded(
+                      child: _Chip(
+                        label: words ? full[i] : '+$minutes',
+                        says: full[i],
+                        height: z.chip,
+                        scope: scope,
+                        onTap: () => add(minutes * 60),
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
           ),
           SizedBox(height: z.gap),
-          start,
+          finish(),
         ];
       }
       // Keys and buttons as wide as a hand needs on a wide card.
@@ -1252,60 +1591,111 @@ class _TimersCardState extends State<TimersCard>
       );
     }
 
-    // Up to four share the card's width, more wrap onto new lines.
-    Widget chips() {
-      Widget chip(int minutes) => _Chip(
-        label: quickTimerLabel(l, minutes),
-        glyph: 'mdi:timer-outline',
-        height: z.chip,
-        scope: scope,
-        onTap: () => unawaited(_start(minutes * 60)),
-      );
-      return quick.length <= 4
-          ? Row(
-              children: [
-                for (final (i, minutes) in quick.indexed) ...[
-                  if (i > 0) SizedBox(width: z.gap * .6),
-                  Expanded(child: chip(minutes)),
-                ],
-              ],
-            )
-          : Wrap(
-              spacing: z.gap * .6,
-              runSpacing: z.gap * .6,
-              children: [for (final minutes in quick) chip(minutes)],
-            );
-    }
+    // Without a header the plus is at the card's foot: beside the quick
+    // timers where the card has the room, else a button under them.
+    Widget setTimer() => pill(
+      label: l.voiceTimerSetATimer,
+      glyph: 'mdi:plus',
+      onTap: _openComposer,
+      fill: ctl.fill,
+      color: ctl.icon,
+      height: z.chip,
+    );
 
+    Widget add() => button(
+      label: l.voiceTimerSetATimer,
+      onTap: _openComposer,
+      size: z.chip,
+      child: icon('mdi:plus', z.chip * .54, ctl.icon),
+    );
+
+    // Up to four quick timers share the card's width and more wrap onto new
+    // lines. A card too narrow for four has them in even lines. The plus is
+    // beside them where they leave it room, else a button under them.
+    Widget foot() => LayoutBuilder(
+      builder: (context, box) {
+        final plus = title.isEmpty;
+        if (quick.isEmpty) return setTimer();
+        final gap = z.gap * .6;
+        final labels = [for (final v in quick) quickTimerLabel(l, v)];
+        int fit(double width) => chipsFit(context, labels, width, glyph: true);
+        Widget chip(int i, {bool share = true}) => _Chip(
+          label: labels[i],
+          glyph: 'mdi:timer-outline',
+          height: z.chip,
+          scope: scope,
+          share: share,
+          onTap: () => unawaited(_start(quick[i] * 60)),
+        );
+        Widget line(int from, int to, {bool plus = false}) => Row(
+          children: [
+            for (var i = from; i < to; i++) ...[
+              if (i > from) SizedBox(width: gap),
+              Expanded(child: chip(i)),
+            ],
+            if (plus) ...[SizedBox(width: gap), add()],
+          ],
+        );
+        final count = quick.length;
+        final columns = fit(box.maxWidth);
+        if (count > 4 && columns >= 4) {
+          return Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              for (var i = 0; i < count; i++) chip(i, share: false),
+              if (plus) add(),
+            ],
+          );
+        }
+        if (!plus && count <= columns) return line(0, count);
+        if (plus && count <= fit(box.maxWidth - z.chip - gap)) {
+          return line(0, count, plus: true);
+        }
+        final lines = (count / columns).ceil();
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < lines; i++) ...[
+              if (i > 0) SizedBox(height: gap),
+              line(
+                (count * i / lines).ceil(),
+                (count * (i + 1) / lines).ceil(),
+              ),
+            ],
+            if (plus) ...[SizedBox(height: z.gap), setTimer()],
+          ],
+        );
+      },
+    );
+
+    // One under the other with a gap between.
+    final parts = [
+      if (title.isNotEmpty) ...[header(), if (composing) composer()],
+      if (list.isNotEmpty)
+        if (vertical) tiles(list) else rows(list)
+      else if (!composing && quick.isEmpty)
+        // No timer and none to start here: say so.
+        Text(
+          l.voiceTimersEmpty,
+          maxLines: 1,
+          style: scope.secondaryText.copyWith(height: 1.4),
+        ),
+      if (composing) ...[
+        if (title.isEmpty) composer(),
+      ] else if (quick.isNotEmpty || (canStart && title.isEmpty))
+        foot(),
+    ];
     final content = Padding(
       padding: EdgeInsets.all(z.pad),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          header(),
-          if (composing) ...[SizedBox(height: z.gap), composer()],
-          if (list.isNotEmpty) ...[
-            SizedBox(height: z.gap),
-            if (vertical)
-              tiles(list)
-            else
-              for (final (i, timer) in list.indexed) ...[
-                if (i > 0) SizedBox(height: z.gap),
-                row(timer),
-              ],
-          ] else if (!composing && quick.isEmpty) ...[
-            // No timer and none to start here: say so.
-            SizedBox(height: z.gap),
-            Text(
-              l.voiceTimersEmpty,
-              maxLines: 1,
-              style: scope.secondaryText.copyWith(height: 1.4),
-            ),
-          ],
-          if (!composing && quick.isNotEmpty) ...[
-            SizedBox(height: z.gap),
-            chips(),
+          for (final (i, part) in parts.indexed) ...[
+            if (i > 0) SizedBox(height: z.gap),
+            part,
           ],
         ],
       ),
@@ -1327,55 +1717,76 @@ class _Chip extends StatelessWidget {
     required this.scope,
     required this.onTap,
     this.glyph,
+    this.says,
+    this.share = true,
   });
 
   final String label;
   final String? glyph;
+
+  /// What a screen reader says for a [label] cut short.
+  final String? says;
+
+  /// Whether it takes a share of its line, with its label in the middle,
+  /// rather than the width of its label.
+  final bool share;
   final double height;
   final CardScope scope;
   final VoidCallback onTap;
+
+  static TextStyle styleOf(CardScope scope) => TextStyle(
+    fontSize: scope.metrics.name * .95,
+    fontWeight: FontWeight.w600,
+    fontFamily: scope.theme.fontFamily,
+    color: scope.theme.text,
+  );
+
+  /// The least a chip [height] tall takes for a label [text] wide, which
+  /// may get a little smaller than it is drawn with room to spare.
+  static double least(double text, double height, {bool glyph = false}) =>
+      (text + (glyph ? height * .62 : 0)) * .85 + height * .4;
 
   @override
   Widget build(BuildContext context) {
     final t = scope.theme, ctl = t.controls;
     return Semantics(
       button: true,
+      label: says,
+      excludeSemantics: says != null,
+      onTap: says == null ? null : scope.tapped(onTap),
       child: SizedBox(
         height: height,
-        child: Material(
-          color: ctl.fill,
-          shape: ctl.shape(Size(height * 3, height)),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: scope.tapped(onTap),
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: height * .4),
-              // Smaller rather than cut on a narrow card.
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (glyph != null) ...[
-                      MdiIcon(
-                        name: glyph!,
-                        size: height * .46,
-                        color: t.primary,
-                        fallback: Icons.circle_outlined,
-                      ),
-                      SizedBox(width: height * .16),
+        child: LiftedControl(
+          theme: t,
+          corners: ctl.corners(Size(height * 3, height)),
+          child: Material(
+            color: ctl.fill,
+            shape: ctl.shape(Size(height * 3, height)),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: scope.tapped(onTap),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: height * (share ? .2 : .4),
+                ),
+                // Smaller rather than cut on a narrow card.
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (glyph != null) ...[
+                        MdiIcon(
+                          name: glyph!,
+                          size: height * .46,
+                          color: t.primary,
+                          fallback: Icons.circle_outlined,
+                        ),
+                        SizedBox(width: height * .16),
+                      ],
+                      Text(label, maxLines: 1, style: styleOf(scope)),
                     ],
-                    Text(
-                      label,
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontSize: scope.metrics.name * .95,
-                        fontWeight: FontWeight.w600,
-                        fontFamily: t.fontFamily,
-                        color: t.text,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -1476,11 +1887,11 @@ class _BarPainter extends CustomPainter {
       old.glow != glow;
 }
 
-/// A dial of ticks around a timer, lit from the top clockwise for the
-/// share still to run, the last lit one longer, and all of them glowing
-/// once it rang.
-class _DialPainter extends CustomPainter {
-  _DialPainter({
+/// A dial of ticks, lit from the top clockwise for the share of the time
+/// still to run, the last lit one longer, and all of them glowing once a
+/// timer rang. The Time Alarm card's Ring draws with it too.
+class TickDialPainter extends CustomPainter {
+  TickDialPainter({
     required this.share,
     required this.color,
     required this.track,
@@ -1528,7 +1939,7 @@ class _DialPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DialPainter old) =>
+  bool shouldRepaint(TickDialPainter old) =>
       old.share != share ||
       old.color != color ||
       old.track != track ||

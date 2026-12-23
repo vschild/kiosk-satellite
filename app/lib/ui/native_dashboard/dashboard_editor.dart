@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import '../../l10n/messages.dart';
 import '../../managers/native_dashboards/dashboard_conditions.dart';
 import '../../managers/native_dashboards/dashboard_editing.dart';
+import '../../managers/native_dashboards/dashboard_gradient.dart';
 import '../../managers/native_dashboards/dashboard_model.dart';
 import '../../managers/native_dashboards/native_dashboard_manager.dart';
 import '../../managers/native_dashboards/plugin_cards.dart';
@@ -20,11 +21,14 @@ import '../mdi_icon.dart';
 import '../picker_dialog.dart';
 import '../plugin_list_setting.dart';
 import '../toast.dart';
+import '../profile_switcher.dart' show usersMsg;
 import 'dashboard_cards.dart';
 import 'dashboard_layout.dart';
 import 'dashboard_theme.dart';
 import 'dock_widgets.dart';
 import 'fleet_errors.dart';
+import 'gradient_field.dart';
+import 'holder_cards.dart';
 import 'settings_schema.dart';
 
 /// The native dashboard editor, on the device: the edit bar, the dashboard
@@ -57,6 +61,8 @@ String cardTypeName(BuildContext context, String type) {
     'clock-weather' => l.nativeDashboardsClockWeather,
     'picture-entity' => l.nativeDashboardsCamera,
     'cover' => l.nativeDashboardsCover,
+    'vacuum' => l.nativeDashboardsVacuum,
+    'fan' => l.nativeDashboardsFan,
     'navigation' => l.settingsMenuNavigation,
     'glance' => l.nativeDashboardsGlance,
     'picture' => l.nativeDashboardsPicture,
@@ -64,8 +70,14 @@ String cardTypeName(BuildContext context, String type) {
     'clock' => l.nativeDashboardsDigitalClock,
     'mini-media-player' => l.nativeDashboardsMiniMediaPlayer,
     'timers' => l.voiceTimers,
+    'time-alarm' => l.nativeDashboardsAlarmCard,
     'calendar' => l.calendarTitle,
     'todo' => l.todoTitle,
+    'profile-switcher' => usersMsg(
+      context,
+      'usersCardTitle',
+      'Profile switcher',
+    ),
     'energy-flow' => l.nativeDashboardsEnergyFlow,
     'markdown' => l.nativeDashboardsMarkdown,
     'template' => l.nativeDashboardsTemplateCard,
@@ -94,10 +106,12 @@ String _cardTypeHint(BuildContext context, String type) {
     'swipe' => l.nativeDashboardsSwipeHint,
     'tabs' => l.nativeDashboardsTabsHint,
     'heading' => l.nativeDashboardsHeadingHint,
-    'mini-graph' => l.nativeDashboardsMiniGraphHint,
+    'mini-graph' => l.nativeDashboardsMiniGraphKindsHint,
     'clock-weather' => l.nativeDashboardsClockWeatherHint,
     'picture-entity' => l.nativeDashboardsCameraHint,
     'cover' => l.nativeDashboardsCoverHint,
+    'vacuum' => l.nativeDashboardsVacuumHint,
+    'fan' => l.nativeDashboardsFanHint,
     'navigation' => l.nativeDashboardsNavigationHint,
     'glance' => l.nativeDashboardsGlanceHint,
     'picture' => l.nativeDashboardsPictureHint,
@@ -105,8 +119,14 @@ String _cardTypeHint(BuildContext context, String type) {
     'clock' => l.nativeDashboardsDigitalClockHint,
     'mini-media-player' => l.nativeDashboardsMiniMediaPlayerHint,
     'timers' => l.nativeDashboardsTimersHint,
+    'time-alarm' => l.nativeDashboardsAlarmHint,
     'calendar' => l.nativeDashboardsCalendarHint,
     'todo' => l.nativeDashboardsTodoHint,
+    'profile-switcher' => usersMsg(
+      context,
+      'usersCardHint',
+      'Show the active user and switch profiles.',
+    ),
     'energy-flow' => l.nativeDashboardsEnergyFlowHint,
     'markdown' => l.nativeDashboardsMarkdownHint,
     'template' => l.nativeDashboardsTemplateCardHint,
@@ -143,6 +163,8 @@ const _cardTypeIcons = {
   'clock-weather': 'mdi:weather-partly-cloudy',
   'picture-entity': 'mdi:cctv',
   'cover': 'mdi:window-shutter',
+  'vacuum': 'mdi:robot-vacuum',
+  'fan': 'mdi:fan',
   'navigation': 'mdi:compass-outline',
   'glance': 'mdi:view-grid-outline',
   'picture': 'mdi:image-outline',
@@ -150,8 +172,10 @@ const _cardTypeIcons = {
   'clock': 'mdi:clock-digital',
   'mini-media-player': 'mdi:music-box-outline',
   'timers': 'mdi:timer-outline',
+  'time-alarm': 'mdi:alarm',
   'calendar': 'mdi:calendar',
   'todo': 'mdi:format-list-checks',
+  'profile-switcher': 'mdi:account-switch-outline',
   'energy-flow': 'mdi:home-lightning-bolt-outline',
   'markdown': 'mdi:language-markdown-outline',
   'template': 'mdi:code-braces',
@@ -165,9 +189,13 @@ const cardTypeGroups = {
     'light',
     'thermostat',
     'cover',
+    'fan',
+    'vacuum',
     'button',
     'mini-media-player',
     'timers',
+    'time-alarm',
+    'profile-switcher',
   ],
   'information': [
     'sensor',
@@ -1319,7 +1347,9 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PageDotsHost(child: _canvas(context));
+
+  Widget _canvas(BuildContext context) {
     final l = l10n(context);
     // The docks keep the usual room between cards. The view's cards take
     // its own, once the view drawn is known.
@@ -1422,9 +1452,10 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
         viewPanel ||
         (_settings &&
             (pickedCard || pickedSection != null || pickedDock != null));
-    final docksNow = identical(doc, editor.doc)
-        ? editor.dashboard.docks
-        : NativeDashboard.fromJson(doc).docks;
+    final dashboardNow = identical(doc, editor.doc)
+        ? editor.dashboard
+        : NativeDashboard.fromJson(doc);
+    final docksNow = dashboardNow.docks;
     if (_reveal) {
       _reveal = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1470,6 +1501,7 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
           laid,
           screen,
           dockMetrics,
+          dashboard: dashboardNow,
           endSlot: _dockEnd,
         ).taller(extra);
         _baseDocks = identical(docksNow, editor.dashboard.docks)
@@ -1479,6 +1511,7 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
                 laid,
                 screen,
                 dockMetrics,
+                dashboard: editor.dashboard,
                 endSlot: _dockEnd,
               ).taller(extra).docks;
         final free = docks.free;
@@ -1839,7 +1872,7 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
                                                           selected
                                                       ? _picked
                                                       : null,
-                                                  card: p.card,
+                                                  card: p.drawn,
                                                   at: cardAtOf[p.card]!,
                                                   hidden: _hiddenNow(
                                                     p.card,
@@ -2011,7 +2044,10 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
                           at: at,
                           hidden: _hiddenNow(card, at),
                           selected: at == selected,
-                          scope: d.dock.flat ? dockScope.square : dockScope,
+                          scope: dockScope.forDock(
+                            d.dock,
+                            vertical: d.vertical,
+                          ),
                           onTap: editor.select,
                         ),
                       ),
@@ -2022,7 +2058,7 @@ class DashboardEditCanvasState extends State<DashboardEditCanvas> {
                 Positioned.fromRect(
                   rect: r,
                   child: DockMoreButton(
-                    scope: d.dock.flat ? dockScope.square : dockScope,
+                    scope: dockScope.forDock(d.dock, vertical: d.vertical),
                     onTap: () => unawaited(_pickFolded(docks.folded, docksNow)),
                   ),
                 ),
@@ -2972,6 +3008,7 @@ class _CardSettingsPanelState extends State<CardSettingsPanel> {
               views: editor.dashboard.views,
               manager: widget.scope.manager,
               holder: _holder,
+              hasHeading: swipeHasHeading(editor.doc, widget.at, _path),
             );
         // A card with no General group opens on its first.
         final open = _open == 'general' && groups.first.key != 'general'
@@ -3346,7 +3383,7 @@ class _SchemaRowState extends State<_SchemaRow> {
           onChanged: changed,
         );
       case 'step':
-        return _StepRow(
+        return StepRow(
           title: row.title,
           value: row.value as int,
           shown: row.shown,
@@ -3366,6 +3403,12 @@ class _SchemaRowState extends State<_SchemaRow> {
           value: row.value as String?,
           title: row.title,
           onChanged: changed,
+        );
+      case 'gradient':
+        return GradientField(
+          value: '${row.value ?? defaultGradient}',
+          dark: row.dark,
+          onChanged: (v, {merge = false}) => widget.onChanged(v, merge: merge),
         );
       case 'chips':
         final on = {...(row.value as List? ?? const []).map((e) => '$e')};
@@ -3388,7 +3431,11 @@ class _SchemaRowState extends State<_SchemaRow> {
           ),
         );
       case 'buttons':
-        return _NavButtons(row: row, onChanged: changed);
+        return _NavButtons(
+          row: row,
+          manager: widget.manager,
+          onChanged: changed,
+        );
       case 'views':
         return _ViewOrder(row: row, onChanged: changed);
       case 'cards':
@@ -3810,8 +3857,9 @@ class _SwitchRow extends StatelessWidget {
 /// A number with a step down and a step up beside its title. A tap on the
 /// number types it in place: Done or a tap anywhere else sets it, held to
 /// [min] and [max], and anything but a number leaves the value as it was.
-class _StepRow extends StatefulWidget {
-  const _StepRow({
+class StepRow extends StatefulWidget {
+  const StepRow({
+    super.key,
     required this.title,
     required this.value,
     required this.min,
@@ -3819,6 +3867,7 @@ class _StepRow extends StatefulWidget {
     required this.onChanged,
     this.shown,
     this.step = 1,
+    this.wrap = false,
   });
 
   final String title;
@@ -3827,6 +3876,10 @@ class _StepRow extends StatefulWidget {
   final int max;
   final ValueChanged<int> onChanged;
 
+  /// Whether a step past [max] goes on from [min] and the other way, as an
+  /// angle does.
+  final bool wrap;
+
   /// The value as shown, when not the number itself.
   final String? shown;
 
@@ -3834,10 +3887,10 @@ class _StepRow extends StatefulWidget {
   final int step;
 
   @override
-  State<_StepRow> createState() => _StepRowState();
+  State<StepRow> createState() => _StepRowState();
 }
 
-class _StepRowState extends State<_StepRow> {
+class _StepRowState extends State<StepRow> {
   final _field = TextEditingController();
   final _focus = FocusNode();
 
@@ -3876,6 +3929,9 @@ class _StepRowState extends State<_StepRow> {
   Widget build(BuildContext context) {
     final value = widget.value;
     final min = widget.min, max = widget.max, step = widget.step;
+    int moved(int by) => widget.wrap
+        ? min + (value + by - min) % (max - min + 1)
+        : (value + by).clamp(min, max);
     const style = TextStyle(fontWeight: FontWeight.w600);
     return _Row(
       title: widget.title,
@@ -3883,8 +3939,8 @@ class _StepRowState extends State<_StepRow> {
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            onPressed: value > min
-                ? () => widget.onChanged(math.max(min, value - step))
+            onPressed: widget.wrap || value > min
+                ? () => widget.onChanged(moved(-step))
                 : null,
             icon: const Icon(Icons.remove),
           ),
@@ -3929,8 +3985,8 @@ class _StepRowState extends State<_StepRow> {
                   ),
           ),
           IconButton(
-            onPressed: value < max
-                ? () => widget.onChanged(math.min(max, value + step))
+            onPressed: widget.wrap || value < max
+                ? () => widget.onChanged(moved(step))
                 : null,
             icon: const Icon(Icons.add),
           ),
@@ -4008,8 +4064,21 @@ class _DockSettingsPanelState extends State<DockSettingsPanel> {
         builder: (context, _) {
           final docks = editor.dashboard.docks;
           if (dock >= docks.length) return const SizedBox.shrink();
+          final rooms = dockRooms(
+            docks,
+            dock,
+            MediaQuery.sizeOf(context),
+            screen,
+            DashboardMetrics.of(screen),
+          );
           return _SchemaGroups(
-            groups: dockSettings(context, dockAt(editor.doc, dock), screen),
+            groups: dockSettings(
+              context,
+              dockAt(editor.doc, dock),
+              screen,
+              edges: (side) => rooms.margin(side).round(),
+              cardGap: rooms.cardGap.round(),
+            ),
             open: _open,
             onToggle: (key) => setState(() => _open = _open == key ? '' : key),
             manager: widget.manager,
@@ -4225,6 +4294,10 @@ class _DashboardSettingsPanelState extends State<DashboardSettingsPanel> {
             editor.dashboard,
             cardGap: m.cardGap.round(),
             sectionGap: m.columnGap.round(),
+            gradientDark: gradientsDark(
+              context,
+              widget.manager.skinOf(editor.dashboard),
+            ),
           ),
           open: _open,
           onToggle: (key) => setState(() => _open = _open == key ? '' : key),
@@ -4292,6 +4365,10 @@ class _ViewSettingsPanelState extends State<ViewSettingsPanel> {
               sectionGap: m.forView(editor.dashboard, null).columnGap.round(),
               uiScale: (widget.manager.uiScale.value * 100).round(),
               textScale: (widget.manager.textScale.value * 100).round(),
+              gradientDark: gradientsDark(
+                context,
+                widget.manager.skinOf(editor.dashboard),
+              ),
             ),
             open: _open,
             onToggle: (key) => setState(() => _open = _open == key ? '' : key),
@@ -4538,7 +4615,8 @@ class _Thresholds extends StatelessWidget {
 /// A card's colors by state: each a box with the colors it gives, of the
 /// row's [SettingRow.options], over the conditions it shows under, then
 /// Add color. The first whose conditions are met gives the card each
-/// color.
+/// color. Where the options have `icon` a box has an icon to give too, and
+/// the row is the card's colors and icons by state.
 class _ColorRules extends StatelessWidget {
   const _ColorRules({
     required this.row,
@@ -4558,6 +4636,7 @@ class _ColorRules extends StatelessWidget {
       for (final r in row.value as List? ?? const [])
         (r as Map).cast<String, Object?>(),
     ];
+    final icons = rulesGiveIcon(row.options);
     void write(int i, Map<String, Object?> rule, {bool merge = false}) =>
         onChanged([
           for (final (j, x) in rules.indexed) j == i ? rule : x,
@@ -4568,7 +4647,9 @@ class _ColorRules extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Text(
-            l.nativeDashboardsColorRulesHint,
+            icons
+                ? l.nativeDashboardsColorIconRulesHint
+                : l.nativeDashboardsColorRulesHint,
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
               fontSize: 12.5,
               color: scheme.onSurfaceVariant,
@@ -4603,11 +4684,18 @@ class _ColorRules extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       for (final (key, title) in row.options)
-                        IconColorField(
-                          value: rule[key] as String?,
-                          title: title,
-                          onChanged: (c) => write(i, withField(rule, key, c)),
-                        ),
+                        if (key == 'icon')
+                          IconField(
+                            value: textOf(rule[key]),
+                            placeholder: l.fleetDefault,
+                            onChanged: (v) => write(i, withField(rule, key, v)),
+                          )
+                        else
+                          IconColorField(
+                            value: rule[key] as String?,
+                            title: title,
+                            onChanged: (c) => write(i, withField(rule, key, c)),
+                          ),
                       VisibilityRows(
                         conditions: rule['conditions'],
                         manager: manager,
@@ -4640,7 +4728,11 @@ class _ColorRules extends StatelessWidget {
               },
             ]),
             icon: const Icon(Icons.add),
-            label: Text(l.nativeDashboardsAddColor),
+            label: Text(
+              icons
+                  ? l.nativeDashboardsAddColorOrIcon
+                  : l.nativeDashboardsAddColor,
+            ),
           ),
         ),
       ],
@@ -4728,9 +4820,14 @@ class _ViewOrder extends StatelessWidget {
 /// and a remove button, then Add button and, for buttons of its own, Use
 /// the dashboard's views.
 class _NavButtons extends StatelessWidget {
-  const _NavButtons({required this.row, required this.onChanged});
+  const _NavButtons({
+    required this.row,
+    required this.manager,
+    required this.onChanged,
+  });
 
   final SettingRow row;
+  final NativeDashboardManager manager;
   final ValueChanged<Object?> onChanged;
 
   @override
@@ -4755,6 +4852,7 @@ class _NavButtons extends StatelessWidget {
         builder: (_) => _NavButtonDialog(
           button: i == null ? const {} : list[i],
           views: row.options,
+          manager: manager,
         ),
       );
       if (next == null) return;
@@ -4952,8 +5050,13 @@ class _EntityRowDialogState extends State<_EntityRowDialog> {
 /// Edits one Navigation button: its name, icon, icon color and where it
 /// goes, a view of the dashboard or a link such as `ks://calendar`.
 class _NavButtonDialog extends StatefulWidget {
-  const _NavButtonDialog({required this.button, required this.views});
+  const _NavButtonDialog({
+    required this.button,
+    required this.views,
+    required this.manager,
+  });
 
+  final NativeDashboardManager manager;
   final Map<String, Object?> button;
   final List<(String, String)> views;
 
@@ -4979,6 +5082,19 @@ class _NavButtonDialogState extends State<_NavButtonDialog> {
 
   bool get _isView =>
       widget.views.any((v) => v.$1 == widget.button['navigation_path']);
+
+  /// The entities the button's badge counts.
+  late List<String> _badge = badgeEntities(widget.button['badge_entities']);
+
+  Future<void> _addBadge() async {
+    final picked = await showItemMultiPicker(
+      context,
+      title: l10n(context).nativeDashboardsButtonBadge,
+      spec: entitySpec(context, widget.manager.commands, domains: const []),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _badge = {..._badge, ...picked}.toList());
+  }
 
   @override
   void dispose() {
@@ -5044,6 +5160,39 @@ class _NavButtonDialogState extends State<_NavButtonDialog> {
                     onChanged: (_) => setState(() {}),
                   ),
                 ),
+              _Row(
+                title: l.nativeDashboardsButtonBadge,
+                subtitle: l.nativeDashboardsButtonBadgeHint,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final id in _badge)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              widget.manager.entities[id]?.friendlyName ?? id,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: l.commonRemove,
+                            icon: const Icon(Icons.close),
+                            onPressed: () => setState(
+                              () => _badge = [..._badge]..remove(id),
+                            ),
+                          ),
+                        ],
+                      ),
+                    TextButton.icon(
+                      onPressed: () => unawaited(_addBadge()),
+                      icon: const Icon(Icons.add),
+                      label: Text(l.nativeDashboardsAddEntity),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
@@ -5072,6 +5221,7 @@ class _NavButtonDialogState extends State<_NavButtonDialog> {
                         ),
                   'navigation_path': path,
                   'icon_color': ?_color,
+                  if (_badge.isNotEmpty) 'badge_entities': _badge,
                 }),
           child: Text(l.commonSave),
         ),
@@ -5258,7 +5408,7 @@ List<Widget> _columnWidthRows(
   final equal = shares.every((s) => (s - 1 / shares.length).abs() < .005);
   return [
     for (var i = 0; i < pct.length; i++)
-      _StepRow(
+      StepRow(
         title: l.nativeDashboardsColumnNumber('${i + 1}'),
         value: pct[i],
         shown: '${pct[i]}%',
@@ -5488,6 +5638,8 @@ String conditionTypeName(BuildContext context, String type) {
     'screen' => l.nativeDashboardsConditionScreen,
     'time' => l.alarmsTime,
     'person_at_kiosk' => l.nativeDashboardsConditionPerson,
+    'active_user' => l.usersConditionActiveUser,
+    'active_role' => l.usersConditionActiveRole,
     'this_kiosk' => l.nativeDashboardsConditionKiosk,
     'kiosk_state' => l.nativeDashboardsConditionKioskState,
     'and' => l.nativeDashboardsConditionAnd,
@@ -5817,6 +5969,31 @@ class _ConditionBoxState extends State<_ConditionBox> {
             for (final p in widget.manager.people()) (p.id, p.name),
           ], none: l.screensaverFaceWhoOptionAnyone),
         ];
+      case 'active_user':
+        return [
+          _chips('users', [
+            for (final u in widget.manager.userList())
+              (u.id, u.id == 'guest' ? l.usersGuestName : u.name),
+          ], none: l.usersConditionAnyUser),
+        ];
+      case 'active_role':
+        return [
+          _chips('roles', [
+            for (final r in widget.manager.roleList())
+              (
+                r.id,
+                switch (r.id) {
+                  'admin' when r.name == 'Admin' => l.usersRoleAdmin,
+                  'household' when r.name == 'Household' =>
+                    l.usersRoleHousehold,
+                  'restricted' when r.name == 'Restricted' =>
+                    l.usersRoleRestricted,
+                  'guest' when r.name == 'Guest' => l.usersRoleGuest,
+                  _ => r.name,
+                },
+              ),
+          ], none: l.usersConditionAnyRole),
+        ];
       case 'this_kiosk':
         return [
           _chips('kiosks', [
@@ -5833,6 +6010,8 @@ class _ConditionBoxState extends State<_ConditionBox> {
         return [
           _chips('state', [
             ('timer_running', l.nativeDashboardsTimerRunning),
+            ('timer_paused', l.nativeDashboardsTimerPaused),
+            ('timer_ringing', l.nativeDashboardsTimerRinging),
             ('alarm_ringing', l.nativeDashboardsAlarmRinging),
             ('ha_unreachable', l.nativeDashboardsHaUnreachable),
           ]),
@@ -5931,6 +6110,8 @@ class _PreviewAsDialog extends StatelessWidget {
         final p = preview ?? const VisibilityPreview();
         void set({
           Object? people = _keep,
+          Object? activeUser = _keep,
+          Object? activeRole = _keep,
           Object? time = _keep,
           Object? screen = _keep,
           Object? kiosk = _keep,
@@ -5938,6 +6119,12 @@ class _PreviewAsDialog extends StatelessWidget {
         }) {
           final next = VisibilityPreview(
             people: people == _keep ? p.people : people as Set<String>?,
+            activeUser: activeUser == _keep
+                ? p.activeUser
+                : activeUser as String?,
+            activeRole: activeRole == _keep
+                ? p.activeRole
+                : activeRole as String?,
             time: time == _keep ? p.time : time as DateTime?,
             screen: screen == _keep ? p.screen : screen as String?,
             kiosk: kiosk == _keep ? p.kiosk : kiosk as String?,
@@ -5989,6 +6176,50 @@ class _PreviewAsDialog extends StatelessWidget {
                           final id => {id},
                         },
                       ),
+                    ),
+                  ),
+                  _Row(
+                    title: l.usersConditionActiveUser,
+                    child: KsDropdown<String>(
+                      value: p.activeUser ?? '',
+                      items: [
+                        asItIs(),
+                        for (final u in manager.userList())
+                          DropdownMenuItem(
+                            value: u.id,
+                            child: Text(
+                              u.id == 'guest' ? l.usersGuestName : u.name,
+                            ),
+                          ),
+                      ],
+                      onChanged: (v) =>
+                          set(activeUser: (v == null || v.isEmpty) ? null : v),
+                    ),
+                  ),
+                  _Row(
+                    title: l.usersConditionActiveRole,
+                    child: KsDropdown<String>(
+                      value: p.activeRole ?? '',
+                      items: [
+                        asItIs(),
+                        for (final r in manager.roleList())
+                          DropdownMenuItem(
+                            value: r.id,
+                            child: Text(switch (r.id) {
+                              'admin' when r.name == 'Admin' =>
+                                l.usersRoleAdmin,
+                              'household' when r.name == 'Household' =>
+                                l.usersRoleHousehold,
+                              'restricted' when r.name == 'Restricted' =>
+                                l.usersRoleRestricted,
+                              'guest' when r.name == 'Guest' =>
+                                l.usersRoleGuest,
+                              _ => r.name,
+                            }),
+                          ),
+                      ],
+                      onChanged: (v) =>
+                          set(activeRole: (v == null || v.isEmpty) ? null : v),
                     ),
                   ),
                   _Row(
@@ -6129,6 +6360,8 @@ class _PreviewAsDialog extends StatelessWidget {
                       children: [
                         for (final (key, label) in [
                           ('timer_running', l.nativeDashboardsTimerRunning),
+                          ('timer_paused', l.nativeDashboardsTimerPaused),
+                          ('timer_ringing', l.nativeDashboardsTimerRinging),
                           ('alarm_ringing', l.nativeDashboardsAlarmRinging),
                           ('ha_unreachable', l.nativeDashboardsHaUnreachable),
                         ])

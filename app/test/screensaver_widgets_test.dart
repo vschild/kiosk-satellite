@@ -420,6 +420,19 @@ void main() {
       expect(entity.attribute, isNull);
     });
 
+    test('an image entity shows its picture, at most 20% of the screen '
+        'wide', () {
+      expect(entityWidgetShowsPicture('image.guest_wifi'), isTrue);
+      expect(entityWidgetShowsPicture(' image.guest_wifi '), isTrue);
+      expect(entityWidgetShowsPicture('sensor.image_count'), isFalse);
+      expect(entityWidgetShowsPicture('camera.door'), isFalse);
+      expect(entityWidgetShowsPicture(''), isFalse);
+      expect(entityWidgetPictureWidth(1000, 1), closeTo(150, 1e-9));
+      expect(entityWidgetPictureWidth(1000, 0.5), closeTo(75, 1e-9));
+      expect(entityWidgetPictureWidth(1000, 1.5), closeTo(200, 1e-9));
+      expect(entityWidgetPictureWidth(1000, 3), closeTo(200, 1e-9));
+    });
+
     test('visible states match the displayed or raw value', () {
       final garage = GlanceEntity(
         entityId: 'cover.garage',
@@ -450,6 +463,121 @@ void main() {
       expect(
         entityWidgetStateVisible({'show_states': 'on'}, washer, 'Eco 40'),
         isFalse,
+      );
+    });
+
+    test('negated visible states hide matching displayed or raw values', () {
+      final alert = GlanceEntity(
+        entityId: 'sensor.nws_alert',
+        name: 'Weather Alert',
+        state: 'none',
+      );
+      bool alertVisible(String states, {String raw = 'none', String? text}) {
+        final entity = GlanceEntity(
+          entityId: alert.entityId,
+          name: alert.name,
+          state: raw,
+        );
+        return entityWidgetStateVisible(
+          {'show_states': states},
+          entity,
+          text ?? raw,
+        );
+      }
+
+      // Bare exclamation marks are ignored rather than hiding everything.
+      expect(alertVisible('!'), isTrue);
+      expect(alertVisible(' ! , '), isTrue);
+
+      // Negated state hides matching raw or displayed value, case-insensitively,
+      // while allowing any other alert text through.
+      expect(alertVisible('!none', raw: 'none', text: 'None'), isFalse);
+      expect(alertVisible('!NONE', raw: 'none', text: 'None'), isFalse);
+      expect(alertVisible('! none ', raw: 'none', text: 'None'), isFalse);
+      expect(
+        alertVisible('!none', raw: 'Tornado Warning', text: 'Tornado Warning'),
+        isTrue,
+      );
+
+      // Multiple negated states work together.
+      expect(
+        alertVisible(
+          '!none, !unavailable, !unknown',
+          raw: 'unavailable',
+          text: 'Unavailable',
+        ),
+        isFalse,
+      );
+      expect(
+        alertVisible(
+          '!none, !unavailable, !unknown',
+          raw: 'Winter Storm Watch',
+          text: 'Winter Storm Watch',
+        ),
+        isTrue,
+      );
+
+      // When raw state and displayed label differ (e.g. binary_sensor off -> Closed),
+      // negating either one hides the widget.
+      final door = GlanceEntity(
+        entityId: 'binary_sensor.garage_door',
+        name: 'Garage',
+        state: 'off',
+      );
+      expect(
+        entityWidgetStateVisible({'show_states': '!closed'}, door, 'Closed'),
+        isFalse,
+      );
+      expect(
+        entityWidgetStateVisible({'show_states': '!off'}, door, 'Closed'),
+        isFalse,
+      );
+      expect(
+        entityWidgetStateVisible({'show_states': '!open'}, door, 'Closed'),
+        isTrue,
+      );
+
+      // Mixed positive and negated entries exclude negated matches first.
+      expect(
+        entityWidgetStateVisible(
+          {'show_states': 'closed, !off'},
+          door,
+          'Closed',
+        ),
+        isFalse,
+      );
+      expect(
+        alertVisible(
+          'Tornado Warning, !none',
+          raw: 'Tornado Warning',
+          text: 'Tornado Warning',
+        ),
+        isTrue,
+      );
+      expect(
+        alertVisible(
+          'Tornado Warning, !none',
+          raw: 'Flood Watch',
+          text: 'Flood Watch',
+        ),
+        isFalse,
+      );
+
+      // Negated attribute checks compare the attribute value, not entity state.
+      final idleWasher = GlanceEntity(
+        entityId: 'sensor.washer',
+        name: 'Washer',
+        attribute: 'program',
+        state: 'on',
+        attributeValue: 'none',
+      );
+      expect(
+        entityWidgetStateVisible({'show_states': '!none'}, idleWasher, 'None'),
+        isFalse,
+      );
+      expect(
+        entityWidgetStateVisible({'show_states': '!on'}, idleWasher, 'None'),
+        isTrue,
       );
     });
   });

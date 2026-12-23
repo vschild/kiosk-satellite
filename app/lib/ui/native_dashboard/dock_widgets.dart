@@ -84,13 +84,16 @@ Future<void> showFoldedDocks(
                               if (c.showsWith((v) => visibilityMet(v, inputs)))
                                 c,
                           ];
-                          final gap = dockPadding(m);
+                          // The dock's own room between its cards.
+                          final pad = dockPadding(m);
+                          final gap = dock.cardSpacing ?? pad;
                           final lengths = dockCardLengths(
                             cards,
                             box.maxWidth,
                             gap,
                             side: false,
                             m: m,
+                            dashboard: scope.dashboard,
                           );
                           // As thick as the dock is, within the screen.
                           final thick = math.min(
@@ -98,7 +101,7 @@ Future<void> showFoldedDocks(
                             MediaQuery.sizeOf(context).height * .6,
                           );
                           return SizedBox(
-                            height: thick - 2 * gap,
+                            height: thick - 2 * pad,
                             child: Row(
                               children: [
                                 for (final (i, c) in cards.indexed) ...[
@@ -107,7 +110,12 @@ Future<void> showFoldedDocks(
                                     width: lengths[i],
                                     child: DashboardCardView(
                                       card: c,
-                                      scope: scope,
+                                      scope: dock.flat
+                                          ? scope.inDock(vertical: false)
+                                          : scope.forDock(
+                                              dock,
+                                              vertical: false,
+                                            ),
                                     ),
                                   ),
                                 ],

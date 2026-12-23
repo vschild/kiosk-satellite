@@ -1,26 +1,28 @@
 # Calendar
 
-Kiosk Satellite shows your Home Assistant calendars as a family calendar on the kiosk. Each calendar gets a color and an optional person, and an event that is on more than one calendar is drawn once with its background split on a diagonal between their colors. Turn on [Editing](#adding-and-changing-events) to add, change and delete events on the touch screen. They can also be changed in Home Assistant, in the calendar apps it syncs with or [by voice](#managing-the-calendar-by-voice).
+Kiosk Satellite shows your Home Assistant calendars as a family calendar on the kiosk. Each calendar gets a color. An event that is on more than one calendar is drawn once with its background split on a diagonal between their colors. Turn on [Editing](#adding-and-changing-events) to add, change and delete events on the touch screen. They can also be changed in Home Assistant, in the calendar apps it syncs with or [by voice](#managing-the-calendar-by-voice).
 
-Open it from **Calendar** in the kiosk menu, from **Open calendar** under **Settings, Calendar**, from the **Up next** screensaver widget, from a [Calendar card](native-dashboards.md#calendar-card) on a native dashboard, from an **Open the calendar** [gesture](gestures.md), from a dashboard button pointed at `ks://calendar` (see [Dashboard Links](dashboard-links.md)), from Home Assistant with the ESPHome **Calendar view** select (see [ESPHome](esphome.md)) or [by voice](#managing-the-calendar-by-voice). Pick **Calendar** under **Screensaver mode** to make it the [screensaver](screensavers.md#calendar) too.
+Open it from **Calendar** in [Quick Controls](drawer-menu.md) or [Compass navigation](navigation.md), from **Open calendar** under **Settings > Calendar**, from the **Up next** screensaver widget, from a [Calendar card](native-dashboards.md#calendar-card) on a native dashboard, from an **Open the calendar** [gesture](gestures.md), from a dashboard button pointed at `ks://calendar` (see [Dashboard Links](dashboard-links.md)), from Home Assistant with the ESPHome **Calendar view** select (see [ESPHome](esphome.md)) or [by voice](#managing-the-calendar-by-voice). Pick **Calendar** under **Screensaver mode** to make it the [screensaver](screensavers.md#calendar) too.
 
 ## Adding calendars
 
-1. Open **Settings, Calendar** on the kiosk or the **Calendar** page of the remote admin.
+1. Open **Settings > Calendar** on the kiosk or the **Calendar** page of the remote admin.
 2. Choose **Add a calendar** and pick a calendar entity. Any Home Assistant calendar works, such as Google Calendar, CalDAV, Local Calendar or a holiday calendar.
 3. The calendar takes the next free color and opens its editor:
 
 | Field | What it does |
 | --- | --- |
 | Name | The name on its chip and in the Day view. It starts as the entity's name. |
-| Color | One of eight colors, or Custom for any other. |
-| Person | A Home Assistant person. Their picture replaces the initial on the calendar's chips and avatars. |
+| Color | One of eight colors or Custom for any other. |
+| Read only | Off by default. Turn it on to show the calendar's events without letting anyone add, change or delete them from this kiosk. See [Read-only calendars](#read-only-calendars). |
 
-Tap a calendar in the list to change it. **Remove** takes it off the list. The switch next to each calendar turns it off without removing it.
+When a calendar is picked as a user's **Personal calendar** under [Users & Roles](users.md), that user's linked Home Assistant `person` photo replaces the initial on the calendar's chips and avatars automatically. Turning on **Keep personal calendar and to-do list private** on their user profile hides the calendar whenever another profile or **Guest** is active.
+
+Tap a calendar in the list to change it. **Remove** takes it off the list. The switch next to each calendar turns it off without removing it. A lock next to the switch marks a calendar set to **Read only**.
 
 ## Views
 
-The calendar opens on the view set under **Default view**. **Today** returns to the current day, the arrows move by a day, a week or a month, and a swipe left or right does the same.
+The calendar opens on the view set under **Default view**. **Today** returns to the current day and the arrows move by a day, a week or a month.
 
 | View | What it shows |
 | --- | --- |
@@ -42,7 +44,7 @@ The calendar is read only until you turn on **Allow adding and editing events** 
 With **Allow adding and editing events** on:
 
 - **New event** is in the top bar on a tablet and a + button there on a short screen such as the Echo Show 5. On a phone it is at the bottom right.
-- In the Day view, tap an empty hour to place a new event slot in that calendar's lane, then tap the slot to start an event there at that hour.
+- In the Day view, tap an empty hour to place a new event slot in that calendar's lane, then tap the slot to start an event there at that hour. Lanes of calendars that take no new events have no slots.
 - The event details have **Edit**.
 
 The form has the title, the calendars it goes on, **All day**, the start and the end, **Repeat**, the location and notes. Pick two or more calendars to put the event on each of them. It shows once, split between their colors, like any [shared event](#shared-events). Changing the calendars of an event you edit adds it to the new ones and takes it off the ones you clear. On a tablet the form is a dialog. On the Echo Show 5 it fills the screen in two columns, with **Cancel** and **Save** at the top. On a phone it is a full page.
@@ -54,6 +56,21 @@ With **Allow deleting events** on, the event details have **Delete**. It asks be
 Saving a change to a repeating event asks whether it covers **This event** or **This and following events**. A new **Repeat** can only start from that day. Deleting one asks for **This event**, **This and following events** or **All events**.
 
 Only calendars whose integration takes changes can be edited, such as Local Calendar, Google Calendar and CalDAV. New event leaves out the others, and their events have no **Edit** or **Delete**. The Calendar screensaver is always read only.
+
+### Read-only calendars
+
+To keep one main calendar for new events and only show the rest, turn on **Read only** for each of the others. Tap a calendar under **Settings > Calendar** or on the remote admin's **Calendar** page to find the switch. It is not shown for a calendar whose integration takes no changes, because that calendar is read only already.
+
+A read-only calendar still shows its events in every view, in the Up next widget and in voice answers. On this kiosk:
+
+- **New event** does not offer it. The form starts on the first calendar in the list that takes events, so with one calendar left that calendar is always picked.
+- Its events have no **Edit** or **Delete**.
+- Its lane in the Day view has no new event slots.
+- Voice requests cannot add, change or cancel its events.
+
+An event that is also on a calendar you can change keeps **Edit** and **Delete**. The form shows the read-only calendar's chip with a lock, and saving or deleting changes only the copies on the other calendars.
+
+The switch applies to this kiosk only. The calendar can still be changed in Home Assistant, in its own app and on other kiosks.
 
 ## Shared events
 
@@ -69,7 +86,7 @@ With [Face Recognition](vision-match.md#face-recognition) on Ground Control, the
 - **New event:** the form starts with the person at the kiosk's calendar picked. A tap on an empty hour in the Day view still picks that lane's calendar.
 - **Action card:** a small **Calendar focused** card with the person's picture shows when the calendar first puts their calendar forward, once each time the calendar opens or someone else becomes the person at the kiosk. Turn it off with **Show face actions** under [Recognition Cards](vision-match.md#recognition-cards).
 
-Each person's calendar is found the same way as "my calendar" by voice: the calendar set for them on Ground Control's People page, the calendar with their Home Assistant person or the one with their name. Someone without a calendar changes nothing.
+Each person's calendar is found the same way as "my calendar" by voice: their **Personal calendar** under [Users & Roles](users.md) or the calendar matching their name. When no live face focus overrides it, opening the Calendar view also focuses the active user's personal calendar. Someone without a calendar changes nothing.
 
 - **Nothing is hidden or saved.** Week and Month only ring the chips. Every calendar stays on screen and the hidden chips stay as you set them.
 - **Nothing moves under a finger.** A change waits until nobody has touched the calendar for 5 seconds.
@@ -79,6 +96,19 @@ Each person's calendar is found the same way as "my calendar" by voice: the cale
 
 Pick a weather entity under **Weather** to add the daily forecast to each day in the Week view, the Schedule view and the phone's day heading. For an integration with no daily forecast, such as the National Weather Service, the days come from its twice daily forecast. For one with only an hourly forecast, such as OpenWeatherMap's free forecast, each day shows the highest and the lowest temperature of its hours. The kiosk subscribes to the forecast only while the calendar is open.
 
+## To-do lists
+
+Turn on **Show to-do lists** under **Settings, Calendar, To-do** to have your [to-do lists](todo.md) in the calendar.
+
+A **To-do** button shows in the calendar's header, at the bottom left on a phone. It counts what is overdue or due today while the lists are put away.
+
+- **On a wide screen** the lists stand in a panel on the right of the calendar, in every view. The button puts them away and brings them back, and the kiosk remembers which, also after the calendar closes. A screen is wide from 1100 across, such as a tablet in landscape.
+- **On a smaller screen**, such as an Echo Show 5, a tablet in portrait or a phone, the calendar keeps its width and the button opens the lists over it. Tap outside the lists or their close button to put them away.
+
+The lists work as they do in the To-do view. The chips at the top pick **Today**, **Upcoming** or one list. A checkbox checks an item off and a toast offers **Undo**. A tap on an item opens its editor and the field at the bottom adds one. The arrow in the corner opens the [To-do](todo.md) view on the list shown.
+
+**Lists** picks the lists the calendar shows, every list at first. The names, colors and order of the lists, along with whether items can be added, changed and deleted, come from **Settings > To-do** (with personal list links under [Users & Roles](users.md)). With **Focus on who is at the kiosk** on under **Settings > To-do**, the lists open on the list of the person recognized at the kiosk.
+
 ## Settings
 
 | Setting | Default | Notes |
@@ -87,11 +117,13 @@ Pick a weather entity under **Weather** to add the daily forecast to each day in
 | Week starts on | Language default | Sunday, Monday or Saturday, or the first day the app language uses in your region. |
 | 24-hour clock | As Android | Shows times as 16:00 instead of 4:00 PM, in the calendar and in the Up next widget. The first start takes Android's clock setting, after that it is set here. |
 | Weather | None | The weather entity for the daily forecast. |
+| Show to-do lists | Off | Adds your to-do lists to the calendar. See [To-do lists](#to-do-lists). |
+| Lists | All lists | The to-do lists the calendar shows. Shows only with **Show to-do lists** on. |
 | Allow adding and editing events | Off | Adds **New event** and **Edit**. See [Adding and changing events](#adding-and-changing-events). |
 | Allow deleting events | Off | Adds **Delete** to each event. |
 | Focus on who is at the kiosk | On | Puts forward the calendars of the people recognized at the kiosk. Shows only with Face Recognition on Ground Control. See [Ground Control Vision Match](#ground-control-vision-match). |
-| Close when idle | 2 minutes | Returns to the dashboard after no touch for this long. Never keeps it open. The screensaver also closes it when it starts. It does not apply to the Calendar screensaver. In the [Compass](navigation.md) layout, Return to center applies instead and the calendar stays open under the screensaver. |
-| Show in the kiosk menu | On | Opens [Device > User Interface > Drawer menu items](drawer-menu.md), where the Calendar entry is turned on or off. The restricted menu also needs **Calendar** under **Kiosk Mode, Allowed Actions**. |
+| Close when idle | 2 minutes | Returns to the dashboard after no touch for this long when opened outside the Compass layout. Never keeps it open. In the [Compass](navigation.md) layout, **Return to center** applies instead and the calendar stays open under the screensaver. |
+| Show in Quick Controls | On | Opens [Quick Controls items](drawer-menu.md), where the Calendar entry is turned on or off. Non-admin roles (including **Guest** while Kiosk Mode is locked) also need **Calendar & To-do** on their role under [Users & Roles](users.md). |
 
 ## How it reads Home Assistant
 
@@ -135,9 +167,9 @@ Then ask the kiosk:
 
 The kiosk you are talking to opens the calendar on the day the request is about, and an event it added, found or changed has a ring around it for a few seconds. Any touch clears the ring.
 
-The kiosk finds the people by the names of its calendars, their entities and their people, so "Leo" finds a calendar named Leo or one linked to `person.leo`. Everyone, all or family (with no calendar called that) means every calendar. An event added for no one in particular goes on the first calendar in the list. If the agent names someone with no calendar, it asks which one to use. With [Voice Match](voice-match.md#personal-commands), "my calendar" is the calendar of the person talking: the one set for them in Ground Control, the one linked to their Home Assistant person or the one with their name.
+The kiosk finds the people by the names of its calendars, their entities and their linked users under [Users & Roles](users.md), so "Leo" finds a calendar named Leo or Leo's personal calendar. Everyone, all or family (with no calendar called that) means every calendar. An event added for no one in particular goes on the first calendar in the list that is not [read only](#read-only-calendars). If the agent names someone with no calendar, it asks which one to use. With [Voice Match](voice-match.md#personal-commands) or an active non-Guest profile, "my calendar" is that user's **Personal calendar** under [Users & Roles](users.md) or the calendar matching their name. The personal calendar works by voice on any kiosk, even if it is not in the kiosk's list under **Settings > Calendar**. The calendar does not open on the screen in that case. If the calendar is in the list but turned off, "my calendar" does not use it.
 
-When more than one event matches a change or a cancel, or the event repeats and you did not say which day, the agent asks which one. An event on several calendars changes or goes on all of them. Only calendars whose integration can take new events, change them or delete them can be changed by voice, such as Local Calendar, Google Calendar and CalDAV. A holiday calendar is read only. The agent says so when a calendar cannot do what you asked.
+When more than one event matches a change or a cancel, or the event repeats and you did not say which day, the agent asks which one. An event on several calendars changes or goes on all of them. Only calendars whose integration can take new events, change them or delete them can be changed by voice, such as Local Calendar, Google Calendar and CalDAV. A holiday calendar is read only, and so is any calendar with **Read only** on under **Settings > Calendar**. The agent says so when a calendar cannot do what you asked.
 
 A request typed into Home Assistant's own chat reaches no kiosk until it names one, as in "add the dentist on the kitchen kiosk", which matches the kiosk's device name or ESPHome name. A kiosk named that way changes the calendar but does not open it.
 
@@ -145,10 +177,11 @@ A request typed into Home Assistant's own chat reaches no kiosk until it names o
 
 ## Fleet
 
-The Calendar category carries the calendars with their names, colors and people, and the Display, Editing and Kiosk settings. The calendars hidden with their chips stay on each kiosk. See [Fleet Management](fleet.md).
+The Calendar category carries the calendars with their names and colors along with the Display, To-do, Editing and Kiosk settings. User calendar links sync under **Users & Roles**. The calendars hidden with their chips and whether the to-do lists are open beside the calendar stay on each kiosk. See [Fleet Management](fleet.md).
 
 ## Troubleshooting
 
 | Symptom | Fix |
 | --- | --- |
+| The agent says it has no access to your calendar or no calendar tool | The agent only gets scripts that are exposed to Assist, and importing the blueprint does not create one. Check that a script made from the blueprint exists under **Settings, Automations & scenes, Scripts** in Home Assistant and that it is exposed under **Settings, Voice assistants, Expose**. |
 | The agent waits about 20 seconds, then says it cannot reach the calendar or that no kiosk answered | The kiosk never took the request. Check that the token under **Settings, Home Assistant** belongs to an administrator. With any other token the kiosk does not listen for the script. The app log says "voice alarms, calls, calendar and music need an administrator token, not listening". A request typed into Home Assistant's own chat also has to name a kiosk. |

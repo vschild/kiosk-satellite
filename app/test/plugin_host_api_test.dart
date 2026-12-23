@@ -138,6 +138,10 @@ void main() {
         'loadDashboard': {'dashboard': 'lovelace'},
         'haNavigate': {'path': 'lovelace/home'},
         'launchApp': {'package': 'com.example.music'},
+        'openPluginView': {
+          'id': 'hello-world/hello-board',
+          'args': ['tasks'],
+        },
         'openKioskLink': {'url': 'ks://alarms'},
         'openAlarms': {'alarm': 'next'},
         'sayAlarm': {'text': 'Snooze 2, 10 minutes'},
@@ -3042,16 +3046,20 @@ void main() {
     const voice = {
       'enabled': true,
       'show': true,
+      'showPicture': true,
       'state': 'recognized',
-      'speaker': {...ana, 'by': 'voice'},
+      'speaker': {...ana, 'by': 'voice', 'picture': true},
     };
+
+    Map<String, Object?> voiceState = voice;
 
     Future<void> settle([int ms = 150]) =>
         Future<void>.delayed(Duration(milliseconds: ms));
 
     setUp(() {
       register('visionMatchState', (_) async => const CommandResult.ok(vision));
-      register('voiceMatchState', (_) async => const CommandResult.ok(voice));
+      voiceState = voice;
+      register('voiceMatchState', (_) async => CommandResult.ok(voiceState));
     });
 
     test('each needs its own capability', () async {
@@ -3115,6 +3123,45 @@ void main() {
       expect((await read('getVoiceMatch'))['ok'], false);
     });
 
+    test('the picture of the speaker comes as bytes with their id', () async {
+      final asked = <Object?>[];
+      Object? picture = {'type': 'image/png', 'data': 'QUJD'};
+      register('usersPersonPicture', (p) async {
+        asked.add(p['person']);
+        return picture == null
+            ? const CommandResult.fail('no picture')
+            : CommandResult.ok(picture);
+      });
+      // Not without the capability.
+      expect((await read('getSpeakerPicture'))['ok'], false);
+      api.open({
+        ...session,
+        'capabilities': ['host.read', 'voice.match'],
+      });
+      expect((await read('getSpeakerPicture'))['data'], {
+        'id': ana['id'],
+        'data': 'QUJD',
+      });
+      expect(asked, [ana['person']]);
+      picture = null;
+      expect((await read('getSpeakerPicture'))['ok'], false);
+    });
+
+    test('nobody recognized or no picture gives none', () async {
+      api.open({
+        ...session,
+        'capabilities': ['host.read', 'voice.match'],
+      });
+      register('usersPersonPicture', (_) async => fail('not asked'));
+      for (final speaker in [
+        null,
+        {...ana, 'by': 'voice', 'picture': false},
+      ]) {
+        voiceState = {...voice, 'speaker': speaker};
+        expect((await read('getSpeakerPicture'))['ok'], false);
+      }
+    });
+
     test('face.recognition opens nothing anymore', () async {
       api.open({
         ...session,
@@ -3158,7 +3205,11 @@ void main() {
       expect((state['payload'] as Map)['atKiosk'], ana);
       expect((state['payload'] as Map)['people'], hasLength(2));
       final speaker = sent.firstWhere((e) => e['event'] == 'voice.match');
-      expect((speaker['payload'] as Map)['speaker'], {...ana, 'by': 'voice'});
+      expect((speaker['payload'] as Map)['speaker'], {
+        ...ana,
+        'by': 'voice',
+        'picture': true,
+      });
       final arrivals = [
         for (final e in sent)
           if (e['event'] == 'vision.arrival') e['payload'] as Map,
@@ -3211,6 +3262,7 @@ void main() {
       expect(state, {
         'enabled': true,
         'show': false,
+        'showPicture': false,
         'state': 'none',
         'speaker': {
           'id': null,
@@ -3221,16 +3273,126 @@ void main() {
           'user': null,
           'score': 0.31,
           'by': null,
+          'picture': false,
         },
       });
       expect(PluginHostApi.voiceMatch({'state': 'matching'}), {
         'enabled': false,
         'show': false,
+        'showPicture': false,
         'state': 'matching',
         'speaker': null,
       });
       expect(PluginHostApi.voiceMatch(null), isNull);
     });
+  });
+
+  test('exposes getActiveUser, user.state and privacy-filtered calendar/to-do feeds', () async {
+    var activeSnap = <String, Object?>{
+      'id': 'guest',
+      'name': 'Guest',
+      'isGuest': true,
+      'role': {'id': 'guest', 'name': 'Guest', 'permissions': const {}},
+    };
+    register('getActiveUser', (_) async => CommandResult.ok(activeSnap));
+
+    final initial = await read('getActiveUser');
+    expect(initial['ok'], isTrue);
+    expect((initial['data'] as Map)['id'], 'guest');
+
+    subscribe('user.state');
+    activeSnap = {
+      'id': 'u_xavier',
+      'name': 'Xavier',
+      'isGuest': false,
+      'role': {'id': 'admin', 'name': 'Admin', 'permissions': const {}},
+    };
+    bus.publish(
+      const ActiveUserChanged(
+        userId: 'u_xavier',
+        name: 'Xavier',
+        roleId: 'admin',
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 140));
+    final userEvent = sent.lastWhere((e) => e['event'] == 'user.state');
+    expect((userEvent['payload'] as Map)['id'], 'u_xavier');
+
+    // Privacy filter hides other users' calendars and to-do lists from PluginHostApi.
+    final calNotifier = ValueNotifier<List<CalendarSource>>(const [
+      CalendarSource(
+        entity: 'calendar.family',
+        name: 'Family',
+        color: '59,130,246',
+      ),
+      CalendarSource(
+        entity: 'calendar.maya',
+        name: 'Maya',
+        color: '236,72,153',
+      ),
+    ]);
+    final hiddenNotifier = ValueNotifier<Set<String>>(const {});
+    const todoEntries = [
+      TodoList(
+        entity: 'todo.shopping',
+        name: 'Shopping',
+        color: '59,130,246',
+        open: 3,
+      ),
+      TodoList(
+        entity: 'todo.maya',
+        name: 'Maya Tasks',
+        color: '236,72,153',
+        open: 5,
+      ),
+    ];
+    final todoNotifier = ValueNotifier<List<TodoList>>(todoEntries);
+    final filteredApi = PluginHostApi(
+      commands,
+      bus,
+      (event) async => sent.add(event),
+      calendar: PluginCalendarFeed(
+        calendars: calNotifier,
+        hidden: hiddenNotifier,
+        filter: (c) => c.entity != 'calendar.maya',
+      ),
+      todo: PluginTodoFeed(
+        lists: todoNotifier,
+        read: () async => todoEntries,
+        follow: (_) {},
+        unfollow: (_) {},
+        filter: (l) => l.entity != 'todo.maya',
+      ),
+    );
+    filteredApi.open({
+      ...session,
+      'capabilities': ['host.read'],
+    });
+    final cals = await filteredApi.execute({
+      'id': 'example',
+      'session': 'one',
+      'command': 'getCalendars',
+      'arguments': const {},
+    });
+    expect(
+      ((cals['data'] as Map)['calendars'] as List)
+          .map((c) => (c as Map)['entity'])
+          .toList(),
+      ['calendar.family'],
+    );
+    final todos = await filteredApi.execute({
+      'id': 'example',
+      'session': 'one',
+      'command': 'getTodoLists',
+      'arguments': const {},
+    });
+    expect(
+      ((todos['data'] as Map)['lists'] as List)
+          .map((l) => (l as Map)['entity'])
+          .toList(),
+      ['todo.shopping'],
+    );
+    await filteredApi.dispose();
   });
 }
 

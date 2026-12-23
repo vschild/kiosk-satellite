@@ -5,7 +5,7 @@ Navigate to **Settings > Ground Control > Voice Match**.
 Voice Match has three features:
 
 - **Recognition:** who is talking, from the voices enrolled in Ground Control. A kiosk can answer only the people you choose.
-- **Trimming:** other voices, like a TV or other people, are cut out between the user's words, and the command ends when the user stops.
+- **Trimming:** other voices, like a TV or other people, are cut out between the user's words and the command ends when the user stops.
 - **Isolation:** other voices talking over the user's words are removed too.
 
 Without Voice Match, a TV in the background can keep the assistant listening for many seconds after the command is over.
@@ -28,14 +28,14 @@ With **Enable Trimming** on, everything the microphone hears goes to Ground Cont
 - **Other voices are cut out.** With a TV going before, between and after the user's words, the assistant hears only the user's words, as if the room was quiet.
 - **The command ends when the user stops.** The kiosk ends it once the user has been quiet for 0.7 seconds, whatever the TV does, instead of waiting for Home Assistant's or the provider's own silence detection, which a TV keeps open.
 - **Who is talking** is known about a second into the command, while the person is still talking.
-- **A short reply to a question is taken.** When Home Assistant asks something (`assist_satellite.ask_question`, `assist_satellite.start_conversation`), there is no wake word and a reply like "yes" is too short to recognize anyone. On a kiosk that answers chosen people, Ground Control 2026.11.13 or newer takes it when it sounds like one of them. See [Short Answers](https://github.com/jxlarrea/kiosk-satellite-ground-control/blob/main/docs/voice-match.md#short-answers).
+- **A short reply to a question is taken.** When Home Assistant asks something (`assist_satellite.ask_question`, `assist_satellite.start_conversation`), there is no wake word and a reply like "yes" is too short to recognize anyone. On a kiosk set to answer **Allowed users on this kiosk**, Ground Control 2026.11.13 or newer takes it when it sounds like one of them. See [Short Answers](https://github.com/jxlarrea/kiosk-satellite-ground-control/blob/main/docs/voice-match.md#short-answers).
 - **The end of the wake word is left out.** With **Talk right after the wake word** on, the command's audio starts the moment the wake word is recognized, which is before the word is over. The "xa" of "Alexa" then reaches the assistant in front of the command: "So what time is it". With Ground Control 2026.11.12 or newer, the command starts where the wake word ends, with any wake word and any wake word engine. See [Wake Word Aligner](https://github.com/jxlarrea/kiosk-satellite-ground-control/blob/main/docs/voice-match.md#wake-word-aligner).
 
 The assistant hears the user about a second late while they talk, the time Ground Control needs to tell voices apart. The end of the command is not delayed by it.
 
 Without Isolation, two voices at the same moment both reach the assistant: Trimming cuts out a voice between the user's words, not under them. A guest who is not enrolled and sounds much like the TV voice is harder to tell apart than an enrolled person.
 
-If Ground Control is not reachable, or stops answering mid-command, commands work as they do without it.
+If Ground Control is not reachable or stops answering mid-command, commands work as they do without it.
 
 ## Wake Word Aligner
 
@@ -51,7 +51,7 @@ Turn Isolation off on a kiosk where that wait matters more than a TV talking ove
 
 With a [realtime assistant](voice-satellite.md), Trimming works for the whole conversation:
 
-- **Each turn** is the user's speech only, and ends when they stop. OpenAI and xAI take the turns from the kiosk. Gemini keeps its own speech detection, but only ever hears the user.
+- **Each turn** is the user's speech only and ends when they stop. OpenAI and xAI take the turns from the kiosk. Gemini keeps its own speech detection, but only ever hears the user.
 - **Talking over an answer** stops it only when it is the user. A TV or another voice never interrupts the assistant. The stop word still stops an answer whoever says it.
 - **The assistant knows who is talking.** OpenAI, xAI and Gemini are told the speaker's name, so "my" means them. The conversation also ends after the idle time when only the TV is talking.
 
@@ -61,16 +61,15 @@ If Ground Control goes away mid-conversation, the provider's own speech detectio
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Enable Voice Match | off | Who is talking, and only their voice in the command. Needs Ground Control. |
+| Enable Voice Match | off | Recognizes who is talking and keeps only their voice in the command. Needs Ground Control. |
 | **Recognition** | | |
-| Answer | Anyone | **Chosen people** ignores the TV, guests and everyone else: a command from anyone not chosen is dropped. |
-| People | nobody | With **Chosen people**, who this kiosk answers, picked from everyone enrolled in Ground Control. With nobody chosen, it answers anyone enrolled. |
-| Voice not chosen | Stay quiet | With **Chosen people**, what happens when someone else says the wake word: nothing, or the error chime. |
+| Answer | Anyone | When set to **Allowed users on this kiosk**, only recognized speakers allowed on this kiosk under [Users & Roles](users.md) are answered. Background TV speech, visitors and other profiles are ignored. |
+| Voice not allowed | Stay quiet | With **Allowed users on this kiosk**, sets what happens when someone else says the wake word: nothing or the error chime. |
 | Speaker sensor | on | Adds a Speaker sensor to this kiosk in Home Assistant. |
-| Show who is talking | on | Puts the speaker's name before the command on the voice overlay, in their color. On a device with a light ring, the listening arc takes the color. |
+| Show who is talking | on | Shows the person talking on the voice overlay, in their color. On a device with a light ring, the listening arc takes the color. See [Name and picture](#name-and-picture). |
 | Allow enrollment here | on | Lets the Ground Control app record a person's voice with this kiosk's microphone. |
 | **Trimming** | | |
-| Enable Trimming | on | Other voices are cut out between the words of the person who said the wake word, and the command ends when they stop. Off, Voice Match only says who is talking. |
+| Enable Trimming | on | Other voices are cut out between the words of the person who said the wake word and the command ends when they stop. Off, Voice Match only says who is talking. |
 | **Wake Word Aligner** | | |
 | Enable Wake Word Aligner | on | The end of the wake word is left out of the command. Shows with **Talk right after the wake word** on. Needs Trimming on and the Wake Word Aligner on in Ground Control. |
 | **Isolation** | | |
@@ -80,7 +79,7 @@ If Ground Control goes away mid-conversation, the provider's own speech detectio
 
 A voice is recognized best on the kinds of device it was enrolled on, so enrollment always records with a kiosk's own microphone. Enroll each person once on every kind of device they talk to, such as once on an Echo Show and once on an Echo Dot.
 
-1. In the Ground Control app, open **People** and choose **Enroll a person**, or open a person to enroll them on another kind of device.
+1. In the Ground Control app, open **People** and choose **Enroll a person** or open a person to enroll them on another kind of device.
 2. Pick the kiosk to record on. Only kiosks with **Allow enrollment here** on are listed.
 3. Read the text aloud for about 45 seconds while walking slowly around the room.
 
@@ -93,7 +92,18 @@ The wake word does not listen during an enrollment, so reading the text never st
 
 ## Who Is Talking
 
-With **Show who is talking** on, the name of the person talking shows before their command on the voice overlay, in their color from the Ground Control app, as soon as the voice is recognized. On a device with a light ring, such as an Echo Dot, the listening arc takes the same color.
+With **Show who is talking** on, the picture and the name of the person talking show before their command on the voice overlay as soon as the voice is recognized. Both are in their profile color under [Users & Roles](users.md) (or their Ground Control color if unlinked). On a device with a light ring, such as an Echo Dot, the listening arc takes the same color.
+
+### Name and picture
+
+Two settings under **Settings > Voice Satellite > Appearance > Ground Control Voice Match** choose what the overlay shows. They are there while **Show who is talking** is on.
+
+| Setting | Default | Description |
+|---|---|---|
+| Show speaker name | on | The name of the person talking before their command. |
+| Show speaker profile picture | on | Their Home Assistant picture in a circle with a border in their color. Without a picture, the circle has the first letter of their name. |
+
+The picture is the one of the Home Assistant person in their profile under [Users & Roles](users.md), or of the person set on Ground Control's People page if unlinked. The name and the picture are part of the command's line, so neither shows while **Show what you said** is off.
 
 ## Speaker Sensor
 
@@ -115,11 +125,13 @@ variables:
 
 ## Plugins and Pages
 
-Plugins that declare the `voice.match` capability can read who is talking as soon as the voice is recognized, with their Ground Control id, their Home Assistant person and user, the match score and how the voice was recognized. A voice skin can use it to show the speaker the way the voice overlay does. See [Who is talking](https://github.com/jxlarrea/kiosk-satellite-plugins/blob/main/docs/ks-api.md#who-is-talking). Pages on Home Assistant and custom pages get the same through the [JavaScript API](js-api.md#vision-match-and-voice-match). Any other site loaded in the kiosk doesn't.
+Plugins that declare the `voice.match` capability can read who is talking as soon as the voice is recognized, with their Ground Control id, their Home Assistant person and user, their picture, the match score and how the voice was recognized. A voice skin can use it to show the speaker the way the voice overlay does. See [Who is talking](https://github.com/jxlarrea/kiosk-satellite-plugins/blob/main/docs/ks-api.md#who-is-talking). Pages on Home Assistant and custom pages get the same through the [JavaScript API](js-api.md#vision-match-and-voice-match). Any other site loaded in the kiosk doesn't.
 
 ## Personal Commands
 
-"Add milk to my list" goes on Ana's list when Ana says it and on Leo's list when Leo does. Set each person's to-do list, calendar and playlist on the People page of the Ground Control app. The kiosk gets them with the voices, so "my" is known on the kiosk with no extra trip to Ground Control. Anyone without a list of their own uses the shared list. A person with no to-do list set on Ground Control gets the list linked to their person under [Settings, To-do](todo.md#people) on the kiosk.
+"Add milk to my list" goes on Ana's list when Ana says it and on Leo's list when Leo does. Set each user's personal calendar, to-do list, Music Assistant playlist and Home Assistant `person` under [Settings > Users & Roles](users.md) and link them to their Ground Control person. Anyone without a list of their own uses the shared list. Any legacy associations saved earlier in Ground Control still work as a fallback and are adopted automatically when you import users from Home Assistant. When Voice Match is off, `"my"` commands use whichever non-Guest [user profile](users.md) is active on the kiosk.
+
+Under **Settings > Users & Roles > Profile Switching on This Kiosk**, **Switch profile with Voice Match** can also switch the kiosk's active profile on screen whenever a linked speaker is recognized.
 
 > [!NOTE]
 > These use the same events as the calendar and music blueprints, so the long-lived token under **Settings, Home Assistant** must belong to a Home Assistant administrator.

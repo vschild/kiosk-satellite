@@ -12,6 +12,7 @@ import '../../core/manager.dart';
 import '../battery_saver/battery_saver_state.dart';
 import '../device_camera/camera_resolutions.dart';
 import '../kiosk/drawer_items.dart';
+import '../users/user_model.dart';
 import '../wake_word/pryon/pryon_catalog.dart';
 import 'definitions.dart';
 import '../plugins/plugin_players.dart';
@@ -396,13 +397,6 @@ class SettingsManager extends Manager {
             if (!adoptIdentity) {
               await shedImportedIdentity(map);
             }
-            // Same idea for the satellite: the entity selection lives in
-            // the page's localStorage plus this seed setting, and two
-            // devices answering as one assist_satellite displace each
-            // other mid-turn.
-            if (!importLocal) {
-              map.remove(haSatelliteEntity.key);
-            }
             // Backups from builds before the Camera section carry motion
             // detection but no camera master switch; enable the camera for
             // them (carrying the old camera pick along) so motion detection
@@ -551,24 +545,11 @@ class SettingsManager extends Manager {
   /// back to the default — so a rename in place has to be rewritten once,
   /// here, before anything reads it.
   Future<void> _migrate() async {
-    // Native Voice Satellite: a kiosk that already runs Voice Satellite in
-    // the dashboard (a satellite assigned) keeps doing so until its owner
-    // migrates; every other install starts native. Written once, the first
-    // time this version starts, so a later assignment never flips it.
-    if (_prefs.get(_prefix + voiceRuntime.key) == null) {
-      final assigned =
-          (_prefs.get(_prefix + haSatelliteEntity.key) as String? ?? '')
-              .trim()
-              .isNotEmpty;
-      await _prefs.setString(
-        _prefix + voiceRuntime.key,
-        assigned ? 'dashboard' : 'native',
-      );
-      log.info(
-        name,
-        'Voice Satellite runtime set to ${assigned ? 'dashboard' : 'native'}',
-      );
-    }
+    await _prefs.remove('${_prefix}voice.runtime');
+    await _prefs.remove('${_prefix}ha.satellite_entity');
+    await _prefs.remove('${_prefix}wake_word.prefer_fp32');
+    await _prefs.remove('${_prefix}wake_word.resume_timeout_seconds');
+    await _prefs.remove('${_prefix}vs.native_pipeline');
     // The calendar, alarms and the camera stream's time used to follow
     // Android's clock. They keep what they showed and are the user's to
     // change from here on. Written once, so a fresh install starts on the
@@ -681,25 +662,8 @@ class SettingsManager extends Manager {
     // one design now, so the rows are gone and stored values with them.
     await _prefs.remove('${_prefix}launcher.layout');
     await _prefs.remove('${_prefix}launcher.show_icons');
-    // The locked kiosk offered every launcher app before it had its own
-    // list (issue #1067). Seeded once with all of them, so the quick menu
-    // keeps what it offered and later additions wait to be allowed.
-    if (_prefs.get(_prefix + kioskAllowedApps.key) == null) {
-      var packages = const <Object?>[];
-      try {
-        final apps = jsonDecode(get(launcherApps));
-        if (apps is List) {
-          packages = [
-            for (final app in apps)
-              if (app is Map && app['package'] is String) app['package'],
-          ];
-        }
-      } catch (_) {}
-      await _prefs.setString(
-        _prefix + kioskAllowedApps.key,
-        jsonEncode(packages),
-      );
-    }
+    await _migrateLegacyKioskToGuestRole();
+    await _seedDefaultAdminUser();
     // The kiosk menu's rows each had their own Show in the kiosk menu
     // switch before Drawer menu items decided them all (issue #1194).
     // Seeded once from those switches, in the menu's old order, and the
@@ -960,6 +924,42 @@ class SettingsManager extends Manager {
         'migrated $timersRetiredPillsKey -> ${timersDisplay.key} ($pills)',
       );
     }
+
+    // Consolidate Ground Control Vision Match and Voice Match people pickers
+    // into Users & Roles: Kiosk Mode PIN skip and Lockdown Mode face unlock
+    // become booleans, Screensaver Detect faces and Voice Match Answer migrate
+    // 'people'/'recognized' to 'allowed', and retired per-feature people lists
+    // are dropped.
+    for (final def in [kioskFaceSkipPin, lockdownFaceDisable]) {
+      final raw = _prefs.get(_prefix + def.key);
+      if (raw is String) {
+        final on = raw == 'people';
+        await _prefs.setBool(_prefix + def.key, on);
+        log.info(name, 'migrated ${def.key} ($raw -> $on)');
+      }
+    }
+    for (final def in [screensaverFaceWho, voiceMatchPolicy]) {
+      final raw = _prefs.get(_prefix + def.key);
+      if (raw == 'people' || raw == 'recognized') {
+        await _prefs.setString(_prefix + def.key, 'allowed');
+        log.info(name, 'migrated ${def.key} ($raw -> allowed)');
+      }
+    }
+    for (final retired in const [
+      'gestures.face_who',
+      'gestures.face_people',
+      'screensaver.glance_face_who',
+      'screensaver.glance_face_people',
+      'kiosk.face_people',
+      'lockdown.face_people',
+      'screensaver.face_people',
+      'voice_match.people',
+    ]) {
+      if (_prefs.get(_prefix + retired) != null) {
+        await _prefs.remove(_prefix + retired);
+        log.info(name, 'removed retired setting $retired');
+      }
+    }
   }
 
   /// Voice Satellite is on and this kiosk runs it: the microphone, the
@@ -974,11 +974,9 @@ class SettingsManager extends Manager {
       !Headless.active && get(voiceEnabled) && get(voiceCompanionMode);
 
   /// Something can start the wake word engine: the native satellite while
-  /// it is on, or the integration's engine on a dashboard runtime. With
-  /// Voice Satellite off or on a companion screen nothing listens.
-  bool get wakeWordInUse =>
-      get(wakeWordEnabled) &&
-      (get(voiceRuntime) == 'dashboard' || voiceSatelliteOn);
+  /// it is on. With Voice Satellite off or on a companion screen nothing
+  /// listens.
+  bool get wakeWordInUse => get(wakeWordEnabled) && voiceSatelliteOn;
 
   T get<T>(SettingDef<T> def) {
     final raw = _prefs.get(_prefix + def.key);
@@ -1405,8 +1403,165 @@ class SettingsManager extends Manager {
     }
   }
 
-  /// [source] names who the batch came from on the log lines: a backup
-  /// import by default, the fleet leader for a push.
+  static const _retiredClassicAndKioskKeys = [
+    'nav.style',
+    'browser.pull_to_refresh',
+    'browser.pull_to_refresh_clear_cache',
+    'kiosk.disable_pull_to_refresh',
+  ];
+
+  static const _legacyGuestKioskKeys = [
+    'kiosk.disable_gestures',
+    'kiosk.disable_glance_actions',
+    'kiosk.allow_dashboard',
+    'kiosk.allow_ha_kiosk',
+    'kiosk.allow_camera',
+    'kiosk.allow_intercom',
+    'kiosk.allow_alarms',
+    'kiosk.allow_timers',
+    'kiosk.allow_calendar',
+    'kiosk.allow_todo',
+    'kiosk.allow_music_library',
+    'kiosk.allow_music',
+    'kiosk.allow_sendspin_player',
+    'kiosk.allow_screensaver',
+    'kiosk.allow_hold',
+    'kiosk.allow_lockdown',
+    'kiosk.allow_battery_saver',
+    'kiosk.allow_theme',
+    'kiosk.allow_apps',
+    'kiosk.allowed_apps',
+  ];
+
+  RolePermissions _guestPermsFromLegacyMap(
+    Object? Function(String key) read, {
+    required String rawLauncherApps,
+  }) {
+    bool flag(String k, bool def) => (read(k) as bool?) ?? def;
+    final disableGestures = flag('kiosk.disable_gestures', false);
+    final disableGlance = flag('kiosk.disable_glance_actions', false);
+    final allowHaKiosk = flag('kiosk.allow_ha_kiosk', true);
+    final allowCamera = flag('kiosk.allow_camera', true);
+    final allowIntercom = flag('kiosk.allow_intercom', true);
+    final allowAlarms = flag('kiosk.allow_alarms', true);
+    final allowTimers = flag('kiosk.allow_timers', true);
+    final allowCalendar = flag('kiosk.allow_calendar', true);
+    final allowTodo = flag('kiosk.allow_todo', true);
+    final allowMusicLibrary = flag('kiosk.allow_music_library', true);
+    final allowMusic = flag('kiosk.allow_music', true);
+    final allowPlayer = flag('kiosk.allow_sendspin_player', true);
+    final allowScreensaver = flag('kiosk.allow_screensaver', true);
+    final allowHold = flag('kiosk.allow_hold', true);
+    final allowLockdown = flag('kiosk.allow_lockdown', true);
+    final allowBatterySaver = flag('kiosk.allow_battery_saver', true);
+    final allowTheme = flag('kiosk.allow_theme', true);
+    final allowApps = flag('kiosk.allow_apps', true);
+
+    List<String>? allowedApps;
+    final rawAllowed = read('kiosk.allowed_apps');
+    if (rawAllowed is String) {
+      try {
+        final parsedAllowed = [
+          for (final item in (jsonDecode(rawAllowed) as List))
+            if (item is String && item.trim().isNotEmpty) item.trim(),
+        ];
+        final launcherPkgs = <String>{};
+        final rawApps = jsonDecode(rawLauncherApps);
+        if (rawApps is List) {
+          for (final app in rawApps) {
+            if (app is Map && app['package'] is String) {
+              final pkg = (app['package'] as String).trim();
+              if (pkg.isNotEmpty) launcherPkgs.add(pkg);
+            }
+          }
+        }
+        if (launcherPkgs.isNotEmpty &&
+            !launcherPkgs.every(parsedAllowed.toSet().contains)) {
+          allowedApps = parsedAllowed;
+        }
+      } catch (_) {}
+    }
+
+    return RolePermissions.guestDefault.copyWith(
+      haKioskMode: allowHaKiosk
+          ? RoleHaKioskMode.inherit
+          : RoleHaKioskMode.enabled,
+      media: allowMusicLibrary || allowMusic || allowPlayer,
+      musicLibrary: allowMusicLibrary,
+      musicAssistantWeb: allowMusic,
+      alarmsTimers: allowAlarms || allowTimers,
+      alarmsManage: allowAlarms,
+      calendarTodo: allowCalendar || allowTodo,
+      cameras: allowCamera,
+      intercom: allowIntercom,
+      apps: allowApps,
+      allowedApps: allowedApps,
+      controls:
+          allowScreensaver ||
+          allowHold ||
+          allowLockdown ||
+          allowBatterySaver ||
+          allowTheme,
+      gestures: !disableGestures,
+      glanceActions: !disableGlance,
+    );
+  }
+
+  Future<void> _migrateLegacyKioskToGuestRole() async {
+    final hasLegacyKiosk =
+        _prefs.get('${_prefix}kiosk.enabled') == true ||
+        _legacyGuestKioskKeys.any((k) => _prefs.get('$_prefix$k') != null);
+    if (hasLegacyKiosk && _prefs.get(_prefix + usersRoles.key) == null) {
+      final guestPerms = _guestPermsFromLegacyMap(
+        (k) => _prefs.get('$_prefix$k'),
+        rawLauncherApps: get(launcherApps),
+      );
+      final roles = [
+        for (final r in KioskRole.defaultRoles)
+          if (r.isGuestRole) r.copyWith(permissions: guestPerms) else r,
+      ];
+      await _prefs.setString(_prefix + usersRoles.key, encodeRoles(roles));
+      log.info(name, 'migrated legacy Kiosk Mode permissions into Guest role');
+    }
+    for (final k in [..._legacyGuestKioskKeys, ..._retiredClassicAndKioskKeys]) {
+      await _prefs.remove('$_prefix$k');
+    }
+  }
+
+  Future<void> _seedDefaultAdminUser() async {
+    const seededKey = 'users.default_admin.seeded';
+    if (internal(seededKey).isNotEmpty) return;
+    final existingUsers = decodeUsers(get(usersDirectory));
+    if (existingUsers.isEmpty) {
+      await _prefs.setString(
+        _prefix + usersDirectory.key,
+        encodeUsers(const [KioskUser.defaultAdmin]),
+      );
+      if (_prefs.get(_prefix + usersDefaultProfile.key) == null) {
+        await _prefs.setString(
+          _prefix + usersDefaultProfile.key,
+          defaultAdminUserId,
+        );
+      }
+      log.info(name, 'seeded default Admin user');
+    } else if (_prefs.get(_prefix + usersDefaultProfile.key) == null) {
+      final roles = decodeRoles(get(usersRoles));
+      bool isAdminRole(String roleId) =>
+          roles.where((r) => r.id == roleId).firstOrNull?.permissions.admin ??
+          (roleId == adminRoleId);
+      final firstAdmin = existingUsers
+          .where((u) => isAdminRole(u.roleId))
+          .firstOrNull;
+      if (firstAdmin != null) {
+        await _prefs.setString(
+          _prefix + usersDefaultProfile.key,
+          firstAdmin.id,
+        );
+      }
+    }
+    await setInternal(seededKey, '1');
+  }
+
   Future<int> import(
     Map<String, Object?> config, {
     String source = 'import',
@@ -1424,12 +1579,24 @@ class SettingsManager extends Manager {
           applied++;
         }
       }
+      if (!config.containsKey(usersRoles.key) &&
+          _legacyGuestKioskKeys.any(config.containsKey)) {
+        final guestPerms = _guestPermsFromLegacyMap(
+          (k) => config[k],
+          rawLauncherApps: config[launcherApps.key] is String
+              ? config[launcherApps.key] as String
+              : get(launcherApps),
+        );
+        final currentRoles = decodeRoles(get(usersRoles));
+        final updatedRoles = [
+          for (final r in currentRoles)
+            if (r.isGuestRole) r.copyWith(permissions: guestPerms) else r,
+        ];
+        await set(usersRoles, encodeRoles(updatedRoles), source: source);
+        applied++;
+      }
       return applied;
     } finally {
-      // The bus delivers SettingChanged asynchronously, so listeners for
-      // this batch can still be running when the loop ends; hold the flag
-      // through a generous settle window rather than dropping it on a
-      // microtask boundary nobody can reason about.
       unawaited(
         Future<void>.delayed(
           const Duration(seconds: 1),

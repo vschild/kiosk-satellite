@@ -147,12 +147,20 @@ class CalendarManager extends Manager implements CalendarStore {
   late final requests = CalendarRequests(_settings, this, clock: _clock);
 
   /// Adding, changing and deleting events from the calendar's own screen.
-  late final edits = CalendarEdits(this, log);
+  late final edits = CalendarEdits(this, log, calendarAllows);
 
   /// What Ground Control keeps for a person by their id, set by the
   /// composition root from the people it sends.
   Map<String, String> Function(String id) personThings = _noThings;
   static Map<String, String> _noThings(String _) => const {};
+
+  /// Active Kiosk Satellite user's personal calendar and display name, used
+  /// as fallback focus when no face is recognized by Vision Match.
+  ({String calendar, String name})? Function()? activeUserCalendar;
+
+  /// Optional privacy filter checking whether a calendar is visible to the
+  /// currently active user on this kiosk.
+  bool Function(CalendarSource source)? visibleToActiveUser;
 
   /// Settings > Calendar > Focus on who is at the kiosk: the calendars of
   /// the people Face Recognition names at the kiosk.
@@ -164,7 +172,43 @@ class CalendarManager extends Manager implements CalendarStore {
         _settings.get(defs.calendarFaceFocus),
   );
 
-  ValueListenable<CalendarFocus> get focus => faceFocus.value;
+  final _effectiveFocus = ValueNotifier<CalendarFocus>(CalendarFocus.none);
+
+  ValueListenable<CalendarFocus> get focus => _effectiveFocus;
+
+  void _syncEffectiveFocus() {
+    final face = faceFocus.value.value;
+    if (!face.isEmpty) {
+      _effectiveFocus.value = face;
+      return;
+    }
+    final active = activeUserCalendar?.call();
+    if (active != null &&
+        active.calendar.isNotEmpty &&
+        enabled.any((c) => c.entity == active.calendar)) {
+      _effectiveFocus.value = CalendarFocus(
+        entities: [active.calendar],
+        lead: active.calendar,
+        leadName: active.name,
+      );
+      return;
+    }
+    _effectiveFocus.value = CalendarFocus.none;
+  }
+
+  /// Optional resolver supplying a calendar's Home Assistant `person.*` link
+  /// from Users & Roles.
+  String Function(String entity, {String storedPerson})? resolvePerson;
+
+  Map<String, String> _rawStoredPersons = const {};
+
+  void _onUserVisibilityChanged() {
+    _readCalendars();
+    faceFocus.refresh();
+    _syncEffectiveFocus();
+    snapshot.value = snapshot.value.copyWith(events: _merged());
+    if (_windows.isNotEmpty) _requestSync();
+  }
 
   /// Set by [open] just before [visible] goes true: the view and day the
   /// overlay starts on.
@@ -214,14 +258,15 @@ class CalendarManager extends Manager implements CalendarStore {
   @override
   String get name => 'calendar';
 
-  /// The calendars that are on, in order.
+  /// The calendars that are on and visible to the active user, in order.
   @override
   List<CalendarSource> get enabled => [
     for (final c in calendars.value)
-      if (c.on) c,
+      if (c.on && (visibleToActiveUser?.call(c) ?? true)) c,
   ];
 
-  /// An enabled calendar by entity.
+  /// A calendar in Settings by entity, on or off.
+  @override
   CalendarSource? source(String entity) {
     for (final c in calendars.value) {
       if (c.entity == entity) return c;
@@ -234,11 +279,22 @@ class CalendarManager extends Manager implements CalendarStore {
     _readCalendars();
     _readHidden();
     _registerCommands();
+    faceFocus.value.addListener(_syncEffectiveFocus);
+    calendars.addListener(_syncEffectiveFocus);
+    _syncEffectiveFocus();
     shownView.addListener(
       () => bus.publish(CalendarViewChanged(shownView.value)),
     );
     _subs
       ..add(bus.on<FaceInViewChanged>().listen(faceFocus.inView))
+      ..add(
+        bus.on<ActiveUserChanged>().listen((_) => _onUserVisibilityChanged()),
+      )
+      ..add(
+        bus.on<UsersDirectoryChanged>().listen(
+          (_) => _onUserVisibilityChanged(),
+        ),
+      )
       ..add(
         bus.on<SettingChanged>().listen((e) {
           if (e.key == defs.calendarCalendars.key) {
@@ -252,8 +308,6 @@ class CalendarManager extends Manager implements CalendarStore {
           } else if (e.key == defs.haUrl.key || e.key == defs.haToken.key) {
             unawaited(_socket.close());
             _requestSync(force: true);
-          } else if (e.key == defs.kioskAllowCalendar.key && e.value != true) {
-            visible.value = false;
           }
           // The setting, its Face Recognition gate or the calendars moved.
           faceFocus.refresh();
@@ -285,7 +339,10 @@ class CalendarManager extends Manager implements CalendarStore {
     }
     await _unsubscribeAll();
     await _socket.close();
+    faceFocus.value.removeListener(_syncEffectiveFocus);
+    calendars.removeListener(_syncEffectiveFocus);
     faceFocus.dispose();
+    _effectiveFocus.dispose();
     visible.dispose();
     compassView.dispose();
     screensaverShown.dispose();
@@ -301,7 +358,18 @@ class CalendarManager extends Manager implements CalendarStore {
   }
 
   void _readCalendars() {
-    calendars.value = decodeCalendars(_settings.get(defs.calendarCalendars));
+    final decoded = decodeCalendars(_settings.get(defs.calendarCalendars));
+    _rawStoredPersons = {
+      for (final c in decoded)
+        if (c.person.isNotEmpty) c.entity: c.person,
+    };
+    final resolve = resolvePerson;
+    calendars.value = resolve == null
+        ? decoded
+        : [
+            for (final c in decoded)
+              c.copyWith(person: resolve(c.entity, storedPerson: c.person)),
+          ];
   }
 
   void _readHidden() {
@@ -337,8 +405,13 @@ class CalendarManager extends Manager implements CalendarStore {
     await _settings.set(defs.calendarHidden, jsonEncode(next.toList()));
   }
 
-  Future<void> saveCalendars(List<CalendarSource> list) =>
-      _settings.set(defs.calendarCalendars, encodeCalendars(list));
+  Future<void> saveCalendars(List<CalendarSource> list) => _settings.set(
+    defs.calendarCalendars,
+    encodeCalendars([
+      for (final c in list)
+        c.copyWith(person: _rawStoredPersons[c.entity] ?? ''),
+    ]),
+  );
 
   Future<void> open({
     String? view,
@@ -376,16 +449,18 @@ class CalendarManager extends Manager implements CalendarStore {
 
   // ── Voice requests ────────────────────────────────────────────────────
 
-  /// Every enabled calendar's own events from [from] up to [to], read once
-  /// from Home Assistant's REST API. Unlike `calendar.get_events` it keeps
-  /// each event's uid and recurrence id, which a change or a cancel needs.
+  /// Every enabled calendar's own events from [from] up to [to], and
+  /// [also]'s when the kiosk does not show it, read once from Home
+  /// Assistant's REST API. Unlike `calendar.get_events` it keeps each
+  /// event's uid and recurrence id, which a change or a cancel needs.
   /// A calendar that cannot be read is left out, and when none can be the
   /// read fails.
   @override
   Future<Map<String, List<CalendarEvent>>> readEvents(
     DateTime from,
-    DateTime to,
-  ) async {
+    DateTime to, {
+    String? also,
+  }) async {
     final base = _settings
         .get(defs.haUrl)
         .trim()
@@ -397,12 +472,12 @@ class CalendarManager extends Manager implements CalendarStore {
     final out = <String, List<CalendarEvent>>{};
     Object? failure;
     await Future.wait([
-      for (final c in enabled)
+      for (final entity in {for (final c in enabled) c.entity, ?also})
         () async {
           try {
             final response = await http
                 .get(
-                  Uri.parse('$base/api/calendars/${c.entity}').replace(
+                  Uri.parse('$base/api/calendars/$entity').replace(
                     queryParameters: {
                       'start': from.toUtc().toIso8601String(),
                       'end': to.toUtc().toIso8601String(),
@@ -415,13 +490,13 @@ class CalendarManager extends Manager implements CalendarStore {
               throw StateError('HTTP ${response.statusCode}');
             }
             final body = jsonDecode(response.body);
-            out[c.entity] = [
+            out[entity] = [
               if (body is List)
-                for (final item in body) ?parseHaEvent(item, c.entity),
+                for (final item in body) ?parseHaEvent(item, entity),
             ];
           } catch (e) {
             failure = e;
-            log.warn('calendar', 'reading ${c.entity} failed: $e');
+            log.warn('calendar', 'reading $entity failed: $e');
           }
         }(),
     ]);
@@ -473,6 +548,13 @@ class CalendarManager extends Manager implements CalendarStore {
       });
 
   Future<void> _write(Map<String, Object?> message) async {
+    // The screen and voice both check first. This is the backstop, worded
+    // as Home Assistant words a calendar that takes no changes.
+    if (source('${message['entity_id']}')?.readOnly ?? false) {
+      throw StateError(
+        'Not supported: ${message['entity_id']} is read only on this kiosk',
+      );
+    }
     try {
       await _socket.request(message, timeout: const Duration(seconds: 20));
     } finally {
@@ -834,10 +916,19 @@ class CalendarManager extends Manager implements CalendarStore {
     }
   }
 
-  /// Whether [entity]'s integration takes new events, changes or deletes,
-  /// Home Assistant's CalendarEntityFeature bits. One not read yet is
-  /// given the benefit of the doubt: Home Assistant refuses it if not.
+  /// Whether [entity] takes new events, changes or deletes from this
+  /// kiosk: not marked Read only under Settings > Calendar, and its
+  /// integration takes them, Home Assistant's CalendarEntityFeature bits.
+  /// One not read yet is given the benefit of the doubt: Home Assistant
+  /// refuses it if not.
   bool calendarAllows(String entity, int feature) {
+    if (source(entity)?.readOnly ?? false) return false;
+    return integrationAllows(entity, feature);
+  }
+
+  /// Whether [entity]'s integration takes [feature], whatever Settings
+  /// says about the calendar.
+  bool integrationAllows(String entity, int feature) {
     final bits = features.value[entity];
     return bits == null || bits & feature != 0;
   }

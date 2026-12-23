@@ -97,6 +97,7 @@ class RealtimeSession {
     this.onTrace,
     this.location,
     this.voiceMatch,
+    this.fallbackSpeaker,
     this.onSpeaker,
     RealtimeHistory? history,
     DateTime Function()? now,
@@ -128,9 +129,13 @@ class RealtimeSession {
   /// Voice Match on Ground Control, null without it.
   final VoiceMatchPort? voiceMatch;
 
-  /// Who is talking, as Voice Match says (`name`, `color`), or null when a
+  /// Who Voice Match says is talking (`name`, `color`), or null when a
   /// conversation starts.
   final void Function(Map<String, Object?>? speaker)? onSpeaker;
+
+  /// Fallback speaker name when Voice Match is off and a non-Guest user is
+  /// active on the kiosk.
+  final String Function()? fallbackSpeaker;
 
   /// Where the kiosk is, for the instructions (see [RealtimeStart.context]).
   /// Waited on for at most [locationWait] while the wake chime plays.
@@ -295,6 +300,7 @@ class RealtimeSession {
     docked: true,
     speaker: _speakerName,
     speakerColor: _speakerColor,
+    speakerPerson: _speakerPerson,
   );
 
   // ── start ───────────────────────────────────────────────────────────────
@@ -1011,7 +1017,10 @@ class RealtimeSession {
     // Ground Control usually matches the voice on the wake word, while the
     // connection is still opening, and the backend drops a speaker it gets
     // before it is ready. The name goes out now, ahead of the held speech.
-    if (_speakerName.isNotEmpty) _backend?.speaker(_speakerName);
+    final initialSpeaker = _speakerName.isNotEmpty
+        ? _speakerName
+        : (!_following ? (fallbackSpeaker?.call().trim() ?? '') : '');
+    if (initialSpeaker.isNotEmpty) _backend?.speaker(initialSpeaker);
     if (_opening.isNotEmpty) {
       // Nobody has spoken yet: what the microphone held is only the room.
       _held.clear();
@@ -1336,6 +1345,7 @@ class RealtimeSession {
   Timer? _matchReady;
   String _speakerName = '';
   String? _speakerColor;
+  String _speakerPerson = '';
 
   /// How long Ground Control has to answer before the conversation goes on
   /// with the microphone and the provider's own speech detection.
@@ -1394,6 +1404,13 @@ class RealtimeSession {
       poll.cancel();
     }
     if (gen != _gen) return '';
+    if (_speakerName.isEmpty && !_following) {
+      final fallback = fallbackSpeaker?.call().trim() ?? '';
+      if (fallback.isNotEmpty) {
+        onTrace?.call('active user: $fallback in the setup');
+        return fallback;
+      }
+    }
     onTrace?.call(
       _speakerName.isEmpty
           ? 'voice match: no speaker known for the setup'
@@ -1444,6 +1461,8 @@ class RealtimeSession {
           _speakerName = name;
           final color = e['color'];
           _speakerColor = color is String ? color : null;
+          final person = e['person'];
+          _speakerPerson = person is String ? person : '';
           _backend?.speaker(name);
           _endSpeakerWait();
           _show(_docked());
@@ -1595,6 +1614,7 @@ class RealtimeSession {
     _endMatch();
     _speakerName = '';
     _speakerColor = null;
+    _speakerPerson = '';
     _heardUser = false;
     _opening = '';
     _onOpened = null;

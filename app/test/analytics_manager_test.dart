@@ -68,7 +68,6 @@ void main() {
   late DateTime now;
   // What the stubbed page and native side answer; a test changes them
   // between snapshots.
-  Map<String, Object?>? vsPage;
   late Map<String, Object?> wakeState;
   late Map<String, Object?> installerState;
   late Map<String, Object?> shizukuState;
@@ -146,11 +145,6 @@ void main() {
         {'id': 'ok_nova', 'wakeWord': 'Ok Nova'},
       ],
     };
-    vsPage = {
-      'config': {'skin': 'kiosk-satellite', 'theme_mode': 'auto'},
-      'satellite': 'assist_satellite.office',
-      'engine': {'running': false},
-    };
     installerState = {
       'nativeSilent': false,
       'shizukuReady': false,
@@ -184,18 +178,6 @@ void main() {
           'engine': 'vswakeword',
           'managed': false,
         }),
-      ),
-    );
-    commands.register(
-      Command(
-        name: 'vsEngineState',
-        description: 'stub',
-        handler: (_) async {
-          final page = vsPage;
-          return page == null
-              ? const CommandResult.fail('the page has no hook')
-              : CommandResult.ok(page);
-        },
       ),
     );
     commands.register(
@@ -245,7 +227,7 @@ void main() {
   test(
     'the defaults send one snapshot with both parts, and then wait',
     () async {
-      await build({'ks.voice.runtime': 'dashboard'});
+      await build({'ks.voice.enabled': true});
       await pump();
       expect(sent, hasLength(1));
       final body = bodyOf(sent.single);
@@ -278,8 +260,7 @@ void main() {
       expect(usage['intercom_answer_mode'], 'ring');
       expect(usage['intercom_talk_mode'], 'ptt');
       expect(usage['announcements'], true);
-      // The hook answered: the integration runs voice on this kiosk.
-      expect(usage['voice_satellite'], 'integration');
+      expect(usage['voice_satellite'], 'native');
       expect(usage['widgets'], isEmpty);
       expect(usage['widget_count'], 0);
       expect(usage['gesture_triggers'], isEmpty);
@@ -298,63 +279,9 @@ void main() {
   );
 
   test(
-    'a dashboard runtime reads by the page hook, then by memory of it',
+    'Voice Satellite reads by its own switch and skin',
     () async {
       await build({
-        'ks.voice.runtime': 'dashboard',
-      }, firstDelay: const Duration(days: 1));
-      Future<Map> usage() async {
-        sent.clear();
-        expect(await analytics.sendSnapshot(force: true), isTrue);
-        return bodyOf(sent.single)['usage'] as Map;
-      }
-
-      // The hook answers: the integration is there, whatever its engine
-      // is doing right now.
-      expect((await usage())['voice_satellite'], 'integration');
-      vsPage = {
-        'config': {'skin': 'waveform'},
-        'engine': {'running': true},
-      };
-      var u = await usage();
-      expect(u['voice_satellite'], 'integration');
-      expect(u['vs_skin'], 'waveform');
-      // No hook (the page is elsewhere), but Voice Satellite pushed the
-      // wake word config this session.
-      vsPage = null;
-      u = await usage();
-      expect(u['voice_satellite'], 'integration');
-      expect(u['vs_skin'], '');
-      // No hook and no config either: the sighting holds for a week.
-      wakeState = {'released': false, 'models': <Object?>[]};
-      now = now.add(const Duration(days: 6));
-      expect((await usage())['voice_satellite'], 'integration');
-      now = now.add(const Duration(days: 2));
-      expect((await usage())['voice_satellite'], 'off');
-    },
-  );
-
-  test(
-    'a dashboard runtime that never met Voice Satellite reads off',
-    () async {
-      await build({
-        'ks.voice.runtime': 'dashboard',
-      }, firstDelay: const Duration(days: 1));
-      vsPage = null;
-      wakeState = {'released': false, 'models': <Object?>[]};
-      expect(await analytics.sendSnapshot(force: true), isTrue);
-      final usage = bodyOf(sent.single)['usage'] as Map;
-      expect(usage['voice_satellite'], 'off');
-      expect(usage['wake_word_engine'], '');
-      expect(usage['wake_word'], '');
-    },
-  );
-
-  test(
-    'a native runtime reads by its own switch and skin, never the page',
-    () async {
-      await build({
-        'ks.voice.runtime': 'native',
         'ks.voice.skin': 'lens-flares',
       }, firstDelay: const Duration(days: 1));
       Future<Map> usage() async {
@@ -363,9 +290,6 @@ void main() {
         return bodyOf(sent.single)['usage'] as Map;
       }
 
-      // The page hook still answers (the integration is installed in Home
-      // Assistant) but this kiosk does not run voice through it. Off, the
-      // engine's last loaded models are not what the kiosk listens for.
       var u = await usage();
       expect(u['voice_satellite'], 'off');
       expect(u['vs_skin'], '');
@@ -387,7 +311,7 @@ void main() {
       expect(u['voice_satellite'], 'native');
       expect(u['wake_word_engine'], 'microWakeWord');
       expect(u['wake_word'], 'Ok Nova');
-      // A fresh install never seeds the runtime: it is native by default.
+      // A fresh install is off until turned on.
       await build({}, firstDelay: const Duration(days: 1));
       expect((await usage())['voice_satellite'], 'off');
     },
@@ -424,7 +348,6 @@ void main() {
   test('to-do lists report counts and picks, never the lists or their '
       'items', () async {
     await build({
-      'ks.voice.runtime': 'dashboard',
       'ks.todo.sort': 'due',
       'ks.todo.allow_delete': false,
       'ks.screensaver.widgets':
@@ -488,7 +411,7 @@ void main() {
     expect(usage['todo_add_again'], isTrue);
     expect(usage['todo_allow_edit'], isTrue);
     expect(usage['todo_allow_delete'], isFalse);
-    expect(usage['todo_kiosk_allowed'], isTrue);
+    expect(usage['todo_kiosk_allowed'], isFalse);
     expect(usage['todo_opens'], UsageCounters.bucket(7));
     expect(usage['todo_checks'], '1-5');
     expect(usage['todo_adds'], UsageCounters.bucket(0));
@@ -503,7 +426,7 @@ void main() {
   });
 
   test('a kiosk with no to-do lists reports the count alone', () async {
-    await build({'ks.voice.runtime': 'dashboard'});
+    await build({});
     await pump();
     final usage = bodyOf(sent.single)['usage'] as Map;
     expect(usage['todo_lists'], 0);
@@ -513,7 +436,6 @@ void main() {
 
   test('the calendar reports counts and picks, never its calendars', () async {
     await build({
-      'ks.voice.runtime': 'dashboard',
       'ks.calendar.calendars':
           '[{"entity":"calendar.sam_work","name":"Sam","color":"192,97,58",'
           '"person":"person.sam"},'
@@ -553,7 +475,6 @@ void main() {
     'native dashboards report counts, picks and card kinds, never names',
     () async {
       await build({
-        'ks.voice.runtime': 'dashboard',
         'ks.browser.start_url': 'ks://dashboard/kitchen',
         'ks.dashboards.theme': 'glass',
       }, firstDelay: const Duration(days: 1));
@@ -602,7 +523,7 @@ void main() {
         'tile',
       ]);
       expect(u['native_dashboard_shared'], isTrue);
-      expect(u['native_dashboard_default'], 'classic');
+      expect(u['native_dashboard_default'], 'compass');
       expect(u['native_dashboard_in_use'], isTrue);
       expect(u['native_dashboard_skin'], 'glass');
       expect(u['native_dashboard_background'], 'theme');
@@ -625,7 +546,6 @@ void main() {
   test('the native satellite reports its settings as picks and counts, only '
       'while it is on', () async {
     await build({
-      'ks.voice.runtime': 'native',
       'ks.voice.tts_output': 'media_player.kitchen',
       'ks.voice.tts_output_mode': 'normal_playback',
       'ks.voice.ha_pipeline_2': 'Second brain',
@@ -714,9 +634,7 @@ void main() {
 
   test('companion screens read as a switch, a count and a range, never as '
       'the kiosks', () async {
-    await build({
-      'ks.voice.runtime': 'native',
-    }, firstDelay: const Duration(days: 1));
+    await build({}, firstDelay: const Duration(days: 1));
     Future<Map> usage() async {
       sent.clear();
       expect(await analytics.sendSnapshot(force: true), isTrue);
@@ -764,7 +682,6 @@ void main() {
     'what answers each wake word, the realtime picks and turn counts',
     () async {
       await build({
-        'ks.voice.runtime': 'native',
         'ks.voice.enabled': true,
         'ks.voice.realtime_openai_model': 'gpt-realtime-mini',
         'ks.voice.realtime_instructions': 'Talk like a pirate',
@@ -822,7 +739,6 @@ void main() {
 
   test('a failed snapshot keeps its counts for the next one', () async {
     await build({
-      'ks.voice.runtime': 'native',
       'ks.voice.enabled': true,
     }, firstDelay: const Duration(days: 1));
     await UsageCounters.bump(settings, 'vs_turns_assist');
@@ -837,7 +753,6 @@ void main() {
   test('counts nothing while Usage is off', () async {
     await build({
       'ks.analytics.usage': false,
-      'ks.voice.runtime': 'native',
       'ks.voice.enabled': true,
     }, firstDelay: const Duration(days: 1));
     await UsageCounters.bump(settings, 'vs_turns_assist');
@@ -848,7 +763,6 @@ void main() {
     'wake word arbitration reports its window and contested wakes',
     () async {
       await build({
-        'ks.voice.runtime': 'native',
         'ks.voice.enabled': true,
         'ks.voice.wake_arbitration': true,
       }, firstDelay: const Duration(days: 1));
@@ -868,7 +782,6 @@ void main() {
   test('echo cancellation, the overlay mode, DuraSpeed and the clock '
       'layouts', () async {
     await build({
-      'ks.voice.runtime': 'native',
       'ks.voice.enabled': true,
       'ks.voice.overlay_mode': 'docked',
       'ks.voice.dock_position': '0.9,0.1',
@@ -1178,6 +1091,7 @@ void main() {
     expect(u['alarms_menu'], isTrue);
     expect(u['alarms_tone'], 'custom');
     expect(u['alarms_snooze_minutes'], '5');
+    expect(u['alarms_stop_word'], 'stop');
     expect(u['alarms_silence_after_minutes'], '10');
     expect(u['alarms_sunrise_minutes'], '30');
     expect(u['alarms_skip_minutes'], '10');
@@ -1256,10 +1170,7 @@ void main() {
         'ks.ground_control.address': '192.168.1.10:10900',
         'ks.voice.enabled': true,
         'ks.voice_match.enabled': true,
-        'ks.voice_match.policy': 'people',
-        'ks.voice_match.people': jsonEncode([
-          {'id': 'p1', 'name': 'Alice'},
-        ]),
+        'ks.voice_match.policy': 'allowed',
       });
       expect(u['gc_enabled'], isTrue);
       expect(u['gc_address'], 'manual');
@@ -1273,7 +1184,7 @@ void main() {
       expect(u['gc_gpu'], 'cuda');
       expect(u['gc_people'], 2);
       expect(u['voice_match_enabled'], isTrue);
-      expect(u['voice_match_policy'], 'people');
+      expect(u['voice_match_policy'], 'allowed');
       final text = jsonEncode(u);
       expect(text, isNot(contains('Alice')));
       expect(text, isNot(contains('Bob')));
@@ -1288,12 +1199,9 @@ void main() {
         'ks.vision_match.enabled': true,
         'ks.vision_match.presence_sensors': true,
         'ks.vision_match.show_actions': false,
-        'ks.screensaver.face_who': 'people',
-        'ks.screensaver.face_people': jsonEncode([
-          {'id': 'p1', 'name': 'Alice'},
-        ]),
-        'ks.kiosk.face_skip_pin': 'people',
-        'ks.lockdown.face_disable': 'people',
+        'ks.screensaver.face_who': 'allowed',
+        'ks.kiosk.face_skip_pin': true,
+        'ks.lockdown.face_disable': true,
         'ks.lockdown.face_relock': true,
       });
       expect(u['vision_match_enabled'], isTrue);
@@ -1305,14 +1213,11 @@ void main() {
       expect(u['vision_match_confirm_voices'], isFalse);
       expect(u['vision_match_show_arrivals'], isTrue);
       expect(u['vision_match_show_actions'], isFalse);
-      expect(u['vision_match_screensaver_faces'], 'people');
-      expect(u['vision_match_skip_pin'], 'people');
-      expect(u['vision_match_lockdown_off'], 'people');
+      expect(u['vision_match_screensaver_faces'], 'allowed');
+      expect(u['vision_match_skip_pin'], isTrue);
+      expect(u['vision_match_lockdown_off'], isTrue);
       expect(u['vision_match_lockdown_relock'], isTrue);
-      expect(u['vision_match_finger_gestures'], 'anyone');
       expect(u['vision_match_calendar_focus'], isTrue);
-      expect(u['vision_match_glance_actions'], 'anyone');
-      // Off by default, and only on Chosen people.
       expect(u['vision_match_screensaver_lock'], isFalse);
       expect(jsonEncode(u), isNot(contains('Alice')));
     });
@@ -1366,14 +1271,14 @@ void main() {
       }
     });
 
-    test('Chosen people with nobody picked reads as enrolled', () async {
+    test('legacy people value migrates to allowed in usage report', () async {
       final u = await usage({
         'ks.ground_control.enabled': true,
         'ks.voice.enabled': true,
         'ks.voice_match.enabled': true,
         'ks.voice_match.policy': 'people',
       });
-      expect(u['voice_match_policy'], 'enrolled');
+      expect(u['voice_match_policy'], 'allowed');
     });
   });
 
@@ -1865,7 +1770,6 @@ java.lang.IllegalStateException: newer
   test('a snapshot the receiver refuses for what it holds waits a day, '
       'with its counts kept', () async {
     await build({
-      'ks.voice.runtime': 'native',
       'ks.voice.enabled': true,
     }, firstDelay: const Duration(days: 1));
     await UsageCounters.bump(settings, 'vs_turns_assist');
@@ -1910,7 +1814,72 @@ java.lang.IllegalStateException: newer
     final data = r.data as Map;
     expect(data['lastSnapshot'], isNull);
     expect((data['snapshot'] as Map)['kind'], 'snapshot');
+    expect(((data['snapshot'] as Map)['usage'] as Map)['users'], 1);
     expect(sent, isEmpty);
+  });
+
+  test('Users & Roles reports counts, picks and switches without names or secrets', () async {
+    await build({
+      'ks.users.directory': jsonEncode([
+        {
+          'id': 'u_xavier',
+          'name': 'Xavier',
+          'roleId': 'admin',
+          'personEntity': 'person.xavier',
+          'musicAssistantUserId': 'ma_1',
+          'groundControlId': 'gc_1',
+          'dashboard': 'ks://dashboard/home',
+          'privateCalendarTodo': true,
+        },
+        {
+          'id': 'u_kid',
+          'name': 'Kid',
+          'roleId': 'r_kids',
+        },
+      ]),
+      'ks.users.roles': jsonEncode([
+        {'id': 'admin', 'name': 'Admin'},
+        {'id': 'household', 'name': 'Household'},
+        {'id': 'restricted', 'name': 'Restricted'},
+        {'id': 'guest', 'name': 'Guest'},
+        {'id': 'r_kids', 'name': 'Kids'},
+      ]),
+      'ks.users.pins': jsonEncode({'u_xavier': '4242'}),
+      'ks.users.ha_tokens': jsonEncode({'u_xavier': 'ha_secret_tok'}),
+      'ks.users.ma_tokens': jsonEncode({'u_xavier': 'ma_secret_tok'}),
+      'ks.users.default_profile': 'u_xavier',
+      'ks.users.allowed_profiles': jsonEncode(['u_xavier', 'guest']),
+      'ks.users.vision_switch': 'auto',
+      'ks.users.voice_switch': 'auto',
+    }, firstDelay: const Duration(days: 1));
+    await UsageCounters.bump(settings, 'users_switches', by: 3);
+
+    final snap = await analytics.buildSnapshot() as Map;
+    final usage = snap['usage'] as Map;
+    expect(usage['users'], 2);
+    expect(usage['users_custom_roles'], 1);
+    expect(usage['users_with_pin'], 1);
+    expect(usage['users_with_ha_person'], 1);
+    expect(usage['users_with_ha_token'], 1);
+    expect(usage['users_with_ma'], 1);
+    expect(usage['users_with_gc'], 1);
+    expect(usage['users_with_dashboard'], 1);
+    expect(usage['users_private_calendar_todo'], 1);
+    expect(usage['users_default'], 'user');
+    expect(usage['users_allowed_filtered'], isTrue);
+    expect(usage['users_show_in_drawer'], isTrue);
+    expect(usage['users_idle_revert_minutes'], '2');
+    expect(usage['users_vision_switch'], 'auto');
+    expect(usage['users_voice_switch'], 'auto');
+    expect(usage['users_switches'], '1-5');
+
+    final wire = jsonEncode(snap);
+    expect(wire, isNot(contains('Xavier')));
+    expect(wire, isNot(contains('u_xavier')));
+    expect(wire, isNot(contains('Kids')));
+    expect(wire, isNot(contains('4242')));
+    expect(wire, isNot(contains('ha_secret_tok')));
+    expect(wire, isNot(contains('ma_secret_tok')));
   });
 
   tearDown(() {

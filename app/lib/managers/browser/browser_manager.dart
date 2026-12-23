@@ -9,6 +9,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'color_scheme_script.dart';
 import 'content_insets_script.dart';
+import 'login_page.dart';
 import 'no_cache_script.dart';
 import 'page_fullscreen_script.dart';
 import 'url_filter.dart';
@@ -112,6 +113,7 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
     _freezeDelay?.cancel();
     _freezeKeepAlive?.cancel();
     _freezeKeepAlive = null;
+    _cancelLoginRetry();
     _frozen = false;
     _wantedFrozen = false;
     pageFullscreen.value = false;
@@ -190,7 +192,18 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
   final List<ConsoleEntry> consoleEntries = [];
   final ValueNotifier<int> consoleRevision = ValueNotifier(0);
 
-  String get startUrl => _settings.get(defs.startUrl);
+  /// Optional active-user personal dashboard override supplied by the
+  /// composition root; empty falls back to the kiosk's `ha.start_url`.
+  String Function()? startUrlOverride;
+
+  String get startUrl {
+    final override = startUrlOverride?.call().trim() ?? '';
+    return override.isNotEmpty ? override : _settings.get(defs.startUrl);
+  }
+
+  /// The access token the dashboard signs in with, when it is the active
+  /// user's own; supplied by the composition root like [startUrlOverride].
+  String Function()? haTokenOverride;
 
   /// The page the dashboard WebView starts on. A native start dashboard
   /// (a `ks://dashboard` start URL) draws itself, so the page, kept for a
@@ -205,6 +218,24 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
       return '';
     }
     return ha.host.isEmpty ? '' : '${ha.origin}/';
+  }
+
+  /// How many times the app put a document of its choice in the page: a
+  /// [loadUrl], or a WebView built on its first address. A page that moves
+  /// by itself, a reload in place and a WebView built again on the page it
+  /// had do not count. Compass reads it to tell whether the page is still
+  /// where it left it.
+  int get pageLoads => _pageLoads;
+  int _pageLoads = 0;
+
+  /// The address of the last of [pageLoads], as it was asked for.
+  String get lastPageLoad => _lastPageLoad;
+  String _lastPageLoad = '';
+
+  /// The page is about to open on [url], by the app's choice ([pageLoads]).
+  void notePageLoad(String url) {
+    _pageLoads++;
+    _lastPageLoad = url;
   }
 
   /// External page shown OVER the dashboard during its rotation slot (null
@@ -1742,6 +1773,7 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
     unawaited(prepareLoad(url));
     bus.publish(PageChanged(url: url));
     unawaited(_applyPendingLocalStorage());
+    _watchLoginPage();
     final loaded = Uri.tryParse(url);
     if (loaded != null && isHomeAssistantOrigin(loaded)) {
       unawaited(_captureHaSession());
@@ -1839,6 +1871,121 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
     _scheduleErrorReload();
   }
 
+  /// Whether the page is Home Assistant's login page, sent there by this
+  /// Home Assistant's own frontend.
+  bool get _onLoginPage {
+    if (!isHaLoginPage(_currentUrl)) return false;
+    final origin = _origin(_currentUrl);
+    // Not isHomeAssistantOrigin, which holds for whatever page is on
+    // screen: that page's origin is the dashboard origin.
+    return [pageStartUrl, _settings.get(defs.haUrl).trim()].any(
+      (url) =>
+          _origin(url) == origin ||
+          _origin(urlMapper?.call(url) ?? url) == origin,
+    );
+  }
+
+  /// The page the login page on screen leads back to, else the start page.
+  /// The start page is named by its own address and not by the proxy's, so
+  /// Compass still knows it for the start page (see [lastPageLoad]).
+  String get _loginReturnUrl {
+    final start = pageStartUrl;
+    final back = haLoginReturnUrl(_currentUrl);
+    return back == null || back == (urlMapper?.call(start) ?? start)
+        ? start
+        : back;
+  }
+
+  /// Whether the kiosk should take the page off the login page by itself.
+  bool get _wantsLoginRetry {
+    if (!_onLoginPage || loadFailed.value) return false;
+    if (!_settings.get(defs.haAutoLogin)) return false;
+    final String token = haTokenOverride?.call() ?? _settings.get(defs.haToken);
+    return token.trim().isNotEmpty;
+  }
+
+  /// The wait before each load that takes the page off the login page. The
+  /// last one repeats. A token Home Assistant refuses comes back to the
+  /// login page every time, and Home Assistant counts each try as a failed
+  /// login, so the waits get long.
+  @visibleForTesting
+  List<Duration> loginRetryWaits = const [
+    Duration(seconds: 1),
+    Duration(minutes: 1),
+    Duration(minutes: 5),
+    Duration(minutes: 15),
+    Duration(minutes: 30),
+  ];
+
+  /// How long a login page someone touched or typed in is left alone.
+  @visibleForTesting
+  Duration loginActivityHold = const Duration(minutes: 2);
+
+  Timer? _loginRetry;
+  int _loginRetries = 0;
+
+  void _cancelLoginRetry() {
+    _loginRetry?.cancel();
+    _loginRetry = null;
+  }
+
+  /// Home Assistant's login page on a dashboard that signs in by itself
+  /// means the frontend had no session when it loaded or had it refused
+  /// (issue #2095). The auto-login script has stored one again by now, but
+  /// the login form never reads it, so the dashboard is loaded again.
+  ///
+  /// [_loginRetries] starts over only once the dashboard is connected: a
+  /// refused token loads the dashboard first and then comes back here.
+  void _watchLoginPage() {
+    if (!_wantsLoginRetry) {
+      _cancelLoginRetry();
+      return;
+    }
+    // Before the check below: a login page reloaded while a retry waits is
+    // a new document with nothing watching it.
+    unawaited(runJs(loginActivityScript));
+    if (_loginRetry?.isActive ?? false) return;
+    final step = _loginRetries.clamp(0, loginRetryWaits.length - 1);
+    _loginRetry = Timer(loginRetryWaits[step], () => unawaited(_leaveLogin()));
+  }
+
+  Future<void> _leaveLogin() async {
+    if (!_wantsLoginRetry) return;
+    final generation = _webViewGeneration;
+    var state = 'unknown';
+    try {
+      final answer = await _eval(
+        loginStateJs(loginActivityHold),
+      ).timeout(javaScriptTimeout);
+      state = '$answer'.replaceAll('"', '');
+    } catch (_) {
+      // A page that does not answer is loaded again all the same.
+    }
+    // Someone else moved the page, or put another retry in its place,
+    // while it was asked.
+    if (generation != _webViewGeneration || !_wantsLoginRetry) return;
+    if (_loginRetry?.isActive ?? false) return;
+    if (state == 'busy') {
+      _loginRetry = Timer(loginActivityHold, () => unawaited(_leaveLogin()));
+      return;
+    }
+    _loginRetries++;
+    final target = _loginReturnUrl;
+    if (target.isEmpty) return;
+    final why = switch (state) {
+      'refused' => 'Home Assistant refused the access token',
+      'missing' => 'the page had no stored session',
+      'present' => 'the page did not use its stored session',
+      _ => 'the reason is not known',
+    };
+    log.warn(
+      name,
+      'the dashboard is on the Home Assistant login page ($why); '
+      'loading $target (try $_loginRetries)',
+    );
+    await loadUrl(target);
+  }
+
   /// The pending retry of a failed load, and how long the next wait is.
   Timer? _errorReload;
   int _errorReloadAttempt = 0;
@@ -1876,6 +2023,7 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
   @override
   Future<void> dispose() async {
     _errorReload?.cancel();
+    _cancelLoginRetry();
     _freezeDelay?.cancel();
     _freezeKeepAlive?.cancel();
     _cameraPauseDelay?.cancel();
@@ -1932,6 +2080,8 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
     // An explicit navigation targets the main WebView; an overlay page
     // sitting above it would make the navigation invisible.
     dismissOverlay();
+    _cancelLoginRetry();
+    notePageLoad(url);
     final mapped = urlMapper?.call(url) ?? url;
     await prepareLoad(mapped);
     if (await reloadIfOwnFragmentUrl(mapped)) return;
@@ -2457,6 +2607,9 @@ return n;
     }
     _rendererDeadChecks = 0;
     if (state != 'none') _clearDuraSpeedNotice();
+    // Signed in for real: the next login page is a new case.
+    if (state == 'connected') _loginRetries = 0;
+    if (state == 'other') _watchLoginPage();
     // Only a Home Assistant page that is not talking to Home Assistant is
     // this watchdog's business: the loaded frontend with a dead connection,
     // and the launch screen that never got one. Anything else is somebody
@@ -2633,14 +2786,16 @@ return n;
   /// Chromium's own pages are not targets. A failed navigation can leave
   /// `chrome-error://chromewebdata/` (or `about:blank`) as the committed
   /// URL, and re-navigating to that would "recover" the kiosk onto the
-  /// error page it is already showing.
+  /// error page it is already showing. Home Assistant's login page is not
+  /// one either: only the page it leads back to signs in (issue #2095).
   String get _recoveryUrl {
     final last = _currentUrl;
     final usable =
         last.isNotEmpty &&
         !last.startsWith('chrome-error') &&
         !last.startsWith('about:');
-    return usable ? last : pageStartUrl;
+    if (!usable) return pageStartUrl;
+    return _onLoginPage ? _loginReturnUrl : last;
   }
 
   /// Load the dashboard again, now — the offline notice's Retry button, and

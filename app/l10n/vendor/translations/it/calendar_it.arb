@@ -36,6 +36,8 @@
   "calendarOpenHint": "Mostra il calendario su questo kiosk.",
   "calendarEditName": "Nome",
   "calendarEditColor": "Colore",
+  "calendarEditReadOnlyTitle": "Sola lettura",
+  "calendarEditReadOnlyDescription": "Gli eventi non possono essere aggiunti, modificati o eliminati da questo kiosk.",
   "calendarEditPerson": "Persona",
   "calendarEditPersonHint": "Mostra la sua foto sulle etichette del calendario.",
   "calendarEditPersonNone": "Nessuna",
@@ -101,5 +103,6 @@
   "calendarScopeFollowing": "Questo e gli eventi successivi",
   "calendarScopeAll": "Tutti gli eventi",
   "calendarEditingSection": "Modifica",
+  "calendarTodoAllLists": "Tutte le liste",
   "calendarUpNextFor": "A seguire per {name}"
 }

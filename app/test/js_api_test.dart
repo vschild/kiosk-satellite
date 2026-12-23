@@ -25,9 +25,6 @@ void main() {
     await api.init();
     seen = {};
     for (final name in [
-      'setVoiceTimers',
-      'setVoiceTimerAlert',
-      'voiceTimerActionFailed',
       'playSound',
       'setSoundVolume',
       'setBrightness',
@@ -67,35 +64,6 @@ void main() {
       api.onPageStarted();
       expect(hub.browserCapturing.value, false);
       await api.dispose();
-    },
-  );
-
-  test(
-    'timer snapshots cross the public bridge with names and pause state',
-    () async {
-      await build();
-      final snapshot = {
-        'entityId': 'assist_satellite.kitchen',
-        'timers': [
-          {
-            'id': 'pasta',
-            'name': 'Pasta',
-            'totalSeconds': 30,
-            'startedAt': 1,
-            'isActive': false,
-          },
-        ],
-      };
-      expect(await api.handleCall(['setVoiceTimers', snapshot]), true);
-      expect(seen, snapshot);
-      expect(
-        await api.handleCall([
-          'setVoiceTimerAlert',
-          {...snapshot, 'muted': true},
-        ]),
-        true,
-      );
-      expect(seen['muted'], true);
     },
   );
 
@@ -227,6 +195,60 @@ void main() {
       await build();
       await commands.execute('playSound', {'url': 'http://x', 'volume': 0.5});
       expect(seen['volume'], 0.5);
+    },
+  );
+
+  test(
+    'getActiveUser is origin-gated to Home Assistant and custom page top frames',
+    () async {
+      final log = Logger();
+      commands = CommandRegistry(log);
+      api = JsApiManager(EventBus(), commands, log, '1.0.0')
+        ..faceRecognitionOrigins = () => const {
+          'https://ha.local:8123',
+          'https://panel.local',
+        };
+      await api.init();
+      const snap = {
+        'id': 'u_xavier',
+        'name': 'Xavier',
+        'isGuest': false,
+        'role': {'id': 'admin', 'name': 'Admin'},
+      };
+      commands.register(
+        Command(
+          name: 'getActiveUser',
+          description: 'test stub',
+          handler: (_) async => const CommandResult.ok(snap),
+        ),
+      );
+
+      // Untrusted external origin gets null.
+      expect(
+        await api.handleCall(
+          ['getActiveUser'],
+          origin: 'https://example.com',
+        ),
+        isNull,
+      );
+      // Iframe inside Home Assistant (origin: null) gets null.
+      expect(await api.handleCall(['getActiveUser']), isNull);
+      // Home Assistant top frame and custom page top frame receive the snapshot.
+      expect(
+        await api.handleCall(
+          ['getActiveUser'],
+          origin: 'https://ha.local:8123',
+        ),
+        snap,
+      );
+      expect(
+        await api.handleCall(
+          ['getActiveUser'],
+          origin: 'https://panel.local',
+        ),
+        snap,
+      );
+      await api.dispose();
     },
   );
 }

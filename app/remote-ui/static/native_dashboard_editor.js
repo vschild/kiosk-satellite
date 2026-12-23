@@ -44,7 +44,7 @@ const ICONS = {
 // The card types by kind, as the kiosk's Add card picker groups them, with
 // their names, what they show and their icons.
 const CARD_GROUPS = [
-  ['controls', 'nativeDashboardsControls', ['tile', 'pill', 'light', 'thermostat', 'cover', 'button', 'mini-media-player', 'timers']],
+  ['controls', 'nativeDashboardsControls', ['tile', 'pill', 'light', 'thermostat', 'cover', 'fan', 'vacuum', 'button', 'mini-media-player', 'timers', 'time-alarm', 'profile-switcher']],
   ['information', 'nativeDashboardsInformation', ['sensor', 'statistic', 'gauge', 'entities', 'mini-graph', 'clock-weather', 'clock', 'calendar', 'todo', 'energy-flow', 'picture-entity', 'glance', 'badges', 'map', 'template']],
   ['layout', 'nativeDashboardsLayout', ['heading', 'separator', 'navigation', 'picture', 'markdown', 'vertical-stack', 'grid', 'swipe', 'tabs', 'popup']],
 ];
@@ -55,6 +55,8 @@ const CARD_TEXT = {
   light: ['nativeDashboardsLightCard', 'nativeDashboardsLightHint'],
   thermostat: ['nativeDashboardsThermostat', 'nativeDashboardsThermostatHint'],
   cover: ['nativeDashboardsCover', 'nativeDashboardsCoverHint'],
+  fan: ['nativeDashboardsFan', 'nativeDashboardsFanHint'],
+  vacuum: ['nativeDashboardsVacuum', 'nativeDashboardsVacuumHint'],
   button: ['gestureButton', 'nativeDashboardsButtonHint'],
   sensor: ['esphomeTypeSensorGroup', 'nativeDashboardsSensorHint'],
   statistic: ['nativeDashboardsStatistic', 'nativeDashboardsStatisticHint'],
@@ -66,13 +68,15 @@ const CARD_TEXT = {
   swipe: ['nativeDashboardsSwipe', 'nativeDashboardsSwipeHint'],
   tabs: ['nativeDashboardsTabs', 'nativeDashboardsTabsHint'],
   entities: ['settingScreensaverGlanceEntitiesTitle', 'nativeDashboardsEntitiesHint'],
-  'mini-graph': ['nativeDashboardsMiniGraph', 'nativeDashboardsMiniGraphHint'],
+  'mini-graph': ['nativeDashboardsMiniGraph', 'nativeDashboardsMiniGraphKindsHint'],
   'clock-weather': ['nativeDashboardsClockWeather', 'nativeDashboardsClockWeatherHint'],
   clock: ['nativeDashboardsDigitalClock', 'nativeDashboardsDigitalClockHint'],
   'mini-media-player': ['nativeDashboardsMiniMediaPlayer', 'nativeDashboardsMiniMediaPlayerHint'],
   timers: ['voiceTimers', 'nativeDashboardsTimersHint'],
+  'time-alarm': ['nativeDashboardsAlarmCard', 'nativeDashboardsAlarmHint'],
   calendar: ['calendarTitle', 'nativeDashboardsCalendarHint'],
   todo: ['todoTitle', 'nativeDashboardsTodoHint'],
+  'profile-switcher': ['usersCardTitle', 'usersCardHint'],
   'energy-flow': ['nativeDashboardsEnergyFlow', 'nativeDashboardsEnergyFlowHint'],
   'picture-entity': ['nativeDashboardsCamera', 'nativeDashboardsCameraHint'],
   heading: ['nativeDashboardsHeading', 'nativeDashboardsHeadingHint'],
@@ -105,12 +109,16 @@ const CARD_ICONS = {
   clock: 'M2,6A2,2 0 0,0 0,8V16A2,2 0 0,0 2,18H22A2,2 0 0,0 24,16V8A2,2 0 0,0 22,6M2,8H22V16H2M3,9V10.5H6.25L3,15H4.75L8,10.5V9M9.25,9V10.5H10.75V9M12,9V10.5H13.5V15H15V9M17,9A1,1 0 0,0 16,10V14A1,1 0 0,0 17,15H20A1,1 0 0,0 21,14V10A1,1 0 0,0 20,9M17.5,10.5H19.5V13.5H17.5M9.25,13.5V15H10.75V13.5',
   'mini-media-player': 'M16,9H13V14.5A2.5,2.5 0 0,1 10.5,17A2.5,2.5 0 0,1 8,14.5A2.5,2.5 0 0,1 10.5,12C11.07,12 11.58,12.19 12,12.5V7H16V9M19,3A2,2 0 0,1 21,5V19A2,2 0 0,1 19,21H5A2,2 0 0,1 3,19V5A2,2 0 0,1 5,3H19M5,5V19H19V5H5Z',
   timers: 'M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M19.03,7.39L20.45,5.97C20,5.46 19.55,5 19.04,4.56L17.62,6C16.07,4.74 14.12,4 12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22C17,22 21,17.97 21,13C21,10.88 20.26,8.93 19.03,7.39M11,14H13V8H11M15,1H9V3H15V1Z',
+  'time-alarm': 'M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22A9,9 0 0,0 21,13A9,9 0 0,0 12,4M12.5,8H11V14L15.75,16.85L16.5,15.62L12.5,13.25V8M7.88,3.39L6.6,1.86L2,5.71L3.29,7.24L7.88,3.39M22,5.72L17.4,1.86L16.11,3.39L20.71,7.25L22,5.72Z',
   calendar: 'M19,19H5V8H19M16,1V3H8V1H6V3H5C3.89,3 3,3.89 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5C21,3.89 20.1,3 19,3H18V1M17,12H12V17H17V12Z',
   todo: 'M3,5H9V11H3V5M5,7V9H7V7H5M11,7H21V9H11V7M11,15H21V17H11V15M5,20L1.5,16.5L2.91,15.09L5,17.17L9.59,12.59L11,14L5,20Z',
+  'profile-switcher': 'M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z',
   'energy-flow': 'M5 20V12H2L12 3L22 12H19V20H5M12 5.69L7 10.19V18H17V10.19L12 5.69M11.5 18V14H9L12.5 7V11H15L11.5 18Z',
   'clock-weather': 'M12.74,5.47C15.1,6.5 16.35,9.03 15.92,11.46C17.19,12.56 18,14.19 18,16V16.17C18.31,16.06 18.65,16 19,16A3,3 0 0,1 22,19A3,3 0 0,1 19,22H6A4,4 0 0,1 2,18A4,4 0 0,1 6,14H6.27C5,12.45 4.6,10.24 5.5,8.26C6.72,5.5 9.97,4.24 12.74,5.47M11.93,7.3C10.16,6.5 8.09,7.31 7.31,9.07C6.85,10.09 6.93,11.22 7.41,12.13C8.5,10.83 10.16,10 12,10C12.7,10 13.38,10.12 14,10.34C13.94,9.06 13.18,7.86 11.93,7.3M13.55,3.64C13,3.4 12.45,3.23 11.88,3.12L14.37,1.82L15.27,4.71C14.76,4.29 14.19,3.93 13.55,3.64M6.09,4.44C5.6,4.79 5.17,5.19 4.8,5.63L4.91,2.82L7.87,3.5C7.25,3.71 6.65,4.03 6.09,4.44M18,9.71C17.91,9.12 17.78,8.55 17.59,8L19.97,9.5L17.92,11.73C18.03,11.08 18.05,10.4 18,9.71M3.04,11.3C3.11,11.9 3.24,12.47 3.43,13L1.06,11.5L3.1,9.28C3,9.93 2.97,10.61 3.04,11.3M19,18H16V16A4,4 0 0,0 12,12A4,4 0 0,0 8,16H6A2,2 0 0,0 4,18A2,2 0 0,0 6,20H19A1,1 0 0,0 20,19A1,1 0 0,0 19,18Z',
   'picture-entity': 'M6.03 12.03L8.03 15.5L5.5 18.68L2 12.62L6.03 12.03M17 18V15.29C17.88 14.9 18.5 14.03 18.5 13C18.5 12.43 18.3 11.9 17.97 11.5L19.94 10.35C20.95 9.76 21.3 8.47 20.71 7.46L19.33 5.06C18.74 4.05 17.45 3.7 16.44 4.28L8.31 9C7.36 9.53 7.03 10.75 7.58 11.71L9.08 14.31C9.63 15.26 10.86 15.59 11.81 15.04L13.69 13.96C13.94 14.55 14.41 15.03 15 15.29V18C15 19.1 15.9 20 17 20H22V18H17Z',
   'cover': 'M3 4H21V8H19V20H17V8H7V20H5V8H3V4M8 9H16V11H8V9M8 12H16V14H8V12M8 15H16V17H8V15M8 18H16V20H8V18Z',
+  fan: 'M12,11A1,1 0 0,0 11,12A1,1 0 0,0 12,13A1,1 0 0,0 13,12A1,1 0 0,0 12,11M12.5,2C17,2 17.11,5.57 14.75,6.75C13.76,7.24 13.32,8.29 13.13,9.22C13.61,9.42 14.03,9.73 14.35,10.13C18.05,8.13 22.03,8.92 22.03,12.5C22.03,17 18.46,17.1 17.28,14.73C16.78,13.74 15.72,13.3 14.79,13.11C14.59,13.59 14.28,14 13.88,14.34C15.87,18.03 15.08,22 11.5,22C7,22 6.91,18.42 9.27,17.24C10.25,16.75 10.69,15.71 10.89,14.79C10.4,14.59 9.97,14.27 9.65,13.87C5.96,15.85 2,15.07 2,11.5C2,7 5.56,6.89 6.74,9.26C7.24,10.25 8.29,10.68 9.22,10.87C9.41,10.39 9.73,9.97 10.14,9.65C8.15,5.96 8.94,2 12.5,2Z',
+  'vacuum': 'M12,2C14.65,2 17.19,3.06 19.07,4.93L17.65,6.35C16.15,4.85 14.12,4 12,4C9.88,4 7.84,4.84 6.35,6.35L4.93,4.93C6.81,3.06 9.35,2 12,2M3.66,6.5L5.11,7.94C4.39,9.17 4,10.57 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12C20,10.57 19.61,9.17 18.88,7.94L20.34,6.5C21.42,8.12 22,10.04 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12C2,10.04 2.58,8.12 3.66,6.5M12,6A6,6 0 0,1 18,12C18,13.59 17.37,15.12 16.24,16.24L14.83,14.83C14.08,15.58 13.06,16 12,16C10.94,16 9.92,15.58 9.17,14.83L7.76,16.24C6.63,15.12 6,13.59 6,12A6,6 0 0,1 12,6M12,8A1,1 0 0,0 11,9A1,1 0 0,0 12,10A1,1 0 0,0 13,9A1,1 0 0,0 12,8Z',
   'navigation': 'M7,17L10.2,10.2L17,7L13.8,13.8L7,17M12,11.1A0.9,0.9 0 0,0 11.1,12A0.9,0.9 0 0,0 12,12.9A0.9,0.9 0 0,0 12.9,12A0.9,0.9 0 0,0 12,11.1M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2M12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4Z',
   'glance': 'M3 11H11V3H3M5 5H9V9H5M13 21H21V13H13M15 15H19V19H15M3 21H11V13H3M5 15H9V19H5M13 3V11H21V3M19 9H15V5H19Z',
   'picture': 'M19,19H5V5H19M19,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5A2,2 0 0,0 19,3M13.96,12.29L11.21,15.83L9.25,13.47L6.5,17H17.5L13.96,12.29Z',
@@ -661,7 +669,8 @@ export async function openDashboardEditor(d, { onClose } = {}) {
       said: themeNow[1],
       choices: themes.map(([k, name]) => [k, name]),
       value: themeNow[0],
-      onPick: (v) => { s.dark = v; render(); },
+      // The ready-made gradients of an open panel follow the theme too.
+      onPick: (v) => { s.dark = v; render(); if (!s.panel?.code) s.panel?.refresh?.(); },
     });
     // While code is open the picture is only looked at: an edit under it
     // would leave the code about a dashboard that has moved on.
@@ -1238,7 +1247,7 @@ export async function openDashboardEditor(d, { onClose } = {}) {
     s.panel?.root.remove();
     const panel = settingsPanel({
       load: async () => {
-        const r = await cmd('dashboardSettings', { id: s.id, ...target(p) });
+        const r = await cmd('dashboardSettings', { id: s.id, ...target(p), ...(s.dark ? { dark: s.dark === 'dark' } : {}) });
         return r?.ok ? r.data : null;
       },
       change: (row, value) => setting(p, row, value),
@@ -1449,7 +1458,7 @@ export async function openDashboardEditor(d, { onClose } = {}) {
   // name typed is one step) and the picture drawn right away.
   async function setting(p, row, value) {
     const before = s.doc;
-    const r = await track(cmd('dashboardSetting', { id: s.id, rev: s.rev, ...target(p), row: row.id, value }));
+    const r = await track(cmd('dashboardSetting', { id: s.id, rev: s.rev, ...target(p), ...(s.dark ? { dark: s.dark === 'dark' } : {}), row: row.id, value }));
     if (!r?.ok) {
       if (changedElsewhere(r)) { if (fleetChanged(r)) say(r); await load(); return null; }
       say(r);

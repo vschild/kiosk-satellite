@@ -7,11 +7,15 @@ import 'package:flutter/scheduler.dart';
 
 import '../../managers/native_dashboards/dashboard_model.dart';
 import '../../managers/native_dashboards/plugin_cards.dart';
+import 'alarm_card.dart';
 import 'calendar_card.dart';
 import 'todo_card.dart';
+import 'profile_switcher_card.dart';
 import 'camera_card.dart';
 import 'clock_card.dart';
 import 'cover_card.dart';
+import 'vacuum_card.dart';
+import 'fan_card.dart';
 import 'energy_flow_card.dart';
 import 'dashboard_cards.dart';
 import 'dashboard_theme.dart';
@@ -20,6 +24,7 @@ import 'light_card.dart';
 import 'media_card.dart';
 import 'graph_cards.dart';
 import 'holder_cards.dart';
+import 'navigation_card.dart';
 import 'separator_card.dart';
 import 'template_cards.dart';
 import 'timers_card.dart';
@@ -28,8 +33,17 @@ import 'timers_card.dart';
 /// in: the view's header or footer or one of its sections. Null for a
 /// card that is in none, as a popup's.
 class CardPlacement {
-  const CardPlacement(this.card, this.rect, {this.section});
+  const CardPlacement(
+    this.card,
+    this.rect, {
+    this.section,
+    DashboardCard? drawn,
+  }) : drawn = drawn ?? card;
   final DashboardCard card;
+
+  /// [card] as it is drawn: a heading and a Swipe card linked by the page
+  /// dots that stand in the heading ([linkPageDots]), else [card] itself.
+  final DashboardCard drawn;
   final Rect rect;
   final DashboardSection? section;
 }
@@ -172,7 +186,12 @@ ViewLayout layoutView(
     );
     for (final p in packed.cards) {
       cards.add(
-        CardPlacement(p.card, p.rect.shift(Offset(left, 0)), section: header),
+        CardPlacement(
+          p.card,
+          p.rect.shift(Offset(left, 0)),
+          section: header,
+          drawn: p.drawn,
+        ),
       );
     }
     headerRect = Rect.fromLTWH(left, 0, inner, packed.height);
@@ -214,7 +233,14 @@ ViewLayout layoutView(
       shows: shows,
     );
     for (final p in packed.cards) {
-      cards.add(CardPlacement(p.card, p.rect.shift(origin), section: section));
+      cards.add(
+        CardPlacement(
+          p.card,
+          p.rect.shift(origin),
+          section: section,
+          drawn: p.drawn,
+        ),
+      );
     }
     sections.add(
       Rect.fromLTWH(origin.dx, origin.dy, sectionWidth, packed.height),
@@ -241,7 +267,12 @@ ViewLayout layoutView(
     );
     for (final p in packed.cards) {
       cards.add(
-        CardPlacement(p.card, p.rect.shift(Offset(left, y)), section: footer),
+        CardPlacement(
+          p.card,
+          p.rect.shift(Offset(left, y)),
+          section: footer,
+          drawn: p.drawn,
+        ),
       );
     }
     footerRect = Rect.fromLTWH(left, y, inner, packed.height);
@@ -271,7 +302,9 @@ double cardAutoHeight(
   DashboardCard card,
   double width,
   DashboardMetrics metrics, {
+  NativeDashboard? dashboard,
   bool Function(Object? visibility)? shows,
+  bool verticalDock = false,
 }) {
   final m = metrics.forCard(card);
   return switch (card.type) {
@@ -282,18 +315,32 @@ double cardAutoHeight(
     'swipe' => swipeHeight(card, width, m, shows: shows),
     'tabs' => tabsHeight(card, width, m, shows: shows),
     'button' => buttonHeight(card, m, width),
+    'tile' => tileCardHeight(card, width, m),
+    'template' => templateCardHeight(card, width, m),
+    'navigation' => navigationCardHeight(
+      card,
+      width,
+      m,
+      dashboard: dashboard,
+      shows: shows,
+      vertical: verticalDock,
+    ),
     'mini-graph' => miniGraphHeight(card, width, m),
     'clock-weather' => clockWeatherHeight(card, m),
     'picture-entity' || 'picture' => width / pictureAspectRatio(card),
     'cover' => coverHeight(card, m),
+    'vacuum' => vacuumHeight(card, m),
+    'fan' => fanCardHeight(card, width, m),
     'glance' => glanceHeight(card, width, m),
     'light' => lightCardHeight(card, m),
     'entities' => entitiesHeight(card, m),
     'clock' => clockHeight(card, m),
     'mini-media-player' => miniPlayerHeight(card, m),
     'timers' => timersCardHeight(card, width, m),
+    'time-alarm' => alarmCardHeight(card, width, m),
     'calendar' => calendarCardHeight(card, width, m),
     'todo' => todoCardHeight(card, width, m),
+    'profile-switcher' => profileSwitcherCardHeight(card, width, m),
     'energy-flow' => energyFlowCardHeight(card, width, m),
     'badges' => badgesHeight(card, width, m, shows: shows),
     'markdown' => markdownCardHeight(card, width, m),
@@ -460,8 +507,9 @@ int measureKey(DashboardCard card) =>
   final headings = <int>{};
   final titles = <int>{};
   var row = 0, col = 0, lineRows = 0;
-  final placed = <(DashboardCard, int, int, int, int)>[];
-  for (final card in sectionCards) {
+  final placed = <(DashboardCard, DashboardCard, int, int, int, int)>[];
+  final linked = linkPageDots(sectionCards);
+  for (final (i, card) in sectionCards.indexed) {
     // A popup shows over the dashboard when opened, not in its section:
     // only the editor, which shows every card ([shows] null), places it.
     if (card.isPopup && shows != null) continue;
@@ -475,7 +523,7 @@ int measureKey(DashboardCard card) =>
       col = 0;
       lineRows = 0;
     }
-    placed.add((card, row, col, w, h));
+    placed.add((card, linked[i], row, col, w, h));
     for (var r = row; r < row + h; r++) {
       while (tracks.length <= r) {
         tracks.add(m.rowHeight);
@@ -487,7 +535,7 @@ int measureKey(DashboardCard card) =>
         final width = w * cell + (w - 1) * m.cardGap;
         autoTall[r] = math.max(
           autoTall[r] ?? 0,
-          cardAutoHeight(card, width, m, shows: shows),
+          cardAutoHeight(linked[i], width, m, shows: shows),
         );
       } else {
         fixed.add(r);
@@ -517,7 +565,7 @@ int measureKey(DashboardCard card) =>
     acc += t + m.cardGap;
   }
   final cards = [
-    for (final (card, r, c, w, h) in placed)
+    for (final (card, drawn, r, c, w, h) in placed)
       CardPlacement(
         card,
         Rect.fromLTRB(
@@ -526,6 +574,7 @@ int measureKey(DashboardCard card) =>
           c * (cell + m.cardGap) + w * cell + (w - 1) * m.cardGap,
           trackTop[r + h - 1] + tracks[r + h - 1],
         ),
+        drawn: drawn,
       ),
   ];
   return (cards: cards, height: tracks.isEmpty ? 0.0 : acc - m.cardGap);
@@ -541,6 +590,7 @@ class DockPlacement {
     required this.dock,
     required this.edge,
     required this.rect,
+    required this.inner,
     required this.cards,
     this.end,
     this.more,
@@ -550,6 +600,9 @@ class DockPlacement {
   final DashboardDock dock;
   final String edge;
   final Rect rect;
+
+  /// The room its cards stand in: [rect] less the dock's margins.
+  final Rect inner;
   final List<({int card, Rect rect})> cards;
   final Rect? end;
 
@@ -558,12 +611,22 @@ class DockPlacement {
 
   bool get vertical => edge == 'left' || edge == 'right';
 
+  /// The room the dock keeps between its cards and its edge on [side]
+  /// (`top`, `left`, `bottom` or `right`), its own or the usual one.
+  double margin(String side) => switch (side) {
+    'top' => inner.top - rect.top,
+    'left' => inner.left - rect.left,
+    'bottom' => rect.bottom - inner.bottom,
+    _ => rect.right - inner.right,
+  };
+
   /// This placement moved by [by].
   DockPlacement shifted(Offset by) => DockPlacement(
     index: index,
     dock: dock,
     edge: edge,
     rect: rect.shift(by),
+    inner: inner.shift(by),
     cards: [for (final c in cards) (card: c.card, rect: c.rect.shift(by))],
     end: end?.shift(by),
     more: more?.shift(by),
@@ -604,31 +667,89 @@ double defaultDockSize(String edge, ScreenClass screen) {
   return side ? (compact ? 80 : 100) : (compact ? 66 : 80);
 }
 
-/// The room between a dock's cards and its edges.
+/// The usual room between a dock's cards, and between them and the
+/// screen's edges. A dock sets its own with its `margins` and `spacing`.
 double dockPadding(DashboardMetrics m) => m.gap * 1.5;
 
+/// The room the dock at [index] of [docks] keeps on each side and between
+/// its cards on a screen of [size], as its settings show them: its own, or
+/// the usual ones where it stands. A dock that does not fit on the screen
+/// is taken to stand alone on its edge.
+({double Function(String side) margin, double cardGap}) dockRooms(
+  List<DashboardDock> docks,
+  int index,
+  Size size,
+  ScreenClass screen,
+  DashboardMetrics m,
+) {
+  final p = dockPadding(m);
+  final dock = docks[index];
+  final placed = layoutDocks(
+    docks,
+    size,
+    screen,
+    m,
+  ).docks.where((d) => d.index == index).firstOrNull;
+  // The side that faces the view keeps half the room.
+  final facing = switch (dock.edge) {
+    'left' => 'right',
+    'right' => 'left',
+    'top' => 'bottom',
+    _ => 'top',
+  };
+  return (
+    margin: (side) =>
+        dock.margin(side) ??
+        placed?.margin(side) ??
+        (side == facing ? p / 2 : p),
+    cardGap: dock.cardSpacing ?? p,
+  );
+}
+
 /// How long each of [cards] is along a dock with [room] for them and [gap]
-/// between them. A card takes its own length from its size: its rows down
-/// a side dock, its share of 12 columns along a top or bottom one. A
-/// Navigation card with no size of its own takes the room the others
-/// leave, shared with any other such card. When they do not all fit, they
-/// all shrink by the same share.
+/// between them. A card takes its own length from its size: its content or
+/// its rows down a side dock, its share of 12 columns along a top or
+/// bottom one. A Navigation card with no size of its own takes the room
+/// the others leave, shared with any other such card. When they do not all
+/// fit, they all shrink by the same share.
 List<double> dockCardLengths(
   List<DashboardCard> cards,
   double room,
   double gap, {
   required bool side,
   required DashboardMetrics m,
+  double? width,
+  NativeDashboard? dashboard,
+  bool Function(Object? visibility)? shows,
 }) {
   if (cards.isEmpty) return const [];
   final usable = math.max(0.0, room - gap * (cards.length - 1));
-  bool flexible(DashboardCard c) =>
-      c.type == 'navigation' && c.config['grid_options'] == null;
+  bool flexible(DashboardCard c) {
+    if (c.type != 'navigation') return false;
+    final options = c.config['grid_options'];
+    if (options is! Map) return true;
+    return !side && options['columns'] == null;
+  }
+
   double own(DashboardCard c) {
-    final grid = c.grid;
-    return side
-        ? grid.rows * m.rowHeight + (grid.rows - 1) * m.gap
-        : usable * grid.columns / 12;
+    if (!side) return usable * c.grid.columns / 12;
+    if (c.type == 'heading') {
+      return c.config['heading_style'] == 'subtitle'
+          ? m.headingHeight * .8
+          : m.headingHeight;
+    }
+    if (c.autoHeight) {
+      return cardAutoHeight(
+        c,
+        width ?? defaultDockSize('left', ScreenClass.regular),
+        m,
+        dashboard: dashboard,
+        shows: shows,
+        verticalDock: true,
+      );
+    }
+    final rows = c.grid.rows;
+    return rows * m.rowHeight + (rows - 1) * m.gap;
   }
 
   final fixed = [for (final c in cards) flexible(c) ? 0.0 : own(c)];
@@ -645,6 +766,9 @@ List<double> dockCardLengths(
   return [for (final l in lengths) l * shrink];
 }
 
+/// The least of a dock's width and height its margins leave its cards.
+const _dockCardLeast = 16.0;
+
 /// Lays out [docks] in their order on a screen of [size]: each takes its
 /// edge out of the room the docks before it left, so the first runs the
 /// full length of its edge and the next ones fit inside it. On a phone a
@@ -660,6 +784,7 @@ DocksLayout layoutDocks(
   Size size,
   ScreenClass screen,
   DashboardMetrics m, {
+  NativeDashboard? dashboard,
   bool Function(Object? visibility)? shows,
   double endSlot = 0,
 }) {
@@ -717,14 +842,35 @@ DocksLayout layoutDocks(
     final side = band.edge == 'left' || band.edge == 'right';
     // A flat dock's cards fill it, with no room around or between them.
     final p = dock.flat ? 0.0 : dockPadding(m);
-    // A full room from the screen's edges, half of it from the view and
-    // from the docks around it.
-    double pad(bool atScreen) => atScreen ? p : p / 2;
+    // Between its cards: its own room, else the usual one.
+    final gap = dock.flat ? 0.0 : dock.cardSpacing ?? p;
+    // Its own margin on each side. Without one, a full room from the
+    // screen's edges and half of it from the view and from the docks
+    // around it.
+    double pad(String side, bool atScreen) =>
+        dock.flat ? 0.0 : dock.margin(side) ?? (atScreen ? p : p / 2);
+    var left = pad('left', rect.left <= 0);
+    var top = pad('top', rect.top <= 0);
+    var right = pad('right', rect.right >= size.width);
+    var bottom = pad('bottom', rect.bottom >= size.height);
+    // Margins never take the whole dock: its cards keep a strip of it.
+    final widest = math.max(0.0, rect.width - _dockCardLeast);
+    if (left + right > widest) {
+      final fit = widest / (left + right);
+      left *= fit;
+      right *= fit;
+    }
+    final tallest = math.max(0.0, rect.height - _dockCardLeast);
+    if (top + bottom > tallest) {
+      final fit = tallest / (top + bottom);
+      top *= fit;
+      bottom *= fit;
+    }
     final inner = Rect.fromLTRB(
-      rect.left + pad(rect.left <= 0),
-      rect.top + pad(rect.top <= 0),
-      rect.right - pad(rect.right >= size.width),
-      rect.bottom - pad(rect.bottom >= size.height),
+      rect.left + left,
+      rect.top + top,
+      rect.right - right,
+      rect.bottom - bottom,
     );
     final shown = [
       for (final (c, card) in dock.cards.indexed)
@@ -741,9 +887,12 @@ DocksLayout layoutDocks(
     final lengths = dockCardLengths(
       [for (final c in shown) dock.cards[c]],
       room,
-      p,
+      gap,
       side: side,
-      m: m,
+      m: dock.flat ? m : m.withSpacing(cards: dock.cardSpacing),
+      width: inner.width,
+      dashboard: dashboard,
+      shows: shows,
     );
     final cards = <({int card, Rect rect})>[];
     // Cards that leave room stand at the start of the dock, in its middle
@@ -751,7 +900,8 @@ DocksLayout layoutDocks(
     // runs the width of the screen centers its cards on the screen, as
     // near to it as More and the edit buttons allow.
     final taken =
-        lengths.fold(0.0, (a, b) => a + b) + p * math.max(0, shown.length - 1);
+        lengths.fold(0.0, (a, b) => a + b) +
+        gap * math.max(0, shown.length - 1);
     final spare = math.max(0.0, room - taken);
     var from = switch (dock.alignment) {
       'center' => ((length - taken) / 2).clamp(0.0, spare),
@@ -766,7 +916,7 @@ DocksLayout layoutDocks(
             ? Rect.fromLTWH(inner.left, inner.top + from, inner.width, each)
             : Rect.fromLTWH(inner.left + from, inner.top, each, inner.height),
       ));
-      from += each + p;
+      from += each + gap;
     }
     // Along the dock: its cards, then More, then in edit mode its buttons.
     final moreFrom = length - (editing ? end + p : 0) - more;
@@ -776,6 +926,7 @@ DocksLayout layoutDocks(
         dock: dock,
         edge: band.edge,
         rect: rect,
+        inner: inner,
         cards: cards,
         more: hasMore
             ? (side

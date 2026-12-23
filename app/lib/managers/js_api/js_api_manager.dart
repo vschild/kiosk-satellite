@@ -43,6 +43,7 @@ class JsApiManager extends Manager {
 
   PageHaSockets? _haSockets;
   final _browserMicrophones = <String>{};
+  String? _lastActiveUserPayload;
 
   /// The origins that may learn who Face Recognition sees at the kiosk
   /// (BrowserManager.faceRecognitionOrigins). Set by the composition root.
@@ -53,10 +54,7 @@ class JsApiManager extends Manager {
   /// listed here is not reachable from page JS regardless of registry
   /// contents (pages are less trusted than the authenticated remote API).
   static const _exposedMethods = <String, String>{
-    'setVoiceTimers': 'setVoiceTimers',
     'getVoiceChimeDurations': 'getVoiceChimeDurations',
-    'setVoiceTimerAlert': 'setVoiceTimerAlert',
-    'voiceTimerActionFailed': 'voiceTimerActionFailed',
     'getVoiceTimers': 'voiceTimers',
     'controlVoiceTimer': 'voiceTimerControl',
     'getTimers': 'timersStatus',
@@ -85,16 +83,6 @@ class JsApiManager extends Manager {
     'getWakeWordState': 'getWakeWordState',
     'startAudioStream': 'startAudioStream',
     'stopAudioStream': 'stopAudioStream',
-    'pipelineRun': 'pipelineRun',
-    'pipelineStop': 'pipelineStop',
-    'pipelineOpenMic': 'pipelineOpenMic',
-    'pipelineCloseMic': 'pipelineCloseMic',
-    'pipelineSetMuted': 'pipelineSetMuted',
-    'pipelineStartBuffering': 'pipelineStartBuffering',
-    'pipelineStopBuffering': 'pipelineStopBuffering',
-    'pipelineClearBuffer': 'pipelineClearBuffer',
-    'pipelineStartSending': 'pipelineStartSending',
-    'pipelineStopSending': 'pipelineStopSending',
     'playSound': 'playSound',
     'prefetchSound': 'prefetchSound',
     'stopSound': 'stopSound',
@@ -139,21 +127,8 @@ class JsApiManager extends Manager {
     // Mic audio for the page. AudioChunk has no wireName (it must not reach
     // the remote admin feed), so it is dispatched here explicitly.
     bus.on<AudioChunk>().listen((e) => _dispatchToPage('audio', e.toJson()));
-    // Native pipeline transport events, explicit for the same reason:
-    // streaming intent-progress deltas and ~15/s mic levels have no
-    // business on the remote admin WebSocket.
-    bus.on<PipelineEvent>().listen(
-      (e) => _dispatchToPage('pipeline', e.toJson()),
-    );
-    bus.on<PipelineClosed>().listen(
-      (e) => _dispatchToPage('pipeline-closed', e.toJson()),
-    );
-    bus.on<PipelineMicLevel>().listen(
-      (e) => _dispatchToPage('pipeline-level', e.toJson()),
-    );
-    // Who is at the kiosk, explicit like the pipeline: only Home
-    // Assistant and custom pages hear it, and never the remote admin feed
-    // through a wireName.
+    // Who is at the kiosk, explicit like audio: only Home Assistant and custom
+    // pages hear it, and never the remote admin feed through a wireName.
     bus.on<FaceRecognitionChanged>().listen(
       (e) =>
           _dispatchToPage('face-recognition', e.state, origins: _faceOrigins()),
@@ -180,6 +155,19 @@ class JsApiManager extends Manager {
     );
     bus.on<VoiceMatchChanged>().listen(
       (e) => _dispatchToPage('voice-match', e.state, origins: _faceOrigins()),
+    );
+    Future<void> dispatchActiveUser() async {
+      final res = await commands.execute('getActiveUser', const {});
+      if (!res.ok || res.data is! Map) return;
+      final payload = (res.data as Map).cast<String, Object?>();
+      final encoded = jsonEncode(payload);
+      if (encoded == _lastActiveUserPayload) return;
+      _lastActiveUserPayload = encoded;
+      _dispatchToPage('active-user', payload, origins: _faceOrigins());
+    }
+    bus.on<ActiveUserChanged>().listen((_) => unawaited(dispatchActiveUser()));
+    bus.on<UsersDirectoryChanged>().listen(
+      (_) => unawaited(dispatchActiveUser()),
     );
   }
 
@@ -358,6 +346,7 @@ class JsApiManager extends Manager {
       'getFaceRecognition': 'faceRecognitionState',
       'getVisionMatch': 'visionMatchState',
       'getVoiceMatch': 'voiceMatchState',
+      'getActiveUser': 'getActiveUser',
     };
     final state = recognition[method];
     if (state != null) {

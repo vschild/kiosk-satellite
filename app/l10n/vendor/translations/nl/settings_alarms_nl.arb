@@ -12,6 +12,8 @@
   "settingAlarmsToneDescription": "Speelt af bij het alarmvolume.",
   "settingAlarmsSnoozeMinutesTitle": "Sluimerduur",
   "settingAlarmsSnoozeMinutesDescription": "Hoelang een alarm wordt uitgesteld met Sluimeren.",
+  "settingAlarmsStopWordTitle": "Actie van stopwoord",
+  "settingAlarmsStopWordDescription": "Wat er gebeurt als je 'stop' zegt terwijl een alarm afgaat. 'Onderbreken met stopwoord' moet aanstaan.",
   "settingAlarmsSilenceAfterMinutesTitle": "Dempen na",
   "settingAlarmsSilenceAfterMinutesDescription": "Een alarm dat niet wordt gestopt, wordt na deze tijd automatisch stil.",
   "settingAlarmsSunriseOnNewTitle": "Zonsopgang bij nieuwe alarmen",
@@ -41,5 +43,7 @@
   "settingAlarmsTtsVoiceTitle": "Stem",
   "settingAlarmsTtsVoiceDescription": "De stem waarmee alarmen worden uitgesproken.",
   "settingAlarmsMusicTitle": "Alarmmuziek",
-  "settingAlarmsMusicDescription": "Speelt in plaats van de toon. Als de muziek niet kan spelen, klinkt de toon."
+  "settingAlarmsMusicDescription": "Speelt in plaats van de toon. Als de muziek niet kan spelen, klinkt de toon.",
+  "settingAlarmsKeepMusicTitle": "Muziek laten doorspelen na Stoppen",
+  "settingAlarmsKeepMusicDescription": "Laat de alarmmuziek doorspelen wanneer je de wekker stopt. Sluimeren en Dempen na stoppen de muziek nog steeds."
 }

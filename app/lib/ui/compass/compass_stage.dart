@@ -59,15 +59,20 @@ class CompassPageHint {
     required this.vertical,
     required this.top,
     required this.bottom,
+    this.carousel,
   });
 
   factory CompassPageHint.fromJson(Object? json) {
     final map = json is Map ? json : const {};
+    final carousel = map['carousel'];
     return CompassPageHint(
       sideways: map['h'] == true,
       vertical: map['v'] == true,
       top: map['top'] != false,
       bottom: map['bottom'] != false,
+      carousel: carousel is Map
+          ? (previous: carousel['p'] == true, next: carousel['n'] == true)
+          : null,
     );
   }
 
@@ -80,6 +85,10 @@ class CompassPageHint {
   /// Every scroller under the finger is at its top, or at its bottom.
   final bool top;
   final bool bottom;
+
+  /// Whether the dashboard carousel has a view before and after the one on
+  /// screen, or null while it moves nothing here.
+  final ({bool previous, bool next})? carousel;
 }
 
 /// Reads Compass swipes off the raw pointer stream and drives the stage.
@@ -87,11 +96,13 @@ class CompassPageHint {
 /// A [Listener] never joins the gesture arena, so the WebView and every
 /// page drawn over it keep their touches exactly as before: a drag
 /// recognizer here would hold each touch back from the platform view until
-/// the finger lifts. The swipe is decided from the travel alone, after
-/// [_decideDistance], and stands down whenever something under the finger
-/// owns that drag: a Flutter scrollable that scrolled (heard through its
-/// scroll notifications), or a slider, map or scroller in the page (heard
-/// from the page probe).
+/// the finger lifts. By default one-finger swipes start from the screen
+/// edges and pull inward, while two-finger parallel swipes work anywhere on
+/// screen. A swipe past the first or last view of a dashboard carousel
+/// starts anywhere too, as the swipes between its views do. When Swipe trigger is set to Anywhere on screen, one-finger
+/// swipes anywhere stand down whenever something under the finger owns that
+/// drag: a Flutter scrollable that scrolled or a slider, map or scroller in
+/// the page.
 class CompassGestureLayer extends StatefulWidget {
   const CompassGestureLayer({
     super.key,
@@ -153,12 +164,25 @@ class _CompassGestureLayerState extends State<CompassGestureLayer>
   double _fingerP = 0;
   double _rawDrag = 0;
 
+  Brightness? _lastBrightness;
+
   @override
   void initState() {
     super.initState();
     _anim = AnimationController(vsync: this);
     _follow = createTicker(_onFollow);
     _attachHooks(ctrl);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    ctrl.layerSize.value = MediaQuery.sizeOf(context);
+    final brightness = Theme.of(context).brightness;
+    if (_lastBrightness != null && _lastBrightness != brightness) {
+      ctrl.clearShots();
+    }
+    _lastBrightness = brightness;
   }
 
   @override
@@ -170,17 +194,67 @@ class _CompassGestureLayerState extends State<CompassGestureLayer>
     }
   }
 
+  void _onShotsCleared() {
+    _landingShot?.cancel();
+  }
+
   void _attachHooks(CompassController c) {
     c.animateSlot = _animateTo;
+    c.onPageHintUpdated = _onPageHintUpdated;
+    c.shotsCleared.addListener(_onShotsCleared);
   }
 
   void _detachHooks(CompassController c) {
     if (c.animateSlot == _animateTo) c.animateSlot = null;
+    if (c.onPageHintUpdated == _onPageHintUpdated) c.onPageHintUpdated = null;
+    c.shotsCleared.removeListener(_onShotsCleared);
   }
 
-  final Set<int> _down = {};
+  void _onPageHintUpdated() {
+    final model = _model;
+    if (_unconditional ||
+        _pointer == null ||
+        model == null ||
+        _settling ||
+        _committing ||
+        _gaveUp) {
+      return;
+    }
+    if (!ctrl.currentView.isDashboard &&
+        !ctrl.expectsPageHintSince(_downAt)) {
+      return;
+    }
+    final hint = ctrl.pageHintSince(_downAt);
+    if (hint == null) return;
+    final sideways =
+        model.move == CompassMove.left || model.move == CompassMove.right;
+    final owned = sideways ? hint.sideways : hint.vertical;
+    if (!owned) return;
+    _gaveUp = true;
+    ctrl.c.log.info(
+      'compass',
+      'swipe toward ${model.move.name} from ${model.from} '
+          '(${ctrl.currentView}) yielded: the page claimed the active touch',
+    );
+    unawaited(model.bounce ? _settleBounce(0) : _cancel(0));
+  }
+
+  /// Maximum travel of the first finger before a second finger can join it
+  /// as a parallel two-finger Compass swipe.
+  static const _twoFingerJoinLimit = 36.0;
+
+  final Map<int, Offset> _starts = {};
+  final Map<int, Offset> _localStarts = {};
+  final Map<int, Offset> _positions = {};
+  final Map<int, Offset> _twoStarts = {};
+  final Set<int> _routed = {};
   int? _pointer;
+  bool _twoFinger = false;
+  bool _unconditional = false;
+  bool _oneFingerClaimed = false;
   Offset _start = Offset.zero;
+  Offset _localStart = Offset.zero;
+  Offset _twoCentroidOffset = Offset.zero;
   DateTime _downAt = DateTime.now();
   VelocityTracker? _velocity;
   bool _gaveUp = false;
@@ -190,6 +264,9 @@ class _CompassGestureLayerState extends State<CompassGestureLayer>
   String? _blocked;
   bool _scrolledH = false;
   bool _scrolledV = false;
+  double _scrollTravelV = 0;
+  bool _scrollTakesUp = false;
+  bool _scrollTakesDown = false;
 
   /// The swipe being dragged or settling, null while none is.
   CompassStageModel? _model;
@@ -218,6 +295,14 @@ class _CompassGestureLayerState extends State<CompassGestureLayer>
       entry.value.detach();
     }
     _pendingMetrics.clear();
+    for (final pointer in _routed) {
+      GestureBinding.instance.pointerRouter.removeRoute(pointer, _onRouted);
+    }
+    _routed.clear();
+    _starts.clear();
+    _localStarts.clear();
+    _positions.clear();
+    _twoStarts.clear();
     _end();
     super.dispose();
   }
@@ -251,18 +336,92 @@ class _CompassGestureLayerState extends State<CompassGestureLayer>
     }
   }
 
+  void _unroute(int pointer) {
+    if (_routed.remove(pointer)) {
+      GestureBinding.instance.pointerRouter.removeRoute(pointer, _onRouted);
+    }
+  }
+
+  /// Routed through [PointerRouter] rather than [Listener.onPointerMove] so
+  /// child gesture recognizers (added earlier during hit-test traversal)
+  /// process each move, resolve the arena and dispatch scroll notifications
+  /// before [_onMove] decides whether Compass owns the drag.
+  void _onRouted(PointerEvent e) {
+    if (e is PointerMoveEvent) {
+      _onMove(e);
+    } else if (e is PointerUpEvent) {
+      _unroute(e.pointer);
+      _onUp(e);
+    } else if (e is PointerCancelEvent) {
+      _unroute(e.pointer);
+      _onCancel(e);
+    }
+  }
+
   void _onDown(PointerDownEvent e) {
-    _down.add(e.pointer);
-    if (_down.length > 1) {
-      // A second finger is a pinch or a two-finger gesture, never a swipe.
+    _starts[e.pointer] = e.position;
+    _localStarts[e.pointer] = e.localPosition;
+    _positions[e.pointer] = e.position;
+    if (_routed.add(e.pointer)) {
+      GestureBinding.instance.pointerRouter.addRoute(
+        e.pointer,
+        _onRouted,
+        e.transform,
+      );
+    }
+    // One view alone in the layout: every touch is its own.
+    if (!ctrl.enabled || !ctrl.swipes.value) return;
+
+    if (_positions.length > 2) {
+      _pointer = null;
+      _twoFinger = false;
       _gaveUp = true;
       if (_model != null && !_settling) {
         unawaited(_model!.bounce ? _settleBounce(0) : _cancel(0));
       }
       return;
     }
+
+    if (_positions.length == 2) {
+      _pointer = null;
+      if (_model != null) {
+        if (!_settling) {
+          _gaveUp = true;
+          unawaited(_model!.bounce ? _settleBounce(0) : _cancel(0));
+        }
+        return;
+      }
+      if (!ctrl.twoFingerEnabled) {
+        _twoFinger = false;
+        _gaveUp = true;
+        return;
+      }
+      final other = _positions.entries.firstWhere((kv) => kv.key != e.pointer);
+      final firstStart = _starts[other.key] ?? other.value;
+      if ((other.value - firstStart).distance > _twoFingerJoinLimit) {
+        _twoFinger = false;
+        _gaveUp = true;
+        return;
+      }
+      _twoFinger = true;
+      _unconditional = false;
+      _gaveUp = false;
+      _blocked = null;
+      _twoCentroidOffset = Offset.zero;
+      _twoStarts
+        ..clear()
+        ..[other.key] = other.value
+        ..[e.pointer] = e.position;
+      _start = (other.value + e.position) * 0.5;
+      _velocity = VelocityTracker.withKind(e.kind)
+        ..addPosition(e.timeStamp, _start);
+      return;
+    }
+
+    _twoFinger = false;
+    _twoStarts.clear();
+    _twoCentroidOffset = Offset.zero;
     _pointer = null;
-    if (!ctrl.enabled) return;
     // A committed swipe that is settling or fading out finishes right away
     // so a rapid second swipe across the layout is not swallowed. A bounce
     // or canceled swipe that is returning to rest yields immediately too.
@@ -273,24 +432,54 @@ class _CompassGestureLayerState extends State<CompassGestureLayer>
       _end();
     }
     if (_model != null) return;
-    // A plugin overlay took this touch: its slider or button, not a swipe.
-    if (CompassTouchClaims.claimed(e.pointer)) return;
+    if (!ctrl.oneFingerEnabled) {
+      ctrl.clearPageHint();
+      return;
+    }
+    _unconditional = false;
+    _oneFingerClaimed = CompassTouchClaims.claimed(e.pointer);
     // Evaluated now only when nothing is mid-switch and re-checked in [_decide]
     // once any interrupted switch has completed.
     _blocked = null;
     _pointer = e.pointer;
     _start = e.position;
+    _localStart = e.localPosition;
     _downAt = DateTime.now();
     _gaveUp = false;
     _scrolledH = false;
     _scrolledV = false;
+    _scrollTravelV = 0;
+    _scrollTakesUp = false;
+    _scrollTakesDown = false;
     ctrl.clearPageHint();
     _velocity = VelocityTracker.withKind(e.kind)
       ..addPosition(e.timeStamp, e.position);
   }
 
   void _onMove(PointerMoveEvent e) {
-    if (e.pointer != _pointer || _gaveUp) return;
+    if (_positions.containsKey(e.pointer)) {
+      _positions[e.pointer] = e.position;
+    }
+    if (_gaveUp) return;
+    if (_twoFinger) {
+      final model = _model;
+      if (_positions.length == 2) {
+        final pts = _positions.values.toList(growable: false);
+        final centroid = (pts[0] + pts[1]) * 0.5 + _twoCentroidOffset;
+        _velocity?.addPosition(e.timeStamp, centroid);
+        if (model == null) {
+          _decideTwoFinger(centroid);
+        } else if (!_settling) {
+          _drag(model, centroid);
+        }
+      } else if (_positions.length == 1 && model != null && !_settling) {
+        final virtualCentroid = e.position + _twoCentroidOffset;
+        _velocity?.addPosition(e.timeStamp, virtualCentroid);
+        _drag(model, virtualCentroid);
+      }
+      return;
+    }
+    if (e.pointer != _pointer) return;
     _velocity?.addPosition(e.timeStamp, e.position);
     final model = _model;
     if (model == null) {
@@ -300,12 +489,7 @@ class _CompassGestureLayerState extends State<CompassGestureLayer>
     }
   }
 
-  void _onUp(PointerUpEvent e) {
-    _down.remove(e.pointer);
-    if (e.pointer != _pointer) return;
-    _pointer = null;
-    final model = _model;
-    if (model == null || _settling || _gaveUp) return;
+  void _settleRelease(CompassStageModel model) {
     final velocity = _velocity?.getVelocity().pixelsPerSecond ?? Offset.zero;
     final v =
         velocity.dx * -_moveVector(model.move).dx +
@@ -319,8 +503,69 @@ class _CompassGestureLayerState extends State<CompassGestureLayer>
     unawaited(commit ? _commit(v) : _cancel(-v));
   }
 
+  void _onUp(PointerUpEvent e) {
+    Offset? prevCentroid;
+    if (_twoFinger && _positions.length == 2) {
+      final pts = _positions.values.toList(growable: false);
+      prevCentroid = (pts[0] + pts[1]) * 0.5 + _twoCentroidOffset;
+    }
+    _positions.remove(e.pointer);
+    _starts.remove(e.pointer);
+    _localStarts.remove(e.pointer);
+    _twoStarts.remove(e.pointer);
+
+    if (_twoFinger) {
+      final model = _model;
+      if (model == null || _settling || _gaveUp) {
+        if (_positions.length < 2) {
+          _twoFinger = false;
+          _gaveUp = true;
+        }
+        if (_positions.isEmpty) ctrl.clearPageHint(clearNativeTouch: true);
+        return;
+      }
+      if (_positions.length == 1 && prevCentroid != null) {
+        final remaining = _positions.values.first;
+        _twoCentroidOffset = prevCentroid - remaining;
+        return;
+      }
+      if (_positions.isEmpty) {
+        _twoFinger = false;
+        ctrl.clearPageHint(clearNativeTouch: true);
+        _settleRelease(model);
+      }
+      return;
+    }
+
+    if (_positions.isEmpty) ctrl.clearPageHint(clearNativeTouch: true);
+    if (e.pointer != _pointer) return;
+    _pointer = null;
+    final model = _model;
+    if (model == null || _settling || _gaveUp) return;
+    _settleRelease(model);
+  }
+
   void _onCancel(PointerCancelEvent e) {
-    _down.remove(e.pointer);
+    _positions.remove(e.pointer);
+    _starts.remove(e.pointer);
+    _localStarts.remove(e.pointer);
+    _twoStarts.remove(e.pointer);
+
+    if (_twoFinger) {
+      if (_positions.isEmpty) {
+        _twoFinger = false;
+        ctrl.clearPageHint(clearNativeTouch: true);
+        if (_model != null && !_settling) {
+          unawaited(_model!.bounce ? _settleBounce(0) : _cancel(0));
+        }
+      } else if (_model == null) {
+        _twoFinger = false;
+        _gaveUp = true;
+      }
+      return;
+    }
+
+    if (_positions.isEmpty) ctrl.clearPageHint(clearNativeTouch: true);
     if (e.pointer != _pointer) return;
     _pointer = null;
     if (_model != null && !_settling) {
@@ -328,17 +573,40 @@ class _CompassGestureLayerState extends State<CompassGestureLayer>
     }
   }
 
-  /// A Flutter page under the finger moved its own scroll: that drag is
-  /// the page's. A scroll held at its edge reports overscroll instead,
-  /// which leaves the swipe free to take it.
+  /// A Flutter page under the finger claimed or moved its own scroll: that
+  /// drag is the page's in Anywhere on screen mode. DragStartBehavior.start
+  /// dispatches ScrollStartNotification on the pointer sample that crosses
+  /// touchSlop, so horizontal scrollers and non-edge vertical drags claim the
+  /// touch there before [_decide] runs on the same event. Vertical scrollers
+  /// at their top or bottom edge stay free so pulling past the edge still
+  /// moves Compass.
   bool _onScroll(ScrollNotification n) {
-    if (_pointer != null && _model == null && n is ScrollUpdateNotification) {
-      if (n.dragDetails != null && (n.scrollDelta ?? 0) != 0) {
+    if (_pointer == null || _twoFinger || _model != null) return false;
+    if (n is ScrollStartNotification && n.dragDetails != null) {
+      if (n.metrics.axis == Axis.horizontal) {
+        _scrolledH = true;
+      } else {
+        final reversed = n.metrics.axisDirection == AxisDirection.up;
+        final before = reversed
+            ? n.metrics.extentAfter
+            : n.metrics.extentBefore;
+        final after = reversed ? n.metrics.extentBefore : n.metrics.extentAfter;
+        if (before > 0.5) _scrollTakesUp = true;
+        if (after > 0.5) _scrollTakesDown = true;
+      }
+    } else if (n is ScrollUpdateNotification) {
+      final delta = n.scrollDelta ?? 0;
+      if (n.dragDetails != null && delta != 0) {
         if (n.metrics.axis == Axis.horizontal) {
           _scrolledH = true;
         } else {
-          _scrolledV = true;
+          _scrollTravelV += delta.abs();
+          if (_scrollTravelV > 4.0) _scrolledV = true;
         }
+      }
+    } else if (n is OverscrollNotification) {
+      if (n.dragDetails != null && n.metrics.axis == Axis.horizontal) {
+        _scrolledH = true;
       }
     }
     return false;
@@ -346,15 +614,146 @@ class _CompassGestureLayerState extends State<CompassGestureLayer>
 
   // ── Deciding ────────────────────────────────────────────────────────
 
+  void _decideTwoFinger(Offset centroid) {
+    if (_positions.length != 2 || _twoStarts.length != 2) return;
+    final d = centroid - _start;
+    final slop =
+        MediaQuery.maybeGestureSettingsOf(context)?.touchSlop ?? kTouchSlop;
+    final decideDistance = math.max(_decideDistance, slop + 6.0);
+    if (d.distance < decideDistance) return;
+
+    final keys = _positions.keys.toList(growable: false);
+    final s0 = _twoStarts[keys[0]];
+    final s1 = _twoStarts[keys[1]];
+    final p0 = _positions[keys[0]];
+    final p1 = _positions[keys[1]];
+    if (s0 == null || s1 == null || p0 == null || p1 == null) {
+      _gaveUp = true;
+      return;
+    }
+    final d0 = p0 - s0;
+    final d1 = p1 - s1;
+    final len0 = d0.distance;
+    final len1 = d1.distance;
+    final initialSpan = (s1 - s0).distance;
+    final currentSpan = (p1 - p0).distance;
+    final spanDelta = (currentSpan - initialSpan).abs();
+    final dot = d0.dx * d1.dx + d0.dy * d1.dy;
+
+    // Reject pinch, spread and stationary-anchor gestures where the distance
+    // between fingers changes faster than the pair translates together or the
+    // fingers move in opposing directions.
+    if (spanDelta > d.distance * 0.7 ||
+        (len0 >= decideDistance * 0.5 &&
+            len1 >= decideDistance * 0.5 &&
+            dot <= len0 * len1 * 0.35)) {
+      _gaveUp = true;
+      return;
+    }
+    if (len0 < decideDistance * 0.5 || len1 < decideDistance * 0.5) {
+      if (d.distance > decideDistance * 2.0) _gaveUp = true;
+      return;
+    }
+
+    final CompassMove move;
+    final bool sideways;
+    if (d.dx.abs() > d.dy.abs() * 1.7) {
+      if (d.dx.abs() < decideDistance) return;
+      sideways = true;
+      move = d.dx < 0 ? CompassMove.right : CompassMove.left;
+    } else if (d.dy.abs() > d.dx.abs() * 1.7) {
+      if (d.dy.abs() < decideDistance) return;
+      sideways = false;
+      move = d.dy < 0 ? CompassMove.down : CompassMove.up;
+    } else {
+      _gaveUp = true;
+      return;
+    }
+
+    final blocked = _blocked ?? ctrl.swipeBlocker;
+    if (blocked != null) {
+      _refuse(move, blocked);
+      return;
+    }
+    _unconditional = true;
+    _claimTargetOrBounce(move, sideways, centroid);
+  }
+
   void _decide(Offset at) {
     final d = at - _start;
-    if (d.distance < _decideDistance) return;
+    final slop =
+        MediaQuery.maybeGestureSettingsOf(context)?.touchSlop ?? kTouchSlop;
+    final decideDistance = math.max(_decideDistance, slop + 6.0);
+
+    // Away from the edges only the swipe past the first or last view of a
+    // dashboard carousel is Compass's while the edges are the trigger.
+    var pastCarousel = false;
+    if (ctrl.edgeTrigger) {
+      final size = context.size ?? MediaQuery.sizeOf(context);
+      final edge = ctrl.edgeWidth;
+      final inLeft = _localStart.dx <= edge;
+      final inRight = _localStart.dx >= size.width - edge;
+      final inTop = _localStart.dy <= edge;
+      final inBottom = _localStart.dy >= size.height - edge;
+      if (!inLeft && !inRight && !inTop && !inBottom) {
+        if (!ctrl.carouselOn) {
+          _gaveUp = true;
+          return;
+        }
+        pastCarousel = true;
+      } else {
+        if (d.distance < decideDistance) return;
+        final CompassMove move;
+        final bool sideways;
+        if (d.dx.abs() > d.dy.abs() * 1.7) {
+          if (d.dx.abs() < decideDistance) return;
+          sideways = true;
+          move = d.dx < 0 ? CompassMove.right : CompassMove.left;
+        } else if (d.dy.abs() > d.dx.abs() * 1.7) {
+          if (d.dy.abs() < decideDistance) return;
+          sideways = false;
+          move = d.dy < 0 ? CompassMove.down : CompassMove.up;
+        } else {
+          _gaveUp = true;
+          return;
+        }
+        final inwardFromEdge = switch (move) {
+          CompassMove.left => inLeft,
+          CompassMove.right => inRight,
+          CompassMove.up => inTop,
+          CompassMove.down => inBottom,
+        };
+        if (inwardFromEdge) {
+          final blocked = _blocked ?? ctrl.swipeBlocker;
+          if (blocked != null) {
+            _refuse(move, blocked);
+            return;
+          }
+          _unconditional = true;
+          _claimTargetOrBounce(move, sideways, at);
+          return;
+        }
+        if (!ctrl.carouselOn) {
+          _gaveUp = true;
+          return;
+        }
+        pastCarousel = true;
+      }
+    }
+
+    if (_oneFingerClaimed) {
+      _gaveUp = true;
+      return;
+    }
+    if (d.distance < decideDistance) return;
     final CompassMove move;
     final bool sideways;
     if (d.dx.abs() > d.dy.abs() * 2) {
+      if (d.dx.abs() < decideDistance) return;
       sideways = true;
       move = d.dx < 0 ? CompassMove.right : CompassMove.left;
     } else if (d.dy.abs() > d.dx.abs() * 2) {
+      if (d.dy.abs() < decideDistance) return;
       sideways = false;
       move = d.dy < 0 ? CompassMove.down : CompassMove.up;
     } else {
@@ -364,7 +763,8 @@ class _CompassGestureLayerState extends State<CompassGestureLayer>
     // The dashboard carousel slides the native dashboard on screen to its
     // next or previous view. The dashboard reads that drag itself. Past
     // its first or last view the swipe is Compass's, as below.
-    if (ctrl.carouselTakes(move)) {
+    if (ctrl.carouselTakes(move) ||
+        (pastCarousel && !ctrl.carouselEnds(move))) {
       _gaveUp = true;
       return;
     }
@@ -373,11 +773,15 @@ class _CompassGestureLayerState extends State<CompassGestureLayer>
       _refuse(move, blocked);
       return;
     }
-    if (sideways ? _scrolledH : _scrolledV) {
+    final scrollOwned = sideways
+        ? _scrolledH
+        : (_scrolledV ||
+              (move == CompassMove.up ? _scrollTakesUp : _scrollTakesDown));
+    if (scrollOwned) {
       _gaveUp = true;
       return;
     }
-    if (ctrl.currentView.isDashboard) {
+    if (ctrl.currentView.isDashboard || ctrl.expectsPageHintSince(_downAt)) {
       final hint = ctrl.pageHintSince(_downAt);
       if (hint == null) {
         // The page has not answered yet: wait for it a little, then leave
@@ -390,6 +794,17 @@ class _CompassGestureLayerState extends State<CompassGestureLayer>
             '${_hintWait.inMilliseconds}ms',
           );
         }
+        return;
+      }
+      // The carousel in the page has a view that way, or this page has no
+      // carousel to swipe past.
+      final carousel = hint.carousel;
+      final slides =
+          carousel != null &&
+          ((move == CompassMove.left && carousel.previous) ||
+              (move == CompassMove.right && carousel.next));
+      if (slides || (pastCarousel && carousel == null)) {
+        _gaveUp = true;
         return;
       }
       final owned = sideways ? hint.sideways : hint.vertical;
@@ -412,20 +827,15 @@ class _CompassGestureLayerState extends State<CompassGestureLayer>
         return;
       }
     }
+    _unconditional = false;
+    _claimTargetOrBounce(move, sideways, at);
+  }
+
+  void _claimTargetOrBounce(CompassMove move, bool sideways, Offset at) {
     final from = ctrl.current.value;
     final target = ctrl.layout.step(from, move, available: ctrl.available);
     if (target == null) {
-      final outArm = switch (move) {
-        CompassMove.up => CompassArm.up,
-        CompassMove.right => CompassArm.right,
-        CompassMove.down => CompassArm.down,
-        CompassMove.left => CompassArm.left,
-      };
-      if (from.isCenter || from.arm == outArm) {
-        _claimBounce(from, move, sideways, at);
-        return;
-      }
-      _refuse(move, 'no view in the layout that way');
+      _claimBounce(from, move, sideways, at);
       return;
     }
     _claim(from, move, target, sideways, at);
@@ -595,8 +1005,8 @@ class _CompassGestureLayerState extends State<CompassGestureLayer>
     if (!_follow.isActive) unawaited(_follow.start());
   }
 
-  /// Claims a swipe past the end of an arm: pulls the current view against
-  /// elastic resistance and springs it back to rest on release.
+  /// Claims a swipe in a direction with no reachable view: pulls the current
+  /// view against elastic resistance and springs it back to rest on release.
   void _claimBounce(
     CompassSlot from,
     CompassMove move,
@@ -1126,7 +1536,7 @@ class _CompassGestureLayerState extends State<CompassGestureLayer>
   void _scheduleLandingShot(CompassSlot slot, {bool force = true}) {
     _landingShot?.cancel();
     _landingShot = Timer(const Duration(milliseconds: 500), () {
-      if (!mounted || _down.isNotEmpty || _model != null) return;
+      if (!mounted || _positions.isNotEmpty || _model != null) return;
       if (ctrl.current.value != slot || !ctrl.swipeReady) return;
       final view = ctrl.currentView;
       if (!force && ctrl.shotOf(view) != null) return;
@@ -1144,10 +1554,8 @@ class _CompassGestureLayerState extends State<CompassGestureLayer>
       NotificationListener<ScrollNotification>(
         onNotification: _onScroll,
         child: Listener(
+          behavior: HitTestBehavior.translucent,
           onPointerDown: _onDown,
-          onPointerMove: _onMove,
-          onPointerUp: _onUp,
-          onPointerCancel: _onCancel,
           child: widget.child,
         ),
       );
@@ -1415,12 +1823,19 @@ class _StagePainter extends CustomPainter {
       _fillPaint,
     );
     final here = model.progress < 0.5 ? model.from : model.target;
+    final bounceOffset = model.bounce
+        ? model.travel *
+              (model.progress / _bounceMax).clamp(0.0, 1.0) *
+              (step * 0.35)
+        : Offset.zero;
     for (final slot in slots) {
-      final c = Offset(
-        box.left + pad + unit / 2 + (slot.grid.x - minX) * step,
-        box.top + pad + unit / 2 + (slot.grid.y - minY) * step,
-      );
       final on = slot == here;
+      final c =
+          Offset(
+            box.left + pad + unit / 2 + (slot.grid.x - minX) * step,
+            box.top + pad + unit / 2 + (slot.grid.y - minY) * step,
+          ) +
+          (on ? bounceOffset : Offset.zero);
       _fillPaint.color = (on ? colors.here : colors.dot).withValues(alpha: a);
       canvas.drawCircle(c, unit / 2, _fillPaint);
       if (on) {

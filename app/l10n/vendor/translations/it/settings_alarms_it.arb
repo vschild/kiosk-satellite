@@ -14,6 +14,8 @@
   "settingAlarmsMusicDescription": "Suona al posto della suoneria. Se la musica non può essere riprodotta, suona la suoneria.",
   "settingAlarmsSnoozeMinutesTitle": "Durata del posticipo",
   "settingAlarmsSnoozeMinutesDescription": "Per quanto tempo Posticipa rimanda una sveglia.",
+  "settingAlarmsStopWordTitle": "Azione della parola di arresto",
+  "settingAlarmsStopWordDescription": "Cosa succede quando dici \"stop\" mentre suona una sveglia. Richiede \"Interruzione con parola di arresto\" attiva.",
   "settingAlarmsSilenceAfterMinutesTitle": "Silenzia dopo",
   "settingAlarmsSilenceAfterMinutesDescription": "Una sveglia che nessuno ferma si silenzia dopo questo tempo.",
   "settingAlarmsSunriseOnNewTitle": "Alba nelle nuove sveglie",
@@ -41,5 +43,7 @@
   "settingAlarmsTtsLanguageTitle": "Lingua",
   "settingAlarmsTtsLanguageDescription": "La lingua in cui vengono annunciate le sveglie.",
   "settingAlarmsTtsVoiceTitle": "Voce",
-  "settingAlarmsTtsVoiceDescription": "La voce che annuncia le sveglie."
+  "settingAlarmsTtsVoiceDescription": "La voce che annuncia le sveglie.",
+  "settingAlarmsKeepMusicTitle": "Lascia la musica in riproduzione dopo Ferma",
+  "settingAlarmsKeepMusicDescription": "Lascia la musica della sveglia in riproduzione quando la fermi. Posticipa e Silenzia dopo continuano a fermarla."
 }

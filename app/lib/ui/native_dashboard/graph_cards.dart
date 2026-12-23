@@ -15,6 +15,7 @@ import '../mdi_icon.dart';
 import 'dashboard_cards.dart';
 import 'dashboard_theme.dart';
 import 'weather_glyphs.dart';
+import 'weather_scene.dart';
 
 /// The cards that draw readings over time: a Mini graph of sensors' history
 /// as the mini-graph-card draws it, and a Clock and weather card with the
@@ -31,17 +32,66 @@ const _graphColors = [
   Color(0xFF1ABC9C),
 ];
 
+/// Those for bars beside or on ones in the color [first]: without a hue as
+/// good as its own, which two lines can share but two bars cannot.
+List<Color> barColors(Color first) {
+  final own = HSVColor.fromColor(first);
+  if (own.saturation < .2) return _graphColors;
+  return [
+    for (final c in _graphColors)
+      if (((HSVColor.fromColor(c).hue - own.hue + 180) % 360 - 180).abs() > 25)
+        c,
+  ];
+}
+
+/// The same on Linen, whose first is a blue already.
+const _linenGraphColors = ['red', 'green', 'amber', 'purple', 'teal'];
+
+/// The widest a name in one line of names may be so that they all fit in
+/// [room], when they are as wide as [widths]. The short ones keep their
+/// width and the long ones share what is left.
+double namesCap(List<double> widths, double room) {
+  var left = room;
+  final sorted = [...widths]..sort();
+  for (final (i, w) in sorted.indexed) {
+    final share = left / (sorted.length - i);
+    if (w > share) return math.max(0, share);
+    left -= w;
+  }
+  return double.infinity;
+}
+
+/// Whether each of a Mini graph's names sits under its value and not in a
+/// row of its own: always with several entities that all show their value,
+/// since a row could not line up with them, else with
+/// `legend_position: state`.
+bool graphNamesUnder(Map<String, Object?> config) =>
+    graphAllValues(config) || config['legend_position'] == 'state';
+
+/// Whether a Mini graph has several entities that all show their value.
+bool graphAllValues(Map<String, Object?> config) =>
+    switch (config['entities']) {
+      final List rows =>
+        rows.length > 1 &&
+            rows.every((r) => r is! Map || r['show_state'] != false),
+      _ => false,
+    };
+
 /// A color as a card writes it: a named Home Assistant color or `#rrggbb`.
 Color? _cardColor(DashboardTheme t, Object? value) => t.namedColor(value);
 
 /// A Mini graph card: a name and an icon, each entity's state, a legend
 /// for more than one, and their history drawn as smoothed lines over a
-/// fading fill along the bottom. Takes mini-graph-card's `entities` (each
-/// with `name`, `color` and `show_state`), `name`, `icon`, `hours_to_show`,
-/// `points_per_hour`, `aggregate_func`, `decimals`, `line_width`,
-/// `line_color`, `color_thresholds`, `font_size`, `align_state`,
-/// `smoothing` and `show` (`name`, `icon`, `state`, `legend`, `fill`,
-/// `extrema` and `average`).
+/// fading fill along the bottom, or as bars. Takes mini-graph-card's
+/// `entities` (each with `name`, `color` and `show_state`), `name`, `icon`,
+/// `hours_to_show`, `points_per_hour`, `group_by`, `aggregate_func`,
+/// `decimals`, `line_width`, `line_color`, `color_thresholds`, `font_size`,
+/// `align_state`, `smoothing` and `show` (`name`, `icon`, `state`,
+/// `legend`, `fill`, `graph`, `extrema` and `average`). The kiosk's own are `band` (a range shaded
+/// across the graph, with a name), `shade_entity` (shaded while it is on),
+/// `labels_side`, `legend_position`, `stacked` (bars on top of each other
+/// instead of side by side), `show.latest` (a dot on the newest
+/// reading) and `dashed` on an entity.
 class MiniGraphCard extends StatefulWidget {
   const MiniGraphCard({super.key, required this.card, required this.scope});
 
@@ -75,6 +125,29 @@ class _BucketCache {
   List<HistoryPoint>? withNow;
 }
 
+class _BarCache {
+  _BarCache({
+    required this.source,
+    required this.edges,
+    required this.func,
+    required this.base,
+    required this.before,
+    required this.tail,
+  });
+
+  final List<HistoryPoint> source;
+  final List<DateTime> edges;
+  final String func;
+
+  /// Every bar but the last, whose readings so far are [tail], and the
+  /// newest reading before it.
+  final List<HistoryPoint> base;
+  final double? before;
+  final List<double> tail;
+  double? lastNow;
+  List<HistoryPoint>? shown;
+}
+
 class _ExtremaCache {
   const _ExtremaCache({
     required this.source,
@@ -101,12 +174,36 @@ class _ExtremaCache {
   final double? held;
 }
 
+/// Where the bars of a Mini graph start and the last one ends, oldest
+/// first: as many of [step] as [span] holds, the last with [now] in it.
+/// They start on the clock, such as at whole hours, and those of a day or
+/// more at midnight, so a bar keeps its readings as time goes by.
+List<DateTime> graphBarEdges(DateTime now, Duration span, Duration step) {
+  const day = Duration(days: 1);
+  final midnight = DateTime(now.year, now.month, now.day);
+  if (step >= day) {
+    final days = (step.inHours / 24).round();
+    final count = math.max(1, (span.inHours / (days * 24)).round());
+    return [
+      for (var i = count - 1; i >= -1; i--)
+        DateTime(now.year, now.month, now.day + 1 - (i + 1) * days),
+    ];
+  }
+  final ms = step.inMilliseconds;
+  final last = midnight.add(
+    step * (now.difference(midnight).inMilliseconds ~/ ms),
+  );
+  final count = math.max(1, span.inMilliseconds ~/ ms);
+  return [for (var i = count - 1; i >= -1; i--) last.subtract(step * i)];
+}
+
 final _avgNumberFormats = <String?, NumberFormat>{};
 final _optNumberFormats = <String?, NumberFormat>{};
 
 class _MiniGraphCardState extends State<MiniGraphCard> {
   Map<String, List<HistoryPoint>> _history = const {};
   final _bucketCache = <String, _BucketCache>{};
+  final _barCache = <String, _BarCache>{};
   final _extremaCache = <String, _ExtremaCache>{};
   Timer? _refresh;
   final _watched = <ValueNotifier<EntityState?>>[];
@@ -159,6 +256,7 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
     super.didUpdateWidget(old);
     if (old.card.config != widget.card.config) {
       _bucketCache.clear();
+      _barCache.clear();
       _extremaCache.clear();
       unawaited(_load());
     }
@@ -178,17 +276,157 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
     }
   }
 
+  String? get _shadeId => switch (textOf(_config['shade_entity'])) {
+    final String id when id.isNotEmpty => id,
+    _ => null,
+  };
+
+  /// When the entity the graph is shaded for was on, oldest first, the
+  /// last with no end while it still is.
+  List<({DateTime from, DateTime? to})> _shade = const [];
+
+  Future<void> _loadShade() async {
+    final id = _shadeId;
+    if (id == null) {
+      if (_shade.isNotEmpty) setState(() => _shade = const []);
+      return;
+    }
+    final states = await widget.scope.manager.stateHistory(id, _span);
+    if (!mounted || _shadeId != id) return;
+    final spans = <({DateTime from, DateTime? to})>[];
+    DateTime? from;
+    for (final s in states) {
+      final on = entityIsActive(EntityState(entityId: id, state: s.state));
+      if (on) {
+        from ??= s.at;
+      } else if (from != null) {
+        spans.add((from: from, to: s.at));
+        from = null;
+      }
+    }
+    if (from != null) spans.add((from: from, to: null));
+    if (listEquals(spans, _shade)) return;
+    setState(() => _shade = spans);
+  }
+
   Future<void> _load() async {
+    unawaited(_loadShade());
     if (_ids.isEmpty) return;
     _loaded = DateTime.now();
     final data = await widget.scope.manager.history(_ids, _span);
     if (mounted && data.isNotEmpty) {
       setState(() {
         _bucketCache.clear();
+        _barCache.clear();
         _extremaCache.clear();
         _history = data;
       });
     }
+  }
+
+  /// The time one point or bar covers: an hour or a day with
+  /// mini-graph-card's `group_by`, else from its `points_per_hour`.
+  Duration get _step {
+    final perHour = _config['points_per_hour'];
+    // From one point over the longest span to one a second.
+    final pph = perHour is num && perHour.isFinite && perHour > 0
+        ? perHour.toDouble().clamp(1 / maxHistoryHours, 3600.0)
+        : 0.5;
+    final step = switch (_config['group_by']) {
+      'date' => const Duration(days: 1),
+      'hour' => const Duration(hours: 1),
+      // A share of an hour written to a few places, such as 0.0417 for one
+      // a day, is the whole hours it stands for.
+      _ when ((1 / pph).round() * pph - 1).abs() < .02 => Duration(
+        hours: (1 / pph).round(),
+      ),
+      _ => Duration(seconds: (3600 / pph).round()),
+    };
+    // More points than any graph shows would only cost memory: past that
+    // the points are spaced to fit.
+    return _span.inSeconds ~/ step.inSeconds > _maxGraphPoints
+        ? Duration(seconds: (_span.inSeconds / _maxGraphPoints).ceil())
+        : step;
+  }
+
+  static double _aggregate(String func, List<double> b) => switch (func) {
+    'max' => b.reduce(math.max),
+    'min' => b.reduce(math.min),
+    'last' => b.last,
+    'first' => b.first,
+    _ => b.reduce((a, c) => a + c) / b.length,
+  };
+
+  /// Where the bars stand, the same list while they stay where they are.
+  List<DateTime> _edges = const [];
+
+  List<DateTime> _barEdges() {
+    final edges = graphBarEdges(DateTime.now(), _span, _step);
+    return listEquals(edges, _edges) ? _edges : _edges = edges;
+  }
+
+  /// [points] as a bar for each stretch between [edges], each the average,
+  /// the max or the min of its readings, or the reading before it when it
+  /// has none. The newest state [now] counts to the last bar.
+  List<HistoryPoint> _barred(
+    String id,
+    List<HistoryPoint> points,
+    double? now,
+    List<DateTime> edges,
+  ) {
+    final func = '${_config['aggregate_func'] ?? 'avg'}';
+    final count = edges.length - 1;
+    var cached = _barCache[id];
+    if (cached == null ||
+        !identical(cached.source, points) ||
+        !identical(cached.edges, edges) ||
+        cached.func != func) {
+      final buckets = List<List<double>>.generate(count, (_) => []);
+      double? before;
+      var i = 0;
+      for (final p in points) {
+        if (p.at.isBefore(edges.first)) {
+          before = p.value;
+          continue;
+        }
+        while (i > 0 && p.at.isBefore(edges[i])) {
+          i--;
+        }
+        while (i < count - 1 && !p.at.isBefore(edges[i + 1])) {
+          i++;
+        }
+        buckets[i].add(p.value);
+      }
+      final base = <HistoryPoint>[];
+      for (var i = 0; i < count - 1; i++) {
+        final b = buckets[i];
+        final value = b.isEmpty ? before : _aggregate(func, b);
+        if (value != null) base.add((at: edges[i], value: value));
+        // What a sensor last read is what it still reads in the next bar.
+        if (b.isNotEmpty) before = b.last;
+      }
+      cached = _barCache[id] = _BarCache(
+        source: points,
+        edges: edges,
+        func: func,
+        base: base,
+        before: before,
+        tail: buckets.last,
+      );
+    }
+    final shown = cached.shown;
+    if (shown != null && cached.lastNow == now) return shown;
+    final tail = [
+      ...cached.tail,
+      // The history may have the state already.
+      if (now != null && cached.tail.lastOrNull != now) now,
+    ];
+    final value = tail.isEmpty ? cached.before : _aggregate(func, tail);
+    cached.lastNow = now;
+    return cached.shown = List.unmodifiable([
+      ...cached.base,
+      if (value != null) (at: edges[count - 1], value: value),
+    ]);
   }
 
   /// [points] in buckets of mini-graph-card's `points_per_hour` (0.5 by
@@ -202,17 +440,7 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
   ) {
     final end = DateTime.now();
     final span = _span;
-    final perHour = _config['points_per_hour'];
-    // From one point over the longest span to one a second.
-    final pph = perHour is num && perHour.isFinite && perHour > 0
-        ? perHour.toDouble().clamp(1 / maxHistoryHours, 3600.0)
-        : 0.5;
-    var step = Duration(seconds: (3600 / pph).round());
-    // More points than any graph shows would only cost memory: past that
-    // the points are spaced to fit.
-    if (span.inSeconds ~/ step.inSeconds > _maxGraphPoints) {
-      step = Duration(seconds: (span.inSeconds / _maxGraphPoints).ceil());
-    }
+    final step = _step;
     final count = math.max(2, span.inSeconds ~/ step.inSeconds);
     final func = '${_config['aggregate_func'] ?? 'avg'}';
     final maxAge = step < const Duration(seconds: 15)
@@ -243,13 +471,7 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
       for (var i = 0; i < count; i++) {
         final b = buckets[i];
         if (b.isNotEmpty) {
-          last = switch (func) {
-            'max' => b.reduce(math.max),
-            'min' => b.reduce(math.min),
-            'last' => b.last,
-            'first' => b.first,
-            _ => b.reduce((a, c) => a + c) / b.length,
-          };
+          last = _aggregate(func, b);
         }
         if (last != null) {
           base.add((at: start.add(step * i), value: last));
@@ -353,6 +575,25 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
       max: hi,
       maxAt: hiAt!,
       avg: cached.count > 0 ? cached.sum / cached.count : held,
+    );
+  }
+
+  /// A state's value and unit, over its line's [name] when it has one.
+  static Widget _overName(
+    Widget? name,
+    CrossAxisAlignment align,
+    List<Widget> value,
+  ) {
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: value,
+    );
+    if (name == null) return row;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: align,
+      children: [row, name],
     );
   }
 
@@ -510,7 +751,9 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
     final scope = widget.scope, t = scope.theme, m = scope.metrics;
     final store = scope.manager.entities;
     return ListenableBuilder(
-      listenable: Listenable.merge([for (final id in _ids) store.watch(id)]),
+      listenable: Listenable.merge([
+        for (final id in {..._ids, ?_shadeId}) store.watch(id),
+      ]),
       builder: (context, _) {
         final show = _config['show'] is Map
             ? (_config['show'] as Map).cast<String, Object?>()
@@ -522,6 +765,8 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
         // Each entity's color: its own, the card's line color, mini-graph's
         // palette, or for a single entity the color its value falls in.
         final lineColor = _config['line_color'];
+        final bars = show['graph'] == 'bar';
+        late final List<Color> palette;
         Color colorOf(int i) {
           final own = _cardColor(t, _rows[i]['color']);
           if (own != null) return own;
@@ -551,9 +796,16 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
             final line = _cardColor(t, lineColor[i]);
             if (line != null) return line;
           }
-          return _graphColors[(i - 1) % _graphColors.length];
+          return t.linen
+              ? t.namedColor(
+                  _linenGraphColors[(i - 1) % _linenGraphColors.length],
+                )!
+              : palette[(i - 1) % palette.length];
         }
 
+        palette = bars && !t.linen && _rows.isNotEmpty
+            ? barColors(colorOf(0))
+            : _graphColors;
         final decimals = switch (_config['decimals']) {
           final int n => n.clamp(0, 10),
           _ => null,
@@ -582,24 +834,209 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
               if (th case {'value': final num v, 'color': final Object c})
                 if (_cardColor(t, c) case final color?) (v.toDouble(), color),
         ]..sort((a, b) => a.$1.compareTo(b.$1));
+        final edges = bars ? _barEdges() : null;
+        List<HistoryPoint> pointsOf(int i) {
+          final points = _history[_ids[i]] ?? const <HistoryPoint>[];
+          final now = double.tryParse(states[i]?.state ?? '');
+          return edges == null
+              ? _bucketed(_ids[i], points, now)
+              : _barred(_ids[i], points, now, edges);
+        }
+
         final lines = [
           for (var i = 0; i < _ids.length; i++)
             (
               color: colorOf(i),
-              points: _bucketed(
-                _ids[i],
-                _history[_ids[i]] ?? const [],
-                double.tryParse(states[i]?.state ?? ''),
-              ),
+              points: pointsOf(i),
               thresholds: i == 0 && _cardColor(t, _rows[0]['color']) == null
                   ? thresholds
                   : const <(double, Color)>[],
+              dashed: _rows[i]['dashed'] == true,
             ),
         ];
         final z = MiniGraphSizes(widget.card, m);
-        final legend = _ids.length > 1 && shows('legend');
+        final legend = z.legendShown;
+        // The entity the graph is shaded for, as it was and as it is now:
+        // the history came minutes ago and it may have gone on or off since.
+        final shadeId = _shadeId;
+        final shadeState = shadeId == null ? null : store[shadeId];
+        final shadeColor = shadeId == null
+            ? null
+            : t.domainColor(shadeState).withValues(alpha: t.dark ? .22 : .18);
+        final shade = [
+          for (final (i, s) in _shade.indexed)
+            if (i == _shade.length - 1 &&
+                s.to == null &&
+                shadeState?.lastChanged != null &&
+                !entityIsActive(shadeState))
+              (from: s.from, to: shadeState!.lastChanged)
+            else
+              s,
+          if (entityIsActive(shadeState) &&
+              shadeState?.lastChanged != null &&
+              (_shade.isEmpty || _shade.last.to != null) &&
+              !(_shade.lastOrNull?.to?.isAfter(shadeState!.lastChanged!) ??
+                  false))
+            (from: shadeState!.lastChanged!, to: null),
+        ];
+        final legendText = TextStyle(
+          fontSize: z.legendFont,
+          fontWeight: t.linen ? FontWeight.w500 : null,
+          color: t.text.withValues(alpha: .8),
+        );
+        // A line of its own look is named by a piece of it, others by a dot.
+        final strokes =
+            !bars && (z.legendUnder || _rows.any((r) => r['dashed'] == true));
+        final sample = strokes ? 18.0 : 10.0;
+        String lineName(int i) =>
+            textOf(_rows[i]['name']) ?? scope.nameOf(states[i]) ?? _ids[i];
+        Widget words(String name, double cap) => ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: cap),
+          child: Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: legendText,
+          ),
+        );
+        Widget named(int i, double cap) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (strokes)
+              CustomPaint(
+                size: Size(sample, 4),
+                painter: _LineSample(
+                  color: lines[i].color,
+                  dashed: lines[i].dashed,
+                ),
+              )
+            else
+              Container(
+                width: sample,
+                height: sample,
+                decoration: BoxDecoration(
+                  color: lines[i].color,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            const SizedBox(width: 7),
+            words(lineName(i), cap),
+          ],
+        );
+        final shadeName = shadeColor == null || !z.shadeNamed
+            ? null
+            : scope.nameOf(shadeState) ?? shadeId!;
+        Widget shaded(double cap) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 12,
+              height: 12,
+              decoration: BoxDecoration(
+                color: shadeColor!.withValues(alpha: .4),
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+            const SizedBox(width: 7),
+            words(shadeName!, cap),
+          ],
+        );
+        final side = switch (align) {
+          MainAxisAlignment.center => 0.0,
+          MainAxisAlignment.end => 1.0,
+          _ => -1.0,
+        };
+        final valueText = TextStyle(
+          fontSize: z.valueFont,
+          // Inter, a thinner light than the app's Rubik, close to the
+          // Roboto Light Home Assistant draws these in.
+          fontFamily: t.fontFamily ?? 'Inter',
+          fontWeight: t.linen ? FontWeight.w700 : FontWeight.w300,
+          fontVariations: t.linen ? null : const [FontVariation.weight(250)],
+          color: t.text.withValues(alpha: t.linen ? 1 : .78),
+          height: 1.15,
+        );
+        final unitText = TextStyle(
+          fontSize: z.unitFont,
+          fontFamily: t.fontFamily ?? 'Inter',
+          fontWeight: t.linen ? FontWeight.w600 : FontWeight.w300,
+          color: t.muted,
+        );
+        String unitOf(int i) =>
+            '${states[i]?.attributes['unit_of_measurement'] ?? ''}';
+        // How wide a name may be for those of the lines [named] and of the
+        // shading to fit in [room], and no less than a few letters. With
+        // [over] each is under its value and may be as wide as that.
+        double Function(int i) capIn(
+          double room,
+          Iterable<int> named, {
+          bool over = false,
+        }) {
+          final painter = TextPainter(
+            maxLines: 1,
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+          );
+          final base = DefaultTextStyle.of(context).style.merge(legendText);
+          double wide(String text, [TextStyle? style]) {
+            painter
+              ..text = TextSpan(
+                text: text,
+                style: style == null ? base : base.merge(style),
+              )
+              ..layout();
+            return painter.width.ceilToDouble();
+          }
+
+          final names = {for (final i in named) i: wide(lineName(i))};
+          final values = {
+            if (over)
+              for (final i in named)
+                i:
+                    wide(value(states[i]), valueText) +
+                    3 +
+                    wide(unitOf(i), unitText),
+          };
+          final shadeWide = shadeName == null ? null : wide(shadeName);
+          painter.dispose();
+          final mark = sample + 7;
+          final least = z.legendFont * 4;
+          final gaps =
+              math.max(0, names.length + (shadeWide == null ? 0 : 1) - 1) *
+              z.valueFont *
+              1.1;
+          // The columns their values make wider than their names, which
+          // leave the others that much less.
+          final byValue = <int>{};
+          double cap;
+          while (true) {
+            final rest = names.keys.where((i) => !byValue.contains(i)).toList();
+            cap = math.max(
+              least,
+              namesCap(
+                [for (final i in rest) names[i]!, ?shadeWide],
+                room -
+                    gaps -
+                    byValue.fold(0.0, (sum, i) => sum + values[i]!) -
+                    rest.length * mark -
+                    (shadeWide == null ? 0 : 19),
+              ),
+            );
+            final wider = rest
+                .where(
+                  (i) => (values[i] ?? 0) > mark + math.min(names[i]!, cap),
+                )
+                .toList();
+            if (wider.isEmpty) break;
+            byValue.addAll(wider);
+          }
+          return (i) => math.max(cap, (values[i] ?? 0) - mark);
+        }
+
         return CardShell(
           scope: scope,
+          // With no card the lines run on to the page's edges.
+          clip: !widget.card.bare,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -644,57 +1081,55 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
                     padding: EdgeInsets.symmetric(horizontal: z.side),
                     // Smaller rather than cut when the values outgrow the
                     // card.
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: switch (align) {
-                        MainAxisAlignment.center => const Alignment(0, .9),
-                        MainAxisAlignment.end => const Alignment(1, .9),
-                        _ => const Alignment(-1, .9),
-                      },
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (final (n, i) in shown.indexed) ...[
-                            if (n > 0) SizedBox(width: z.valueFont * 1.1),
-                            // The value, its unit smaller beside its top.
-                            Text(
-                              value(states[i]),
-                              style: TextStyle(
-                                fontSize: z.valueFont,
-
-                                // Inter, a thinner light than the app's Rubik, close to the
-
-                                // Roboto Light Home Assistant draws these in.
-                                fontFamily: t.fontFamily ?? 'Inter',
-
-                                fontWeight: FontWeight.w300,
-
-                                fontVariations: const [
-                                  FontVariation.weight(250),
-                                ],
-                                color: t.text.withValues(alpha: .78),
-                                height: 1.15,
-                              ),
-                            ),
-                            Padding(
-                              padding: EdgeInsets.only(
-                                left: 3,
-                                top: z.valueFont * .2,
-                              ),
-                              child: Text(
-                                '${states[i]?.attributes['unit_of_measurement'] ?? ''}',
-                                style: TextStyle(
-                                  fontSize: z.unitFont,
-                                  fontFamily: t.fontFamily ?? 'Inter',
-                                  fontWeight: FontWeight.w300,
-                                  color: t.muted,
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final cap = z.legendUnder
+                            ? capIn(box.maxWidth, shown, over: true)
+                            : (int _) => double.infinity;
+                        return FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment(side, .9),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (final (n, i) in shown.indexed) ...[
+                                if (n > 0) SizedBox(width: z.valueFont * 1.1),
+                                // The value, its unit smaller beside its top.
+                                _overName(
+                                  z.legendUnder ? named(i, cap(i)) : null,
+                                  switch (align) {
+                                    MainAxisAlignment.center =>
+                                      CrossAxisAlignment.center,
+                                    MainAxisAlignment.end =>
+                                      CrossAxisAlignment.end,
+                                    _ => CrossAxisAlignment.start,
+                                  },
+                                  [
+                                    Text(value(states[i]), style: valueText),
+                                    Padding(
+                                      padding: EdgeInsets.only(
+                                        left: 3,
+                                        top: z.valueFont * .2,
+                                      ),
+                                      child: Text(unitOf(i), style: unitText),
+                                    ),
+                                  ],
                                 ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
+                              ],
+                              if (z.legendUnder && shadeName != null) ...[
+                                SizedBox(width: z.valueFont * 1.1),
+                                Padding(
+                                  padding: EdgeInsets.only(
+                                    top: z.valueFont * 1.15,
+                                  ),
+                                  child: shaded(cap(-1)),
+                                ),
+                              ],
+                            ],
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -702,31 +1137,37 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
               if (legend)
                 SizedBox(
                   height: z.legendRow,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      for (var i = 0; i < _ids.length; i++) ...[
-                        if (i > 0) SizedBox(width: z.valueFont * 1.1),
-                        Container(
-                          width: 10,
-                          height: 10,
-                          decoration: BoxDecoration(
-                            color: lines[i].color,
-                            shape: BoxShape.circle,
+                  // A name too long for the card is cut, and only a card
+                  // too narrow for a few letters of each has them smaller.
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: z.side),
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final all = _ids.length > 1
+                            ? [for (var i = 0; i < _ids.length; i++) i]
+                            : const <int>[];
+                        final cap = capIn(box.maxWidth, all);
+                        // Starts where the values do.
+                        return FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment(side, 0),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final i in all) ...[
+                                if (i > 0) SizedBox(width: z.valueFont * 1.1),
+                                named(i, cap(i)),
+                              ],
+                              if (shadeName != null) ...[
+                                if (all.isNotEmpty)
+                                  SizedBox(width: z.valueFont * 1.1),
+                                shaded(cap(-1)),
+                              ],
+                            ],
                           ),
-                        ),
-                        const SizedBox(width: 7),
-                        Text(
-                          textOf(_rows[i]['name']) ??
-                              scope.nameOf(states[i]) ??
-                              _ids[i],
-                          style: TextStyle(
-                            fontSize: z.legendFont,
-                            color: t.text.withValues(alpha: .8),
-                          ),
-                        ),
-                      ],
-                    ],
+                        );
+                      },
+                    ),
                   ),
                 ),
               if (z.infoShown) ..._info(context, z, decimals),
@@ -737,6 +1178,15 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
                     child: CustomPaint(
                       painter: GraphPainter(
                         lines: lines,
+                        barEdges: edges,
+                        stacked: _config['stacked'] == true,
+                        inset: widget.card.bare ? 0 : z.side,
+                        latest: !bars && show['latest'] == true,
+                        labelsRight: _config['labels_side'] == 'right',
+                        shade: shadeColor == null ? const [] : shade,
+                        shadeColor: shadeColor,
+                        band: graphBand(_config['band']),
+                        bandColor: t.text.withValues(alpha: t.dark ? .10 : .07),
                         width:
                             (_config['line_width'] is num
                                     ? (_config['line_width'] as num).toDouble()
@@ -780,6 +1230,51 @@ class _MiniGraphCardState extends State<MiniGraphCard> {
   }
 }
 
+/// A Mini graph's `band`: a range of values shaded across the graph, with
+/// a name inside it, such as a room's good temperatures. Null without both
+/// of its ends.
+({double from, double to, String name})? graphBand(Object? raw) =>
+    switch (raw) {
+      {'from': final num from, 'to': final num to} when from != to => (
+        from: math.min(from, to).toDouble(),
+        to: math.max(from, to).toDouble(),
+        name: textOf(raw['name'])?.trim() ?? '',
+      ),
+      _ => null,
+    };
+
+/// A short piece of a graph's line, as its legend names it.
+class _LineSample extends CustomPainter {
+  const _LineSample({required this.color, required this.dashed});
+
+  final Color color;
+  final bool dashed;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    final y = size.height / 2;
+    if (!dashed) {
+      canvas.drawLine(Offset(1.5, y), Offset(size.width - 1.5, y), paint);
+      return;
+    }
+    for (var x = 1.5; x < size.width; x += 7) {
+      canvas.drawLine(
+        Offset(x, y),
+        Offset(math.min(x + 2, size.width - 1.5), y),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LineSample old) =>
+      old.color != color || old.dashed != dashed;
+}
+
 /// A Mini graph's measures, which its card draws by and the layout sizes
 /// it with: the name row, the states, the legend for several entities and
 /// the graph under them, whose height is mini-graph-card's `height` (150
@@ -797,10 +1292,24 @@ class MiniGraphSizes {
               .clamp(.5, 2.0)
               .toDouble(),
       entities = card.entityRows.length,
-      legendShown =
-          card.entityRows.length > 1 &&
+      bare = card.bare,
+      legendUnder =
+          graphNamesUnder(card.config) &&
+          !(card.config['show'] is Map &&
+              ((card.config['show'] as Map)['legend'] == false ||
+                  (card.config['show'] as Map)['state'] == false)),
+      shadeNamed =
+          card.config['shade_entity'] is String &&
           !(card.config['show'] is Map &&
               (card.config['show'] as Map)['legend'] == false),
+      legendShown =
+          (card.entityRows.length > 1 ||
+              card.config['shade_entity'] is String) &&
+          !(card.config['show'] is Map &&
+              (card.config['show'] as Map)['legend'] == false) &&
+          !(graphNamesUnder(card.config) &&
+              !(card.config['show'] is Map &&
+                  (card.config['show'] as Map)['state'] == false)),
       stateShown =
           !(card.config['show'] is Map &&
               (card.config['show'] as Map)['state'] == false),
@@ -825,7 +1334,19 @@ class MiniGraphSizes {
   final DashboardMetrics m;
   final double scale;
   final int entities;
+
+  /// Whether the card has no background: the graph then starts where the
+  /// headings of the page do.
+  final bool bare;
+
+  /// Whether the legend is a row of its own.
   final bool legendShown;
+
+  /// Each line's name under its value instead, as [graphNamesUnder] says.
+  final bool legendUnder;
+
+  /// Whether the legend names the entity the graph is shaded for.
+  final bool shadeNamed;
   final bool stateShown;
 
   /// Whether the name or the icon shows: without either the state starts
@@ -852,18 +1373,26 @@ class MiniGraphSizes {
   /// so the lines keep their height.
   double get valueRow => valueAxis ? axisFont * 1.5 : 0;
 
-  double get side => m.pad;
+  double get side => bare ? 4 : m.pad;
 
   /// The room over the first row. The name's row is taller than its icon,
   /// so less room over it leaves the icon as far from the card's top as
   /// from its side.
-  double get top => titleShown ? m.pad - _titleAround / 2 : m.pad;
+  double get top => bare
+      ? m.gap / 2
+      : titleShown
+      ? m.pad - _titleAround / 2
+      : m.pad;
   double get titleFont => m.name + 1;
   double get iconSize => m.disc * .66;
   double get titleRow => titleShown ? iconSize + _titleAround : 0;
   double get valueFont => m.title * 1.7 * scale;
   double get unitFont => valueFont * .48;
-  double get stateRow => stateShown ? valueFont * 1.6 : 0;
+  double get stateRow => !stateShown
+      ? 0
+      : legendUnder
+      ? valueFont * 1.25 + legendFont * 1.6
+      : valueFont * 1.6;
   double get legendFont => m.name + 1;
   double get legendRow => legendShown ? legendFont * 2.6 : 0;
   double get beforeGraph => m.gap * 1.5;
@@ -893,13 +1422,17 @@ double miniGraphHeight(DashboardCard card, double width, DashboardMetrics m) {
 }
 
 /// Lines of readings over time across the whole box, sharing one value
-/// scale, each over a fill in its color that fades to the bottom.
+/// scale, each over a fill in its color that fades to the bottom. With
+/// [barEdges] they are bars, side by side where there are several.
 class GraphPainter extends CustomPainter {
   GraphPainter({
     required this.lines,
     required this.width,
     required this.smooth,
     required this.fill,
+    this.barEdges,
+    this.stacked = false,
+    this.inset = 0,
     this.valueLabel,
     this.unit,
     this.timeLabel,
@@ -909,7 +1442,42 @@ class GraphPainter extends CustomPainter {
     this.gridColor,
     this.lowerBound,
     this.upperBound,
+    this.latest = false,
+    this.labelsRight = false,
+    this.shade = const [],
+    this.shadeColor,
+    this.band,
+    this.bandColor,
   });
+
+  /// mini-graph-card's `show.graph: bar`: where each bar starts, and where
+  /// the last one ends. Null for lines. A line's points are then the bars,
+  /// each at the edge it starts on.
+  final List<DateTime>? barEdges;
+
+  /// Whether the bars of several lines stand on each other, so a stack is
+  /// as tall as their sum. Those under zero hang from it the same way.
+  final bool stacked;
+
+  /// The room the bars keep from the sides and the foot of the box, which
+  /// lines run to: a bar would be cut by the card's round corner.
+  final double inset;
+
+  /// A dot on each line's newest reading.
+  final bool latest;
+
+  /// The values in a column of their own at the right end, each beside its
+  /// line, rather than over the graph at its left.
+  final bool labelsRight;
+
+  /// The stretches of time shaded in [shadeColor] behind the lines, each
+  /// to now when it has no end.
+  final List<({DateTime from, DateTime? to})> shade;
+  final Color? shadeColor;
+
+  /// A range of values shaded in [bandColor] across the graph.
+  final ({double from, double to, String name})? band;
+  final Color? bandColor;
 
   /// mini-graph-card's `lower_bound` and `upper_bound`: a fixed end of the
   /// value scale, or a soft one that a reading past it widens. Null for
@@ -938,7 +1506,12 @@ class GraphPainter extends CustomPainter {
   /// Each line's color and readings, and the color_thresholds that color
   /// it by value instead, lowest first, empty for one color.
   final List<
-    ({Color color, List<HistoryPoint> points, List<(double, Color)> thresholds})
+    ({
+      Color color,
+      List<HistoryPoint> points,
+      List<(double, Color)> thresholds,
+      bool dashed,
+    })
   >
   lines;
 
@@ -1045,9 +1618,38 @@ class GraphPainter extends CustomPainter {
         if (ms > t1) t1 = ms;
       }
     }
-    if (totalPoints < 2) return;
-    // The time labels take a row under the lines.
-    final size = Size(full.width, full.height - timeRow);
+    final edges = barEdges;
+    final bars = edges != null;
+    if (totalPoints < (bars ? 1 : 2)) return;
+    if (bars) {
+      t0 = edges.first.millisecondsSinceEpoch;
+      t1 = edges.last.millisecondsSinceEpoch;
+      if (_stacks) {
+        // To the tallest stack, and always from zero: a stack cut short
+        // would only shorten what is at its foot.
+        final up = <DateTime, double>{}, down = <DateTime, double>{};
+        for (final l in lines) {
+          for (final p in l.points) {
+            final sums = p.value < 0 ? down : up;
+            sums[p.at] = (sums[p.at] ?? 0) + p.value;
+          }
+        }
+        hi = up.values.fold(0, math.max);
+        lo = down.values.fold(0, math.min);
+      }
+      // A bar's length is its value, so the scale starts at zero, unless
+      // the readings are all so far from it that they would look the same.
+      if (lo > 0 && (lo <= hi * .5 || hi - lo < 1e-6)) lo = 0;
+      if (hi < 0 && (hi >= lo * .5 || hi - lo < 1e-6)) hi = 0;
+      if (lo == 0 && hi == 0) hi = 1;
+    }
+    // The time labels take a row under the lines, and values at the right
+    // a column beside them, once it is known how wide they are.
+    final side = bars ? inset : 0.0;
+    var size = Size(
+      math.max(1, full.width - side * 2),
+      math.max(1, full.height - timeRow - (timeRow > 0 ? 0 : side)),
+    );
     // The bounds, as mini-graph-card takes them: a fixed one is the end,
     // a soft one the end unless a reading goes past it. Bounds that leave
     // no room between them are left out.
@@ -1084,14 +1686,19 @@ class GraphPainter extends CustomPainter {
     // with [valueRow] more at each end for the labeled values, so the
     // lines keep their height: the highest label stands over its line
     // and the lowest hangs under its own.
-    final stroke = math.max(1.0, width * size.width / 500);
-    final inner = math.max(1.0, size.height - valueRow * 2);
-    final top = valueRow + stroke + 2;
+    // Bars have their values beside them, so half a label over the top one
+    // is all the room those take.
+    final stroke = bars ? 0.0 : math.max(1.0, width * size.width / 500);
+    final above = bars ? valueRow / 2 : valueRow;
+    final below = bars ? 0.0 : valueRow;
+    final inner = math.max(1.0, size.height - above - below);
+    final top = above + stroke + 2;
+    final zero = lo <= 0 && hi >= 0;
     // A lower bound is the bottom itself, so 15 out of 100 stands at 15%
-    // of the height.
-    final bottom = bounded && lower != null
-        ? valueRow + stroke / 2
-        : valueRow + inner * .12;
+    // of the height. So is the zero that bars stand on.
+    final bottom = bounded && lower != null || bars && zero
+        ? below + stroke / 2
+        : below + inner * .12;
     // Labeled values, on the scale the lines have without them: round
     // steps inside the readings' range, as many as have room, else the
     // highest and lowest readings at the top and bottom, as
@@ -1118,6 +1725,22 @@ class GraphPainter extends CustomPainter {
         valueTicks = [lo, hi];
         valueStep = (hi - lo) < 10 ? .1 : 1;
       }
+    }
+    // Values written over bars would be hard to read, so those at the left
+    // have a column of their own too.
+    final beside = labelsRight || bars;
+    var column = 0.0;
+    if (valueLabel case final label? when beside) {
+      for (final v in valueTicks) {
+        final t = text(_valueText(label, v, valueStep, v == valueTicks.last));
+        column = math.max(column, t.width);
+        t.dispose();
+      }
+      column += bars ? 8 : 14;
+      size = Size(math.max(1, size.width - column), size.height);
+    } else if (latest) {
+      // Room for the dot on the newest reading.
+      size = Size(math.max(1, full.width - stroke * 2.2), size.height);
     }
     final span = math.max(1, t1 - t0);
     Offset at(HistoryPoint p) => Offset(
@@ -1180,6 +1803,56 @@ class GraphPainter extends CustomPainter {
       );
     }
 
+    canvas
+      ..save()
+      ..translate(side + (labelsRight ? 0 : column), 0);
+    // What is shaded lies behind everything else.
+    if (band case final b?) {
+      final usable = size.height - top - bottom;
+      double y(double v) => (top + (1 - (v - lo) / (hi - lo)) * usable)
+          .clamp(0.0, size.height)
+          .toDouble();
+      final box = Rect.fromLTRB(0, y(b.to), size.width, y(b.from));
+      if (box.height > 1) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(box, const Radius.circular(4)),
+          Paint()..color = bandColor ?? const Color(0x14808080),
+        );
+        if (b.name.isNotEmpty) {
+          final t = text(b.name);
+          if (t.height + 4 <= box.height) {
+            // Clear of values written over the graph at its left.
+            t.paint(
+              canvas,
+              Offset(
+                valueLabel != null && !beside
+                    ? math.max(8, size.width - t.width - 8)
+                    : 8,
+                box.top + 3,
+              ),
+            );
+          }
+          t.dispose();
+        }
+      }
+    }
+    if (shadeColor case final color?) {
+      final paint = Paint()..color = color;
+      for (final s in shade) {
+        double x(int ms) => ((ms - t0) / span).clamp(0.0, 1.0) * size.width;
+        final from = x(s.from.millisecondsSinceEpoch);
+        // The last bar ends later than now.
+        final to = x(
+          s.to?.millisecondsSinceEpoch ??
+              math.min(t1, DateTime.now().millisecondsSinceEpoch),
+        );
+        if (to - from < .5) continue;
+        canvas.drawRRect(
+          RRect.fromLTRBR(from, 0, to, size.height, const Radius.circular(4)),
+          paint,
+        );
+      }
+    }
     final grid = Paint()
       ..color = gridColor ?? const Color(0x22FFFFFF)
       ..strokeWidth = 1;
@@ -1189,19 +1862,28 @@ class GraphPainter extends CustomPainter {
       for (final (i, v) in valueTicks.indexed) {
         final y = top + (1 - (v - lo) / (hi - lo)) * usable;
         canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
-        final u = unit;
         final t = text(
-          i == valueTicks.length - 1 && u != null && u.isNotEmpty
-              ? '${label(v, valueStep)} $u'
-              : label(v, valueStep),
+          _valueText(label, v, valueStep, i == valueTicks.length - 1),
         );
+        if (beside) {
+          final x = labelsRight ? size.width + column - t.width : -8 - t.width;
+          labels.add((t, Offset(x, y - t.height / 2)));
+          continue;
+        }
         // The lowest under its line and the others over theirs, away from
         // the room between them.
         final ty = i == 0 ? y + 1 : y - t.height - 1;
         labels.add((t, Offset(4, ty)));
       }
     }
-    if (timeLabel case final label?) {
+    if (timeLabel case final label? when bars) {
+      for (final (t, x) in _barTimes(label, edges, size.width, text)) {
+        labels.add((
+          t,
+          Offset(x - t.width / 2, size.height + (timeRow - t.height) / 2),
+        ));
+      }
+    } else if (timeLabel case final label?) {
       final from = DateTime.fromMillisecondsSinceEpoch(t0);
       final to = DateTime.fromMillisecondsSinceEpoch(t1);
       final step = timeStep(to.difference(from));
@@ -1222,11 +1904,21 @@ class GraphPainter extends CustomPainter {
     canvas
       ..save()
       ..clipRect(Offset.zero & size);
+    if (bars) {
+      final usable = size.height - top - bottom;
+      double y(double v) => top + (1 - (v - lo) / (hi - lo)) * usable;
+      if (_stacks) {
+        _paintStacks(canvas, size, edges, y);
+      } else {
+        _paintBars(canvas, size, edges, y, zero ? y(0) : size.height);
+      }
+    }
     // Fills first, so every line draws over them.
     final maxPts = math.max(120, (size.width * .8).ceil());
-    final paths = <(Color, Shader?, Path)>[];
+    final paths = <(Color, Shader?, Path, bool)>[];
+    final ends = <(Color, Offset)>[];
     for (final l in lines) {
-      if (l.points.length < 2) continue;
+      if (bars || l.points.length < 2) continue;
       final sampled = _thinPoints(l.points, maxPts);
       final pts = [for (final p in sampled) at(p)];
       final path = Path()..moveTo(pts.first.dx, pts.first.dy);
@@ -1247,8 +1939,18 @@ class GraphPainter extends CustomPainter {
           p2.dy,
         );
       }
-      paths.add((l.color, byValue(l.thresholds), path));
-      if (fill) {
+      paths.add((l.color, byValue(l.thresholds), path, l.dashed));
+      if (latest) {
+        // In the color its value has, where values have colors.
+        ends.add((
+          l.thresholds.isEmpty
+              ? l.color
+              : blendStops(l.points.last.value, l.thresholds),
+          pts.last,
+        ));
+      }
+      // A dashed line is one to compare with, so nothing is filled under it.
+      if (fill && !l.dashed) {
         final area = Path.from(path)
           ..lineTo(pts.last.dx, size.height)
           ..lineTo(pts.first.dx, size.height)
@@ -1272,9 +1974,9 @@ class GraphPainter extends CustomPainter {
         );
       }
     }
-    for (final (color, shader, path) in paths) {
+    for (final (color, shader, path, dashed) in paths) {
       canvas.drawPath(
-        path,
+        dashed ? _dashes(path, stroke) : path,
         Paint()
           ..color = color
           ..shader = shader
@@ -1285,15 +1987,235 @@ class GraphPainter extends CustomPainter {
       );
     }
     canvas.restore();
+    for (final (color, end) in ends) {
+      canvas.drawCircle(
+        Offset(end.dx, end.dy.clamp(0.0, size.height).toDouble()),
+        stroke * 1.8,
+        Paint()..color = color,
+      );
+    }
     for (final (t, at) in labels) {
       t.paint(canvas, at);
       t.dispose();
     }
+    canvas.restore();
+  }
+
+  /// The bars, those of one stretch of time side by side, from [base] to
+  /// where [y] has their value.
+  void _paintBars(
+    Canvas canvas,
+    Size size,
+    List<DateTime> edges,
+    double Function(double value) y,
+    double base,
+  ) {
+    final slot = size.width / (edges.length - 1);
+    final gap = slot < 3 ? 0.0 : (slot * .24).clamp(1.0, 10.0).toDouble();
+    final group = slot - gap;
+    final between = lines.length > 1 && group / lines.length >= 4 ? 1.5 : 0.0;
+    final wide = math.max(
+      .5,
+      (group - between * (lines.length - 1)) / lines.length,
+    );
+    final round = Radius.circular(math.min(wide * .3, 5));
+    for (final (n, l) in lines.indexed) {
+      final path = Path();
+      var i = 0;
+      for (final p in l.points) {
+        while (i < edges.length - 2 && edges[i].isBefore(p.at)) {
+          i++;
+        }
+        if (p.value == 0) continue;
+        final left = i * slot + gap / 2 + n * (wide + between);
+        final end = y(p.value);
+        // One too small to see is a sliver.
+        final up = end <= base;
+        final tall = math.max(1.5, (base - end).abs());
+        final bar = RRect.fromRectAndCorners(
+          Rect.fromLTWH(left, up ? base - tall : base, wide, tall),
+          topLeft: up ? round : Radius.zero,
+          topRight: up ? round : Radius.zero,
+          bottomLeft: up ? Radius.zero : round,
+          bottomRight: up ? Radius.zero : round,
+        );
+        if (l.thresholds.isEmpty) {
+          path.addRRect(bar);
+        } else {
+          // In the color its value has.
+          canvas.drawRRect(
+            bar,
+            Paint()..color = blendStops(p.value, l.thresholds),
+          );
+        }
+      }
+      if (l.thresholds.isEmpty) canvas.drawPath(path, Paint()..color = l.color);
+    }
+  }
+
+  bool get _stacks => stacked && lines.length > 1;
+
+  /// The bars of one stretch of time on each other, the first line's at
+  /// zero, with a hair of room between them.
+  void _paintStacks(
+    Canvas canvas,
+    Size size,
+    List<DateTime> edges,
+    double Function(double value) y,
+  ) {
+    final slot = size.width / (edges.length - 1);
+    final gap = slot < 3 ? 0.0 : (slot * .24).clamp(1.0, 10.0).toDouble();
+    final wide = math.max(.5, slot - gap);
+    final round = Radius.circular(math.min(wide * .3, 5));
+    // The line at each end of a stack, which has its round corners.
+    final top = <DateTime, int>{}, foot = <DateTime, int>{};
+    for (final (n, l) in lines.indexed) {
+      for (final p in l.points) {
+        if (p.value > 0) top[p.at] = n;
+        if (p.value < 0) foot[p.at] = n;
+      }
+    }
+    final up = <DateTime, double>{}, down = <DateTime, double>{};
+    for (final (n, l) in lines.indexed) {
+      final path = Path();
+      var i = 0;
+      for (final p in l.points) {
+        while (i < edges.length - 2 && edges[i].isBefore(p.at)) {
+          i++;
+        }
+        if (p.value == 0) continue;
+        final over = p.value > 0;
+        final sums = over ? up : down;
+        final from = sums[p.at] ?? 0;
+        final to = sums[p.at] = from + p.value;
+        var near = y(from);
+        final far = y(to);
+        if (from != 0 && (far - near).abs() > 3) near += over ? -1 : 1;
+        final last = (over ? top : foot)[p.at] == n;
+        final bar = RRect.fromRectAndCorners(
+          Rect.fromLTRB(
+            i * slot + gap / 2,
+            math.min(near, far),
+            i * slot + gap / 2 + wide,
+            math.max(near, far),
+          ),
+          topLeft: last && over ? round : Radius.zero,
+          topRight: last && over ? round : Radius.zero,
+          bottomLeft: last && !over ? round : Radius.zero,
+          bottomRight: last && !over ? round : Radius.zero,
+        );
+        if (l.thresholds.isEmpty) {
+          path.addRRect(bar);
+        } else {
+          canvas.drawRRect(
+            bar,
+            Paint()..color = blendStops(p.value, l.thresholds),
+          );
+        }
+      }
+      if (l.thresholds.isEmpty) canvas.drawPath(path, Paint()..color = l.color);
+    }
+  }
+
+  /// The times under the bars, each under the bar that starts then: days
+  /// where the bars or the labels are a day apart, as many as have room.
+  List<(TextPainter, double)> _barTimes(
+    String Function(DateTime at, Duration step) label,
+    List<DateTime> edges,
+    double width,
+    TextPainter Function(String) text,
+  ) {
+    final count = edges.length - 1;
+    final slot = width / count;
+    final span = edges.last.difference(edges.first);
+    final today = DateTime.utc(
+      edges[count - 1].year,
+      edges[count - 1].month,
+      edges[count - 1].day,
+    );
+    for (final hours in const [1, 2, 3, 4, 6, 12, 24, 48, 72, 168, 336, 720]) {
+      // Four or so times of a day are plenty.
+      if (hours < 24 && span.inMinutes / (hours * 60) > 5) continue;
+      final out = <(TextPainter, double)>[];
+      var fits = true;
+      var end = double.negativeInfinity;
+      for (var i = 0; i < count; i++) {
+        final at = edges[i];
+        if (at.minute != 0 || at.second != 0) continue;
+        if (hours < 24) {
+          if (at.hour % hours != 0) continue;
+        } else {
+          final days = today
+              .difference(DateTime.utc(at.year, at.month, at.day))
+              .inDays;
+          if (at.hour != 0 || days % (hours ~/ 24) != 0) continue;
+        }
+        // A weekday says which day only within a week.
+        final step = hours >= 24 && span.inDays > 7
+            ? const Duration(days: 7)
+            : Duration(hours: hours);
+        final t = text(label(at, step));
+        final x = (i + .5) * slot;
+        if (x - t.width / 2 < end + 6) fits = false;
+        // One that is wider than its bar at an edge is left out.
+        if (x - t.width / 2 < -2 || x + t.width / 2 > width + 2) {
+          t.dispose();
+          continue;
+        }
+        end = x + t.width / 2;
+        out.add((t, x));
+      }
+      if (fits && out.isNotEmpty) return out;
+      for (final (t, _) in out) {
+        t.dispose();
+      }
+    }
+    return const [];
+  }
+
+  String _valueText(
+    String Function(double value, double step) label,
+    double v,
+    double step,
+    bool top,
+  ) {
+    final u = unit;
+    if (labelsRight && u != null && u.startsWith('°')) {
+      return '${label(v, step)}°';
+    }
+    return top && u != null && u.isNotEmpty
+        ? '${label(v, step)} $u'
+        : label(v, step);
+  }
+
+  /// [path] in dashes with gaps between them as long as they look, for a
+  /// line [stroke] thick with round ends.
+  static Path _dashes(Path path, double stroke) {
+    final on = stroke * 2, off = stroke * 2.4;
+    final out = Path();
+    for (final metric in path.computeMetrics()) {
+      for (var at = 0.0; at < metric.length; at += on + off) {
+        out.addPath(
+          metric.extractPath(at, math.min(at + on, metric.length)),
+          Offset.zero,
+        );
+      }
+    }
+    return out;
   }
 
   @override
   bool shouldRepaint(GraphPainter old) {
     if (width != old.width ||
+        latest != old.latest ||
+        labelsRight != old.labelsRight ||
+        inset != old.inset ||
+        stacked != old.stacked ||
+        !listEquals(barEdges, old.barEdges) ||
+        band != old.band ||
+        bandColor != old.bandColor ||
+        shadeColor != old.shadeColor ||
+        !listEquals(shade, old.shade) ||
         smooth != old.smooth ||
         fill != old.fill ||
         unit != old.unit ||
@@ -1310,7 +2232,9 @@ class GraphPainter extends CustomPainter {
     }
     for (var i = 0; i < lines.length; i++) {
       final a = lines[i], b = old.lines[i];
-      if (a.color != b.color || !listEquals(a.thresholds, b.thresholds)) {
+      if (a.color != b.color ||
+          a.dashed != b.dashed ||
+          !listEquals(a.thresholds, b.thresholds)) {
         return true;
       }
       if (!identical(a.points, b.points)) {
@@ -1360,28 +2284,6 @@ Color weatherConditionColor(String? condition) => switch (condition) {
   _ => const Color(0xFF9AA0A6),
 };
 
-/// A temperature's color on clock-weather-card's scale, cold blue through
-/// green and yellow to hot red, for the bars of the forecast rows.
-Color temperatureColor(double celsius) {
-  const stops = <(double, Color)>[
-    (-10, Color(0xFF2196F3)),
-    (5, Color(0xFF26C6DA)),
-    (15, Color(0xFF66BB6A)),
-    (22, Color(0xFFFFCA28)),
-    (28, Color(0xFFFFA726)),
-    (35, Color(0xFFEF5350)),
-  ];
-  if (celsius <= stops.first.$1) return stops.first.$2;
-  for (var i = 1; i < stops.length; i++) {
-    if (celsius <= stops[i].$1) {
-      final (a, ca) = stops[i - 1];
-      final (b, cb) = stops[i];
-      return Color.lerp(ca, cb, (celsius - a) / (b - a))!;
-    }
-  }
-  return stops.last.$2;
-}
-
 /// A clock's time, in light digits of [size]: with [seconds], they stand
 /// small after the minutes with their tops on the tops of the digits, and
 /// [amPm] under them. Without seconds, AM or PM follows the minutes small.
@@ -1393,7 +2295,11 @@ class ClockTime extends StatelessWidget {
     required this.color,
     this.seconds,
     this.amPm,
+    this.weight,
   });
+
+  /// The digits' weight, light by default.
+  final FontWeight? weight;
 
   final String time;
   final String? seconds;
@@ -1409,7 +2315,7 @@ class ClockTime extends StatelessWidget {
   Widget build(BuildContext context) {
     final style = TextStyle(
       fontSize: size,
-      fontWeight: FontWeight.w300,
+      fontWeight: weight ?? FontWeight.w300,
       color: color,
       height: 1,
       // Digits of one width, so the clock holds still as they change.
@@ -1436,7 +2342,7 @@ class ClockTime extends StatelessWidget {
     final secondsStyle = style.copyWith(fontSize: small);
     final amPmStyle = style.copyWith(
       fontSize: size * .3,
-      fontWeight: FontWeight.w400,
+      fontWeight: weight ?? FontWeight.w400,
     );
     final scaler = MediaQuery.textScalerOf(context);
     // Measured in the style the text draws in, the inherited font included.
@@ -1448,6 +2354,7 @@ class ClockTime extends StatelessWidget {
       inherited.fontWeight,
       size,
       amPm,
+      weight,
       scaler,
       dir,
     );
@@ -1543,7 +2450,11 @@ class _LiveClockTime extends StatefulWidget {
     required this.hideAmPm,
     required this.size,
     required this.color,
+    this.weight,
   });
+
+  /// The digits' weight, light by default.
+  final FontWeight? weight;
 
   final bool showSeconds;
   final String timeFormat;
@@ -1614,6 +2525,7 @@ class _LiveClockTimeState extends State<_LiveClockTime> {
         amPm: amPm,
         size: widget.size,
         color: widget.color,
+        weight: widget.weight,
       ),
     );
   }
@@ -1659,6 +2571,80 @@ class _ClockWeatherCardState extends State<ClockWeatherCard> {
     _forecast = _forecastOf == null
         ? null
         : widget.scope.manager.watchForecast(_forecastOf!);
+  }
+
+  /// The card's days in its padding, under the sky with the time and
+  /// the weather now on it when the card shows one.
+  Widget _underScene(
+    ClockWeatherSizes z, {
+    required String? condition,
+    required SkyTime time,
+    required String current,
+    required Widget child,
+  }) {
+    if (!z.weatherScene) {
+      return Padding(padding: EdgeInsets.all(z.pad), child: child);
+    }
+    final config = widget.card.config, t = widget.scope.theme;
+    final shown = z.weather ? condition : null;
+    // In the color that reads on this sky, which is a dark one at night on
+    // a light card too.
+    final ink = WeatherScene.ink(shown, time, t.dark);
+    final scene = Stack(
+      children: [
+        Positioned.fill(
+          child: WeatherScene(condition: shown, time: time, dark: t.dark),
+        ),
+        Positioned(
+          left: z.pad + 2,
+          right: z.pad,
+          top: z.pad * .9,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.topLeft,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (z.clock)
+                  _LiveClockTime(
+                    showSeconds: _seconds,
+                    timeFormat: '${config['time_format'] ?? ''}',
+                    hideAmPm: config['hide_am_pm'] == true,
+                    size: z.timeFont,
+                    color: ink,
+                    weight: t.linen ? FontWeight.w700 : null,
+                  ),
+                if (current.isNotEmpty) ...[
+                  if (z.clock) SizedBox(height: z.rowFont * .4),
+                  Text(
+                    current,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: z.clock ? z.rowFont : z.timeFont * .5,
+                      fontWeight: FontWeight.w600,
+                      color: ink,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+    if (z.rows == 0) return scene;
+    return Column(
+      children: [
+        SizedBox(height: z.scene, width: double.infinity, child: scene),
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(z.pad, z.pad * .6, z.pad, z.pad * .6),
+            child: child,
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -1722,15 +2708,16 @@ class _ClockWeatherCardState extends State<ClockWeatherCard> {
             : (double c) => c;
         String deg(double? v) => v == null ? '' : '${v.round()}$unit';
         // The weather drawn as clock-weather-card draws it: a warm sun,
-        // soft clouds, blue rain. Notebook keeps its ink icons. A partly
-        // cloudy sky shows the moon while the sun is down.
+        // soft clouds, blue rain. Notebook keeps its ink icons and Linen has
+        // them in the color of its lettering. A partly cloudy sky shows the
+        // moon while the sun is down.
         final night = store['sun.sun']?.state == 'below_horizon';
         Widget glyph(String? condition, double size, {bool night = false}) =>
-            t.sketch
+            t.sketch || t.linen
             ? MdiIcon(
                 name: weatherConditionIcon(condition),
                 size: size,
-                color: weatherConditionColor(condition),
+                color: t.linen ? t.text : weatherConditionColor(condition),
                 fallback: Icons.cloud_outlined,
               )
             : WeatherGlyph(
@@ -1739,7 +2726,11 @@ class _ClockWeatherCardState extends State<ClockWeatherCard> {
                 night: night,
                 dark: t.dark,
               );
-        final style = TextStyle(fontSize: z.rowFont, color: t.text);
+        final style = TextStyle(
+          fontSize: z.rowFont,
+          fontWeight: t.linen ? FontWeight.w500 : null,
+          color: t.text,
+        );
         final dayLabels = [for (final d in days) shortWeekdayName(d.day!)];
         final temperatures = [
           for (final d in days) ...[deg(d.low), deg(d.high)],
@@ -1761,14 +2752,26 @@ class _ClockWeatherCardState extends State<ClockWeatherCard> {
                 holdAction(widget.card, _entity),
                 _entity,
               ),
-              child: Padding(
-                padding: EdgeInsets.all(z.pad),
+              child: _underScene(
+                z,
+                condition: condition,
+                time: skyTimeOf(
+                  store['sun.sun'],
+                  DateTime.now(),
+                  condition: condition,
+                ),
+                current: [
+                  if (z.weather && condition != null) ...[
+                    scope.manager.stateWord('weather', condition),
+                    if (nowTemp != null) '${nowTemp.round()}$unit',
+                  ],
+                ].join(' · '),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     // The weather now beside the time, or in its place, the
                     // temperature now over the weather in words.
-                    if (z.top)
+                    if (z.top && !z.weatherScene)
                       SizedBox(
                         height: z.header,
                         child: Row(
@@ -1843,7 +2846,7 @@ class _ClockWeatherCardState extends State<ClockWeatherCard> {
                           ],
                         ),
                       ),
-                    if (z.top && days.isNotEmpty) ...[
+                    if (z.top && !z.weatherScene && days.isNotEmpty) ...[
                       SizedBox(height: z.ruleGap),
                       Container(height: 1, color: t.cardBorder),
                       SizedBox(height: z.ruleGap),
@@ -1922,10 +2925,10 @@ class _ClockWeatherCardState extends State<ClockWeatherCard> {
                                       high: (d.high ?? d.low)!,
                                       now: i == 0 ? nowTemp : null,
                                       track: t.box,
-                                      color: (v) =>
-                                          temperatureColor(celsius(v)),
+                                      color: (v) => t.temperature(celsius(v)),
                                       knob: t.card,
                                       knobRim: t.text,
+                                      thickness: t.linen ? 8 : 14,
                                     ),
                                     child: SizedBox(height: z.row),
                                   ),
@@ -1998,7 +3001,11 @@ final _widestDrawnCache = <Object, double>{};
 /// day it lists (`forecast_rows`, 3 by default).
 class ClockWeatherSizes {
   ClockWeatherSizes(DashboardCard card, this.m)
-    : clock = card.config['hide_clock'] != true,
+    : weatherScene =
+          card.config['weather_scene'] == true &&
+          !(card.config['hide_clock'] == true &&
+              card.config['hide_weather'] == true),
+      clock = card.config['hide_clock'] != true,
       weather = card.config['hide_weather'] != true,
       rows = card.config['hide_forecast_section'] == true
           ? 0
@@ -2015,6 +3022,13 @@ class ClockWeatherSizes {
   final bool weather;
   final int rows;
 
+  /// Whether the time stands over a sky across the card's top, with
+  /// the weather now under it in words.
+  final bool weatherScene;
+
+  /// The sky's height.
+  double get scene => m.title * 7;
+
   /// The time and the weather now share the top, which goes when both do.
   bool get top => clock || weather;
 
@@ -2026,11 +3040,12 @@ class ClockWeatherSizes {
   double get rowFont => m.name + .5;
   double get row => rowFont * 2.05;
 
-  double get height =>
-      2 * pad +
-      (top ? header : 0) +
-      (top && rows > 0 ? 2 * ruleGap + 1 : 0) +
-      rows * row;
+  double get height => weatherScene
+      ? scene + (rows > 0 ? 1.2 * pad + rows * row : 0)
+      : 2 * pad +
+            (top ? header : 0) +
+            (top && rows > 0 ? 2 * ruleGap + 1 : 0) +
+            rows * row;
 }
 
 /// The height a Clock and weather card takes sized to its content.
@@ -2051,8 +3066,10 @@ class _TemperatureBar extends CustomPainter {
     required this.color,
     required this.knob,
     required this.knobRim,
+    this.thickness = 14,
   });
 
+  final double thickness;
   final double lo, hi, low, high;
   final double? now;
   final Color track, knob, knobRim;
@@ -2061,7 +3078,7 @@ class _TemperatureBar extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     // A bar about as thick as clock-weather-card's, today's ring wider.
-    final h = math.min(size.height * .5, 14.0);
+    final h = math.min(size.height * .5, thickness);
     final y = size.height / 2;
     final r = Radius.circular(h / 2);
     canvas.drawRRect(
@@ -2082,10 +3099,11 @@ class _TemperatureBar extends CustomPainter {
     final n = now;
     if (n != null) {
       final c = Offset(x(n).clamp(h / 2, size.width - h / 2), y);
-      canvas.drawCircle(c, h * .7, Paint()..color = knob);
+      final ring = math.max(h * .7, math.min(size.height * .3, 6.5));
+      canvas.drawCircle(c, ring, Paint()..color = knob);
       canvas.drawCircle(
         c,
-        h * .7,
+        ring,
         Paint()
           ..color = knobRim
           ..style = PaintingStyle.stroke

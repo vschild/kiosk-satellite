@@ -208,6 +208,64 @@ void main() {
     expect(alarms.status.value.next?.at, DateTime(2026, 10, 3, 7));
   });
 
+  test('the stop word stops a ringing alarm by default', () async {
+    now = DateTime(2026, 10, 2, 7, 0, 5);
+    await build([daily('07:00')]);
+    bus.publish(const StopWordDetected());
+    await pumpEventQueue();
+    expect(alarms.status.value.phase, AlarmPhase.idle);
+    expect(alarms.status.value.next?.at, DateTime(2026, 10, 3, 7));
+  });
+
+  test('the stop word can snooze a ringing alarm instead (#2084)', () async {
+    now = DateTime(2026, 10, 2, 7, 0, 5);
+    await build([daily('07:00')], extra: {'ks.alarms.stop_word': 'snooze'});
+    bus.publish(const StopWordDetected());
+    await pumpEventQueue();
+    expect(alarms.status.value.phase, AlarmPhase.snoozed);
+    final until = DateTime(2026, 10, 2, 7, 10, 5);
+    expect(alarms.status.value.snoozedUntil, until);
+    expect(named('setStopWordArmed').last, '{"armed":false,"holder":"alarm"}');
+
+    // A "stop" meant for something else leaves the snooze alone.
+    now = DateTime(2026, 10, 2, 7, 5);
+    bus.publish(const StopWordDetected());
+    await pumpEventQueue();
+    expect(alarms.status.value.phase, AlarmPhase.snoozed);
+    expect(alarms.status.value.snoozedUntil, until);
+
+    // The second ring listens for it again.
+    now = DateTime(2026, 10, 2, 7, 10, 6);
+    await alarms.check();
+    expect(alarms.status.value.phase, AlarmPhase.ringing);
+    expect(named('setStopWordArmed').last, '{"armed":true,"holder":"alarm"}');
+    bus.publish(const StopWordDetected());
+    await pumpEventQueue();
+    expect(alarms.status.value.snoozedUntil, DateTime(2026, 10, 2, 7, 20, 6));
+  });
+
+  test('the stop word can leave a ringing alarm alone (#2084)', () async {
+    now = DateTime(2026, 10, 2, 7, 0, 5);
+    await build([daily('07:00')], extra: {'ks.alarms.stop_word': 'ignore'});
+    expect(alarms.status.value.phase, AlarmPhase.ringing);
+    expect(named('setStopWordArmed'), isEmpty);
+
+    // Heard for a timer that rings at the same time.
+    bus.publish(const StopWordDetected());
+    await pumpEventQueue();
+    expect(alarms.status.value.phase, AlarmPhase.ringing);
+
+    // A new pick counts for the ring going on.
+    await settings.set(defs.alarmsStopWord, 'stop');
+    await pumpEventQueue();
+    expect(named('setStopWordArmed').last, '{"armed":true,"holder":"alarm"}');
+    await settings.set(defs.alarmsStopWord, 'ignore');
+    await pumpEventQueue();
+    expect(named('setStopWordArmed').last, '{"armed":false,"holder":"alarm"}');
+    expect(await alarms.stop(), isTrue);
+    expect(alarms.status.value.phase, AlarmPhase.idle);
+  });
+
   test('silence after ends a ring nobody stops, as stopped', () async {
     now = DateTime(2026, 10, 2, 7, 0, 5);
     await build([daily('07:00')]);
@@ -791,6 +849,85 @@ void main() {
       await alarms.skip();
       final alarm = alarms.alarms.value.single;
       await alarms.save(alarm.copyWith(label: 'Gym'), allowDuplicate: true);
+      expect(alarms.status.value.next?.at, DateTime(2026, 10, 2, 7));
+    });
+  });
+
+  group('Undo a skip (#2061)', () {
+    test('brings the ring of a repeating alarm back', () async {
+      now = DateTime(2026, 10, 1, 21);
+      await build([daily('07:00')]);
+      expect(alarms.skippedNext(), isNull);
+      expect(await alarms.unskip(), isFalse);
+      expect((await registry.execute('alarmUnskip', const {})).ok, isFalse);
+      await alarms.skip();
+      expect(alarms.skippedNext()?.at, DateTime(2026, 10, 2, 7));
+      expect(alarms.skippedNext()?.ids, ['a']);
+      haEvents.clear();
+      expect((await registry.execute('alarmUnskip', const {})).ok, isTrue);
+      expect(haEvents.map((e) => e.data['event_type']), ['unskipped']);
+      expect(alarms.skippedNext(), isNull);
+      expect(alarms.status.value.next?.at, DateTime(2026, 10, 2, 7));
+      now = DateTime(2026, 10, 2, 7, 0, 1);
+      await alarms.check();
+      expect(alarms.status.value.phase, AlarmPhase.ringing);
+    });
+
+    test('turns a one time alarm on again for the same day', () async {
+      now = DateTime(2026, 10, 1, 21);
+      await build([
+        {'id': 'o', 'time': '07:00', 'date': '2026-10-02', 'on': true},
+        daily('07:00'),
+      ]);
+      await alarms.skip();
+      expect(alarms.skippedNext()?.ids, unorderedEquals(['a', 'o']));
+      expect(await alarms.unskip(), isTrue);
+      final once = alarms.alarms.value.singleWhere((a) => a.id == 'o');
+      expect(once.on, isTrue);
+      expect(once.date, '2026-10-02');
+      now = DateTime(2026, 10, 2, 7, 0, 1);
+      await alarms.check();
+      expect(alarms.status.value.ids, unorderedEquals(['a', 'o']));
+    });
+
+    test(
+      'takes the soonest of two skipped rings and keeps the other',
+      () async {
+        now = DateTime(2026, 10, 1, 21);
+        await build([daily('07:00')]);
+        await alarms.skip();
+        await alarms.skip();
+        expect(alarms.status.value.next?.at, DateTime(2026, 10, 4, 7));
+        expect(await alarms.unskip(), isTrue);
+        expect(alarms.status.value.next?.at, DateTime(2026, 10, 2, 7));
+        expect(alarms.skippedNext()?.at, DateTime(2026, 10, 3, 7));
+      },
+    );
+
+    test('is gone once the ring is past or the alarm changed', () async {
+      now = DateTime(2026, 10, 1, 21);
+      await build([daily('07:00')]);
+      await alarms.skip();
+      await alarms.setEnabled('a', false);
+      expect(alarms.skippedNext(), isNull);
+      await alarms.setEnabled('a', true);
+      expect(alarms.skippedNext(), isNull);
+      await alarms.skip();
+      now = DateTime(2026, 10, 2, 7, 0, 1);
+      expect(alarms.skippedNext(), isNull);
+      expect(await alarms.unskip(), isFalse);
+    });
+
+    test('survives a restart', () async {
+      now = DateTime(2026, 10, 1, 21);
+      await build([daily('07:00')]);
+      await alarms.skip();
+      await pumpEventQueue();
+      final runtime = settings.get(defs.alarmsRuntime);
+      await alarms.dispose();
+      await build([daily('07:00')], extra: {'ks.alarms.runtime': runtime});
+      expect(alarms.skippedNext()?.at, DateTime(2026, 10, 2, 7));
+      expect(await alarms.unskip(), isTrue);
       expect(alarms.status.value.next?.at, DateTime(2026, 10, 2, 7));
     });
   });

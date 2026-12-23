@@ -2,7 +2,7 @@ name: kiosk_satellite
 description: "Modern kiosk browser for Home Assistant — companion app for Voice Satellite."
 publish_to: 'none'
 
-version: 2026.12.25+406
+version: 2026.12.32+413
 
 environment:
   sdk: ^3.12.2
@@ -147,7 +147,6 @@ flutter:
     - assets/weather_icons/
     - assets/voice_skins/
     - assets/branding/mark_light.png
-    - assets/branding/hacs.svg
     - assets/branding/mark.svg
     - assets/sounds/notification.ogg
     - assets/sounds/alarm.ogg
@@ -214,3 +213,9 @@ flutter:
     - family: PatrickHand
       fonts:
         - asset: assets/fonts/PatrickHand.ttf
+    # The Linen skin of native dashboards writes in it (google/fonts
+    # ofl/montserrat, SIL OFL, license beside the file). A variable TTF with
+    # a wght axis, so its bold names and medium states are real weights.
+    - family: Montserrat
+      fonts:
+        - asset: assets/fonts/Montserrat.ttf

@@ -51,12 +51,11 @@ Use **Settings > ESPHome > Excluded entities** to pick entities that should stay
 | **Screensaver active** | switch | Manually starts and stops the screensaver. |
 | **Now Playing** | switch | Reads "on" while the full screen Now Playing view is visible. Turning it on brings the view up (paused if the music is paused); turning it off dismisses the view. Requires a player on the Media Player page. |
 | **Volume** | number | Controls the media volume percentage. |
-| **Voice Satellite** | switch | Voice Satellite integration on the dashboard only. Starts and stops the voice engine on the page, identical to the Start and Stop buttons found in the kiosk's Voice Satellite settings. Requires a satellite bound to the kiosk (which is handled during the setup wizard or on the Voice Satellite settings page). Binding or unbinding a satellite will refresh the entity list on the next server start. |
 | **Postpone screensaver** | button | Restarts the idle countdown timer. |
 | **Screensaver next slide**, **Screensaver previous slide** | button | Steps a Home Assistant Media, Local Media, Photo Gallery, Image URL or Immich Media slideshow forward or backward by one slide, holding the new slide for its full interval. If Camera Streams are active, it steps between camera views. Pressing this does nothing if any other mode (or no screensaver) is active. |
 | **Notifications dismiss all** | button | The button equivalent of the `notification_dismiss` action below: acknowledging a leak on one display can clear the alerts on all the rest. |
-| **Reload page**, **Go to dashboard**, **Clear cache**, **Restart app**, **Bring to front** | button | Triggers the exact same actions available in the kiosk's side drawer. |
-| **Close overlays** | button | Closes everything shown over the dashboard and leaves the page where it is: the screensaver (including Now Playing), the camera view, the calendar, the to-do lists, the Music Library, the alarm list, the app launcher and overlay pages such as Music Assistant, custom pages and opened links. A ringing alarm, an intercom call, the voice overlay, notifications and Settings stay up. If the screensaver is up, closing it turns the screen on. |
+| **Reload page**, **Go to dashboard**, **Clear cache**, **Restart app**, **Bring to front** | button | Reloads the active page, returns to the home dashboard, clears the web cache, restarts the app or brings Kiosk Satellite to the foreground. |
+| **Close overlays** | button | Closes everything shown over the dashboard and leaves the page where it is: the screensaver (including Now Playing), a native dashboard popup, the camera view, the calendar, the to-do lists, the Music Library, the alarm list, the app launcher and overlay pages such as Music Assistant, custom pages and opened links. A ringing alarm, an intercom call, the voice overlay, notifications and Settings stay up. If the screensaver is up, closing it turns the screen on. |
 | **Restart device** | button | Restarts the whole device, not just the app. Listed only where the restart can land: with Kiosk Satellite provisioned as the [device owner](kiosk.md#going-further-device-ownership), or with a granted [Shizuku](shizuku.md) connection. A Shizuku started over ADB stops at the reboot, so on such a kiosk the button is gone until Shizuku runs again. |
 | **Open app launcher** | button | Requires the App launcher setting to be enabled. |
 | **Show Music Assistant** | button | Requires a Music Assistant server address to be configured. |
@@ -88,7 +87,10 @@ Use **Settings > ESPHome > Excluded entities** to pick entities that should stay
 | **People in view** | text sensor | A comma separated list of everyone Face Recognition recognizes in view, starting with the person at the kiosk (`Ana, Leo`). Empty when nobody known is in view. Requires **Enable Face Recognition** under **Ground Control > Vision Match**. |
 | **Presence** | binary sensor | On while someone is in front of the kiosk: a face seen by Vision Match on Ground Control, looking at the screen or turned away, or a raised hand while Show fingers gestures are set up. It turns off 30 seconds after the last look that found someone. Occupancy class. Requires **Presence sensors** under **Ground Control > Vision Match**. See [Presence Sensors](vision-match.md#presence-sensors). |
 | **Looking at the kiosk** | binary sensor | On while a face looks at the screen. It turns off 3 seconds after the last one. Requires **Presence sensors** under **Ground Control > Vision Match**. |
+| **Active user** | select | Shows which user profile is active on the kiosk and lists every user allowed on this kiosk under **Settings > Users & Roles** along with **Guest**. Picking a user switches the kiosk to that profile right away, PIN-protected profiles included. Listed once at least one user is set up under **Settings > Users & Roles**. |
+| **Active role** | text sensor | The name of the active user's role, such as `Admin`, `Household` or `Guest`. Listed with **Active user**. |
 | **Person** | binary sensor | Reports occupancy derived from an on device person sensor (currently supported on Meta Portals). Requires **Enable person sensor** under **Camera > Person Sensor** to be on, which triggers a device re registration. Will read "unknown" if the sensor cannot be read. See the [Meta Portal](portal.md) guide. |
+| **People count** | sensor | How many people the same person sensor sees. Listed with **Person**. Needs **Enable AI logging** on the Portal and reads "unknown" without it. See [Faster Detection with AI Logging](portal.md#faster-detection-with-ai-logging). |
 | **Next alarm** | timestamp | Displays the next scheduled alarm on the Android device itself, the kiosk's own [alarms](alarms.md) included. |
 | **Alarm ringing** | binary sensor | On while one of the kiosk's [alarms](alarms.md) rings. |
 | **Alarm snoozed until** | timestamp | When a snoozed alarm rings again. Reads unknown when nothing is snoozed. |
@@ -120,7 +122,6 @@ Every item in this list corresponds directly to a kiosk setting. They are fully 
 | **Screensaver widgets** | switch | Shows or hides all [screensaver widgets](screensavers.md#widgets), the same as **Enable screensaver widgets** on the device. A running screensaver updates right away and the widget list stays as it is. |
 | **Now Playing alongside screensaver** | switch | Shows the screensaver beside Now Playing, the same as **Show alongside screensaver** on the Media Player page. A Now Playing view on screen changes layout right away. Listed with the **Now Playing** switch, so it requires a player on the Media Player page. |
 | **Intercom enabled** | switch | The [intercom's](intercom.md) master switch. Its state sensors and the answer mode appear while it is on. |
-| **Voice Satellite auto start** | switch | Voice Satellite integration on the dashboard only. Controls whether the voice engine starts automatically with the dashboard. This allows an automation to delay voice services on slower devices that need all their processing power for the initial dashboard load. Requires a bound satellite. |
 | **Theme** | select | Options are Auto, Light, or Dark. Selecting Light or Dark forcibly pins the dashboard theme, overriding both the on device schedule and the app theme sync for as long as it is active. If theme sync is enabled, pinning the theme will flip the app's internal screens as well. |
 | **Screensaver mode**, **Clock style** | select | Provides the exact same options found on the device settings pages. |
 | **Default dashboard** | select | The dashboard the kiosk starts on, returns to with the Go to dashboard button and reloads after a crash or restart. Same options as the Dashboard view select, native dashboards included. Changing it rewrites the start URL but leaves the page where it is, so an automation can make a night dashboard the one the kiosk always comes back to and use the Dashboard view select when it should show right away. |
@@ -145,7 +146,7 @@ Every item in this list corresponds directly to a kiosk setting. They are fully 
 | **RAM available**, **RAM total** | sensor | Reported in Megabytes (MB). |
 | **Internal storage free**, **Internal storage total** | sensor | Available space and capacity of Android's internal data partition in mebibytes (MiB). Refresh every minute. Free space includes a valid zero when the partition is full. |
 | **Internal storage wear**, **Internal storage health** | sensor, text sensor | Only on the Kiosk Satellite Edition images for the Echo devices and only if the device's eMMC is version 5.0 or newer. An older eMMC has no wear estimate, so the device gets neither entity. The eMMC varies between units of the same model, so one Echo Dot can have the entities while another of the same generation does not. To check a device, run `adb shell "cat /sys/block/mmcblk[0-9]/device/life_time"`. If it prints `0x00 0x00`, the eMMC has no estimate. **Internal storage wear** is how much of the eMMC's estimated lifetime is used, as a percentage in steps of 10. The value is the top of the step, so 30 to 40% used reads 40. **Internal storage health** follows the eMMC's spare blocks: `Normal`, `Warning` once 80% of them are used and `Urgent` at 90%. Both come from the eMMC's own estimate and update when the device restarts. |
-| **Current page** | text sensor | Displays the URL currently on screen, perfectly tracking Single Page Application (SPA) navigations. |
+| **Current page** | text sensor | Displays the URL currently on screen, perfectly tracking Single Page Application (SPA) navigations. Only the first 255 characters of a longer URL are shown, the most Home Assistant accepts. |
 | **Foreground app** | text sensor | Identifies the package name of the app currently running in front. |
 | **Bluetooth devices nearby** | sensor | Requires the Bluetooth proxy to be enabled. See the [Nearby devices](#nearby-devices) section. |
 | **Bluetooth max connections** | sensor | Requires the proxy to be enabled with device connections allowed. |
@@ -544,6 +545,23 @@ The page has the same footing as any other link the kiosk opens: it follows the 
 ```
 
 On the [remote API](remote-api.md) the same two are the `showLinkPage` and `hideOverlayPage` commands, `showLinkPage` with the same `hold` flag.
+
+## Open a native dashboard popup
+
+`esphome.<node name>_open_popup` opens a [native dashboard popup](native-dashboards.md#popups) from an automation or script, such as the front door's camera and its unlock button when someone rings. `popup` is the path of the dashboard that holds the popup and the popup's **Link**, such as `home#entrance`. The path is the part after `ks://dashboard/` in the dashboard's own link. `esphome.<node name>_close_popup` takes no arguments and closes the popup on screen. Both are listed with **Expose kiosk entities**.
+
+```yaml
+actions:
+  - action: esphome.kitchen_tablet_open_popup
+    data:
+      popup: "home#entrance"
+```
+
+The popup opens over whatever is on screen, including another dashboard, a Home Assistant page or the calendar, and leaves that as it was when it closes. Before it opens, the kiosk stops a running screensaver, turns the screen on and closes a camera view or a web page that would cover it. A video playing over DLNA still covers it.
+
+The popup looks as it does on its own dashboard and stays open until its **Close after** time is up, someone closes it or `close_popup` runs. Calling `open_popup` again for a popup that is already open restarts **Close after**, so it stays up while motion continues. The screensaver's idle time keeps running, so on a quiet kiosk the screensaver covers the popup once that time is up.
+
+The action reports an error when `popup` has no dashboard or no link, the kiosk has no such dashboard or popup, or someone is editing a dashboard on the kiosk. It opens the popup for whichever user is active, whatever dashboards their role allows. On the [remote API](remote-api.md) the commands are `openNativePopup`, with the same `popup`, and `closeNativePopup`.
 
 ## Run a Shizuku command
 

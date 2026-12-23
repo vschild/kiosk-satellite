@@ -75,9 +75,10 @@ class GroundControlManager extends Manager {
   static const _methods = MethodChannel('kiosk_satellite/ground_control');
   static const _found = EventChannel('kiosk_satellite/ground_control_stream');
 
-  /// off, searching, connecting, connected, unreachable, refused,
-  /// pending (waiting for approval), declined or unsigned (a build
-  /// without the client key).
+  /// off, searching, connecting, connected, unreachable, waiting_ha (Ground
+  /// Control can't ask Home Assistant about the token), refused, pending
+  /// (waiting for approval), declined or unsigned (a build without the
+  /// client key).
   String status = 'off';
   String? baseUrl;
   String version = '';
@@ -87,6 +88,19 @@ class GroundControlManager extends Manager {
   /// What Home Assistant says of the person entities Ground Control's
   /// people are linked to (their Person under What's theirs), by entity id,
   /// looked up once per people list. Null for an entity it doesn't have.
+  /// Overrides Ground Control's saved [thing] for [speaker] when configured
+  /// directly on a user in Users & Roles.
+  String? Function(String thing, Speaking speaker)? mineOverride;
+
+  /// Resolves a Ground Control person's Home Assistant `person.*` entity when
+  /// linked in Users & Roles.
+  String? Function(String personId)? personEntityOf;
+
+  /// Resolves the Voice Match policy and allowed Ground Control person IDs for
+  /// this kiosk from `voice_match.policy` and Users & Roles.
+  ({String policy, List<String> people}) Function(String policySetting)?
+  resolveVoiceMatchGate;
+
   /// What "my [thing]" is for a speaker Ground Control keeps none for, set
   /// by the composition root: the to-do list Settings > To-do links to
   /// their person or names after them.
@@ -94,6 +108,14 @@ class GroundControlManager extends Manager {
 
   /// Whether someone in the home has a [thing] of their own that way.
   bool Function(String thing)? mineOthers;
+
+  /// Whether a configured user in Users & Roles has [thing] set, independent
+  /// of Ground Control enrollment.
+  bool Function(String thing)? mineMultiUserOthers;
+
+  /// Enriched active speaker for voice turns (combining Voice Match with
+  /// Users & Roles and active-profile fallback when Voice Match is off).
+  Speaking? Function()? effectiveSpeaking;
 
   final _haPersons = <String, Future<HaPerson?>>{};
 
@@ -109,10 +131,15 @@ class GroundControlManager extends Manager {
   /// linked to, as an address to load with the Home Assistant token. Null
   /// when they have none.
   Future<String?> pictureOf(String personId) async {
-    final entity = thingsOf(personId, people)['person'];
-    if (entity == null || entity.isEmpty) return null;
-    return (await _haPerson(entity))?.picture;
+    final entity =
+        personEntityOf?.call(personId) ?? thingsOf(personId, people)['person'];
+    return entity == null ? null : pictureOfPerson(entity);
   }
+
+  /// The picture of the Home Assistant person [entity], as an address to
+  /// load with the Home Assistant token. Null when they have none.
+  Future<String?> pictureOfPerson(String entity) async =>
+      entity.isEmpty ? null : (await _haPerson(entity))?.picture;
 
   Future<HaPerson?> _haPerson(String entity) =>
       _haPersons[entity] ??= _lookUpHaPerson(entity);
@@ -180,14 +207,16 @@ class GroundControlManager extends Manager {
   /// vision.arrival carry them: Ground Control's id, name and color, the
   /// Home Assistant person they are linked to with its name and user, and
   /// how close the match was (0 to 1). [id] null is someone nobody
-  /// enrolled.
+  /// enrolled. [person] is their Home Assistant person where Users & Roles
+  /// has another than Ground Control.
   Map<String, Object?> who(
     String? id, {
     String name = '',
     String? color,
     double? score,
+    String? person,
   }) {
-    final entity = thingsOf(id, people)['person'] ?? '';
+    final entity = person ?? thingsOf(id, people)['person'] ?? '';
     final ha = entity.isEmpty ? null : _haPersonsKnown[entity];
     final known = id == null
         ? null
@@ -273,6 +302,14 @@ class GroundControlManager extends Manager {
   Timer? _retry;
   int _attempt = 0;
   int _generation = 0;
+
+  /// How long to wait before asking about a refused token again.
+  static const _refusedWait = Duration(minutes: 5);
+
+  /// Asks Home Assistant about this kiosk's token: null when it is good,
+  /// `invalid token` when it is not and anything else when it could not be
+  /// asked (HomeAssistantManager.checkConnection).
+  Future<String?> Function()? checkHomeAssistant;
   String? _published;
   String? _publishedTicket;
 
@@ -298,7 +335,8 @@ class GroundControlManager extends Manager {
     defs.voiceCompanionMode.key,
     defs.voiceMatchEnabled.key,
     defs.voiceMatchPolicy.key,
-    defs.voiceMatchPeople.key,
+    defs.usersDirectory.key,
+    defs.usersAllowedProfiles.key,
     defs.voiceMatchEndOnOtherVoice.key,
     defs.voiceMatchIsolation.key,
     defs.voiceMatchWakeWordAligner.key,
@@ -328,15 +366,20 @@ class GroundControlManager extends Manager {
   /// Kiosks page of the Ground Control app.
   Map<String, Object?> get features {
     final s = _settings;
-    final people = [
-      for (final p in defs.decodeVoiceMatchPeople(s.get(defs.voiceMatchPeople)))
-        p.id,
-    ];
-    final chosen = s.get(defs.voiceMatchPolicy) == 'people';
+    final rawPolicy = s.get(defs.voiceMatchPolicy);
+    final gate = resolveVoiceMatchGate != null
+        ? resolveVoiceMatchGate!(rawPolicy)
+        : (
+            policy: (rawPolicy == 'allowed' || rawPolicy == 'people')
+                ? 'enrolled'
+                : 'anyone',
+            people: const <String>[],
+          );
     return {
       'voice_match': s.voiceSatelliteOn && s.get(defs.voiceMatchEnabled),
-      'policy': !chosen ? 'anyone' : (people.isEmpty ? 'enrolled' : 'people'),
-      if (chosen && people.isNotEmpty) 'people': people,
+      'policy': gate.policy,
+      if (gate.policy == 'people' && gate.people.isNotEmpty)
+        'people': gate.people,
       'trimming': s.get(defs.voiceMatchEndOnOtherVoice),
       'isolation': s.get(defs.voiceMatchIsolation),
       // Ground Control 2026.12.4 to 2026.12.7 had a Wake Word Verifier.
@@ -389,6 +432,8 @@ class GroundControlManager extends Manager {
         _speaking = e.name.isEmpty ? null : (id: e.id, name: e.name, by: e.by);
         // A new turn clears the speaker: nothing was placed yet.
         if (e.name.isNotEmpty || e.score != null) _speakerEvent(e);
+        // Its name and picture, for whoever Users & Roles links.
+        if (e.person case final person?) unawaited(_haPerson(person));
         _voiceSpeaker = e;
         _voicePhase = e.name.isNotEmpty
             ? 'recognized'
@@ -499,10 +544,12 @@ class GroundControlManager extends Manager {
               thing,
               p.containsKey('speaking')
                   ? Speaking.from(p['speaking'])
-                  : speaking,
+                  : (effectiveSpeaking?.call() ?? speaking),
               people,
+              override: (speaker) => mineOverride?.call(thing, speaker),
               fallback: (speaker) => mineFallback?.call(thing, speaker),
               othersHave: mineOthers?.call(thing) ?? false,
+              multiUserOthers: mineMultiUserOthers?.call(thing) ?? false,
             ),
           );
         },
@@ -531,7 +578,10 @@ class GroundControlManager extends Manager {
   /// Home Assistant person when Ground Control has one, the score and how
   /// it was placed. A voice nobody enrolled comes with an empty name.
   void _speakerEvent(VoiceSpeakerChanged e) {
-    final person = thingsOf(e.id, people)['person'];
+    final person =
+        e.person ??
+        personEntityOf?.call(e.id ?? '') ??
+        thingsOf(e.id, people)['person'];
     bus.publish(
       HaEventRequested('kiosk_satellite_speaker', {
         'event_type': e.name.isEmpty ? 'unknown' : 'recognized',
@@ -651,10 +701,13 @@ class GroundControlManager extends Manager {
     defs.voiceCompanionMode.key,
     defs.voiceMatchEnabled.key,
     defs.voiceMatchShowSpeaker.key,
+    defs.voiceShowSpeakerName.key,
+    defs.voiceShowSpeakerPicture.key,
   };
 
   /// Voice Match runs on this kiosk's voice turns: it is on and Ground
   /// Control is connected.
+  bool get voiceMatchOn => _voiceMatchOn;
   bool get _voiceMatchOn =>
       _enabled &&
       _settings.voiceSatelliteOn &&
@@ -662,9 +715,11 @@ class GroundControlManager extends Manager {
       status == 'connected';
 
   /// What plugins with the voice.match capability and Home Assistant and
-  /// custom pages read of Voice Match: whether it runs, the Show who is
-  /// talking setting, where the voice turn is and the speaker as [who]
-  /// gives them with how the voice was placed (`by`). The speaker stays
+  /// custom pages read of Voice Match: whether it runs, whether the overlay
+  /// shows the speaker's name (`show`) and picture (`showPicture`), where
+  /// the voice turn is and the speaker as [who] gives them with how the
+  /// voice was placed (`by`) and whether Home Assistant has a picture of
+  /// them (`picture`). The speaker stays
   /// after the turn until the next one starts, like the Speaker sensor. A
   /// voice nobody enrolled has only a score.
   Map<String, Object?> voiceMatchState() {
@@ -672,9 +727,11 @@ class GroundControlManager extends Manager {
     final e = _voiceSpeaker;
     final phase = on ? _voicePhase : 'none';
     final placed = phase == 'recognized' || phase == 'unknown';
+    final shown = _settings.get(defs.voiceMatchShowSpeaker);
     return {
       'enabled': on,
-      'show': _settings.get(defs.voiceMatchShowSpeaker),
+      'show': shown && _settings.get(defs.voiceShowSpeakerName),
+      'showPicture': shown && _settings.get(defs.voiceShowSpeakerPicture),
       'state': phase,
       'speaker': !placed || e == null
           ? null
@@ -684,8 +741,15 @@ class GroundControlManager extends Manager {
                 name: e.name,
                 color: e.color,
                 score: e.score,
+                person: e.name.isEmpty ? null : e.person,
               ),
               'by': e.name.isEmpty ? null : e.by ?? 'voice',
+              'picture':
+                  e.name.isNotEmpty &&
+                  _haPersonsKnown[e.person ??
+                              thingsOf(e.id, people)['person']]
+                          ?.picture !=
+                      null,
             },
     };
   }
@@ -1107,6 +1171,7 @@ class GroundControlManager extends Manager {
     ticket = null;
     if (code == 4401) {
       _setStatus('refused', null);
+      _retryRefused(gen);
       return;
     }
     if (code == 4403) {
@@ -1114,8 +1179,11 @@ class GroundControlManager extends Manager {
       _setStatus('unsigned', null);
       return;
     }
-    _setStatus('unreachable', null);
-    if (_settings.get(defs.groundControlAddress).trim().isEmpty &&
+    // Ground Control answered, so the address it was found at stays.
+    final waitingForHa = code == 4503;
+    _setStatus(waitingForHa ? 'waiting_ha' : 'unreachable', null);
+    if (!waitingForHa &&
+        _settings.get(defs.groundControlAddress).trim().isEmpty &&
         _discovered.isEmpty) {
       baseUrl = null;
       _setStatus('searching', null);
@@ -1130,6 +1198,24 @@ class GroundControlManager extends Manager {
         baseUrl = _discovered.values.first;
       }
       _connect(gen);
+    });
+  }
+
+  /// Ground Control before 2026.12.17 also says the token was refused when it
+  /// could not reach Home Assistant. Home Assistant counts every refused
+  /// token as a failed login and can ban the address it came from, so the
+  /// kiosk checks its own token first and only connects again with a good one.
+  /// A bad one stops here: a new token starts over in [_apply].
+  void _retryRefused(int gen) {
+    _retry?.cancel();
+    _retry = Timer(_refusedWait, () async {
+      final error = await checkHomeAssistant?.call();
+      if (gen != _generation || !_enabled) return;
+      if (error == null) {
+        _connect(gen);
+      } else if (error != 'invalid token') {
+        _retryRefused(gen);
+      }
     });
   }
 

@@ -36,6 +36,8 @@
   "calendarOpenHint": "Hiển thị lịch trên kiosk này.",
   "calendarEditName": "Tên",
   "calendarEditColor": "Màu sắc",
+  "calendarEditReadOnlyTitle": "Chỉ đọc",
+  "calendarEditReadOnlyDescription": "Không thể thêm, thay đổi hoặc xóa sự kiện từ kiosk này.",
   "calendarEditPerson": "Người",
   "calendarEditPersonHint": "Hiển thị ảnh của họ trên thẻ lịch.",
   "calendarEditPersonNone": "Không có",
@@ -101,5 +103,6 @@
   "calendarScopeFollowing": "Sự kiện này và các sự kiện tiếp theo",
   "calendarScopeAll": "Tất cả sự kiện",
   "calendarEditingSection": "Chỉnh sửa",
+  "calendarTodoAllLists": "Tất cả danh sách",
   "calendarUpNextFor": "Sắp diễn ra cho {name}"
 }

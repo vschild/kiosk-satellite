@@ -39,10 +39,15 @@ class PluginVoiceFeed {
 /// The calendars of Settings > Calendar and the ones hidden with their
 /// chips on this kiosk, for getCalendars and calendars.state.
 class PluginCalendarFeed {
-  const PluginCalendarFeed({required this.calendars, required this.hidden});
+  const PluginCalendarFeed({
+    required this.calendars,
+    required this.hidden,
+    this.filter,
+  });
 
   final ValueListenable<List<CalendarSource>> calendars;
   final ValueListenable<Set<String>> hidden;
+  final bool Function(CalendarSource source)? filter;
 }
 
 /// Home Assistant's to-do lists as Settings > To-do names, colors and
@@ -53,6 +58,7 @@ class PluginTodoFeed {
     required this.read,
     required this.follow,
     required this.unfollow,
+    this.filter,
   });
 
   /// The lists as the kiosk last read them.
@@ -64,6 +70,7 @@ class PluginTodoFeed {
   /// Keeps [lists] read from Home Assistant while a holder follows them.
   final void Function(Object holder) follow;
   final void Function(Object holder) unfollow;
+  final bool Function(TodoList list)? filter;
 }
 
 /// The screensaver mode plugins with the screensaver.mode capability read
@@ -189,6 +196,7 @@ class PluginHostApi {
   String? _intercomSent;
   String? _alarmSent;
   String? _timersSent;
+  String? _userSent;
   String? _voiceTextSent;
   String _overlaySent = 'hidden';
   double _voiceLevelSent = 0;
@@ -228,6 +236,7 @@ class PluginHostApi {
     'getHaEntityState',
     'getDashboardState',
     'getCameraViews',
+    'getPluginViews',
     'getDashboards',
     'getSendspinPlayer',
     'getLauncherApps',
@@ -237,6 +246,7 @@ class PluginHostApi {
     'getTimers',
     'getCalendars',
     'getTodoLists',
+    'getActiveUser',
   ];
 
   /// The player Now Playing shows and its queue, read and steered here
@@ -276,6 +286,8 @@ class PluginHostApi {
     'showMusicAssistant',
     'openCalendar',
     'hideCalendar',
+    'openPluginView',
+    'hidePluginView',
     'openAlarms',
     'hideAlarms',
     'snoozeAlarm',
@@ -318,7 +330,7 @@ class PluginHostApi {
   /// Who Voice Match placed in the voice turn, for sessions that also
   /// declare the voice.match capability: a plugin that learns who is
   /// speaking says so in its manifest.
-  static const voiceMatchCommandNames = ['getVoiceMatch'];
+  static const voiceMatchCommandNames = ['getVoiceMatch', 'getSpeakerPicture'];
   static const voiceMatchEventNames = ['voice.match'];
 
   /// Which screensaver shows, for sessions that declare the
@@ -354,7 +366,10 @@ class PluginHostApi {
               e.key is! String ||
               (e.key as String).length > 32 ||
               !(e.value is bool ||
-                  (e.value is String && (e.value as String).length <= 2048)),
+                  (e.value is String && (e.value as String).length <= 2048) ||
+                  (name == 'openPluginView' &&
+                      e.key == 'args' &&
+                      e.value is List)),
         )) {
       return false;
     }
@@ -449,6 +464,16 @@ class PluginHostApi {
                     DateTime.tryParse(date) != null));
       case 'openAlarms':
         return keys({'alarm'}) && (params.isEmpty || params['alarm'] == 'next');
+      case 'openPluginView':
+        final rawArgs = params['args'];
+        return keys({'id', 'args'}) &&
+            text('id') &&
+            (!params.containsKey('args') ||
+                (rawArgs is List &&
+                    rawArgs.length <= 8 &&
+                    rawArgs.every(
+                      (a) => a is String && a.isNotEmpty && a.length <= 256,
+                    )));
       case 'sayAlarm':
         // An optional percent, like setVolume's, can only make the speech
         // quieter than the alarm volume (issue #1585).
@@ -546,6 +571,7 @@ class PluginHostApi {
     'cards.settings',
     'calendars.state',
     'todo.state',
+    'user.state',
   ];
 
   /// The controls that run an alarm command. They answer with the reason
@@ -746,10 +772,15 @@ class PluginHostApi {
     return {
       'enabled': state['enabled'] == true,
       'show': state['show'] == true,
+      'showPicture': state['showPicture'] == true,
       'state': states.contains(phase) ? phase : 'none',
       'speaker': speaker == null
           ? null
-          : {...speaker, 'by': placedBy.contains(by) ? by : null},
+          : {
+              ...speaker,
+              'by': placedBy.contains(by) ? by : null,
+              'picture': raw is Map && raw['picture'] == true,
+            },
     };
   }
 
@@ -1184,6 +1215,14 @@ class PluginHostApi {
         ).toJson();
       }
     }
+    if (name == 'getSpeakerPicture') {
+      final result = await _speakerPicture();
+      return _session(args) != session
+          ? const CommandResult.fail(
+              'Plugin session is no longer active',
+            ).toJson()
+          : result.toJson();
+    }
     if (name == 'getVoiceText') {
       final text = _voiceText();
       return text == null
@@ -1325,6 +1364,14 @@ class PluginHostApi {
           ).toJson();
         }
         return CommandResult.ok(state).toJson();
+      }
+      if (name == 'getActiveUser') {
+        if (data is! Map) {
+          return const CommandResult.fail(
+            'KS returned an unexpected read response',
+          ).toJson();
+        }
+        return CommandResult.ok(activeUserState(data)).toJson();
       }
       final fields = _fields[name];
       if (fields != null) {
@@ -1662,7 +1709,10 @@ class PluginHostApi {
     FaceDetected _ => ('detection.face', {}),
     ProximityDetected e => ('detection.proximity', {'held': e.held}),
     PersonDetected e => ('detection.person', {'held': e.held}),
-    PersonSensorChanged e => ('detection.presence', {'present': e.present}),
+    PersonSensorChanged e => (
+      'detection.presence',
+      {'present': e.present, 'people': e.people},
+    ),
     VoiceInteractionChanged e => (
       'voice.interaction',
       {'active': e.active, 'source': e.source.name},
@@ -1900,6 +1950,37 @@ class PluginHostApi {
     'KS could not complete this command. The feature may be unavailable.',
   );
 
+  /// The Home Assistant picture of the person Voice Match placed last, as
+  /// base64 bytes, with their id so an answer that comes after the next
+  /// command can be told apart.
+  Future<CommandResult> _speakerPicture() async {
+    try {
+      final state = await commands
+          .execute('voiceMatchState', const {})
+          .timeout(const Duration(seconds: 8));
+      final match = state.ok ? voiceMatch(state.data) : null;
+      final speaker = match?['speaker'];
+      if (speaker is! Map || speaker['picture'] != true) {
+        return const CommandResult.fail('There is no picture');
+      }
+      final loaded = await commands
+          .execute('usersPersonPicture', {'person': speaker['person']})
+          .timeout(const Duration(seconds: 8));
+      final data = loaded.ok && loaded.data is Map
+          ? (loaded.data as Map)['data']
+          : null;
+      if (data is! String || data.isEmpty) {
+        return const CommandResult.fail('The picture could not be loaded');
+      }
+      if (data.length > maxArtworkBytes * 4 ~/ 3 + 4) {
+        return const CommandResult.fail('The picture is too large');
+      }
+      return CommandResult.ok({'id': speaker['id'], 'data': data});
+    } catch (_) {
+      return const CommandResult.fail('KS command failed or timed out');
+    }
+  }
+
   /// The largest artwork getPlayerArtwork sends, in bytes.
   static const maxArtworkBytes = 2 * 1024 * 1024;
 
@@ -2088,12 +2169,41 @@ class PluginHostApi {
     }
   }
 
+  /// What plugins see of the currently active user profile and role.
+  static Map<String, Object?> activeUserState(Map raw) {
+    final roleRaw = raw['role'];
+    final roleMap = roleRaw is Map ? roleRaw : const <Object?, Object?>{};
+    final permsRaw = roleMap['permissions'];
+    final permsMap = permsRaw is Map ? permsRaw : const <Object?, Object?>{};
+    return {
+      'id': '${raw['id'] ?? 'guest'}',
+      'name': '${raw['name'] ?? 'Guest'}',
+      'isGuest': raw['isGuest'] == true,
+      'color': '${raw['color'] ?? '107,114,128'}',
+      'personEntity': '${raw['personEntity'] ?? ''}',
+      'role': {
+        'id': '${roleMap['id'] ?? 'guest'}',
+        'name': '${roleMap['name'] ?? 'Guest'}',
+        'permissions': {
+          for (final e in permsMap.entries)
+            if (e.key is String && e.value is bool) '${e.key}': e.value,
+        },
+      },
+    };
+  }
+
   /// What getCalendars gives, or null without the calendars.
   Map<String, Object?>? _calendars() {
     final feed = calendar;
     if (feed == null) return null;
+    final list = feed.filter == null
+        ? feed.calendars.value
+        : [
+            for (final c in feed.calendars.value)
+              if (feed.filter!(c)) c,
+          ];
     return {
-      'calendars': pluginCalendars(feed.calendars.value, feed.hidden.value),
+      'calendars': pluginCalendars(list, feed.hidden.value),
     };
   }
 
@@ -2122,8 +2232,17 @@ class PluginHostApi {
   }
 
   /// What getTodoLists gives, or null without the lists.
-  Map<String, Object?>? _todoLists(List<TodoList>? lists) =>
-      lists == null ? null : {'lists': pluginTodoLists(lists)};
+  Map<String, Object?>? _todoLists(List<TodoList>? lists) {
+    if (lists == null) return null;
+    final filter = todo?.filter;
+    final filtered = filter == null
+        ? lists
+        : [
+            for (final l in lists)
+              if (filter(l)) l,
+          ];
+    return {'lists': pluginTodoLists(filtered)};
+  }
 
   String? _todoSent;
 
@@ -2330,6 +2449,12 @@ class PluginHostApi {
       }
       return;
     }
+    if (event is ActiveUserChanged || event is UsersDirectoryChanged) {
+      _onCalendars();
+      _onTodo();
+      unawaited(_pushActiveUser());
+      return;
+    }
     // The timers carry a list, so they go around the scalar check below.
     if (event is TimersStateChanged) {
       final state = timersState(event.status);
@@ -2373,6 +2498,27 @@ class PluginHostApi {
       if (!session.subscriptions.contains(projected.$1)) continue;
       session.pending[projected.$1] = {
         ...projected.$2,
+        'time': DateTime.now().toUtc().toIso8601String(),
+      };
+      _schedule(session);
+    }
+  }
+
+  Future<void> _pushActiveUser() async {
+    if (_disposed) return;
+    final result = await commands.execute('getActiveUser', const {});
+    if (_disposed || !result.ok || result.data is! Map) return;
+    final state = activeUserState(result.data as Map);
+    final sig = jsonEncode(state);
+    if (sig == _userSent) return;
+    _userSent = sig;
+    if (utf8.encode(sig).length > 30000) return;
+    for (final session in _sessions.values) {
+      if (!session.canRead || !session.subscriptions.contains('user.state')) {
+        continue;
+      }
+      session.pending['user.state'] = {
+        ...state,
         'time': DateTime.now().toUtc().toIso8601String(),
       };
       _schedule(session);

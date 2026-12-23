@@ -1,18 +1,22 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
 import '../app_container.dart';
 import '../core/events.dart';
 import '../l10n/messages.dart';
+import '../managers/calendar/calendar_edits.dart';
 import '../managers/calendar/calendar_model.dart';
 import '../managers/settings/definitions.dart' as defs;
+import '../managers/todo/todo_model.dart';
 import 'calendar_overlay.dart';
 import 'color_picker.dart';
 import 'entity_picker.dart';
 import 'kit.dart';
 import 'settings_search.dart' show SearchLandingTarget;
 import 'toast.dart';
+import 'todo_widgets.dart';
 
 /// Settings > Calendar's first card: open the calendar on this kiosk.
 class CalendarOpenCard extends StatelessWidget {
@@ -74,12 +78,27 @@ class CalendarSourcesCard extends StatelessWidget {
               ),
               title: Text(source.name.isEmpty ? source.entity : source.name),
               subtitle: Text(source.entity),
-              trailing: Switch(
-                value: source.on,
-                onChanged: (on) => _save([
-                  for (final c in list)
-                    c.entity == source.entity ? c.copyWith(on: on) : c,
-                ]),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
+                children: [
+                  if (source.readOnly)
+                    Tooltip(
+                      message: s.calendarEditReadOnlyTitle,
+                      child: Icon(
+                        Icons.lock_outline,
+                        size: 20,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  Switch(
+                    value: source.on,
+                    onChanged: (on) => _save([
+                      for (final c in list)
+                        c.entity == source.entity ? c.copyWith(on: on) : c,
+                    ]),
+                  ),
+                ],
               ),
               onTap: () => _edit(context, source),
             ),
@@ -160,7 +179,7 @@ class _CalendarEditDialogState extends State<_CalendarEditDialog> {
     text: widget.source.name,
   );
   late String _color = widget.source.color;
-  late String _person = widget.source.person;
+  late bool _readOnly = widget.source.readOnly;
 
   @override
   void dispose() {
@@ -310,20 +329,19 @@ class _CalendarEditDialogState extends State<_CalendarEditDialog> {
                   ),
                 ],
               ),
-              PickRow(
-                title: s.calendarEditPerson,
-                description: s.calendarEditPersonHint,
-                dialogTitle: s.calendarPickPerson,
-                spec: entitySpec(
-                  context,
-                  widget.container.commands,
-                  domains: const ['person'],
+              // A calendar whose integration takes no changes is read only
+              // already, so there is nothing to switch.
+              if (widget.container.calendar.integrationAllows(
+                widget.source.entity,
+                calendarCreates | calendarUpdates | calendarDeletes,
+              ))
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(s.calendarEditReadOnlyTitle),
+                  subtitle: Text(s.calendarEditReadOnlyDescription),
+                  value: _readOnly,
+                  onChanged: (on) => setState(() => _readOnly = on),
                 ),
-                value: _person,
-                placeholder: s.calendarEditPersonNone,
-                allowClear: true,
-                onPick: (id) => setState(() => _person = id ?? ''),
-              ),
             ],
           ),
         ),
@@ -347,7 +365,7 @@ class _CalendarEditDialogState extends State<_CalendarEditDialog> {
                   ? widget.source.name
                   : _name.text.trim(),
               color: _color,
-              person: _person,
+              readOnly: _readOnly,
             ),
           )),
           child: Text(s.commonSave),
@@ -395,6 +413,191 @@ class _CalendarWeatherRowState extends State<CalendarWeatherRow> {
       value: c.settings.get(defs.calendarWeatherEntity).trim(),
       allowClear: true,
       onPick: (id) => c.settings.set(defs.calendarWeatherEntity, id ?? ''),
+    );
+  }
+}
+
+/// The to-do lists the Calendar view shows with Show to-do lists on,
+/// picked from the lists of Settings > To-do, never typed. Every list
+/// until one is left out, and dimmed while the switch is off.
+class CalendarTodoListsRow extends StatefulWidget {
+  const CalendarTodoListsRow({super.key, required this.container});
+
+  final AppContainer container;
+
+  @override
+  State<CalendarTodoListsRow> createState() => _CalendarTodoListsRowState();
+}
+
+class _CalendarTodoListsRowState extends State<CalendarTodoListsRow> {
+  AppContainer get c => widget.container;
+  StreamSubscription<SettingChanged>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    // The lists themselves, with none of their items.
+    c.todo.watch(this, entities: const {});
+    _sub = c.bus.on<SettingChanged>().listen((e) {
+      if ((e.key == defs.calendarTodoLists.key ||
+              e.key == defs.calendarShowTodo.key) &&
+          mounted) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    c.todo.unwatch(this);
+    super.dispose();
+  }
+
+  Future<void> _pick(List<TodoList> lists, Set<String> picked) async {
+    final next = await showDialog<Set<String>>(
+      context: context,
+      builder: (_) =>
+          _TodoListsDialog(container: c, lists: lists, picked: picked),
+    );
+    if (next == null) return;
+    // Every list picked is no pick: a list added later shows too.
+    final all = next.length == lists.length;
+    await c.settings.set(
+      defs.calendarTodoLists,
+      jsonEncode([
+        if (!all)
+          for (final l in lists)
+            if (next.contains(l.entity)) l.entity,
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: c.todo.lists,
+    builder: (context, _) {
+      final s = l10n(context);
+      final scheme = Theme.of(context).colorScheme;
+      final lists = [
+        for (final l in c.todo.lists.value)
+          if (l.shown) l,
+      ];
+      final pick = decodeTodoPick(c.settings.get(defs.calendarTodoLists));
+      final kept = todoPanelLists(lists, pick);
+      final all = kept.length == lists.length;
+      final on = c.settings.get(defs.calendarShowTodo) && lists.isNotEmpty;
+      return SettingsRow(
+        enabled: on,
+        stack: true,
+        title: Text(defs.calendarTodoLists.localizedTitle(context)),
+        subtitle: Text(defs.calendarTodoLists.localizedDescription(context)),
+        trailing: Opacity(
+          opacity: on ? 1 : .5,
+          child: ControlBox(
+            onTap: on
+                ? () =>
+                      unawaited(_pick(lists, {for (final l in kept) l.entity}))
+                : null,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 220),
+                  child: Text(
+                    all
+                        ? s.calendarTodoAllLists
+                        : [for (final l in kept) l.name].join(', '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14.5, color: scheme.onSurface),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.expand_more_rounded,
+                  size: 20,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// The lists with a checkbox each. Save is off with none checked: the
+/// calendar would then show them all, which is not what was asked.
+class _TodoListsDialog extends StatefulWidget {
+  const _TodoListsDialog({
+    required this.container,
+    required this.lists,
+    required this.picked,
+  });
+
+  final AppContainer container;
+  final List<TodoList> lists;
+  final Set<String> picked;
+
+  @override
+  State<_TodoListsDialog> createState() => _TodoListsDialogState();
+}
+
+class _TodoListsDialogState extends State<_TodoListsDialog> {
+  late final _picked = {...widget.picked};
+
+  @override
+  Widget build(BuildContext context) {
+    final s = l10n(context);
+    return AlertDialog(
+      title: Text(defs.calendarTodoLists.localizedTitle(context)),
+      contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+      content: SizedBox(
+        width: 420,
+        child: EdgeFade(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final list in widget.lists)
+                  CheckboxListTile(
+                    value: _picked.contains(list.entity),
+                    onChanged: (on) => setState(() {
+                      if (on ?? false) {
+                        _picked.add(list.entity);
+                      } else {
+                        _picked.remove(list.entity);
+                      }
+                    }),
+                    secondary: TodoDisc(
+                      container: widget.container,
+                      list: list,
+                    ),
+                    title: Text(
+                      list.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(s.commonCancel),
+        ),
+        FilledButton(
+          onPressed: _picked.isEmpty
+              ? null
+              : () => Navigator.of(context).pop(_picked),
+          child: Text(s.commonSave),
+        ),
+      ],
     );
   }
 }

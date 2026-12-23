@@ -18,6 +18,7 @@ const CLOSE = 'M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L
 const CHEVRON = 'M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z';
 const PLUS = 'M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z';
 const PALETTE = 'M17.5,12A1.5,1.5 0 0,1 16,10.5A1.5,1.5 0 0,1 17.5,9A1.5,1.5 0 0,1 19,10.5A1.5,1.5 0 0,1 17.5,12M14.5,8A1.5,1.5 0 0,1 13,6.5A1.5,1.5 0 0,1 14.5,5A1.5,1.5 0 0,1 16,6.5A1.5,1.5 0 0,1 14.5,8M9.5,8A1.5,1.5 0 0,1 8,6.5A1.5,1.5 0 0,1 9.5,5A1.5,1.5 0 0,1 11,6.5A1.5,1.5 0 0,1 9.5,8M6.5,12A1.5,1.5 0 0,1 5,10.5A1.5,1.5 0 0,1 6.5,9A1.5,1.5 0 0,1 8,10.5A1.5,1.5 0 0,1 6.5,12M12,3A9,9 0 0,0 3,12A9,9 0 0,0 12,21A1.5,1.5 0 0,0 13.5,19.5C13.5,19.11 13.35,18.76 13.11,18.5C12.88,18.23 12.73,17.88 12.73,17.5A1.5,1.5 0 0,1 14.23,16H16A5,5 0 0,0 21,11C21,6.58 16.97,3 12,3Z';
+const TUNE = 'M3,17V19H9V17H3M3,5V7H13V5H3M13,21V19H21V17H13V15H11V21H13M7,9V11H3V13H7V15H9V9H7M21,13V11H11V13H21M15,9H17V7H21V5H17V3H15V9Z';
 const MINUS = 'M19,13H5V11H19V13Z';
 const DELETE = 'M9,3V4H4V6H5V19A2,2 0 0,0 7,21H17A2,2 0 0,0 19,19V6H20V4H15V3H9M7,6H17V19H7V6M9,8V17H11V8H9M13,8V17H15V8H13Z';
 
@@ -91,8 +92,9 @@ function toggle(on, onChange) {
 // max, and anything but a number puts the value back. A press or a typed
 // number shows at once and gives onChange the number it leaves, so fast
 // presses add up. `now` is a number already ahead of the saved `value`,
-// and set() shows another without a change.
-function stepper(value, { min, max, step = 1, shown = null, now = null }, onChange) {
+// and set() shows another without a change. With `wrap` a step past max
+// goes on from min and the other way, as an angle does.
+function stepper(value, { min, max, step = 1, shown = null, now = null, wrap = false }, onChange) {
   const box = el('div', 'nds-step');
   let cur = now ?? value;
   const input = el('input', 'nds-step-value');
@@ -110,8 +112,8 @@ function stepper(value, { min, max, step = 1, shown = null, now = null }, onChan
     input.value = document.activeElement === input ? String(cur) : label();
     // As wide as its label, a long word such as Never too.
     input.style.width = `${Math.max(5, label().length * 1.2 + 1.5)}ch`;
-    down.disabled = cur <= min;
-    up.disabled = cur >= max;
+    down.disabled = !wrap && cur <= min;
+    up.disabled = !wrap && cur >= max;
   };
   const to = (next) => {
     const n = Math.min(max, Math.max(min, next));
@@ -120,13 +122,14 @@ function stepper(value, { min, max, step = 1, shown = null, now = null }, onChan
     if (changed) onChange(n);
     paint();
   };
+  const by = (d) => to(wrap ? min + (((cur + d - min) % (max - min + 1)) + max - min + 1) % (max - min + 1) : cur + d);
   // What the field says, when it is a whole number.
   const typed = () => {
     const text = input.value.trim();
     if (/^-?\d+$/.test(text)) to(Number(text));
   };
-  const down = iconButton(MINUS, '−', () => { typed(); to(cur - step); });
-  const up = iconButton(PLUS, '+', () => { typed(); to(cur + step); });
+  const down = iconButton(MINUS, '−', () => { typed(); by(-step); });
+  const up = iconButton(PLUS, '+', () => { typed(); by(step); });
   input.addEventListener('focus', () => { input.value = String(cur); input.select(); });
   input.addEventListener('blur', () => { typed(); input.value = label(); });
   input.addEventListener('keydown', (e) => {
@@ -135,7 +138,7 @@ function stepper(value, { min, max, step = 1, shown = null, now = null }, onChan
     else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
       typed();
-      to(cur + (e.key === 'ArrowUp' ? step : -step));
+      by(e.key === 'ArrowUp' ? step : -step);
       input.select();
     }
   });
@@ -213,6 +216,192 @@ function colorField(row, onChange) {
   return wrap;
 }
 
+/* -------------------------------------------------------------- gradient */
+
+// Where the center of a radial gradient can be, as CSS writes it.
+const CENTERS = [
+  ['top left', 'screensaverMediaTopLeft'],
+  ['top', 'nativeDashboardsMarginTop'],
+  ['top right', 'screensaverMediaTopRight'],
+  ['left', 'nativeDashboardsMarginLeft'],
+  ['center', 'nativeDashboardsAlignCenter'],
+  ['right', 'nativeDashboardsMarginRight'],
+  ['bottom left', 'screensaverMediaBottomLeft'],
+  ['bottom', 'nativeDashboardsMarginBottom'],
+  ['bottom right', 'screensaverMediaBottomRight'],
+];
+
+const gradientCss = (g) => (g.shape === 'radial'
+  ? `radial-gradient(circle at ${g.center}, ${g.colors.join(', ')})`
+  : `linear-gradient(${g.angle}deg, ${g.colors.join(', ')})`);
+
+// Picks a dashboard's gradient as the kiosk does: a grid of the ready-made
+// ones, then Custom with its shape, its angle or center, its colors and the
+// CSS of it all. [info] is what the kiosk makes of the gradient that is set
+// (dashboardGradient), and check() asks it about another, since only the
+// kiosk reads CSS. change() gets a name or CSS the kiosk draws. [keep] holds
+// what the field needs back when it is drawn again: the text as typed and
+// the gradient Custom had. pend() gets what sends the text at once, while
+// some is typed and not sent.
+export function gradientField({ info, keep, check, change, pend = () => {} }) {
+  // Changed elsewhere, such as by Undo: what was typed is about another.
+  if (keep.value !== info.value) Object.assign(keep, { value: info.value, text: null, bad: false });
+  let now = info;
+  const wrap = el('div', 'nds-gradient');
+  const grid = el('div', 'nds-gradient-grid');
+  const controls = el('div');
+  const area = el('textarea', 'field nds-json');
+  area.rows = 6;
+  area.spellcheck = false;
+  const error = el('div', 'nds-error', t('nativeDashboardsGradientInvalid'));
+  const note = el('div', 'nds-note');
+  const code = el('div', 'nds-json-box');
+  code.append(area, error, note);
+  const css = rowShell(t('nativeDashboardsGradientCss'), { child: code });
+  wrap.append(grid, controls, css);
+
+  const take = (next) => {
+    now = next;
+    Object.assign(keep, { info: next, value: next.value, bad: false });
+  };
+  // A change made with the controls. The kiosk need not be asked.
+  const set = (simple, redraw = true) => {
+    const text = gradientCss(simple);
+    take({ ...now, value: text, css: text, custom: true, valid: true, layers: 1, simple });
+    keep.text = null;
+    if (redraw) draw(); else area.value = text;
+    change(text);
+  };
+  const pick = (id) => {
+    if (now.value === id) return;
+    if (now.custom) keep.before = now.value;
+    take({ ...now, value: id, custom: false });
+    keep.text = null;
+    draw();
+    change(id);
+  };
+  const own = async () => {
+    if (now.custom) return;
+    const start = keep.before || (await check(now.value))?.start;
+    const next = start ? await check(start) : null;
+    if (!next?.valid) return;
+    take(next);
+    keep.text = null;
+    draw();
+    change(next.value);
+  };
+
+  let timer = null;
+  const typed = async () => {
+    clearTimeout(timer);
+    pend(null);
+    const text = area.value;
+    const next = await check(text);
+    // Typed on since: the later text is read in its turn.
+    if (!next || area.value !== text) return;
+    keep.bad = !next.valid;
+    if (next.valid && next.custom && next.value !== now.value) {
+      take(next);
+      change(next.value);
+    }
+    draw();
+  };
+  area.addEventListener('input', () => {
+    keep.text = area.value;
+    clearTimeout(timer);
+    pend(typed);
+    timer = setTimeout(typed, 400);
+  });
+
+  function tile(name, on, onClick, background) {
+    const b = el('button', 'nds-gradient-tile' + (on ? ' picked' : ''));
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(on));
+    const swatch = el('span', 'nds-gradient-swatch' + (background ? '' : ' own'));
+    if (background) swatch.style.background = background;
+    else swatch.appendChild(icon(TUNE, 22));
+    b.append(swatch, el('span', 'nds-gradient-name', name));
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  function colorRows(g) {
+    const list = el('div', 'nds-entities');
+    g.colors.forEach((color, i) => {
+      const colors = (next) => set({ ...g, colors: next });
+      const handle = el('span', 'nds-nav-handle order-handle');
+      handle.appendChild(icon(DRAG));
+      const dot = el('button', 'nds-color');
+      dot.type = 'button';
+      dot.title = t('calendarEditColor');
+      const fill = el('span', 'nds-dot');
+      fill.style.background = color;
+      dot.appendChild(fill);
+      dot.addEventListener('click', async () => {
+        const picked = await pickColor({ title: t('calendarEditColor'), rgb: rgbOf(color), alpha: alphaOf(color) });
+        if (picked) colors(g.colors.map((c, j) => (j === i ? hex(picked) : c)));
+      });
+      const row = el('div', 'nds-gradient-color');
+      const remove = iconButton(CLOSE, t('commonRemove'), () => colors(g.colors.filter((_, j) => j !== i)));
+      remove.disabled = g.colors.length < 3;
+      row.append(handle, dot, el('span', 'nds-row-title', color.toUpperCase()), remove);
+      orderable(row, handle, i, (from, to) => {
+        const next = [...g.colors];
+        next.splice(to, 0, next.splice(from, 1)[0]);
+        colors(next);
+      });
+      list.appendChild(row);
+    });
+    if (g.colors.length < 6) {
+      const add = el('button', 'btn-text nds-add-btn');
+      add.type = 'button';
+      add.append(icon(PLUS), el('span', null, t('nativeDashboardsAddColor')));
+      add.addEventListener('click', () => set({ ...g, colors: [...g.colors, g.colors.at(-1)] }));
+      list.appendChild(add);
+    }
+    return list;
+  }
+
+  function draw() {
+    grid.replaceChildren(
+      ...now.presets.map(([id, name, look]) => tile(name, now.value === id, () => pick(id), look)),
+      tile(t('calendarColorCustom'), now.custom, own, null),
+    );
+    controls.replaceChildren();
+    css.hidden = !now.custom;
+    if (!now.custom) return;
+    const text = keep.text ?? now.value;
+    if (area.value !== text) area.value = text;
+    error.hidden = !keep.bad;
+    note.hidden = !!keep.bad || !!now.simple;
+    note.textContent = t(now.layers > 1 ? 'nativeDashboardsGradientLayers' : 'nativeDashboardsGradientTextOnly');
+    if (keep.bad || !now.simple) return;
+    const g = now.simple;
+    controls.appendChild(rowShell(t('nativeDashboardsGradientShape'), {
+      trailing: segments([['linear', t('nativeDashboardsGradientLinear')], ['radial', t('nativeDashboardsGradientRadial')]],
+        g.shape, (shape) => set({ ...g, shape })),
+    }));
+    if (g.shape === 'radial') {
+      const at = el('select', 'field');
+      CENTERS.forEach(([v, id]) => { const o = el('option', null, t(id)); o.value = v; at.appendChild(o); });
+      at.value = g.center;
+      at.addEventListener('change', () => set({ ...g, center: at.value }));
+      controls.appendChild(rowShell(t('nativeDashboardsGradientCenter'), { child: at }));
+    } else {
+      controls.appendChild(rowShell(t('nativeDashboardsGradientAngle'), {
+        // The rest stays as it is, so the button pressed is still there
+        // for the next press.
+        trailing: stepper(g.angle, { min: 0, max: 359, step: 15, shown: `${g.angle}°`, wrap: true },
+          (angle) => { g.angle = angle; set(g, false); }).el,
+      }));
+    }
+    controls.appendChild(rowShell(t('nativeDashboardsGradientColors'), { child: colorRows(g) }));
+  }
+
+  draw();
+  return wrap;
+}
+
 /* ------------------------------------------------------------ visibility */
 
 // Home Assistant's screen sizes, as its visibility editor writes them.
@@ -228,6 +417,8 @@ const CONDITIONS = [
   ['screen', 'nativeDashboardsConditionScreen'],
   ['time', 'alarmsTime'],
   ['person_at_kiosk', 'nativeDashboardsConditionPerson'],
+  ['active_user', 'usersConditionActiveUser'],
+  ['active_role', 'usersConditionActiveRole'],
   ['this_kiosk', 'nativeDashboardsConditionKiosk'],
   ['kiosk_state', 'nativeDashboardsConditionKioskState'],
   ['and', 'nativeDashboardsConditionAnd'],
@@ -411,6 +602,27 @@ function conditionRows(c, set, extras, depth) {
       if (!on.size) rows.push(el('div', 'nds-note', t('screensaverFaceWhoOptionAnyone')));
       break;
     }
+    case 'active_user': {
+      const users = (extras.users || []).map((u) => [u.id, u.id === 'guest' ? t('usersGuestName') : u.name]);
+      const on = new Set(c.users || []);
+      rows.push(chips(users, on, (picked) => set(withKey(c, 'users', picked))));
+      if (!on.size) rows.push(el('div', 'nds-note', t('usersConditionAnyUser')));
+      break;
+    }
+    case 'active_role': {
+      const roleLabel = (r) => {
+        if (r.id === 'admin' && r.name === 'Admin') return t('usersRoleAdmin');
+        if (r.id === 'household' && r.name === 'Household') return t('usersRoleHousehold');
+        if (r.id === 'restricted' && r.name === 'Restricted') return t('usersRoleRestricted');
+        if (r.id === 'guest' && r.name === 'Guest') return t('usersRoleGuest');
+        return r.name;
+      };
+      const roles = (extras.roles || []).map((r) => [r.id, roleLabel(r)]);
+      const on = new Set(c.roles || []);
+      rows.push(chips(roles, on, (picked) => set(withKey(c, 'roles', picked))));
+      if (!on.size) rows.push(el('div', 'nds-note', t('usersConditionAnyRole')));
+      break;
+    }
     case 'this_kiosk':
       rows.push(chips((extras.kiosks || []).map((k) => [k.id, k.name || t('voiceThisKiosk')]), new Set(c.kiosks || []),
         (picked) => set(withKey(c, 'kiosks', picked))));
@@ -418,6 +630,8 @@ function conditionRows(c, set, extras, depth) {
     case 'kiosk_state':
       rows.push(chips([
         ['timer_running', t('nativeDashboardsTimerRunning')],
+        ['timer_paused', t('nativeDashboardsTimerPaused')],
+        ['timer_ringing', t('nativeDashboardsTimerRinging')],
         ['alarm_ringing', t('nativeDashboardsAlarmRinging')],
         ['ha_unreachable', t('nativeDashboardsHaUnreachable')],
       ], new Set(c.state || []), (picked) => set(withKey(c, 'state', picked))));
@@ -458,6 +672,8 @@ export function settingsPanel({
   const typing = new Map();
   // A JSON field's own text, by row, kept while it still says the same.
   const jsonText = new Map();
+  // What a gradient's field keeps when it is drawn again, by row.
+  const gradients = new Map();
 
   function paint() {
     const data = st.data;
@@ -676,6 +892,24 @@ export function settingsPanel({
         });
       case 'color':
         return rowShell(row.title, { trailing: colorField(row, send) });
+      case 'gradient': {
+        const keep = gradients.get(row.id) || {};
+        gradients.set(row.id, keep);
+        return gradientField({
+          info: held.has(row.id) && keep.info ? keep.info : row.gradient,
+          keep,
+          check: async (gradient) => {
+            const r = await cmd('dashboardGradient', { gradient, dark: row.gradient.dark });
+            return r?.ok ? r.data : null;
+          },
+          change: (v) => hold(row, v),
+          // Closing sends the text and the change it makes.
+          pend: (now) => {
+            if (!now) { typing.delete(row.id); return; }
+            typing.set(row.id, async () => { await now(); await held.get(row.id)?.now(); });
+          },
+        });
+      }
       case 'chips':
         return rowShell(row.title, { child: chips(row.options, new Set(row.value || []), send) });
       // A plugin card's rows of its own fields, drawn and edited as a
@@ -922,12 +1156,15 @@ function thresholds(row, send) {
 // A card's colors by state, as the kiosk's panel lists them: each a box
 // with the colors it gives, of the row's options, over the conditions it
 // shows under, then Add color. The kiosk starts a new one under the state
-// the card's entity has now.
+// the card's entity has now. Where the options have icon a box has an icon
+// to give too, and the row is the card's colors and icons by state.
 function colorRules(row, data, send) {
   const rules = row.value || [];
+  const icons = (row.options || []).some(([key]) => key === 'icon');
   const extras = { ...data, rule: true, subject: row.shown || null, ownEntity: row.placeholder || null };
   const wrap = el('div', 'nds-conditions');
-  wrap.appendChild(el('div', 'nds-note', t('nativeDashboardsColorRulesHint')));
+  wrap.appendChild(el('div', 'nds-note',
+    t(icons ? 'nativeDashboardsColorIconRulesHint' : 'nativeDashboardsColorRulesHint')));
   rules.forEach((rule, i) => {
     const set = (next) => send(rules.map((x, j) => (j === i ? next : x)));
     const box = el('div', 'nds-condition nds-color-rule');
@@ -937,6 +1174,17 @@ function colorRules(row, data, send) {
     box.appendChild(head);
     (row.options || []).forEach(([key, title]) => {
       const value = rule[key] || null;
+      if (key === 'icon') {
+        box.appendChild(rowShell(title, {
+          child: iconField({
+            value: value || '',
+            title,
+            placeholder: t('fleetDefault'),
+            onPick: (picked) => set(withKey(rule, key, picked || null)),
+          }).el,
+        }));
+        return;
+      }
       box.appendChild(rowShell(title, {
         trailing: colorField({ value, title, rgb: row.rgbs?.[value] }, (c) => set(withKey(rule, key, c))),
       }));
@@ -946,7 +1194,8 @@ function colorRules(row, data, send) {
   });
   const add = el('button', 'btn-text nds-add-btn');
   add.type = 'button';
-  add.append(icon(PLUS), el('span', null, t('nativeDashboardsAddColor')));
+  add.append(icon(PLUS), el('span', null,
+    t(icons ? 'nativeDashboardsAddColorOrIcon' : 'nativeDashboardsAddColor')));
   add.addEventListener('click', () => send([...rules, { conditions: [{ condition: 'state' }] }]));
   const adder = el('div', 'nds-add');
   adder.appendChild(add);
@@ -1000,6 +1249,7 @@ function editNavButton(button, views) {
       icon: button.icon || '',
       color: button.icon_color || null,
       target: isView ? button.navigation_path : (!button.navigation_path && views.length ? views[0][0] : LINK),
+      badge: [button.badge_entities || []].flat().filter((id) => typeof id === 'string'),
     };
     const shell = modalShell({ title: t('nativeDashboardsEditButton'), width: 460, onDismiss: () => done(null) });
     const done = (v) => { shell.close(); resolve(v); };
@@ -1025,12 +1275,37 @@ function editNavButton(button, views) {
     const paintTarget = () => { urlRow.style.display = target.value === LINK ? '' : 'none'; };
     target.addEventListener('change', () => { st.target = target.value; paintTarget(); });
     paintTarget();
+    // The entities whose count of those on is the button's badge.
+    const badgeBox = el('div');
+    const paintBadge = () => {
+      const add = el('button', 'btn-text nds-add-btn');
+      add.type = 'button';
+      add.append(icon(PLUS), el('span', null, t('nativeDashboardsAddEntity')));
+      add.addEventListener('click', async () => {
+        const ids = await pickItems({ title: t('nativeDashboardsButtonBadge'), spec: entitySpec({ domains: [] }) });
+        if (!ids) return;
+        st.badge = [...new Set([...st.badge, ...ids])];
+        paintBadge();
+      });
+      badgeBox.replaceChildren(...st.badge.map((id) => {
+        const line = el('div', 'nds-badge-entity');
+        const put = (next) => { st.badge = [...new Set(st.badge.map((x) => (x === id ? next : x)).filter(Boolean))]; paintBadge(); };
+        line.append(
+          entityField({ value: id, title: t('nativeDashboardsButtonBadge'), onPick: put }),
+          iconButton(CLOSE, t('commonRemove'), () => put(null)),
+        );
+        return line;
+      }), add);
+    };
+    paintBadge();
     shell.body.append(
       rowShell(t('calendarEditName'), { child: name }),
       rowShell(t('intercomCallButtonIcon'), { child: iconBox }),
       rowShell(t('nativeDashboardsIconColor'), { trailing: colorBox }),
       rowShell(t('nativeDashboardsGoTo'), { child: target }),
       urlRow,
+      rowShell(t('nativeDashboardsButtonBadge'), { child: badgeBox }),
+      el('div', 'nds-note', t('nativeDashboardsButtonBadgeHint')),
     );
     const cancel = el('button', 'btn-text', t('commonCancel'));
     cancel.type = 'button';
@@ -1049,6 +1324,7 @@ function editNavButton(button, views) {
         name: named,
         navigation_path: path,
         ...(st.color ? { icon_color: st.color } : {}),
+        ...(st.badge.length ? { badge_entities: st.badge } : {}),
       });
     });
     shell.foot.append(cancel, save);

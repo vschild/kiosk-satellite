@@ -14,10 +14,12 @@
   "settingAlarmsMusicDescription": "Phát thay cho âm báo. Âm báo sẽ reo nếu không thể phát nhạc.",
   "settingAlarmsSnoozeMinutesTitle": "Thời gian báo lại",
   "settingAlarmsSnoozeMinutesDescription": "Thời gian Báo lại tạm tắt báo thức.",
+  "settingAlarmsStopWordTitle": "Hành động của từ dừng",
+  "settingAlarmsStopWordDescription": "Điều xảy ra khi bạn nói \"stop\" lúc báo thức đang reo. Cần bật \"Ngắt lời bằng từ dừng\".",
   "settingAlarmsSilenceAfterMinutesTitle": "Tắt tiếng sau",
   "settingAlarmsSilenceAfterMinutesDescription": "Báo thức không có ai tắt sẽ tự im lặng sau khoảng thời gian này.",
-  "settingAlarmsSunriseOnNewTitle": "Bình minh cho báo thức mới",
-  "settingAlarmsSunriseOnNewDescription": "Bật bình minh cho mọi báo thức mới, kể cả báo thức đặt bằng giọng nói.",
+  "settingAlarmsSunriseOnNewTitle": "Chế độ bình minh cho báo thức mới",
+  "settingAlarmsSunriseOnNewDescription": "Bật chế độ bình minh cho mọi báo thức mới, kể cả báo thức đặt bằng giọng nói.",
   "settingAlarmsSunriseMinutesTitle": "Thời lượng bình minh",
   "settingAlarmsSunriseMinutesDescription": "Thời gian màn hình sáng dần trước khi báo thức bình minh reo.",
   "settingAlarmsSkipMinutesTitle": "Nút bỏ qua",
@@ -41,5 +43,7 @@
   "settingAlarmsTtsLanguageTitle": "Ngôn ngữ",
   "settingAlarmsTtsLanguageDescription": "Ngôn ngữ dùng để đọc báo thức.",
   "settingAlarmsTtsVoiceTitle": "Giọng đọc",
-  "settingAlarmsTtsVoiceDescription": "Giọng đọc dùng để đọc báo thức."
+  "settingAlarmsTtsVoiceDescription": "Giọng đọc dùng để đọc báo thức.",
+  "settingAlarmsKeepMusicTitle": "Tiếp tục phát nhạc sau khi Dừng",
+  "settingAlarmsKeepMusicDescription": "Giữ nhạc báo thức tiếp tục phát khi bạn dừng báo thức. Báo lại và Tắt tiếng sau vẫn dừng nhạc."
 }

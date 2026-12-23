@@ -121,6 +121,35 @@ void main() {
     expect(voiceTimerTime(3661), '1:01:01');
   });
 
+  test('gives native dashboards what its timers are doing', () async {
+    Set<String> states() => c.voiceTimers.dashboardStates;
+    expect(states(), isEmpty);
+    await snapshot([timer('one')]);
+    expect(states(), {'timer_running'});
+    await snapshot([timer('one', active: false)]);
+    expect(states(), {'timer_paused'});
+    await snapshot([timer('one'), timer('two', active: false)]);
+    expect(states(), {'timer_running', 'timer_paused'});
+    await snapshot([timer('one')]);
+
+    // It finishes as the voice manager sends it, the alert first, so a card
+    // shown while a timer runs or rings never goes in between.
+    final seen = <Set<String>>[];
+    void note() => seen.add(states());
+    c.voiceTimers.timers.addListener(note);
+    c.voiceTimers.alerts.addListener(note);
+    await alert([timer('one')], hidden: true);
+    await snapshot([]);
+    expect(seen, isNotEmpty);
+    expect(seen, everyElement(isNotEmpty));
+    c.voiceTimers.timers.removeListener(note);
+    c.voiceTimers.alerts.removeListener(note);
+    expect(states(), {'timer_ringing'});
+
+    c.voiceTimers.control('one', 'dismiss');
+    expect(states(), isEmpty);
+  });
+
   test(
     'rejects malformed snapshots without losing the previous timers',
     () async {
@@ -133,6 +162,37 @@ void main() {
         false,
       );
       expect(c.voiceTimers.timers.value.length, 2);
+      c.bus.publish(const VoiceTimersCleared());
+      await Future<void>.delayed(Duration.zero);
+      expect(c.voiceTimers.timers.value, isEmpty);
+    },
+  );
+
+  test(
+    'a new page keeps native Voice Satellite timers and their alert',
+    () async {
+      const native = VoiceTimerManager.nativeEntity;
+      expect(
+        (await c.commands.execute('setVoiceTimers', {
+          'entityId': native,
+          'timers': [timer('one')],
+        })).ok,
+        true,
+      );
+      expect(
+        (await c.commands.execute('setVoiceTimerAlert', {
+          'entityId': native,
+          'timers': [timer('two')],
+        })).ok,
+        true,
+      );
+      c.bus.publish(const VoiceTimersCleared());
+      await Future<void>.delayed(Duration.zero);
+      expect(c.voiceTimers.timers.value.map((t) => t.id), ['one']);
+      expect(c.voiceTimers.alerts.value.map((t) => t.id), ['two']);
+      // The integration's timers still go with the page that held them.
+      expect((await alert(const [])).ok, true);
+      expect((await snapshot([timer('three')])).ok, true);
       c.bus.publish(const VoiceTimersCleared());
       await Future<void>.delayed(Duration.zero);
       expect(c.voiceTimers.timers.value, isEmpty);

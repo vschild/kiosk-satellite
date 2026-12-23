@@ -23,6 +23,8 @@ String faceActionText(BuildContext context, FaceAction action) {
     FaceAction.calendarFocused => t.recognitionCardCalendarFocused,
     FaceAction.todoFocused => t.recognitionCardTodoFocused,
     FaceAction.glanceActionAllowed => t.recognitionCardGlanceActionAllowed,
+    FaceAction.profileSwitched => t.usersRecognitionProfileSwitched,
+    FaceAction.profileSwitchPrompt => t.usersRecognitionTapToSwitch,
   };
 }
 
@@ -71,6 +73,7 @@ class PersonDisc extends StatelessWidget {
     this.picture,
     this.token = '',
     this.sweep = 1,
+    this.frameBuilder,
   });
 
   final String name;
@@ -80,6 +83,9 @@ class PersonDisc extends StatelessWidget {
   final String? picture;
   final String token;
   final double sweep;
+
+  /// Wraps the picture as it loads, over a disc in [color].
+  final ImageFrameBuilder? frameBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -120,6 +126,7 @@ class PersonDisc extends StatelessWidget {
                       url,
                       fit: BoxFit.cover,
                       headers: {'Authorization': 'Bearer $token'},
+                      frameBuilder: frameBuilder,
                       errorBuilder: (_, _, _) => letter,
                     ),
                   ),
@@ -237,12 +244,14 @@ class RecognitionCardOverlay extends StatefulWidget {
     required this.motion,
     required this.settings,
     this.pictureOf,
+    this.onPromptTap,
   });
 
   final RecognitionCards cards;
   final MotionManager motion;
   final SettingsManager settings;
   final Future<String?> Function(String personId)? pictureOf;
+  final ValueChanged<String>? onPromptTap;
 
   @override
   State<RecognitionCardOverlay> createState() => _RecognitionCardOverlayState();
@@ -314,7 +323,16 @@ class _RecognitionCardOverlayState extends State<RecognitionCardOverlay> {
             picture: picture,
             token: token,
           );
+    final promptUserId = shown ? card.promptUserId : null;
+    final tappableBody = promptUserId != null && widget.onPromptTap != null
+        ? GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => widget.onPromptTap!(promptUserId),
+            child: body,
+          )
+        : body;
     return IgnorePointer(
+      ignoring: promptUserId == null || widget.onPromptTap == null,
       child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(Ks.inset),
@@ -329,11 +347,12 @@ class _RecognitionCardOverlayState extends State<RecognitionCardOverlay> {
                 duration: Duration(milliseconds: shown ? 260 : 200),
                 child: Semantics(
                   liveRegion: true,
+                  button: promptUserId != null,
                   label: card.action == null
                       ? '${card.name}, ${l10n(context).facePreviewRecognized}'
                       : '${card.name}, ${faceActionText(context, card.action!)}',
                   excludeSemantics: true,
-                  child: body,
+                  child: tappableBody,
                 ),
               ),
             ),

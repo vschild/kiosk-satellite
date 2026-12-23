@@ -63,6 +63,7 @@ import '../managers/settings/definitions.dart' as defs;
 import '../managers/settings/settings_manager.dart';
 
 import 'camera_view_overlay.dart' show ClosingCameraPlayer;
+import 'native_dashboard/card_picture.dart' show allowAnimatedImage;
 import 'native_dashboard/screensaver_dashboard.dart';
 import 'clock_faces.dart';
 import 'digital_clock_face.dart';
@@ -75,6 +76,7 @@ import 'weather_mood_screensaver.dart';
 import 'glance_row.dart';
 import 'sendspin_player_overlay.dart' show SendspinFullscreenView;
 import 'render_scale.dart';
+import 'resized_image.dart' show SizedImage;
 import 'ui_scale.dart' show UiScaleExempt;
 import 'video_surface.dart';
 import 'webview_server_trust.dart';
@@ -144,6 +146,7 @@ class _ScreensaverOverlayState extends State<ScreensaverOverlay> {
       defs.screensaverGlanceFontWeight.key,
       defs.screensaverClockNightHideWidgets.key,
       // The Now Playing transport, read at build by the full-screen view.
+      defs.sendspinFullscreen.key,
       defs.sendspinFullscreenControls.key,
       defs.sendspinFullscreenSplit.key,
       defs.sendspinFullscreenPhotoFill.key,
@@ -227,6 +230,7 @@ class _ScreensaverOverlayState extends State<ScreensaverOverlay> {
           listenable: Listenable.merge([
             container.sendspin.fullscreenActive,
             container.screensaver.alarmTakeover,
+            container.screensaver.sessionNowPlaying,
           ]),
           builder: (context, child) {
             final nowPlaying = container.sendspin.fullscreenActive.value;
@@ -2990,6 +2994,18 @@ class _EntityWidgetOverlayState extends State<EntityWidgetOverlay> {
 
   @override
   Widget build(BuildContext context) {
+    if (entityWidgetShowsPicture(_entity.entityId)) {
+      return EntityWidgetPicture(
+        // Another entity starts over rather than keeping the picture of
+        // the one before.
+        key: ValueKey(_entity.entityId),
+        container: widget.container,
+        spec: widget.spec,
+        entity: _entity,
+        nightColor: widget.nightColor,
+        offset: _offset,
+      );
+    }
     // Nothing until the first reading, and nothing while the value is
     // blank: an empty corner beats a widget that says "…".
     if (_entity.state == null || glanceValueBlank(_entity)) {
@@ -3100,6 +3116,215 @@ class _EntityWidgetOverlayState extends State<EntityWidgetOverlay> {
   }
 }
 
+/// The entity widget over an image entity (issue #2073): its picture in the
+/// corner, such as a guest Wi-Fi QR code, with the name under it. Nothing
+/// shows until the picture is in, and the last one stays up while the next
+/// loads and while Home Assistant is away.
+class EntityWidgetPicture extends StatefulWidget {
+  const EntityWidgetPicture({
+    super.key,
+    required this.container,
+    required this.spec,
+    required this.entity,
+    required this.nightColor,
+    required this.offset,
+  });
+
+  final AppContainer container;
+  final ScreensaverWidget spec;
+  final GlanceEntity entity;
+  final Color? nightColor;
+
+  /// The pixel shift of the moment.
+  final Offset offset;
+
+  @override
+  State<EntityWidgetPicture> createState() => _EntityWidgetPictureState();
+}
+
+class _EntityWidgetPictureState extends State<EntityWidgetPicture> {
+  /// The picture on screen, and the one it should be. They differ while
+  /// one loads.
+  SizedImage? _shown;
+  SizedImage? _wanted;
+
+  /// The shown picture's width over its height.
+  double _aspect = 1;
+  Timer? _retry;
+
+  double get _width => entityWidgetPictureWidth(
+    MediaQuery.sizeOf(context).width,
+    _widgetScale(widget.container, widget.spec),
+  );
+
+  /// Leaves room for a widget in the corner above or below.
+  double get _maxHeight => MediaQuery.sizeOf(context).height * 0.4;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _follow();
+  }
+
+  @override
+  void didUpdateWidget(EntityWidgetPicture oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _follow();
+  }
+
+  /// Loads the picture when it is not the one asked for last. The state is
+  /// when Home Assistant last got a new picture, so it is part of the
+  /// address. The kiosk's own sign-in goes with it instead of the token in
+  /// entity_picture, which changes every few minutes and would fetch the
+  /// same picture again each time.
+  void _follow() {
+    final state = widget.entity.state;
+    if (state == null || state.isEmpty || state == 'unavailable') return;
+    final at = widget.container.nativeDashboards.haImage(
+      '/api/image_proxy/${widget.entity.entityId}'
+      '?state=${Uri.encodeQueryComponent(state)}',
+    );
+    if (at == null) return;
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    final image = SizedImage.network(
+      at.uri.toString(),
+      headers: at.headers,
+      width: max(1, (_width * ratio).ceil()),
+      height: max(1, (_maxHeight * ratio).ceil()),
+      cover: false,
+    );
+    if (image == _wanted) return;
+    _wanted = image;
+    unawaited(_load(image));
+  }
+
+  Future<void> _load(SizedImage image) async {
+    _retry?.cancel();
+    var failed = false;
+    await precacheImage(image, context, onError: (_, _) => failed = true);
+    if (!mounted || image != _wanted) return;
+    if (failed) {
+      _retry = Timer(const Duration(seconds: 20), () {
+        if (mounted && image == _wanted) unawaited(_load(image));
+      });
+      return;
+    }
+    final aspect = await _aspectOf(image);
+    if (!mounted || image != _wanted || aspect == null) return;
+    final last = _shown;
+    setState(() {
+      _shown = image;
+      _aspect = aspect;
+    });
+    if (last != null && last != image) {
+      PaintingBinding.instance.imageCache.evict(last);
+    }
+  }
+
+  /// The width over the height of [image], which is already loaded.
+  Future<double?> _aspectOf(SizedImage image) {
+    final done = Completer<double?>();
+    final stream = image.resolve(ImageConfiguration.empty);
+    late final ImageStreamListener listener;
+    void finish(double? aspect) {
+      if (!done.isCompleted) done.complete(aspect);
+      // A frame of an animated picture can land while this is let go.
+      scheduleMicrotask(() => stream.removeListener(listener));
+    }
+
+    listener = ImageStreamListener((info, _) {
+      final aspect = info.image.width / info.image.height;
+      info.dispose();
+      finish(aspect);
+    }, onError: (_, _) => finish(null));
+    stream.addListener(listener);
+    return done.future;
+  }
+
+  @override
+  void dispose() {
+    _retry?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = _shown;
+    if (shown == null) return const SizedBox.shrink();
+    final corner = _cornerAlignment(widget.spec.position);
+    final night = widget.nightColor;
+    final color = night ?? _widgetRgb(widget.spec.config['color']);
+    final scale = _widgetScale(widget.container, widget.spec);
+    final font = _widgetFont(widget.container, widget.spec);
+    // The box is the picture's own shape, so the name centers under the
+    // picture itself, a tall one included.
+    final width = min(_width, _maxHeight * _aspect);
+    Widget picture = allowAnimatedImage(
+      context,
+      Image(
+        image: shown,
+        width: width,
+        height: width / _aspect,
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+      ),
+    );
+    if (night != null) {
+      // White takes the night color, so a bright picture does not light up
+      // the room and a QR code can still be read.
+      picture = ColorFiltered(
+        colorFilter: ColorFilter.mode(night, BlendMode.modulate),
+        child: picture,
+      );
+    }
+    return IgnorePointer(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          _cornerVignette(corner, widget.container, radius: 0.5),
+          Align(
+            alignment: corner,
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Transform.translate(
+                offset: widget.offset,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    picture,
+                    if (widget.spec.config['show_name'] != false)
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: MediaQuery.sizeOf(context).width * 0.2,
+                        ),
+                        child: Text(
+                          widget.entity.displayName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontFamily: font.family,
+                            color: color.withValues(alpha: 0.9),
+                            fontSize: 16 * scale,
+                            fontWeight: font.weight ?? FontWeight.w400,
+                            height: 1.35,
+                            shadows: _overlayTextShadows(widget.container),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The entity widget's configuration as the row's own model: the id, the
 /// cached friendly name, a hand-chosen name (the "label" key, the Home
 /// Assistant name when empty) and the attribute shown instead of the state
@@ -3116,23 +3341,38 @@ GlanceEntity entityWidgetEntity(Map<String, Object?> config) {
   );
 }
 
-/// Whether the entity widget shows for this reading (issue #1066). An empty
-/// Visible states list always shows. Otherwise one entry has to match the
-/// displayed [text] ("Open") or the raw value behind it ("on"), ignoring
-/// case, so either way of writing it works.
+/// Whether the entity widget shows for this reading (issues #1066, #2026). An
+/// empty Visible states list always shows. Entries starting with ! exclude
+/// matching values, while plain entries restrict visibility to matching
+/// values. Every entry compares against both the displayed [text] ("Open") and
+/// the raw value behind it ("on"), ignoring case.
 bool entityWidgetStateVisible(
   Map<String, Object?> config,
   GlanceEntity entity,
   String text,
 ) {
-  final states = {
-    for (final s in '${config['show_states'] ?? ''}'.split(','))
-      if (s.trim().isNotEmpty) s.trim().toLowerCase(),
-  };
-  if (states.isEmpty) return true;
-  final raw = entity.attribute == null ? entity.state : entity.attributeValue;
-  return states.contains(text.trim().toLowerCase()) ||
-      (raw != null && states.contains(raw.trim().toLowerCase()));
+  final include = <String>{};
+  final exclude = <String>{};
+  for (final rawToken in '${config['show_states'] ?? ''}'.split(',')) {
+    final token = rawToken.trim();
+    if (token.isEmpty) continue;
+    if (token.startsWith('!')) {
+      final negated = token.substring(1).trim().toLowerCase();
+      if (negated.isNotEmpty) exclude.add(negated);
+    } else {
+      include.add(token.toLowerCase());
+    }
+  }
+  if (include.isEmpty && exclude.isEmpty) return true;
+  final display = text.trim().toLowerCase();
+  final rawValue =
+      (entity.attribute == null ? entity.state : entity.attributeValue)
+          ?.trim()
+          .toLowerCase();
+  bool matches(Set<String> set) =>
+      set.contains(display) || (rawValue != null && set.contains(rawValue));
+  if (exclude.isNotEmpty && matches(exclude)) return false;
+  return include.isEmpty || matches(include);
 }
 
 /// A Home Assistant weather entity with a prominent temperature, a labeled
@@ -3970,7 +4210,7 @@ class _ScreensaverWebViewState extends State<ScreensaverWebView> {
     final settings = widget.container.settings;
     await controller.evaluateJavascript(
       source: kioskModeApplyJs(
-        apply: settings.get(defs.haKioskMode),
+        apply: widget.container.users.effectiveHaKioskMode,
         hideHeader: settings.get(defs.haKioskHideHeader),
         hideSidebar: settings.get(defs.haKioskHideSidebar),
       ),
@@ -4196,7 +4436,7 @@ setInterval(function () {
       vsSuppressScript,
       ...externalKioskModeSources(
         origin: target.origin,
-        apply: settings.get(defs.haKioskMode),
+        apply: widget.container.users.effectiveHaKioskMode,
         hideHeader: settings.get(defs.haKioskHideHeader),
         hideSidebar: settings.get(defs.haKioskHideSidebar),
       ),

@@ -417,6 +417,11 @@ const settingOptionMessageIds = <String, Map<String, String>>{
     "default": "voiceVadDefault",
     "voice-only": "voiceSkinVoiceOnly"
   },
+  "alarms.stop_word": {
+    "stop": "gestureAlarmStop",
+    "snooze": "gestureAlarmSnooze",
+    "ignore": "intercomOptionHangupRingingIgnore"
+  },
   "alarms.silence_after_minutes": {
     "5": "alarmsOption5Minutes",
     "10": "alarmsOption10Minutes",
@@ -589,6 +594,7 @@ const settingOptionMessageIds = <String, Map<String, String>>{
   },
   "timers.silence_after": {
     "0": "calendarIdleNever",
+    "15": "intercomOptionAnswer15",
     "30": "intercomOptionAnswer30",
     "60": "calendarIdle1Minute",
     "120": "calendarIdle2Minutes",
@@ -599,6 +605,7 @@ const settingOptionMessageIds = <String, Map<String, String>>{
   },
   "timers.dismiss_after": {
     "0": "calendarIdleNever",
+    "15": "intercomOptionAnswer15",
     "30": "intercomOptionAnswer30",
     "60": "calendarIdle1Minute",
     "120": "calendarIdle2Minutes",
@@ -653,9 +660,10 @@ const settingOptionMessageIds = <String, Map<String, String>>{
     "medium": "intercomOptionVideoMedium",
     "high": "intercomOptionVideoHigh"
   },
-  "nav.style": {
-    "classic": "navigationClassic",
-    "compass": "navigationCompass"
+  "nav.compass_trigger": {
+    "edges": "navigationTriggerEdges",
+    "anywhere": "navigationTriggerAnywhere",
+    "two_finger": "navigationTriggerTwoFinger"
   },
   "nav.compass_animation": {
     "zoom": "navigationZoom",
@@ -663,7 +671,7 @@ const settingOptionMessageIds = <String, Map<String, String>>{
   },
   "voice_match.policy": {
     "anyone": "voiceMatchOptionAnyone",
-    "people": "voiceMatchOptionPeople"
+    "allowed": "usersOptionAllowedOnKiosk"
   },
   "voice_match.rejected": {
     "quiet": "voiceMatchOptionQuiet",
@@ -675,15 +683,7 @@ const settingOptionMessageIds = <String, Map<String, String>>{
   },
   "screensaver.face_who": {
     "anyone": "screensaverFaceWhoOptionAnyone",
-    "people": "screensaverFaceWhoOptionPeople"
-  },
-  "kiosk.face_skip_pin": {
-    "nobody": "kioskFaceSkipPinNobody",
-    "people": "kioskFaceSkipPinPeople"
-  },
-  "lockdown.face_disable": {
-    "nobody": "kioskFaceSkipPinNobody",
-    "people": "kioskFaceSkipPinPeople"
+    "allowed": "usersOptionAllowedOnKiosk"
   },
   "vision_match.card_position": {
     "top_left": "screensaverMediaTopLeft",
@@ -694,14 +694,6 @@ const settingOptionMessageIds = <String, Map<String, String>>{
   "screensaver.face_light_source": {
     "screen": "screensaverFaceLightScreen",
     "flashlight": "cameraFlashlightHeading"
-  },
-  "gestures.face_who": {
-    "anyone": "gesturesFaceWhoOptionAnyone",
-    "people": "gesturesFaceWhoOptionPeople"
-  },
-  "screensaver.glance_face_who": {
-    "anyone": "screensaverFaceWhoOptionAnyone",
-    "people": "screensaverFaceWhoOptionPeople"
   },
   "dashboards.carousel_direction": {
     "horizontal": "nativeDashboardsHorizontal",
@@ -716,11 +708,13 @@ const settingOptionMessageIds = <String, Map<String, String>>{
     "default": "nativeDashboardsThemeDefault",
     "glass": "nativeDashboardsThemeGlass",
     "notebook": "nativeDashboardsThemeNotebook",
-    "wood": "nativeDashboardsThemeWood"
+    "wood": "nativeDashboardsThemeWood",
+    "linen": "nativeDashboardsThemeLinen"
   },
   "dashboards.background": {
     "theme": "nativeDashboardsSkin",
     "color": "calendarEditColor",
+    "gradient": "nativeDashboardsGradient",
     "image": "nativeDashboardsBackgroundImage",
     "image_url": "screensaverModeUrl"
   },
@@ -740,6 +734,23 @@ const settingOptionMessageIds = <String, Map<String, String>>{
     "manual": "todoSortManual",
     "due": "todoSortDue",
     "name": "todoSortName"
+  },
+  "users.idle_revert_minutes": {
+    "0": "calendarIdleNever",
+    "1": "calendarIdle1Minute",
+    "2": "calendarIdle2Minutes",
+    "5": "alarmsOption5Minutes",
+    "10": "alarmsOption10Minutes",
+    "30": "alarmsOption30Minutes"
+  },
+  "users.vision_switch": {
+    "off": "usersVisionSwitchOff",
+    "auto": "usersVisionSwitchAuto",
+    "ask": "usersVisionSwitchAsk"
+  },
+  "users.voice_switch": {
+    "off": "usersVisionSwitchOff",
+    "auto": "usersVisionSwitchAuto"
   }
 };
 const settingPlaceholderMessageIds = <String, String>{

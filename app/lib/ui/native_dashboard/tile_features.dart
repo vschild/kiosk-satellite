@@ -3,11 +3,15 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../l10n/messages.dart';
 import '../../managers/native_dashboards/entity_store.dart';
 import '../mdi_icon.dart';
 import 'dashboard_cards.dart';
+import 'dashboard_theme.dart';
 import 'dial_cards.dart';
+import 'fan_card.dart';
 import 'light_more_info.dart';
+import 'vacuum_card.dart';
 import 'volume_range.dart';
 
 /// A Tile card's features this file draws, each as Home Assistant's tile
@@ -16,28 +20,65 @@ import 'volume_range.dart';
 /// itself.
 const tileFeatureWidgets = {
   'toggle',
+  'fan-preset-modes',
+  'fan-oscillate',
+  'fan-direction',
   'climate-hvac-modes',
   'target-temperature',
   'cover-position',
   'lock-commands',
+  'vacuum-commands',
   'alarm-modes',
   'light-color-temp',
   'numeric-input',
+  'text-input',
   'media-player-volume-slider',
 };
 
 /// The feature [feature] of a tile of [entity], in [color], the tile's
-/// own. A feature made for another kind of entity draws nothing.
+/// own. [name] is the name the tile was given, null for the entity's. A
+/// feature made for another kind of entity draws nothing.
 Widget tileFeature(
   CardScope scope,
   Map<String, Object?> feature,
   String? entity,
   EntityState? s,
-  Color color,
-) {
+  Color color, {
+  String? name,
+}) {
   final domain = entity?.split('.').first;
   return switch (feature['type']) {
     'toggle' => _ToggleFeature(scope, entity, s, color),
+    'fan-preset-modes' when domain == 'fan' => _FanPresetFeature(
+      scope,
+      feature,
+      s,
+      color,
+    ),
+    // Oscillation and direction: a button for each way, the one the fan
+    // runs filled.
+    'fan-oscillate' when domain == 'fan' => _FanEitherFeature(
+      scope: scope,
+      state: s,
+      color: color,
+      field: 'oscillating',
+      service: 'oscillate',
+      choices: const [
+        (false, 'mdi:arrow-oscillating-off'),
+        (true, 'mdi:arrow-oscillating'),
+      ],
+    ),
+    'fan-direction' when domain == 'fan' => _FanEitherFeature(
+      scope: scope,
+      state: s,
+      color: color,
+      field: 'direction',
+      service: 'set_direction',
+      choices: const [
+        ('reverse', 'mdi:rotate-left'),
+        ('forward', 'mdi:rotate-right'),
+      ],
+    ),
     'climate-hvac-modes' when domain == 'climate' => _HvacModesFeature(
       scope,
       feature,
@@ -61,6 +102,13 @@ Widget tileFeature(
       s,
       color,
     ),
+    // Vacuum commands: a button for each command the feature lists, all
+    // of them unless it lists any, of those the vacuum supports.
+    'vacuum-commands' when domain == 'vacuum' => VacuumButtons(
+      scope: scope,
+      entity: entity,
+      commands: vacuumCommands(s, feature['commands']),
+    ),
     'alarm-modes' when domain == 'alarm_control_panel' => _AlarmModesFeature(
       scope,
       feature,
@@ -82,6 +130,8 @@ Widget tileFeature(
         state: s,
         color: color,
       ),
+    'text-input' when domain == 'text' || domain == 'input_text' =>
+      _TextInputFeature(scope, feature, name, s),
     'media-player-volume-slider' when domain == 'media_player' =>
       _VolumeFeature(scope, feature, entity, s, color),
     _ => const SizedBox.shrink(),
@@ -174,6 +224,94 @@ class _ToggleFeature extends StatelessWidget {
         color: color,
         onTap: send('turn_on'),
       ),
+    ]);
+  }
+}
+
+/// Fan preset modes: a dropdown of the fan's modes, or a button for each
+/// with `style: icons`, as Home Assistant's fan-preset-modes feature.
+/// `preset_modes` on the feature picks which ones show.
+class _FanPresetFeature extends StatelessWidget {
+  const _FanPresetFeature(this.scope, this.feature, this.state, this.color);
+  final CardScope scope;
+  final Map<String, Object?> feature;
+  final EntityState? state;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = state;
+    final own = feature['preset_modes'];
+    final modes = [
+      for (final m in fanPresetModes(s))
+        if (own is! List || own.contains(m)) m,
+    ];
+    // A dropdown, or past six modes buttons would not fit.
+    if (feature['style'] != 'icons' || modes.length > 6) {
+      return FanPresetDropdown(scope: scope, state: s, modes: modes);
+    }
+    final icons = [for (final m in modes) fanPresetIcon(m)];
+    // Icons only when every mode has one, else Home Assistant's words.
+    final withIcons = icons.every((i) => i != null);
+    final current = s?.attributes['preset_mode'];
+    final down = s == null || s.unavailable;
+    return _buttons([
+      for (final (i, mode) in modes.indexed)
+        ModeButton(
+          key: ValueKey('fan-preset-$mode'),
+          scope: scope,
+          icon: withIcons ? icons[i] : null,
+          label: scope.manager.attributeWord('fan', 'preset_mode', mode),
+          on: !down && s.state == 'on' && current == mode,
+          color: color,
+          onTap: down
+              ? null
+              : scope.tapped(
+                  () => callFan(scope, s, 'set_preset_mode', {
+                    'preset_mode': mode,
+                  }),
+                ),
+        ),
+    ]);
+  }
+}
+
+/// A fan's oscillation or its direction as Home Assistant's features of
+/// the same name: a button for each of its two [choices], the one the
+/// fan's attribute [field] is at filled.
+class _FanEitherFeature extends StatelessWidget {
+  const _FanEitherFeature({
+    required this.scope,
+    required this.state,
+    required this.color,
+    required this.field,
+    required this.service,
+    required this.choices,
+  });
+  final CardScope scope;
+  final EntityState? state;
+  final Color color;
+  final String field;
+  final String service;
+  final List<(Object value, String icon)> choices;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = state;
+    final down = s == null || s.unavailable;
+    return _buttons([
+      for (final (value, icon) in choices)
+        ModeButton(
+          key: ValueKey('fan-$field-$value'),
+          scope: scope,
+          icon: icon,
+          label: fanAttributeLabel(scope, field, value),
+          on: !down && s.attributes[field] == value,
+          color: color,
+          onTap: down
+              ? null
+              : scope.tapped(() => callFan(scope, s, service, {field: value})),
+        ),
     ]);
   }
 }
@@ -350,37 +488,42 @@ class _Stepper extends StatelessWidget {
         ),
       ),
     );
-    return Material(
-      color: ctl.fill == const Color(0x00000000) ? t.box : ctl.fill,
-      shape: ctl.shape(size),
-      clipBehavior: Clip.antiAlias,
-      // On a narrow tile the steps give way, so the number still shows.
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final width = (box.maxWidth * .3).clamp(0.0, m.featureHeight * 1.3);
-          return Row(
-            children: [
-              step('mdi:minus', 'down', '-', onDown, width),
-              Expanded(
-                child: Center(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      text,
-                      key: ValueKey('$id-value'),
-                      maxLines: 1,
-                      style: scope.bodyText.copyWith(
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+    return LiftedControl(
+      theme: t,
+      corners: ctl.corners(size),
+      child: Material(
+        color: ctl.fill == const Color(0x00000000) ? t.box : ctl.fill,
+
+        shape: ctl.shape(size),
+        clipBehavior: Clip.antiAlias,
+        // On a narrow tile the steps give way, so the number still shows.
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final width = (box.maxWidth * .3).clamp(0.0, m.featureHeight * 1.3);
+            return Row(
+              children: [
+                step('mdi:minus', 'down', '-', onDown, width),
+                Expanded(
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        text,
+                        key: ValueKey('$id-value'),
+                        maxLines: 1,
+                        style: scope.bodyText.copyWith(
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              step('mdi:plus', 'up', '+', onUp, width),
-            ],
-          );
-        },
+                step('mdi:plus', 'up', '+', onUp, width),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -841,6 +984,70 @@ class _NumericInputFeatureState extends State<_NumericInputFeature> {
                 '${unit is String && unit.isNotEmpty ? ' $unit' : ''}',
       onDown: off || v <= lo ? null : () => move(-step),
       onUp: off || v >= hi ? null : () => move(step),
+    );
+  }
+}
+
+/// Text input: the text of a text entity in a field. A tap asks for
+/// another in a dialog, since the keyboard would cover the card. With
+/// `show_edit_icon` a pencil stands at its end.
+class _TextInputFeature extends StatelessWidget {
+  const _TextInputFeature(this.scope, this.feature, this.name, this.state);
+  final CardScope scope;
+  final Map<String, Object?> feature;
+  final String? name;
+  final EntityState? state;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = scope.theme, ctl = t.controls, m = scope.metrics, s = state;
+    final size = Size(200, m.featureHeight);
+    final down = s == null || s.unavailable;
+    final text = stateText(scope, s);
+    return LiftedControl(
+      theme: t,
+      corners: ctl.corners(size),
+      child: Material(
+        color: ctl.fill == const Color(0x00000000) ? t.box : ctl.fill,
+        shape: ctl.shape(size),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey('text-input'),
+          onTap: down
+              ? null
+              : runCardAction(scope, {
+                  'action': 'edit-value',
+                  'title': ?name,
+                }, s.entityId),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              children: [
+                MdiIcon(
+                  name: 'mdi:form-textbox',
+                  size: m.rowHeight == 48 ? 20 : 22,
+                  color: down ? t.muted : t.primary,
+                  fallback: Icons.text_fields,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    s != null && text.isEmpty
+                        ? l10n(context).nativeDashboardsValueEmpty
+                        : text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.isEmpty || down
+                        ? scope.bodyText.copyWith(color: t.muted)
+                        : scope.bodyText.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                if (feature['show_edit_icon'] == true && !down) EditIcon(scope),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

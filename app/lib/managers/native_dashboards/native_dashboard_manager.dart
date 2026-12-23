@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' show FramePhase, PlatformDispatcher, Size;
 
 import 'package:crypto/crypto.dart';
@@ -16,8 +17,10 @@ import '../home_assistant/forecast.dart';
 import '../kiosk/kiosk_link.dart';
 import '../camera/kiosk_cameras.dart';
 import 'dashboard_builder.dart';
+import 'dashboard_alarms.dart';
 import 'dashboard_calendar.dart';
 import 'dashboard_todo.dart';
+import 'dashboard_users.dart';
 import 'dashboard_conditions.dart';
 import 'dashboard_editing.dart';
 import 'dashboard_energy.dart';
@@ -28,9 +31,20 @@ import 'dashboard_socket.dart';
 import 'entity_store.dart';
 import 'plugin_cards.dart';
 
+/// Whether the screensaver's view [view] covers a native dashboard, which
+/// then stops drawing and animating until it ends. Dim only lowers the
+/// backlight and Home Assistant Dashboard mode shows the page itself, so the
+/// dashboard stays visible under both.
+bool screensaverHidesDashboard(String? view) =>
+    view != null && view != 'dim' && view != 'dashboard';
+
 /// What a touch on a native dashboard gave: a press or a hold that ran
 /// something, or a drag crossing a step.
 enum TouchFeedback { tap, tick }
+
+/// A room a vacuum can clean: a Home Assistant area, with its icon when
+/// it has one.
+typedef VacuumRoom = ({String id, String name, String? icon});
 
 /// Native Dashboards: Home Assistant dashboards Kiosk Satellite draws itself,
 /// with no WebView. This manager keeps the stored dashboards, the one that is
@@ -245,19 +259,24 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   /// The view on screen: the Native Dashboard screensaver's while it is
   /// up, else the one of the dashboard opened over the kiosk, else the
   /// start dashboard's. A popup, a more info dialog and a question take
-  /// its scales.
+  /// its scales. While a popup of another dashboard is open
+  /// ([openPopupLink]), the view that holds that popup.
   DashboardView? get viewOnScreen {
     if (screensaver.value case final d?) {
       return shownView(d, screensaverViewPath);
     }
     final on = _onScreen;
+    if (_popupHost case final host?
+        when host.dashboard.id != on?.dashboard.id) {
+      return host.view;
+    }
     return on == null ? null : shownView(on.dashboard, on.path);
   }
 
   /// The dashboard on screen: the Native Dashboard screensaver's while it
-  /// is up, else the one opened over the kiosk, else the start dashboard.
-  NativeDashboard? get dashboardOnScreen =>
-      screensaver.value ?? _onScreen?.dashboard;
+  /// is up, else the one an open popup was named with ([openPopupLink]),
+  /// else the one opened over the kiosk, else the start dashboard.
+  NativeDashboard? get dashboardOnScreen => screensaver.value ?? popupDashboard;
 
   /// Moves when the scales of a view on screen may have: one of the two
   /// settings, the dashboard or the view on screen, or an edit.
@@ -271,6 +290,7 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     editor,
     screensaver,
     screensaverViewPath,
+    popup,
     _edits,
   ]);
 
@@ -430,6 +450,8 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   /// included, for the editor's visibility conditions. Set by the
   /// container.
   List<({String id, String name})> Function() people = () => const [];
+  List<({String id, String name})> Function() userList = () => const [];
+  List<({String id, String name})> Function() roleList = () => const [];
   List<({String id, String name})> Function() kiosks = () => const [];
 
   /// Bumped each minute while a dashboard reads the clock, for `time`.
@@ -453,6 +475,8 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     width: width,
     now: DateTime.now(),
     peopleAtKiosk: peopleAtKiosk.value,
+    activeUserId: users?.activeUser.id ?? 'guest',
+    activeRoleId: users?.activeRole.id ?? 'guest',
     kioskId: kioskId,
     kioskStates: {
       ...kioskStates.value,
@@ -492,6 +516,9 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
       preview,
       for (final id in ids) entities.watch(id),
       if (types.contains('person_at_kiosk')) peopleAtKiosk,
+      if ((types.contains('active_user') || types.contains('active_role')) &&
+          users != null)
+        users!.changes,
       if (types.contains('kiosk_state')) ...[kioskStates, socket.connected],
       if (types.contains('time')) _minute,
     ]);
@@ -516,40 +543,54 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   final backgroundFetch = ValueNotifier<int>(0);
 
   Timer? _backgroundTimer;
+  int _backgroundMinutes = 0;
 
-  /// A refresh came while nothing showed the background: it is fetched
-  /// once [backgroundShown] says something does.
-  bool _backgroundDue = false;
+  /// Whether [backgroundFetch] has already stepped once since a dashboard was
+  /// last seen. One unseen step preloads the next picture behind a covering
+  /// screensaver and further ticks wait until someone sees it.
+  bool _backgroundUnseen = false;
   bool Function() _backgroundSeen = () => false;
 
   /// Fetches an Image URL background again every [minutes], 0 for never.
-  /// Only while [seen] says a native dashboard is on screen, as a screen
-  /// nobody sees should download nothing. A refresh missed meanwhile runs
-  /// when a dashboard opens or [backgroundShown] is called.
+  /// While hidden, at most one fetch runs so the next picture is already
+  /// decoded behind a screensaver when the screen wakes without polling
+  /// while nobody looks.
   void refreshBackgroundEvery(int minutes, {required bool Function() seen}) {
     _backgroundTimer?.cancel();
     _backgroundTimer = null;
-    _backgroundDue = false;
+    _backgroundMinutes = minutes;
+    _backgroundUnseen = false;
     _backgroundSeen = seen;
-    if (minutes <= 0) return;
+    _startBackgroundTimer();
+  }
+
+  void _startBackgroundTimer() {
+    _backgroundTimer?.cancel();
+    _backgroundTimer = null;
+    if (_backgroundMinutes <= 0) return;
     _backgroundTimer = Timer.periodic(
-      Duration(minutes: minutes),
+      Duration(minutes: _backgroundMinutes),
       (_) => _refreshBackground(),
     );
   }
 
-  /// Something now shows the background, such as the screensaver ending
-  /// over a dashboard.
+  /// Something may now show the background, such as a screensaver ending over
+  /// a dashboard. Starts the interval fresh once a preloaded picture comes on
+  /// screen so it does not swap right after wake.
   void backgroundShown() {
-    if (_backgroundDue) _refreshBackground();
+    if (!_backgroundUnseen || !_backgroundSeen()) return;
+    _backgroundUnseen = false;
+    _startBackgroundTimer();
   }
 
   void _refreshBackground() {
-    if (!_backgroundSeen()) {
-      _backgroundDue = _backgroundTimer != null;
+    if (_backgroundSeen()) {
+      _backgroundUnseen = false;
+      backgroundFetch.value++;
       return;
     }
-    _backgroundDue = false;
+    if (_backgroundUnseen) return;
+    _backgroundUnseen = true;
     backgroundFetch.value++;
   }
 
@@ -637,22 +678,32 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   DashboardCard? findPopup(String hash) {
     final want = hash.startsWith('#') ? hash.substring(1) : hash;
     if (want.isEmpty) return null;
-    final (d, path) = current.value != null
-        ? (current.value!, viewPath.value)
-        : (home.value, homeViewPath.value);
+    // A card of a popup named with its dashboard goes to that dashboard's.
+    final host = _popupHost;
+    final d = host?.dashboard ?? _onScreen?.dashboard;
     if (d == null) return null;
-    DashboardCard? inView(DashboardView v) {
+    final on = _onScreen;
+    final shown = on != null && on.dashboard.id == d.id
+        ? d.view(on.path.value)
+        : host!.view;
+    return _popupIn(d, want, shown)?.card;
+  }
+
+  /// The Popup card [want] names on [d] and the view that holds it:
+  /// [first] is looked at before the others.
+  static ({DashboardCard card, DashboardView view})? _popupIn(
+    NativeDashboard d,
+    String want, [
+    DashboardView? first,
+  ]) {
+    for (final v in [?first, ...d.views.where((v) => v != first)]) {
       for (final section in [?v.header, ...v.sections, ?v.footer]) {
         for (final c in section.cards) {
-          if (c.isPopup && c.popupHash == want) return c;
+          if (c.isPopup && c.popupHash == want) return (card: c, view: v);
         }
       }
-      return null;
     }
-
-    final shown = d.view(path);
-    return inView(shown) ??
-        d.views.where((v) => v != shown).map(inView).nonNulls.firstOrNull;
+    return null;
   }
 
   /// Opens the popup [hash] names. False when the dashboard has none, or
@@ -666,7 +717,88 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     return true;
   }
 
+  /// The dashboard and the view the open popup was named with, for one
+  /// that [openPopupLink] opened. Null for a popup a tap opened, which
+  /// belongs to the view under it.
+  ({NativeDashboard dashboard, DashboardView view})? _popupHost;
+
+  /// The dashboard the open popup takes its skin, its look and its links
+  /// from: the one it was named with, else the one on screen.
+  NativeDashboard? get popupDashboard =>
+      _popupHost?.dashboard ?? _onScreen?.dashboard;
+
+  /// The view path the open popup's cards see.
+  ValueListenable<String?> get popupViewPath {
+    final host = _popupHost;
+    final on = _onScreen;
+    if (host != null && host.dashboard.id != on?.dashboard.id) {
+      return ValueNotifier(host.view.path);
+    }
+    return on?.path ?? homeViewPath;
+  }
+
+  /// Moves each time [openPopupLink] asks for a popup, so one that is
+  /// already open starts its auto close over.
+  final popupAsked = ValueNotifier<int>(0);
+
+  /// Opens the popup [link] names, a dashboard's path and the popup's own
+  /// link such as `home#entrance`, over whatever is on screen: the
+  /// dashboard on screen stays as it is, and so does the popup when the
+  /// view under it changes. Answers why it did not open, or null.
+  String? openPopupLink(String link) {
+    final cut = link.indexOf('#');
+    final path = cut < 0 ? '' : link.substring(0, cut).trim().toLowerCase();
+    final want = cut < 0 ? '' : link.substring(cut + 1).trim();
+    if (path.isEmpty || want.isEmpty) {
+      return 'popup must be a dashboard and a popup, such as home#entrance';
+    }
+    if (editor.value case final e?) {
+      return 'kiosk_editing: ${e.dashboard.title}';
+    }
+    final d = byPath(path);
+    if (d == null) return 'no dashboard $path';
+    final on = _onScreen;
+    final found = _popupIn(
+      d,
+      want,
+      on != null && on.dashboard.id == d.id ? d.view(on.path.value) : null,
+    );
+    if (found == null) return 'no popup #$want on $path';
+    // A dialog would cover it, unless it was opened from this very popup.
+    if (popup.value?.id != found.card.id || popupDashboard?.id != d.id) {
+      closeMoreInfo();
+      answerConfirmation(false);
+    }
+    _popupHost = (dashboard: d, view: found.view);
+    popup.value = found.card;
+    popupAsked.value++;
+    onActivity?.call('native_dashboard_popup');
+    return null;
+  }
+
   void closePopup() => popup.value = null;
+
+  /// Closes the popup that belongs to the view on screen, as that view
+  /// goes. One [openPopupLink] opened belongs to none and stays.
+  void _closeViewPopup() {
+    if (_popupHost == null) closePopup();
+  }
+
+  /// The kiosk's own pages, which show under a popup: one opened from a
+  /// popup that belongs to no view would stay hidden behind it.
+  static const _pagesUnderPopup = {
+    'alarm_next',
+    'alarms',
+    'app_launcher',
+    'calendar',
+    'intercom_open',
+    'music_library',
+    'native_dashboard',
+    'navigate',
+    'plugin_view',
+    'timers',
+    'todo',
+  };
 
   /// Opens the popup the plugin of the card with settings [config] brings
   /// for it: its popup template in a sheet, drawn with the card's own
@@ -772,9 +904,15 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   /// where no dialog shows. A question still up counts as refused.
   Future<InputAnswer?> askInput(Map<String, Object?> input) async {
     final spec = ActionInput.of(input);
-    if (spec == null || editor.value != null) return null;
+    return spec == null ? null : _askFor(spec, '${input['title'] ?? ''}');
+  }
+
+  /// Asks for what [spec] describes under [heading]. The rest is as in
+  /// [askInput].
+  Future<InputAnswer?> _askFor(ActionInput spec, String heading) async {
+    if (editor.value != null) return null;
     answerConfirmation(false);
-    final title = '${input['title'] ?? ''}'.trim();
+    final title = heading.trim();
     final question = ActionConfirmation._(
       title.isEmpty ? null : title,
       input: spec,
@@ -785,6 +923,36 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
       () => answerConfirmation(false, question),
     );
     return await question._answer.future ? InputAnswer(question._code) : null;
+  }
+
+  /// Asks for a new value of the text or the number [entityId] and sets it
+  /// in Home Assistant, false when the dialog was left or the call did not
+  /// reach it. [title] names the entity, null for its own name. More info
+  /// opens in its place for an entity that takes no value now, such as one
+  /// that is unavailable.
+  Future<bool> editValue(String entityId, {String? title}) async {
+    final s = entities[entityId];
+    final spec = s == null ? null : ActionInput.forEntity(s);
+    if (s == null || spec == null) {
+      showMoreInfo(entityId);
+      return true;
+    }
+    final short =
+        (_popupHost?.dashboard ?? _onScreen?.dashboard)?.shortNames ?? false;
+    final answer = await _askFor(
+      spec,
+      title ?? (short ? s.shortName : s.friendlyName),
+    );
+    final value = answer?.value;
+    if (value == null) return false;
+    final ok = await socket.callService(
+      s.domain,
+      'set_value',
+      data: {'value': spec.number == null ? value : num.parse(value)},
+      target: {'entity_id': entityId},
+    );
+    _reached(ok);
+    return ok;
   }
 
   /// Someone is typing into [question] or picking in it: its minute starts
@@ -836,12 +1004,18 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   /// The kiosk's timers, for the Timers card. Set by the container.
   DashboardTimers? timers;
 
+  /// The kiosk's alarms, for the Time Alarm card. Set by the container.
+  DashboardAlarms? alarms;
+
   /// The kiosk's calendars, for the Calendar card. Set by the container.
   DashboardCalendar? calendar;
 
   /// Home Assistant's to-do lists, for the To-do card. Set by the
   /// container.
   DashboardTodo? todo;
+
+  /// The kiosk's users and active profile, for the Profile switcher card.
+  DashboardUsers? users;
 
   /// Plays the feedback for a touch with the theme's [sound]: set by the
   /// container to follow Settings > Native Dashboards.
@@ -916,7 +1090,9 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     home.addListener(_statusMoved);
     current.addListener(_statusMoved);
     // A background refresh missed while no dashboard showed.
-    current.addListener(backgroundShown);
+    for (final n in [home, current, screensaver]) {
+      n.addListener(backgroundShown);
+    }
     socket.connected.addListener(_statusMoved);
     socket.failure.addListener(_statusMoved);
     socket.connected.addListener(_reachMoved);
@@ -930,12 +1106,18 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
       networkUp.value = e.up;
       if (e.up) socket.retryNow();
     });
+    _activeUserSub = bus.on<ActiveUserChanged>().listen(
+      (_) => _syncVisibleViewsForUser(),
+    );
+    _usersDirSub = bus.on<UsersDirectoryChanged>().listen(
+      (_) => _syncVisibleViewsForUser(),
+    );
     homeViewPath.addListener(_follow);
     moreInfo.addListener(_follow);
     popup.addListener(_follow);
     // A popup belongs to the view it opened over.
-    viewPath.addListener(closePopup);
-    homeViewPath.addListener(closePopup);
+    viewPath.addListener(_closeViewPopup);
+    homeViewPath.addListener(_closeViewPopup);
     editor.addListener(() {
       if (editor.value != null) closePopup();
     });
@@ -946,7 +1128,9 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     homeViewPath.addListener(refuse);
     editor.addListener(refuse);
     popup.addListener(() {
-      if (popup.value == null) refuse();
+      if (popup.value != null) return;
+      _popupHost = null;
+      refuse();
     });
     _followIdleReturn();
     _follow();
@@ -1017,13 +1201,34 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     }
     final d = byPath('${link!['path']}');
     if (d != null) {
-      // The same start dashboard stays on the view it is on.
-      final keep = home.value?.id == d.id ? homeViewPath.value : null;
-      if (keep == null || !d.views.any((v) => v.path == keep)) {
-        _show(d, keep ?? link['view'] as String?, homeViewPath);
+      final explicitView = link['view'] as String?;
+      if (explicitView != null && explicitView.isNotEmpty) {
+        _show(d, explicitView, homeViewPath);
+      } else {
+        // The same start dashboard stays on the view it is on.
+        final keep = home.value?.id == d.id ? homeViewPath.value : null;
+        if (keep == null || !d.views.any((v) => v.path == keep)) {
+          _show(d, keep, homeViewPath);
+        }
       }
     }
     home.value = d;
+  }
+
+  void _syncVisibleViewsForUser() {
+    if (editor.value != null) return;
+    final inputs = _ownInputs(_screenWidth);
+    void check(NativeDashboard? d, ValueNotifier<String?> path) {
+      if (d == null) return;
+      final shown = d.view(path.value);
+      if (!visibilityMet(shown.raw['visibility'], inputs)) {
+        final fallback = startView(d).path;
+        if (path.value != fallback) path.value = fallback;
+      }
+    }
+
+    check(home.value, homeViewPath);
+    check(current.value, viewPath);
   }
 
   /// The view [d] opens on when nothing names one: its first view whose
@@ -1212,7 +1417,7 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     }
     current.value = null;
     closeMoreInfo();
-    popup.value = null;
+    _closeViewPopup();
     answerConfirmation(false);
     openedAt = null;
   }
@@ -1223,8 +1428,8 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   // kiosk or else the start dashboard, and starts again with every touch
   // and every change of view. It waits while the dashboard is edited,
   // during a voice turn, under a camera view and while the view is held.
-  // A screensaver that starts first takes the dashboard back at once,
-  // behind it, so the view is there when the screen wakes.
+  // It keeps counting while the screensaver is up and moves the dashboard
+  // behind it once the timeout expires, so the view is ready on wake.
 
   /// One "second" of the clock, which a test can shorten, as the Hold
   /// mode's release clock lets it.
@@ -1233,6 +1438,12 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   Timer? _idleReturnTimer;
   Timer? _idleReturnVoiceCeiling;
   bool _idleReturnScreensaver = false;
+  bool _idleReturnNowPlaying = false;
+  bool _idleReturnHeldForNowPlaying = false;
+  bool _idleReturnMovedUnderSaver = false;
+  bool _idleReturnCloseOverlaysOnWake = false;
+  String? _idleReturnStartView;
+  bool _idleReturnApplying = false;
   bool _idleReturnVoice = false;
   bool _idleReturnCamera = false;
   final _idleReturnSubs = <StreamSubscription<Object?>>[];
@@ -1241,9 +1452,9 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   /// the container, which calls [idleReturnMoved] when that changes.
   bool Function() viewHeld = () => false;
 
-  /// Whether a screensaver that starts on Now Playing leaves the dashboard
-  /// on the view it is on, as Now Playing's After dismissing asks with
-  /// Last view. Set by the container.
+  /// Whether a screensaver that ends on Now Playing leaves the dashboard
+  /// on the view it had when the screensaver started, as Now Playing's
+  /// After dismissing asks with Last view. Set by the container.
   bool Function() keepsViewUnderNowPlaying = () => false;
 
   /// Starts the clock again after what holds it changed.
@@ -1258,6 +1469,11 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   }
 
   void _followIdleReturn() {
+    void onShownChanged() {
+      if (!_idleReturnApplying) _idleReturnMovedUnderSaver = false;
+      _armIdleReturn();
+    }
+
     for (final n in <Listenable>[
       current,
       viewPath,
@@ -1265,16 +1481,52 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
       homeViewPath,
       editor,
     ]) {
-      n.addListener(_armIdleReturn);
+      n.addListener(onShownChanged);
     }
     _idleReturnSubs.addAll([
-      bus.on<ActivityDetected>().listen((_) => _armIdleReturn()),
+      bus.on<ActivityDetected>().listen((_) {
+        _idleReturnHeldForNowPlaying = false;
+        _armIdleReturn();
+      }),
       bus.on<ScreensaverStateChanged>().listen((e) {
         _idleReturnScreensaver = e.active;
-        if (e.active && !(e.nowPlaying && keepsViewUnderNowPlaying())) {
-          _returnWhenIdle();
+        if (e.active) {
+          _idleReturnNowPlaying = e.nowPlaying;
+          _idleReturnHeldForNowPlaying = false;
+          _idleReturnMovedUnderSaver = false;
+          _idleReturnCloseOverlaysOnWake = false;
+          _idleReturnStartView = _onScreen?.path.value;
+          return;
         }
-        _armIdleReturn();
+        final held = _idleReturnHeldForNowPlaying;
+        final movedUnderSaver = _idleReturnMovedUnderSaver;
+        final startView = _idleReturnStartView;
+        final closeOverlays = _idleReturnCloseOverlaysOnWake;
+        _idleReturnNowPlaying = false;
+        _idleReturnHeldForNowPlaying = false;
+        _idleReturnMovedUnderSaver = false;
+        _idleReturnCloseOverlaysOnWake = false;
+        _idleReturnStartView = null;
+        if (closeOverlays) {
+          closeMoreInfo();
+          _closeViewPopup();
+          answerConfirmation(false);
+        }
+        if (e.nowPlaying && keepsViewUnderNowPlaying()) {
+          final shown = _onScreen;
+          if (movedUnderSaver && shown != null && startView != null) {
+            _show(shown.dashboard, startView, shown.path);
+          } else if (held) {
+            _armIdleReturn();
+          }
+          return;
+        }
+        if (held) _returnWhenIdle();
+      }),
+      bus.on<FullscreenViewChanged>().listen((e) {
+        if (_idleReturnScreensaver && e.view == 'nowPlaying' && e.shown) {
+          _idleReturnNowPlaying = true;
+        }
       }),
       // Music is no turn: it plays behind whatever is on screen.
       bus.on<VoiceInteractionChanged>().listen((e) {
@@ -1308,11 +1560,23 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   void _armIdleReturn() {
     _idleReturnTimer?.cancel();
     _idleReturnTimer = null;
-    if (_idleReturnScreensaver || _idleReturnHeld) return;
+    if (_idleReturnHeld) {
+      _idleReturnHeldForNowPlaying = false;
+      return;
+    }
     final back = _onScreen?.dashboard.idleReturn;
-    if (back == null) return;
+    if (back == null) {
+      _idleReturnHeldForNowPlaying = false;
+      return;
+    }
     _idleReturnTimer = Timer(_idleReturnUnit * back.seconds, () {
       _idleReturnTimer = null;
+      if (_idleReturnScreensaver &&
+          _idleReturnNowPlaying &&
+          keepsViewUnderNowPlaying()) {
+        _idleReturnHeldForNowPlaying = true;
+        return;
+      }
       _returnWhenIdle();
     });
   }
@@ -1323,15 +1587,25 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     final shown = _onScreen;
     final back = shown?.dashboard.idleReturn;
     if (shown == null || back == null || _idleReturnHeld) return;
-    closeMoreInfo();
-    popup.value = null;
-    answerConfirmation(false);
+    if (screensaver.value == null) {
+      closeMoreInfo();
+      _closeViewPopup();
+      answerConfirmation(false);
+    } else {
+      _idleReturnCloseOverlaysOnWake = true;
+    }
     if (shown.path.value == back.view) return;
+    if (_idleReturnScreensaver) _idleReturnMovedUnderSaver = true;
     log.info(
       name,
       'idle: ${shown.dashboard.path} goes back to its view ${back.view}',
     );
-    _show(shown.dashboard, back.view, shown.path);
+    _idleReturnApplying = true;
+    try {
+      _show(shown.dashboard, back.view, shown.path);
+    } finally {
+      _idleReturnApplying = false;
+    }
   }
 
   /// Opens the more info dialog of [entityId] over the dashboard.
@@ -1858,6 +2132,17 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     return 'ks://dashboard/${d.path}/$view';
   }
 
+  /// True while a standalone declarative plugin view is open on screen so
+  /// the Home Assistant socket stays open for entity updates and actions.
+  final pluginViewOpen = ValueNotifier<bool>(false);
+
+  void setPluginViewOpen(bool open) {
+    if (pluginViewOpen.value == open) return;
+    pluginViewOpen.value = open;
+    _follow();
+    _reachMoved();
+  }
+
   String? _toldShown;
 
   void _tellShown() {
@@ -1888,7 +2173,8 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
           home.value != null ||
           _keptViews.isNotEmpty ||
           editor.value != null ||
-          screensaver.value != null,
+          screensaver.value != null ||
+          pluginViewOpen.value,
     );
     // A dashboard that opens with no connection, as on a kiosk that starts
     // offline, counts toward the pill too, not only a connection that drops.
@@ -2159,6 +2445,62 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
 
   final _historyDone =
       <String, ({DateTime at, Map<String, List<HistoryPoint>> data})>{};
+
+  final _stateHistory =
+      <
+        String,
+        ({DateTime at, Future<List<({DateTime at, String state})>> data})
+      >{};
+
+  /// The states [id] was in over the last [span], from Home Assistant's
+  /// history, oldest first, each with when it began: what a Mini graph
+  /// shades its graph by. Kept two minutes, as [history] is, and empty
+  /// while there is no connection.
+  Future<List<({DateTime at, String state})>> stateHistory(
+    String id,
+    Duration span,
+  ) {
+    final key = '$id|${span.inMinutes}';
+    final kept = _stateHistory[key];
+    if (kept != null &&
+        DateTime.now().difference(kept.at) < const Duration(minutes: 2)) {
+      return kept.data;
+    }
+    final data = _fetchStateHistory(id, span, key);
+    _stateHistory[key] = (at: DateTime.now(), data: data);
+    return data;
+  }
+
+  Future<List<({DateTime at, String state})>> _fetchStateHistory(
+    String id,
+    Duration span,
+    String key,
+  ) async {
+    final end = DateTime.now().toUtc();
+    final reply = await socket.call({
+      'type': 'history/history_during_period',
+      'start_time': end.subtract(span).toIso8601String(),
+      'end_time': end.toIso8601String(),
+      'entity_ids': [id],
+      'minimal_response': true,
+      'no_attributes': true,
+      'significant_changes_only': false,
+    }, timeout: const Duration(seconds: 20));
+    final result = reply?['result'];
+    if (result is! Map) {
+      // Not kept, so the next ask fetches again.
+      unawaited(_stateHistory.remove(key)?.data);
+      return const [];
+    }
+    return [
+      for (final row in (result[id] as List?) ?? const [])
+        if (row case {'s': final Object s, 'lu': final num at})
+          (
+            at: DateTime.fromMillisecondsSinceEpoch((at * 1000).round()),
+            state: '$s',
+          ),
+    ];
+  }
 
   Future<Map<String, List<HistoryPoint>>> _fetchHistory(
     List<String> ids,
@@ -2755,6 +3097,33 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
 
   final _entryRequests = <String, Future<Map<String, Object?>?>>{};
 
+  /// The rooms the vacuum [entityId] can be sent to clean with
+  /// `vacuum.clean_area`: the areas mapped to its segments in its settings
+  /// in Home Assistant (the entity's `options.vacuum.area_mapping`), in the
+  /// order Home Assistant lists its areas. None for a vacuum with no area
+  /// mapped, and null when Home Assistant cannot be asked.
+  Future<List<VacuumRoom>?> vacuumRooms(String entityId) async {
+    final entry = await registryEntry(entityId);
+    if (entry == null) return null;
+    final mapped = switch (entry['options']) {
+      {'vacuum': {'area_mapping': final Map mapping}} => mapping,
+      _ => const <Object?, Object?>{},
+    };
+    if (mapped.isEmpty) return const [];
+    final list = await socket.call({'type': 'config/area_registry/list'});
+    final areas = list?['success'] == false ? null : list?['result'];
+    if (areas is! List) return null;
+    return [
+      for (final a in areas)
+        if (a is Map && mapped.containsKey(a['area_id']))
+          (
+            id: '${a['area_id']}',
+            name: '${a['name'] ?? a['area_id']}',
+            icon: a['icon'] is String ? a['icon'] as String : null,
+          ),
+    ];
+  }
+
   /// Which of [entityIds] are hidden in Home Assistant, by the person or
   /// by an integration, as a group's members are when it hides them. None
   /// when the registry cannot be read.
@@ -2885,6 +3254,17 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
             : state[0].toUpperCase() + state.substring(1).replaceAll('_', ' '));
   }
 
+  /// The service a toggle calls on a vacuum in state [s]: `start`, or for
+  /// one that cleans `return_to_base`, or `stop` when it supports no
+  /// return (Home Assistant's RETURN_HOME bit, 16).
+  static String _vacuumToggle(EntityState? s) {
+    if (s?.state != 'cleaning' && s?.state != 'on') return 'start';
+    final features = s?.attributes['supported_features'];
+    return features is num && features.toInt() & 16 == 0
+        ? 'stop'
+        : 'return_to_base';
+  }
+
   /// Runs a card action: Home Assistant's `tap_action` shapes, `ks://`
   /// links for navigate and url, and `kiosk-action`, which runs the
   /// Kiosk Satellite action in `kiosk_action` as a gesture does.
@@ -2907,6 +3287,9 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
             entities[entity]?.state == 'locked'
                 ? ('lock', 'unlock')
                 : ('lock', 'lock'),
+          // A vacuum has no toggle in Home Assistant: it starts, and one
+          // that cleans goes back to its dock, or stops where it has none.
+          'vacuum' => ('vacuum', _vacuumToggle(entities[entity])),
           _ => ('homeassistant', 'toggle'),
         };
         final ok = await socket.callService(
@@ -2942,6 +3325,11 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
       // The kiosk's own player, as the Mini media player card steers it.
       case 'player':
         await _player(action);
+      // What a tap on a text or a number does unless the card says
+      // otherwise (see [defaultTapKind]).
+      case 'edit-value':
+        if (entity == null) return true;
+        return editValue(entity, title: textOf(action['title']));
       case 'more-info':
         final id = textOf(action['entity']) ?? entity;
         if (id != null) {
@@ -2962,13 +3350,22 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
         }
         final link = kioskLinkAction(path);
         if (link != null && link['type'] == 'native_dashboard') {
+          if (_popupHost != null) closePopup();
           open('${link['path']}', view: link['view'] as String?);
         } else if (link != null && link['type'] == 'plugin_action') {
           await _runPluginLink(link);
         } else if (link != null) {
           await _runKioskLink(link);
         } else if (path.isNotEmpty) {
-          // A bare view path of the dashboard on screen.
+          // A bare view path of the dashboard on screen, or of the one an
+          // open popup was named with.
+          if (_popupHost case final host?) {
+            closePopup();
+            if (host.dashboard.id != _onScreen?.dashboard.id) {
+              open(host.dashboard.path, view: path);
+              return true;
+            }
+          }
           if (current.value case final d?) {
             _show(d, path, viewPath);
           } else if (home.value case final d?) {
@@ -2986,6 +3383,9 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   /// card action always comes from a tap at the kiosk, which is what
   /// turning the camera on needs, as with a dashboard link (issue #1350).
   Future<CommandResult?> _runKioskLink(Map<String, Object?> action) async {
+    if (_popupHost != null && _pagesUnderPopup.contains(action['type'])) {
+      closePopup();
+    }
     if (action['type'] == 'intercom_video_call') {
       return commands.execute('intercomVideoCall', {
         'id': action['kioskId'] ?? '',
@@ -3112,13 +3512,16 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   final networkUp = ValueNotifier<bool>(true);
   Timer? _unreachableGrace;
   StreamSubscription<NetworkStateChanged>? _network;
+  StreamSubscription<ActiveUserChanged>? _activeUserSub;
+  StreamSubscription<UsersDirectoryChanged>? _usersDirSub;
 
   void _reachMoved() {
     final onScreen =
         current.value != null ||
         home.value != null ||
         editor.value != null ||
-        screensaver.value != null;
+        screensaver.value != null ||
+        pluginViewOpen.value;
     // Connected, or with nothing on screen that wants a connection.
     if (!onScreen || socket.connected.value || !socket.running) {
       _unreachableGrace?.cancel();
@@ -3265,6 +3668,36 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
           description: 'Close the native dashboard on screen.',
           handler: (_) async {
             close();
+            return const CommandResult.ok();
+          },
+        ),
+      )
+      ..register(
+        Command(
+          name: 'openNativePopup',
+          description:
+              "Open a native dashboard's popup over whatever is on screen. "
+              'Asked for again while it is open, it starts its Close after '
+              'over.',
+          params: const {
+            'popup':
+                "the dashboard's path and the popup's link, such as "
+                'home#entrance',
+          },
+          handler: (p) async {
+            final wrong = openPopupLink('${p['popup'] ?? ''}');
+            return wrong == null
+                ? const CommandResult.ok()
+                : CommandResult.fail(wrong);
+          },
+        ),
+      )
+      ..register(
+        Command(
+          name: 'closeNativePopup',
+          description: 'Close the native dashboard popup on screen, if any.',
+          handler: (_) async {
+            closePopup();
             return const CommandResult.ok();
           },
         ),
@@ -3598,7 +4031,12 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
   @override
   Future<void> dispose() async {
     _backgroundTimer?.cancel();
-    current.removeListener(backgroundShown);
+    _backgroundTimer = null;
+    _backgroundMinutes = 0;
+    _backgroundUnseen = false;
+    for (final n in [home, current, screensaver]) {
+      n.removeListener(backgroundShown);
+    }
     home.removeListener(_statusMoved);
     current.removeListener(_statusMoved);
     socket.failure.removeListener(_statusMoved);
@@ -3606,6 +4044,8 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     socket.connected.removeListener(_reachMoved);
     _unreachableGrace?.cancel();
     await _network?.cancel();
+    await _activeUserSub?.cancel();
+    await _usersDirSub?.cancel();
     _idleReturnTimer?.cancel();
     _idleReturnVoiceCeiling?.cancel();
     for (final sub in _idleReturnSubs) {
@@ -3629,6 +4069,7 @@ class NativeDashboardManager extends Manager implements FleetDashboardHost {
     confirmation.dispose();
     moreInfo.dispose();
     popup.dispose();
+    popupAsked.dispose();
     editor.value?.dispose();
     editor.dispose();
     themeId.dispose();
@@ -3686,9 +4127,82 @@ class ActionConfirmation {
   final _answer = Completer<bool>();
 }
 
+/// The range of a number entity and how fine it is, from its `min`, `max`
+/// and `step`.
+@immutable
+class NumberRange {
+  const NumberRange({
+    required this.min,
+    required this.max,
+    required this.step,
+    this.unit,
+  });
+
+  final double min;
+  final double max;
+
+  /// The gap between two values, 0 for a number of any fineness.
+  final double step;
+  final String? unit;
+
+  /// The decimals a value can have. Home Assistant names no such number, so
+  /// they follow from the step and from where the steps start: one for a
+  /// step of 0.5, none for a step of 5. A step that came as a 32 bit float,
+  /// such as 0.10000000149, counts as the 0.1 it stands for.
+  int get decimals => step <= 0
+      ? _most
+      : math.max(_decimalsOf(step, step), _decimalsOf(min, step));
+
+  static const _most = 6;
+
+  static int _decimalsOf(double v, double step) {
+    for (var d = 0; d < _most; d++) {
+      if ((v - double.parse(v.toStringAsFixed(d))).abs() < step * 1e-4) {
+        return d;
+      }
+    }
+    return _most;
+  }
+
+  /// Whether [v] is in the range and on one of its steps.
+  bool takes(double v) {
+    if (!v.isFinite || v < min || v > max) return false;
+    if (step <= 0) return true;
+    final n = (v - min) / step;
+    return (n - n.round()).abs() < 1e-3;
+  }
+
+  /// The value [by] steps from [v], on a step and in the range. From a
+  /// value between two steps it goes to the next one that way.
+  double moved(double v, int by) {
+    final s = step > 0 ? step : 1.0;
+    final n = (v - min) / s;
+    final on = (n - n.round()).abs() < 1e-3;
+    final next = on
+        ? n.round() + by
+        : by > 0
+        ? n.ceil() + by - 1
+        : n.floor() + by + 1;
+    final last = ((max - min) / s + 1e-3).floor();
+    return double.parse(
+      (min + next.clamp(0, last < 0 ? 0 : last) * s).toStringAsFixed(decimals),
+    );
+  }
+}
+
+/// Whether [entity] is a text or a number a person types: its domain has a
+/// `set_value` action in Home Assistant.
+bool takesTypedValue(String? entity) => const {
+  'input_text',
+  'text',
+  'input_number',
+  'number',
+}.contains(entity?.split('.').first);
+
 /// What an action asks for before it runs, as its `input` sets it: a text
 /// typed into a field, a day picked on a calendar, a time or a day and a
-/// time. The action then reads it as `value`.
+/// time. The action then reads it as `value`. [ActionInput.forEntity] asks
+/// for the value of a text or a number entity the same way.
 @immutable
 class ActionInput {
   const ActionInput({
@@ -3700,9 +4214,15 @@ class ActionInput {
     this.clear = false,
     this.min,
     this.max,
+    this.minLength = 0,
+    this.pattern,
+    this.patternWhenEmpty = false,
+    this.password = false,
+    this.number,
+    this.entity = false,
   });
 
-  /// `text`, `date`, `time` or `datetime`.
+  /// `text`, `date`, `time` or `datetime`, or `number` for a number entity.
   final String type;
 
   /// What the dialog starts on: the text in the field, or the day and the
@@ -3726,7 +4246,26 @@ class ActionInput {
   final DateTime? min;
   final DateTime? max;
 
+  /// The fewest characters a text needs.
+  final int minLength;
+
+  /// What the whole text has to match, and whether an empty one does too.
+  final RegExp? pattern;
+  final bool patternWhenEmpty;
+
+  /// Whether the text is a password: typed as dots, into a field that
+  /// starts empty.
+  final bool password;
+
+  /// The range of a number, null for the rest.
+  final NumberRange? number;
+
+  /// Whether this sets the value of an entity: the dialog then says what
+  /// the entity takes.
+  final bool entity;
+
   bool get isText => type == 'text';
+  bool get isNumber => number != null;
   bool get hasDate => type == 'date' || type == 'datetime';
   bool get hasTime => type == 'time' || type == 'datetime';
 
@@ -3751,6 +4290,75 @@ class ActionInput {
     );
   }
 
+  /// What the text or the number [s] takes, from its attributes, starting
+  /// on the value it has. On a text `min` and `max` count characters. Null
+  /// for any other entity and while it is unavailable.
+  static ActionInput? forEntity(EntityState s) {
+    if (!takesTypedValue(s.entityId) || s.state == 'unavailable') return null;
+    final a = s.attributes;
+    double? real(String key) => switch (a[key]) {
+      final num n when n.isFinite => n.toDouble(),
+      _ => null,
+    };
+    if (s.domain == 'number' || s.domain == 'input_number') {
+      final low = real('min') ?? 0, high = real('max') ?? 100;
+      final unit = a['unit_of_measurement'];
+      return ActionInput(
+        type: 'number',
+        value: double.tryParse(s.state),
+        entity: true,
+        number: NumberRange(
+          min: low,
+          max: high < low ? low : high,
+          step: real('step') ?? 1,
+          unit: unit is String && unit.isNotEmpty ? unit : null,
+        ),
+      );
+    }
+    final password = a['mode'] == 'password';
+    final most = real('max')?.round() ?? 255;
+    final least = real('min')?.round() ?? 0;
+    return ActionInput(
+      type: 'text',
+      value: password ? null : typedText(s),
+      entity: true,
+      password: password,
+      required: least > 0,
+      minLength: math.max(0, least),
+      maxLength: most < 1 ? 255 : most,
+      pattern: _whole(a['pattern']),
+      // Home Assistant checks an empty input_text against nothing.
+      patternWhenEmpty: s.domain == 'text',
+    );
+  }
+
+  /// [pattern] over a whole text, as a field on a page checks it. Null for
+  /// none and for one this cannot read, which Home Assistant then checks.
+  static RegExp? _whole(Object? pattern) {
+    if (pattern is! String || pattern.isEmpty) return null;
+    for (final unicode in const [true, false]) {
+      try {
+        return RegExp('^(?:$pattern)\$', unicode: unicode);
+      } on FormatException {
+        continue;
+      }
+    }
+    return null;
+  }
+
+  /// Whether a text of [text] is as long as this needs and no longer. Home
+  /// Assistant counts code points, so an emoji may count as several.
+  bool fits(String text) {
+    final n = text.runes.length;
+    return n >= minLength && n <= maxLength;
+  }
+
+  /// Whether [text] matches [pattern].
+  bool matches(String text) =>
+      pattern == null ||
+      (text.isEmpty && !patternWhenEmpty) ||
+      pattern!.hasMatch(text);
+
   static DateTime? _day(DateTime? t) =>
       t == null ? null : DateTime(t.year, t.month, t.day);
 
@@ -3765,6 +4373,10 @@ class ActionInput {
 
   static String _two(int v) => '$v'.padLeft(2, '0');
 }
+
+/// The text an `input_text` or a `text` holds, exactly as it is. Nothing
+/// for one that never had a text, whose state is `unknown`.
+String typedText(EntityState s) => s.state == 'unknown' ? '' : s.state;
 
 /// A time an `input` names, in the kiosk's own time: ISO text such as
 /// `2026-12-14` or `2026-12-14T14:30:00+01:00`, a time of day such as

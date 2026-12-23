@@ -14,6 +14,7 @@ import {
   glanceEntityEditor,
 } from './cameras.js';
 import { api, cmd, depSatisfied, gatedOn, state } from './core.js';
+import { gradientField } from './native_dashboard_settings.js';
 import { readOnlyRow } from './device.js';
 import { openEspHomeEntityPicker } from './esphome.js';
 import {
@@ -49,9 +50,10 @@ import { dashboardField } from './dashboard_picker.js';
 import { describeGestureAction, loadPluginActionNames } from './gestures.js';
 import { drawerItemsText, openDrawerItemsPicker } from './drawer_items.js';
 import { decodeLibraryHidden, encodeLibraryHidden, libraryHiddenText, openLibraryHiddenPicker } from './library_hidden.js';
-import { compassLayoutRow, compassStyleRow } from './compass.js';
+import { calendarTodoText, loadTodoLists, openCalendarTodoPicker } from './todo.js';
+import { compassLayoutRow } from './compass.js';
 import { KIOSK_ICON, openShareWithPicker, shareKiosksSpec, shareWithPicked, shareWithText } from './timers.js';
-import { PERSON_ICON, groundControlTag, groundControlValueText, openPeoplePicker, peopleChosen, peopleMissingText, peopleText, voiceMatchPeopleSpec } from './ground_control.js';
+import { groundControlTag, groundControlValueText } from './ground_control.js';
 import { SEARCH_CATEGORY_TABS, jumpToResult } from './search.js';
 import { updatePlayerRow } from './panels.js';
 import {
@@ -473,6 +475,36 @@ export function settingRow(s) {
     return row;
   }
 
+  // The native dashboards' gradient: the grid and the controls the
+  // dashboard editor has, in place of the row's name and field.
+  if (s.key === 'dashboards.background_gradient') {
+    const keep = {};
+    const check = async (gradient) => {
+      const r = await cmd('dashboardGradient', { gradient });
+      return r?.ok ? r.data : null;
+    };
+    // Glass has the ready-made ones in their dark look.
+    const skin = () => (state.settings || []).find((o) => o.key === 'dashboards.theme')?.value;
+    let timer = null;
+    let shown = null;
+    const paint = async () => {
+      shown = skin();
+      const info = await check(s.value);
+      if (!info) return;
+      row.replaceChildren(gradientField({
+        info, keep, check,
+        change: (v) => { clearTimeout(timer); timer = setTimeout(() => save(v), 250); },
+      }));
+    };
+    row.classList.add('gradient-row');
+    paint();
+    row.updateSetting = () => {
+      if (s.value !== keep.value || shown !== skin()) paint();
+      return true;
+    };
+    return row;
+  }
+
   // An entity setting, mirroring the device's PickRow: the field shows the
   // stored entity and opens the entity picker, narrowed to what the setting
   // takes. A stored entity gone from Home Assistant gets a line in error.
@@ -661,6 +693,25 @@ export function settingRow(s) {
     return row;
   }
 
+  // The to-do lists the calendar shows, mirroring the device's row: All
+  // lists or the names picked at rest in a dropdown-style box that opens a
+  // dialog with a checkbox for each list this kiosk shows.
+  if (s.key === 'calendar.todo_lists') {
+    const current = () => (state.settings || []).find((o) => o.key === s.key)?.value ?? s.value ?? '[]';
+    const field = choiceBox(calendarTodoText(current()), async () => {
+      const value = await openCalendarTodoPicker(s.title, current());
+      if (value == null) return;
+      await save(value);
+      field.setText(calendarTodoText(current()));
+    });
+    // The names of a pick need the lists, read once the row is drawn.
+    loadTodoLists().then(() => field.setText(calendarTodoText(current())));
+    bindUpdate(field.el, () => field.setText(calendarTodoText(current())));
+    row.classList.add('dp-field-row');
+    row.appendChild(field.el);
+    return row;
+  }
+
   // Show system toast notifications, mirroring the device's row: the
   // toasts shown at rest in a dropdown-style box that opens a checkbox
   // dialog. Stored as a JSON list of the ones turned off.
@@ -674,36 +725,6 @@ export function settingRow(s) {
       field.setText(toastsShownText(decodeToastsHidden(current())));
     });
     bindUpdate(field.el, () => field.setText(toastsShownText(decodeToastsHidden(current()))));
-    row.classList.add('dp-field-row');
-    row.appendChild(field.el);
-    return row;
-  }
-
-  // People under Answer on Ground Control's Voice Match page, mirroring
-  // the device's row: the chosen people by name in a dropdown-style box that
-  // opens a checkbox dialog over everyone enrolled. A JSON list of {id, name}.
-  if (['voice_match.people', 'screensaver.face_people', 'kiosk.face_people', 'lockdown.face_people', 'gestures.face_people', 'screensaver.glance_face_people'].includes(s.key)) {
-    const missing = document.createElement('div');
-    missing.className = 'desc dp-missing';
-    missing.hidden = true;
-    row.querySelector('.info .name').after(missing);
-    const paint = () => {
-      field.setText(peopleText(s.key));
-      field.setIcon(peopleChosen(s.key));
-      missing.textContent = peopleMissingText(s.key);
-      missing.hidden = !missing.textContent;
-    };
-    const field = choiceBox(peopleText(s.key), async () => {
-      const value = await openPeoplePicker(s.title, s.key);
-      if (value == null) return;
-      await save(value);
-      paint();
-    }, { iconPath: PERSON_ICON });
-    const spec = voiceMatchPeopleSpec(s.key);
-    onListLoaded(spec.key, field.el, paint);
-    loadList(spec);
-    bindUpdate(field.el, paint);
-    paint();
     row.classList.add('dp-field-row');
     row.appendChild(field.el);
     return row;
@@ -794,9 +815,8 @@ export function settingRow(s) {
     return row;
   }
 
-  // Settings > Navigation: the style cards and the Compass layout map,
-  // mirroring the device (compass_settings.dart).
-  if (s.key === 'nav.style') return compassStyleRow(row, s, save);
+  // Settings > Navigation: the Compass layout map, mirroring the device
+  // (compass_settings.dart).
   if (s.key === 'nav.compass_layout') return compassLayoutRow(row, s, save);
 
   // The kiosk menu's rows (issue #1194), picked and arranged in the shared
@@ -860,68 +880,6 @@ export function settingRow(s) {
     controls.append(val, btn);
     row.appendChild(controls);
     return row;
-  }
-
-  // The launcher's apps a locked kiosk offers (issue #1067), mirroring the
-  // device's rows: a switch per launcher app, in the launcher's order.
-  if (s.key === 'kiosk.allowed_apps') {
-    const value = (key) => (state.settings || []).find((o) => o.key === key)?.value;
-    let apps = [];
-    try {
-      if (value('launcher.enabled') === true) apps = JSON.parse(value('launcher.apps') || '[]') || [];
-    } catch (_) {}
-    apps = apps.filter((a) => a && typeof a.package === 'string' && a.package);
-    if (!apps.length) {
-      info.querySelector('.desc').textContent = kioskText('Add apps in Settings > App Launcher first.');
-      return row;
-    }
-    const allowed = () => {
-      try {
-        const list = JSON.parse(value(s.key) ?? s.value ?? '[]');
-        return new Set(Array.isArray(list) ? list : []);
-      } catch (_) { return new Set(); }
-    };
-    const fragment = document.createDocumentFragment();
-    for (const app of apps) {
-      const appRow = document.createElement('div'); appRow.className = 'row';
-      const appInfo = document.createElement('div'); appInfo.className = 'info';
-      appInfo.innerHTML = `<div class="name"></div><div class="desc"></div>`;
-      appInfo.querySelector('.name').textContent = app.label || app.package;
-      appInfo.querySelector('.desc').textContent = app.package;
-      const lbl = document.createElement('label'); lbl.className = 'switch';
-      const cb = document.createElement('input'); cb.type = 'checkbox';
-      const paint = () => { cb.checked = allowed().has(app.package); };
-      paint();
-      cb.addEventListener('change', async () => {
-        const next = allowed();
-        if (cb.checked) next.add(app.package); else next.delete(app.package);
-        const picked = JSON.stringify(apps.map((a) => a.package).filter((p) => next.has(p)));
-        try {
-          const res = await api('/api/settings', { method: 'PATCH', body: JSON.stringify({ [s.key]: picked }) });
-          const out = await res.json().catch(() => null);
-          if (!res.ok || out?.ok !== true || out.rejected?.includes(s.key)) {
-            throw new Error(out?.errors?.[s.key] || out?.error
-              || 'Could not save this setting. Try again.');
-          }
-        } catch (error) {
-          paint();
-          showRowError(appRow, error?.message || 'Could not save this setting. Try again.', null);
-          return;
-        }
-        clearRowError(appRow);
-        const cached = (state.settings || []).find((o) => o.key === s.key);
-        if (cached) cached.value = picked;
-        paint();
-      });
-      const sl = document.createElement('span'); sl.className = 'slider';
-      lbl.append(cb, sl);
-      appRow.append(appInfo, lbl);
-      // Every app's row repaints when the list changes elsewhere.
-      appRow.dataset.key = s.key;
-      appRow.updateSetting = () => { paint(); return true; };
-      fragment.appendChild(appRow);
-    }
-    return fragment;
   }
 
   if (s.key === 'esphome.excluded_entities') {
@@ -1653,8 +1611,19 @@ export function settingRow(s) {
               entityField.setValue(out.id);
               refs.label.input.placeholder = config.name;
               valueBox.el.disabled = false;
+              fitToEntity();
             },
           });
+          // An image entity shows its picture, which has no value to pick,
+          // to compare with or to put an icon beside. Kept with
+          // entityWidgetShowsPicture in screensaver_widgets.dart.
+          const fitToEntity = () => {
+            const picture = (config.entity || '').trim().startsWith('image.');
+            for (const el of [refs.attribute.wrap, refs.states.wrap,
+              refs.showIcon.wrap, refs.showName.wrap.querySelector('.desc')]) {
+              el.style.display = picture ? 'none' : '';
+            }
+          };
           refs.entity = { wrap: formField(screensaverText('Entity'), entityField.el) };
           // What the widget displays: the state (the default) or one of
           // the entity's attributes, from the value step.
@@ -1675,7 +1644,7 @@ export function settingRow(s) {
             input.style.maxWidth = 'none';
             const hint = document.createElement('span');
             hint.className = 'desc';
-            hint.textContent = screensaverText('Show the widget only when its value is one of these, separated by commas. Leave empty to always show it.');
+            hint.textContent = screensaverText('Show the widget only when its value is one of these, separated by commas. Prefix a value with ! to hide it instead. Leave empty to always show it.');
             wrap.append(title, hint, input);
             return { wrap, input };
           })();
@@ -1702,6 +1671,7 @@ export function settingRow(s) {
           typeBlock.append(refs.entity.wrap, refs.label.wrap,
             refs.attribute.wrap, refs.states.wrap, refs.color.wrap, refs.scale.wrap,
             refs.font.wrap, refs.weight.wrap, refs.showName.wrap, refs.showIcon.wrap);
+          fitToEntity();
           return;
         }
         // Weather: the entity everything is read from, then the line

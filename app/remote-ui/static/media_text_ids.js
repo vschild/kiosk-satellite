@@ -121,6 +121,7 @@ export const mediaTextMessageIds = {
   "Show activity in the media player when eARC or line-in inputs are active.": "settingSendspinSonosInputsDescription",
   "Show Bluetooth": "settingSendspinShowBluetoothTitle",
   "Show activity in the media player when the Bluetooth input is active.": "settingSendspinShowBluetoothDescription",
+  "While the followed player plays in a group, the volume slider sets the whole group's volume. Off, only that player's.": "settingSendspinMaGroupVolumeDescription",
   "Speakers on the network, add one by address": "mediaSonosHint",
   "Enable AirPlay receiver": "settingAirplayEnabledTitle",
   "The device shows up as an AirPlay speaker in the AirPlay menu of an iPhone, iPad or Mac.": "settingAirplayEnabledDescription",
@@ -158,8 +159,8 @@ export const mediaTextMessageIds = {
   "How long a paused player stays on screen. It applies to both the floating player and the Now Playing view.": "settingSendspinPausedHideMinutesDescription",
   "Keep playing when dismissed": "settingSendspinDismissKeepsPlayingTitle",
   "Flinging the floating player away hides it without stopping the music.": "settingSendspinDismissKeepsPlayingDescription",
-  "\"Now Playing\" instead of the screensaver": "settingSendspinFullscreenTitle",
-  "While music plays, the screensaver becomes a full-screen Now Playing view with album art. With nothing playing, the regular screensaver runs.": "settingSendspinFullscreenDescription",
+  "Show Now Playing on the screensaver": "settingSendspinFullscreenTitle",
+  "Show Now Playing on the screensaver while media plays. Shown full screen unless Show alongside screensaver is on.": "settingSendspinFullscreenDescription",
   "Show alongside screensaver": "settingSendspinFullscreenSplitTitle",
   "Keep the screensaver visible beside Now Playing. Portrait screens stack the screensaver above the player. Small screens keep the full-screen player.": "settingSendspinFullscreenSplitDescription",
   "Fill the screen": "settingSendspinFullscreenPhotoFillTitle",
@@ -272,5 +273,10 @@ export const mediaTextMessageIds = {
   "Pairing token": "mediaSendspinPairingTokenTitle",
   "Paste into Reconfigure Player in Music Assistant to pair this player.": "mediaSendspinPairingTokenHint",
   "Paired. Paste into Reconfigure Player in Music Assistant to pair another server.": "mediaSendspinPairingTokenStored",
-  "Generated on first start": "settingBtproxyKeyPlaceholder"
+  "Generated on first start": "settingBtproxyKeyPlaceholder",
+  "Server, token, Quick Controls shortcut": "mediaMaHintQc",
+  "Quick Controls": "mediaQuickControlsSection",
+  "A long-lived token from Music Assistant (Settings, then Users). Read access is enough for lyrics. The Quick Controls shortcut opens the web interface as whoever the token belongs to.": "settingSendspinMaTokenDescQc",
+  "Open Music Assistant's full-screen player from Quick Controls or the Open Music Assistant gesture.": "settingSendspinMaOpenFullscreenDescQc",
+  "The floating close button can sit on top of Music Assistant's own controls, like the Now Playing menu. Without it, dismiss with the back button or a swipe.": "settingSendspinMaHideCloseDescQc"
 };

@@ -37,6 +37,7 @@ const compassViewKinds = [
   'camera',
   'app_launcher',
   'intercom',
+  'plugin_view',
 ];
 
 /// One of the four sides, or the center.
@@ -66,11 +67,19 @@ class CompassView {
   /// that a layout holds as many as it has room for.
   bool get isNative => kind == 'native_dashboard';
 
+  /// A full-screen plugin view (`<pluginId>/<viewKey>`). Like native
+  /// dashboards, a layout can hold several distinct plugin views.
+  bool get isPluginView => kind == 'plugin_view';
+
   /// What makes two views the same view. A dashboard view is its path:
   /// they all show in the one WebView, so a layout holds several, and so
-  /// does a native dashboard. Every other kind goes in once, so the kind
-  /// alone tells them apart.
-  String get key => isDashboard || isNative ? '$kind:$path' : kind;
+  /// does a native dashboard or plugin view. Every other kind goes in once,
+  /// so the kind alone tells them apart.
+  String get key => isDashboard || isNative
+      ? '$kind:$path'
+      : isPluginView
+      ? '$kind:$id'
+      : kind;
 
   static CompassView? fromJson(Object? json) {
     if (json is! Map) return null;
@@ -79,6 +88,10 @@ class CompassView {
     final path = json['path'];
     final id = json['id'];
     if (kind == 'camera' && (id is! String || id.isEmpty)) return null;
+    if (kind == 'plugin_view' &&
+        (id is! String || id.trim().isEmpty || !id.contains('/'))) {
+      return null;
+    }
     if (kind == 'native_dashboard' &&
         (path is! String || path.trim().isEmpty)) {
       return null;
@@ -89,14 +102,16 @@ class CompassView {
           (kind == 'dashboard' || kind == 'native_dashboard') && path is String
           ? path.trim()
           : '',
-      id: kind == 'camera' && id is String ? id : '',
+      id: (kind == 'camera' || kind == 'plugin_view') && id is String
+          ? id.trim()
+          : '',
     );
   }
 
   Map<String, Object?> toJson() => {
     'kind': kind,
     if (kind == 'dashboard' || kind == 'native_dashboard') 'path': path,
-    if (kind == 'camera') 'id': id,
+    if (kind == 'camera' || kind == 'plugin_view') 'id': id,
   };
 
   @override
@@ -271,6 +286,76 @@ class CompassLayout {
       right: side(right),
       down: side(down),
       left: side(left),
+    );
+  }
+
+  /// Applies an active user's personal dashboard override to the layout:
+  /// when the user picked a personal Native Dashboard ([nativePath]) or a
+  /// personal WebView dashboard ([hasPersonalWebDashboard]), ensures the
+  /// layout holds that view (placing it in the center when not already on a
+  /// slot, even if the kiosk's default Compass center is another explicit
+  /// native dashboard).
+  CompassLayout withPersonalDashboard({
+    required String? nativePath,
+    required bool hasPersonalObjectOverride,
+  }) {
+    if (!hasPersonalObjectOverride) return withNativeHome(nativePath);
+    if (nativePath != null && nativePath.isNotEmpty) {
+      final personal = CompassView('native_dashboard', path: nativePath);
+      if (holds(personal)) return this;
+      final seen = {personal.key};
+      List<CompassView> side(List<CompassView> views) => [
+        for (final view in views)
+          if (seen.add(view.key)) view,
+      ];
+      return CompassLayout(
+        center: personal,
+        up: side(up),
+        right: side(right),
+        down: side(down),
+        left: side(left),
+      );
+    }
+    // Personal dashboard is a Home Assistant Lovelace view or Custom Page.
+    if (holds(CompassView.home)) return this;
+    if (center.isDashboard) return this;
+    final seen = {CompassView.home.key};
+    List<CompassView> side(List<CompassView> views) => [
+      for (final view in views)
+        if (seen.add(view.key)) view,
+    ];
+    return CompassLayout(
+      center: CompassView.home,
+      up: side(up),
+      right: side(right),
+      down: side(down),
+      left: side(left),
+    );
+  }
+
+  /// Filters side arm views using [allow], collapsing remaining views inward
+  /// toward the center so disallowed views leave no empty slots or extra
+  /// swipe distance.
+  CompassLayout whereSidesAllowed(bool Function(CompassView view) allow) {
+    if ([...up, ...right, ...down, ...left].every(allow)) return this;
+    return CompassLayout(
+      center: center,
+      up: [
+        for (final v in up)
+          if (allow(v)) v,
+      ],
+      right: [
+        for (final v in right)
+          if (allow(v)) v,
+      ],
+      down: [
+        for (final v in down)
+          if (allow(v)) v,
+      ],
+      left: [
+        for (final v in left)
+          if (allow(v)) v,
+      ],
     );
   }
 

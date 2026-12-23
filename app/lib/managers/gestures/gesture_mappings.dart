@@ -39,6 +39,8 @@
 /// Action types (run in GesturesManager):
 ///  - plugin_action:    pluginId, command (a declared plugin command)
 ///  - navigate:         path (a dashboard view, via haNavigate)
+///  - native_dashboard: path, view (optional): a native dashboard. Go to a
+///                      dashboard view saves it for a native pick
 ///  - refresh:          reload the dashboard, like pull to refresh (#983)
 ///  - url:              url (opened in the external link overlay)
 ///  - camera_view:      mode (show|hide), viewId (empty = default view);
@@ -98,7 +100,9 @@ class GestureMapping {
 
   /// Plugins are installed per kiosk, so these mappings never sync.
   bool get usesPlugin =>
-      triggerType == 'plugin' || actionType == 'plugin_action';
+      triggerType == 'plugin' ||
+      actionType == 'plugin_action' ||
+      actionType == 'plugin_view';
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -272,6 +276,13 @@ bool hasFingersTrigger(List<GestureMapping> mappings) =>
 ({String plugin, String title})? Function(String pluginId, String command)?
 pluginActionNames;
 
+({String plugin, String title})? Function(String viewId)? pluginViewNames;
+
+/// "home/laundry": the native dashboard and view a native_dashboard action
+/// opens, or the dashboard alone when it names no view.
+String nativeDashboardActionPath(Map<String, Object?> action) =>
+    [action['path'], ?action['view']].join('/');
+
 /// "Open camera view Front door": the row subtitle in both UIs.
 String describeGestureAction(Map<String, Object?> action) {
   switch ('${action['type']}') {
@@ -283,8 +294,15 @@ String describeGestureAction(Map<String, Object?> action) {
       );
       return '${names?.plugin ?? action['pluginName'] ?? action['pluginId']}: '
           '${names?.title ?? action['title'] ?? action['command']}';
+    case 'plugin_view':
+      if (action['mode'] == 'hide') return 'Close the plugin view';
+      final names = pluginViewNames?.call('${action['id']}');
+      final title = names?.title ?? action['title'] ?? action['id'];
+      return action['mode'] == 'toggle' ? 'Toggle $title' : 'Open $title';
     case 'navigate':
       return 'Go to ${action['path']}';
+    case 'native_dashboard':
+      return 'Go to ${nativeDashboardActionPath(action)}';
     case 'url':
       return 'Open ${action['url']}';
     case 'refresh':
@@ -356,6 +374,9 @@ String describeGestureAction(Map<String, Object?> action) {
       return 'Open the to-do lists';
     case 'music_library':
       return 'Open Music Library';
+    case 'profile_switcher':
+      final userId = '${action['userId'] ?? ''}'.trim();
+      return userId.isEmpty ? 'Switch user' : 'Switch to $userId';
     case 'ha_service':
       return 'Call ${action['domain']}.${action['service']}';
     case 'ha_script':
