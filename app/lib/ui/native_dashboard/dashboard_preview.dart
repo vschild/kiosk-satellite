@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/command_registry.dart';
@@ -33,6 +34,7 @@ import 'dashboard_theme.dart';
 import 'glass_material.dart';
 import 'gradient_field.dart';
 import 'home_template.dart';
+import 'media_cover.dart';
 import 'settings_schema.dart';
 import 'skins_worn.dart';
 import 'wood_material.dart' show woodBoards;
@@ -812,6 +814,27 @@ class _DashboardPreviewHostState extends State<DashboardPreviewHost> {
       )
       ..register(
         Command(
+          name: 'dashboardOwnEntities',
+          description:
+              'The entity of each kiosk of the fleet that is to it what one '
+              'kiosk\'s entity is to that one, such as the battery of every '
+              'kiosk, by fleet id, for the remote editor. Empty for an '
+              'entity that belongs to no kiosk.',
+          params: const {'entity': 'the entity ID'},
+          quiet: true,
+          handler: (p) async {
+            final host = _host;
+            if (host == null || !host.mounted) {
+              return const CommandResult.fail('the kiosk screen is not up');
+            }
+            return CommandResult.ok(
+              await host.widget.manager.ownEntities('${p['entity'] ?? ''}'),
+            );
+          },
+        ),
+      )
+      ..register(
+        Command(
           name: 'dashboardGradient',
           description:
               'What a gradient background is, for the remote admin: the '
@@ -1406,7 +1429,10 @@ class _PreviewSession {
               enabled: false,
               // The edit canvas holds what a drag lifts over the page, which
               // asks for an overlay above it as a screen has.
-              child: Overlay(initialEntries: [_page]),
+              child: ScrollConfiguration(
+                behavior: const _PreviewScroll(),
+                child: Overlay(initialEntries: [_page]),
+              ),
             ),
           ),
         ),
@@ -1509,6 +1535,17 @@ class _PreviewSession {
       }
     }
     _paint();
+    // Cards finish on the app's next frame what they start once they are
+    // laid out, such as a plugin's renderer or following an entity. This
+    // tree draws outside of it and a still screen draws none.
+    SchedulerBinding.instance.scheduleForcedFrame();
+  }
+
+  /// With the screen off the app draws no frames, and what changes under a
+  /// [LayoutBuilder] waits for one: asked for while the picture still loads.
+  void _frameWhileOff() {
+    final scheduler = SchedulerBinding.instance;
+    if (!scheduler.framesEnabled) scheduler.scheduleForcedFrame();
   }
 
   Future<void> _drainMicrotasks() async {
@@ -1521,7 +1558,9 @@ class _PreviewSession {
 
   bool _assetsBusy() =>
       PaintingBinding.instance.imageCache.pendingImageCount > 0 ||
-      woodBoards.busy;
+      playerArtworkPending > 0 ||
+      woodBoards.busy ||
+      glassMaterialBusy;
 
   /// Draws [doc]'s view [path], sized to its parts, and gives what loads
   /// later a moment: until nothing changed for a while, longer for a fresh
@@ -1562,6 +1601,7 @@ class _PreviewSession {
       var last = start;
       while (true) {
         await Future<void>.delayed(Duration(milliseconds: step));
+        _frameWhileOff();
         final now = DateTime.now();
         if (_dirty || measuredCardHeights.flushPending()) {
           _pump();
@@ -1577,6 +1617,7 @@ class _PreviewSession {
       while (_assetsBusy() &&
           DateTime.now().difference(start).inMilliseconds < 500) {
         await Future<void>.delayed(const Duration(milliseconds: 15));
+        _frameWhileOff();
         if (_dirty || measuredCardHeights.flushPending()) _pump();
       }
       await _drainMicrotasks();
@@ -1670,8 +1711,34 @@ class _Input {
   final String path;
 }
 
+/// The scrolling of a picture's views, which load their images right away.
+/// Flutter holds an image back while its view scrolls fast, and to tell how
+/// fast that is it asks for a screen, which a picture has none of.
+class _PreviewScroll extends ScrollBehavior {
+  const _PreviewScroll();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) =>
+      super.getScrollPhysics(context).applyTo(const _PreviewPhysics());
+}
+
+class _PreviewPhysics extends ScrollPhysics {
+  const _PreviewPhysics({super.parent});
+
+  @override
+  _PreviewPhysics applyTo(ScrollPhysics? ancestor) =>
+      _PreviewPhysics(parent: buildParent(ancestor));
+
+  @override
+  bool recommendDeferredLoading(
+    double velocity,
+    ScrollMetrics metrics,
+    BuildContext context,
+  ) => false;
+}
+
 /// Cards on [path] and the docks that ask Home Assistant for history,
-/// statistics, forecasts or rendered templates after they mount.
+/// statistics, forecasts, rendered templates or artwork after they mount.
 List<String> _asyncCardList(
   Map<String, Object?> doc,
   String path,
@@ -1683,6 +1750,7 @@ List<String> _asyncCardList(
     'clock-weather',
     'markdown',
     'template',
+    'mini-media-player',
   };
   final skinCards = isPluginDashboardSkin(skin)
       ? dashboardSkins[skin]?.of(dark: false).cards.keys.toSet() ?? const {}

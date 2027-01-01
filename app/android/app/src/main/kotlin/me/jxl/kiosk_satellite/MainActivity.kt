@@ -30,6 +30,12 @@ import java.lang.ref.WeakReference
  *  through the background bridge. The engine's own lifecycle reporting is
  *  not trustworthy across a failed re-attach — these callbacks are. */
 object ActivityState {
+    /** Told on the main thread after the kiosk came forward or left. */
+    @Volatile var onChange: (() -> Unit)? = null
+
+    /** Whether the kiosk is what is on screen, or would be with the panel lit. */
+    val inFront: Boolean get() = attached && (resumed || frontmost)
+
     @Volatile var resumed = false
     // Stays true when the foreground app pauses because the screen went off.
     @Volatile var frontmost = true
@@ -76,6 +82,7 @@ class MainActivity : FlutterActivity() {
     private var webViewFreeze: WebViewFreeze? = null
     private var webViewRecovery: WebViewRecovery? = null
     private var webViewBackdrop: WebViewBackdrop? = null
+    private val detachedSurfaces = DetachedSurfaces()
 
     /** See dispatchKeyEvent: where native focus sits while Flutter owns
      *  the navigation keys. */
@@ -89,6 +96,12 @@ class MainActivity : FlutterActivity() {
         flutterEngine: FlutterEngine,
     ): PlatformPlugin? =
         SystemBarsPlatformPlugin(this, flutterEngine.platformChannel, this)
+
+    override fun setContentView(view: View?) {
+        super.setContentView(
+            if (view is FlutterView) PlatformViewRegions(this, view) else view,
+        )
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // The home-launcher crash fuse (issue #219): a kiosk that cannot
@@ -163,6 +176,7 @@ class MainActivity : FlutterActivity() {
         }
         val mode = prefs.getString("flutter.ks.browser.cutout_mode", null) ?: "always"
         CutoutLayout.apply(this, mode)
+        findViewById<FlutterView>(FLUTTER_VIEW_ID)?.let(detachedSurfaces::watch)
         findViewById<View>(FLUTTER_VIEW_ID)?.let {
             if (it is FlutterView) CutoutLayout.withholdCaptionBar(it)
         }
@@ -221,6 +235,7 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         ActivityState.resumed = true
         ActivityState.frontmost = true
+        ActivityState.onChange?.invoke()
         // Persisted so the crash self-heal (CrashSelfHeal) can tell "died
         // while on screen" from "user left for another app": only the former
         // may bring the kiosk back on its own. A clean exit and a Home press
@@ -247,6 +262,7 @@ class MainActivity : FlutterActivity() {
             ActivityState.frontmost = false
             setWasForeground(false)
         }
+        ActivityState.onChange?.invoke()
     }
 
     private fun setWasForeground(value: Boolean) {
@@ -378,6 +394,7 @@ class MainActivity : FlutterActivity() {
         // Counterpart to configureFlutterEngine: drop the Activity-scoped
         // bridges as we detach. The engine (and its Dart isolate) stays.
         ActivityState.attached = false
+        ActivityState.onChange?.invoke()
         barcodeScanner?.dispose()
         barcodeScanner = null
         cameraMotion?.dispose()

@@ -46,14 +46,20 @@ const _common = <String, Object?>{
       'color': 'green',
       'background_color': 'blue',
       'icon': 'mdi:window-open',
+      'flash': 'pulse',
+      'flash_speed': 'fast',
       'conditions': [_state],
     },
   ],
   'show_background': true,
   'grid_options': {'columns': 6, 'rows': 2},
   'text_scale': 90,
+  'transition': 3,
   'tab_name': 'Tab',
   'tab_icon': 'mdi:tab',
+  'kiosk_entities': {
+    'entity': {'kiosk': 'sensor.b', 'others': true},
+  },
 };
 
 const _row = {
@@ -79,6 +85,7 @@ final _samples = <String, Map<String, Object?>>{
     'show_icon': true,
     'show_name': true,
     'show_state': true,
+    'state_content': 'state',
     'tap_action': _tap,
     'hold_action': _hold,
   },
@@ -178,6 +185,8 @@ final _samples = <String, Map<String, Object?>>{
             'color': 'green',
             'background_color': 'blue',
             'icon': 'mdi:door-open',
+            'flash': 'blink',
+            'flash_speed': 750,
             'conditions': [_state],
           },
         ],
@@ -201,6 +210,7 @@ final _samples = <String, Map<String, Object?>>{
     'entity': 'sensor.a',
     'show_name': true,
     'show_state': true,
+    'show_last_updated': true,
     'fit_mode': 'contain',
     'aspect_ratio': '16:9',
     'tap_action': _tap,
@@ -249,6 +259,7 @@ final _samples = <String, Map<String, Object?>>{
     'toggle_color': 'blue',
     'show_name': true,
     'show_power': true,
+    'show_slider': true,
     'show_color_temp_control': true,
     'show_color_control': true,
     'scenes': [
@@ -360,6 +371,10 @@ final _samples = <String, Map<String, Object?>>{
     'band': {'from': 20, 'to': 24, 'name': 'Good'},
     'labels_side': 'right',
     'legend_position': 'state',
+    'state_position': 'name',
+    'name_size': 120,
+    'align_name': 'top',
+    'compact_header': true,
     'show': {
       'name': true,
       'icon': true,
@@ -386,15 +401,20 @@ final _samples = <String, Map<String, Object?>>{
     'show_seconds': true,
     'show_current': true,
     'weather_scene': true,
+    'weather_scene_animation': true,
     'tap_action': _tap,
     'hold_action': _hold,
   },
   'clock': {
     'title': 'Home',
     'clock_size': 'large',
-    'time_format': '12',
+    'time_format': 'custom',
+    'time_pattern': 'h:mm a',
+    'hide_am_pm': true,
     'show_seconds': true,
     'show_date': true,
+    'date_format': 'custom',
+    'date_pattern': 'EEE, d MMM',
     'alignment': 'end',
     'font': 'oswald',
     'font_weight': 'bold',
@@ -514,6 +534,7 @@ final _samples = <String, Map<String, Object?>>{
   },
   'swipe': {
     'icon_scale': 150,
+    'scroll': true,
     'cards': [
       {'type': 'tile', 'entity': 'light.a'},
       {'type': 'clock'},
@@ -525,6 +546,7 @@ final _samples = <String, Map<String, Object?>>{
   },
   'tabs': {
     'icon_scale': 150,
+    'scroll': true,
     'cards': [
       {'type': 'tile', 'entity': 'light.a', 'tab_name': 'One'},
       {'type': 'clock', 'tab_icon': 'mdi:clock'},
@@ -534,6 +556,7 @@ final _samples = <String, Map<String, Object?>>{
   },
   'grid': {
     'icon_scale': 150,
+    'scroll': true,
     'cards': [
       {'type': 'tile', 'entity': 'light.a'},
       {'type': 'clock'},
@@ -544,6 +567,7 @@ final _samples = <String, Map<String, Object?>>{
   },
   'vertical-stack': {
     'icon_scale': 150,
+    'scroll': true,
     'cards': [
       {'type': 'tile', 'entity': 'light.a'},
       {'type': 'clock'},
@@ -552,6 +576,7 @@ final _samples = <String, Map<String, Object?>>{
   },
   'horizontal-stack': {
     'icon_scale': 150,
+    'scroll': true,
     'cards': [
       {'type': 'tile', 'entity': 'light.a'},
       {'type': 'clock'},
@@ -573,10 +598,15 @@ final _samples = <String, Map<String, Object?>>{
   },
   'mini-media-player': {
     'entity': 'media_player.den',
+    'layout': 'cover',
     'artwork': 'cover',
+    'show_controls': true,
     'show_volume': true,
     'show_library': true,
+    'show_source': true,
     'show_power': true,
+    'tap_action': {'action': 'none'},
+    'hold_action': {'action': 'more-info'},
   },
   'timers': {
     'title': 'Timers',
@@ -691,6 +721,7 @@ final _samples = <String, Map<String, Object?>>{
         'name': 'Office AC',
         'icon': 'mdi:air-conditioner',
         'color': 'blue',
+        'hide_below': 10,
         'hide_at_zero': true,
         'detail': 'sensor.office_temperature',
       },

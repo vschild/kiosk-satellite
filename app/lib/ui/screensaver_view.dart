@@ -2927,15 +2927,32 @@ class _EntityWidgetOverlayState extends State<EntityWidgetOverlay> {
   /// known is kept rather than lost.
   void _onState(String entityId, Map<String, Object?> state) {
     if (!mounted || entityId != _entity.entityId) return;
-    final attributes = (state['attributes'] as Map?) ?? const {};
+    final attributes = state['attributes'] is Map
+        ? state['attributes'] as Map
+        : const {};
     final attribute = _entity.attribute;
     setState(() {
       _entity = _entity.merge(
-        state: state['state'] as String?,
-        name: attributes['friendly_name'] as String?,
-        icon: attributes['icon'] as String?,
-        deviceClass: attributes['device_class'] as String?,
-        unit: attributes['unit_of_measurement'] as String?,
+        state: switch (state['state']) {
+          final String s => s,
+          _ => null,
+        },
+        name: switch (attributes['friendly_name']) {
+          final String s => s,
+          _ => null,
+        },
+        icon: switch (attributes['icon']) {
+          final String s => s,
+          _ => null,
+        },
+        deviceClass: switch (attributes['device_class']) {
+          final String s => s,
+          _ => null,
+        },
+        unit: switch (attributes['unit_of_measurement']) {
+          final String s => s,
+          _ => null,
+        },
         attributeValue: attribute != null && attributes.containsKey(attribute)
             ? glanceAttributeText(attributes[attribute])
             : null,
@@ -4278,7 +4295,7 @@ class _ScreensaverWebViewState extends State<ScreensaverWebView> {
         _photoScreenOn = e.on;
         unawaited(_setPhotoActivity());
       });
-      widget.container.screensaver.attachSlides(_step);
+      widget.container.screensaver.attachSlides(_step, photos: () => _onScreen);
     }
     _kioskSub = widget.container.bus.on<SettingChanged>().listen((e) {
       if (!mounted) return;
@@ -4345,6 +4362,26 @@ class _ScreensaverWebViewState extends State<ScreensaverWebView> {
   }
 
   /// A photo the Media page reported, or null for anything else.
+  /// The photo or video the page last showed, for the remote API. Empty
+  /// for a camera, which is no media item to name.
+  List<ScreensaverPhoto> _onScreen = const [];
+
+  static List<ScreensaverPhoto> _mediaOnScreen(List<dynamic> args) {
+    final slide = args.isEmpty ? null : args.first;
+    if (slide is! Map || slide['id'] is! String) return const [];
+    final photo = _mediaPhoto(args);
+    return [
+      ScreensaverPhoto(
+        source: 'media',
+        id: slide['id'] as String,
+        isVideo: slide['video'] == true,
+        details: photo == null
+            ? null
+            : () => remotePhotoDetails(photo.id, Uri.parse(photo.url)),
+      ),
+    ];
+  }
+
   static ({String id, String url})? _mediaPhoto(List<dynamic> args) {
     final photo = args.isEmpty ? null : args.first;
     if (photo is! Map) return null;
@@ -4537,6 +4574,9 @@ setInterval(function () {
           ),
       ]),
       initialSettings: InAppWebViewSettings(
+        useHybridComposition: !widget.container.settings.get(
+          defs.legacyWebView,
+        ),
         transparentBackground: false,
         // The page shows only remote media/website content; no reason to let it
         // navigate the app anywhere.
@@ -4606,6 +4646,7 @@ setInterval(function () {
       },
       onWebViewCreated: (controller) {
         _webView = controller;
+        _onScreen = const [];
         if (_renderPaused) unawaited(controller.pause());
         controller.addJavaScriptHandler(
           handlerName: 'dismiss',
@@ -4633,8 +4674,8 @@ setInterval(function () {
         // The Media page names each photo it loads and shows, so the
         // metadata panel over it can read the photo's EXIF (issue #953):
         // 'photo' as the image starts loading, a head start for the
-        // lookup, and 'slide' once it is on screen (null for a video or a
-        // camera).
+        // lookup, and 'slide' once it is on screen (no url for a video,
+        // null for a camera).
         controller.addJavaScriptHandler(
           handlerName: 'photo',
           callback: (args) {
@@ -4650,6 +4691,7 @@ setInterval(function () {
           handlerName: 'slide',
           callback: (args) {
             widget.container.screensaver.mediaSlide.value = _mediaPhoto(args);
+            _onScreen = _mediaOnScreen(args);
             return null;
           },
         );
@@ -4686,14 +4728,10 @@ Widget _videoSlide(VideoPlayerController video, String fill, Size screen) {
     );
   }
   return SizedBox.expand(
-    child: FittedBox(
+    child: FittedVideoPlayer(
+      controller: video,
+      size: v.size,
       fit: BoxFit.cover,
-      clipBehavior: Clip.hardEdge,
-      child: SizedBox(
-        width: v.size.width,
-        height: v.size.height,
-        child: VideoPlayer(video),
-      ),
     ),
   );
 }
@@ -4879,6 +4917,9 @@ class _LocalMediaScreensaverState extends State<LocalMediaScreensaver>
   /// crash and teaches nothing.
   String? _problem;
 
+  /// What the last hand-off put on screen, for the remote API.
+  List<ScreensaverPhoto> _onScreen = const [];
+
   AppContainer get c => widget.container;
 
   @override
@@ -4894,7 +4935,10 @@ class _LocalMediaScreensaverState extends State<LocalMediaScreensaver>
       defs.screensaverGalleryInterval.key,
     }, _refreshPhoto);
 
-    c.screensaver.attachSlides(_step);
+    c.screensaver.attachSlides(
+      _step,
+      photos: () => _problem == null ? _onScreen : const [],
+    );
     _load();
   }
 
@@ -4991,6 +5035,19 @@ class _LocalMediaScreensaverState extends State<LocalMediaScreensaver>
     return dot >= 0 && _videoExt.contains(f.path.substring(dot).toLowerCase());
   }
 
+  ScreensaverPhoto _describe(File file) {
+    final video = _isVideo(file);
+    return ScreensaverPhoto(
+      source: widget.mode,
+      id: file.path,
+      isVideo: video,
+      details: () async => {
+        'fileName': file.uri.pathSegments.last,
+        if (!video) ...await localPhotoDetails(file.path),
+      },
+    );
+  }
+
   Future<void> _show(int index) async {
     await _waitForPhotoScreen();
     if (!mounted) return;
@@ -5068,6 +5125,7 @@ class _LocalMediaScreensaverState extends State<LocalMediaScreensaver>
         setState(() {
           _index = next;
           _image = null;
+          _onScreen = [_describe(file)];
         });
         _retirePhoto(oldPhoto);
         await video.play();
@@ -5117,6 +5175,7 @@ class _LocalMediaScreensaverState extends State<LocalMediaScreensaver>
         _photo = photo;
         _imageAspect = photo.aspect;
         _image = photo.image;
+        _onScreen = [_describe(file)];
       });
       _retirePhoto(oldPhoto);
       if (_files.length > 1) {
@@ -5322,7 +5381,7 @@ class _LocalMediaScreensaverState extends State<LocalMediaScreensaver>
         );
         if (transition == 'kenburns') {
           // Stills drift for the whole hold; videos supply their own
-          // motion and just crossfade (the default branch of _handOff).
+          // motion and just crossfade (the default branch of slideHandOff).
           // The drift wraps only the photo: the blurred backdrop stays
           // static behind it, so it rasterizes once per slide instead of
           // re-blurring the whole screen on every animation frame.
@@ -5395,7 +5454,7 @@ class _LocalMediaScreensaverState extends State<LocalMediaScreensaver>
                   children: [...previous, ?current],
                 ),
                 transitionBuilder: (child, animation) =>
-                    _handOff(transition, key, child, animation),
+                    slideHandOff(transition, key, child, animation),
                 child: slide,
               ),
             );
@@ -5450,9 +5509,12 @@ Future<Uint8List> fetchScreensaverImage(
 /// One photo the Image URL screensaver fetched, numbered in fetch order so
 /// two answers from the same address still read as two slides.
 class _UrlSlide {
-  const _UrlSlide(this.serial, this.bytes);
+  const _UrlSlide(this.serial, this.url, this.bytes);
 
   final int serial;
+
+  /// The address it was fetched from.
+  final String url;
   final Uint8List bytes;
 }
 
@@ -5507,6 +5569,9 @@ class _ImageUrlScreensaverState extends State<ImageUrlScreensaver>
   /// The address a fetch in flight asked for.
   String? _fetching;
 
+  /// What the last hand-off put on screen, for the remote API.
+  List<ScreensaverPhoto> _onScreen = const [];
+
   AppContainer get c => widget.container;
 
   @override
@@ -5526,7 +5591,10 @@ class _ImageUrlScreensaverState extends State<ImageUrlScreensaver>
       if (_fetching == c.settings.get(defs.screensaverUrlImage).trim()) return;
       unawaited(_reload());
     });
-    c.screensaver.attachSlides(_step);
+    c.screensaver.attachSlides(
+      _step,
+      photos: () => _problem == null ? _onScreen : const [],
+    );
     unawaited(_run(_fetchNext));
   }
 
@@ -5575,6 +5643,7 @@ class _ImageUrlScreensaverState extends State<ImageUrlScreensaver>
       _fetching = url;
       slide = _UrlSlide(
         ++_serial,
+        url,
         await fetchScreensaverImage(url, timeout: _fetchTimeout),
       );
       if (!mounted || !await _present(slide)) return;
@@ -5631,6 +5700,13 @@ class _ImageUrlScreensaverState extends State<ImageUrlScreensaver>
       _problem = null;
       _slide = slide;
       _photo = photo;
+      _onScreen = [
+        ScreensaverPhoto(
+          source: 'url',
+          id: slide.url,
+          details: () => memoryPhotoDetails(slide.bytes),
+        ),
+      ];
     });
     _retirePhoto(old);
     _timer = PausableTimer(_interval, _advance, paused: !_awake);
@@ -5795,7 +5871,7 @@ class _ImageUrlScreensaverState extends State<ImageUrlScreensaver>
                 children: [...previous, ?current],
               ),
               transitionBuilder: (child, animation) =>
-                  _handOff(transition, key, child, animation),
+                  slideHandOff(transition, key, child, animation),
               child: current,
             ),
           );
@@ -5898,6 +5974,8 @@ class _ImmichScreensaverState extends State<ImmichScreensaver>
   int? _pairIndex;
   ImageProvider? _pairImage;
   double? _pairAspect;
+  ImmichAsset? _shownAsset;
+  ImmichAsset? _shownPairAsset;
 
   /// Whether the showing pair sits side by side (two portrait photos on a
   /// landscape panel) or one above the other (two landscape photos on a
@@ -5983,11 +6061,18 @@ class _ImmichScreensaverState extends State<ImmichScreensaver>
     _retryDelay = delay * 2 > _retryCeiling ? _retryCeiling : delay * 2;
   }
 
+  /// What the last hand-off put on screen, for the remote API.
+  List<ScreensaverPhoto> _onScreen = const [];
+
+  String? _loadedAlbumScope;
+
   AppContainer get c => widget.container;
 
   @override
   void initState() {
     super.initState();
+    _loadedAlbumScope = c.immich.effectiveAlbumScope();
+    c.screensaver.scheduleImmichAlbum.addListener(_onScheduleAlbumChanged);
     _watchPhotoScreen(c);
     _watchPhotoSettings(c, {
       defs.screensaverImmichFill.key,
@@ -5999,12 +6084,71 @@ class _ImmichScreensaverState extends State<ImmichScreensaver>
       defs.screensaverImmichPairLandscape.key,
     }, _refreshPhoto);
 
-    c.screensaver.attachSlides(_step);
+    c.screensaver.attachSlides(
+      _step,
+      photos: () => _problem == null ? _onScreen : const [],
+    );
     _load();
   }
 
   /// See the Local Media state's [_stepping].
   Future<void>? _stepping;
+
+  /// Background fetch of the next rolling window once playback nears the
+  /// end of [_assets] on a large library.
+  Future<void>? _refilling;
+  int _windowEpoch = 0;
+
+  static const _maxBackHistory = 100;
+
+  void _maybeRefillWindow() {
+    if (_refilling != null || !c.immich.hasMoreWindow || _assets.isEmpty) {
+      return;
+    }
+    final lead = _assets.length < 80 ? (_assets.length ~/ 2).clamp(1, 40) : 40;
+    if (_assets.length - (_index + _span) > lead) return;
+    final epoch = _windowEpoch;
+    late final Future<void> run;
+    run = _refillWindow(epoch).whenComplete(() {
+      if (identical(_refilling, run)) _refilling = null;
+    });
+    _refilling = run;
+  }
+
+  Future<void> _refillWindow(int epoch) async {
+    try {
+      final more = await c.immich.nextWindow();
+      if (!mounted || epoch != _windowEpoch || more.isEmpty || _assets.isEmpty) {
+        return;
+      }
+      final size = MediaQuery.of(context).size;
+      final pairPortrait = c.settings.get(defs.screensaverImmichPairPortrait);
+      final pairLandscape = c.settings.get(defs.screensaverImmichPairLandscape);
+      final arranged = (pairPortrait || pairLandscape) && size.height > 0
+          ? arrangeImmichPairs(
+              more,
+              screenAspect: size.width / size.height,
+              portrait: pairPortrait,
+              landscape: pairLandscape,
+            )
+          : more;
+      final trim = _index > _maxBackHistory ? _index - _maxBackHistory : 0;
+      if (trim > 0) _prepared.clear();
+      setState(() {
+        _assets = [
+          if (trim > 0) ..._assets.sublist(trim) else ..._assets,
+          ...arranged,
+        ];
+        _index -= trim;
+        if (_pairIndex != null) _pairIndex = _pairIndex! - trim;
+      });
+      if (trim > 0 && _image != null && _stepping == null) {
+        _prefetch(_index + _span);
+      }
+    } catch (e) {
+      c.log.debug('screensaver', 'immich window refill skipped: $e');
+    }
+  }
 
   /// The next or previous slide on request. Forward steps over both halves
   /// of a showing pair, as the hold does; back goes to the photo before the
@@ -6021,12 +6165,25 @@ class _ImmichScreensaverState extends State<ImmichScreensaver>
     return pending.whenComplete(() => _stepping = null);
   }
 
+  void _onScheduleAlbumChanged() {
+    if (!mounted || !c.screensaver.isActive) return;
+    final nextScope = c.immich.effectiveAlbumScope();
+    if (nextScope == _loadedAlbumScope) return;
+    _loadedAlbumScope = nextScope;
+    _timer?.cancel();
+    _retry?.cancel();
+    _prepared.clear();
+    unawaited(_load(fresh: true));
+  }
+
   /// [fresh] asks the server for the playlist again, dropping the one the
   /// manager kept: a retry after every photo failed to fetch may be
   /// looking at deleted assets.
   Future<void> _load({bool fresh = false}) async {
+    final loadEpoch = ++_windowEpoch;
+    _refilling = null;
     await _waitForPhotoScreen();
-    if (!mounted) return;
+    if (!mounted || loadEpoch != _windowEpoch) return;
     if (!c.settings.get(defs.screensaverImmichValidated)) {
       setState(
         () => _problem = 'Immich is not connected. Validate it in Settings.',
@@ -6038,7 +6195,9 @@ class _ImmichScreensaverState extends State<ImmichScreensaver>
       // The manager keeps the playlist between sessions and readies the
       // first photo ahead of the idle clock (issue #659), so this waits on
       // the server only when nothing was kept.
+      _loadedAlbumScope = c.immich.effectiveAlbumScope();
       final assets = await c.immich.startOrder(fresh: fresh);
+      if (!mounted || loadEpoch != _windowEpoch) return;
       if (assets.isEmpty) {
         setState(
           () => _problem = immichFiltersActive(c.settings)
@@ -6047,7 +6206,10 @@ class _ImmichScreensaverState extends State<ImmichScreensaver>
         );
         return;
       }
-      if (!mounted) return;
+      if (_stepping != null) {
+        await _stepping;
+        if (!mounted || loadEpoch != _windowEpoch) return;
+      }
       // On the shuffled order, so a photo reaches for its partner in the
       // order the slideshow will actually run in.
       final size = MediaQuery.of(context).size;
@@ -6091,6 +6253,21 @@ class _ImmichScreensaverState extends State<ImmichScreensaver>
       }
     }
   }
+
+  ScreensaverPhoto _describe(ImmichAsset asset) => ScreensaverPhoto(
+    source: 'immich',
+    id: asset.id,
+    isVideo: asset.isVideo,
+    origin: {
+      for (final (key, pick) in [
+        ('album', asset.album),
+        ('person', asset.person),
+        ('tag', asset.tag),
+      ])
+        if (pick != null) key: pick.toJson(),
+    },
+    details: () => c.immich.assetDetails(asset),
+  );
 
   Future<void> _show(int index) async {
     await _waitForPhotoScreen();
@@ -6212,6 +6389,9 @@ class _ImmichScreensaverState extends State<ImmichScreensaver>
           _pairImage = null;
           _pairAspect = null;
           _pairing = null;
+          _shownAsset = asset;
+          _shownPairAsset = null;
+          _onScreen = [_describe(asset)];
         });
         _claimCorners();
         _retirePhoto(oldPhoto);
@@ -6223,6 +6403,7 @@ class _ImmichScreensaverState extends State<ImmichScreensaver>
         _prepared.clear();
         await video.play();
         _startVideoHold(video);
+        _maybeRefillWindow();
       } catch (e) {
         c.log.warn('screensaver', 'immich video failed (${asset.id}): $e');
         await opened?.dispose();
@@ -6273,14 +6454,23 @@ class _ImmichScreensaverState extends State<ImmichScreensaver>
         _pairImage = slide.pair?.image;
         _pairAspect = slide.pair?.aspect;
         _pairing = slide.pairing;
+        _shownAsset = asset;
+        _shownPairAsset = slide.pairIndex == null
+            ? null
+            : _assets[slide.pairIndex!];
+        _onScreen = [
+          _describe(asset),
+          if (slide.pairIndex case final i?) _describe(_assets[i]),
+        ];
       });
       _claimCorners();
       _retirePhoto(oldPhoto);
       _retirePhoto(oldPairPhoto);
       _timer = null;
+      _maybeRefillWindow();
       if (_assets.length > _span) {
         _timer = PausableTimer(_interval, _advance, paused: !_awake);
-        _prefetch(next + _span);
+        _prefetch(_index + _span);
       }
     }
     _retire(old);
@@ -6592,6 +6782,7 @@ class _ImmichScreensaverState extends State<ImmichScreensaver>
 
   @override
   void dispose() {
+    c.screensaver.scheduleImmichAlbum.removeListener(_onScheduleAlbumChanged);
     c.screensaver.detachSlides(_step);
     _timer?.cancel();
     _retry?.cancel();
@@ -6747,11 +6938,13 @@ class _ImmichScreensaverState extends State<ImmichScreensaver>
       final transition = _transition;
       final isVideoSlide = video != null && video.value.isInitialized;
       final pairIndex = _pairIndex;
+      final shownAsset = _shownAsset;
+      final shownPairAsset = _shownPairAsset;
       // A pair is one slide, and its key names both halves so the switcher
       // hands off once, not twice.
       final key = ValueKey(
-        '$_index:${_assets[_index].id}'
-        '${pairIndex == null ? '' : '+${_assets[pairIndex].id}'}',
+        '$_index:${shownAsset?.id ?? ''}'
+        '${shownPairAsset == null ? '' : '+${shownPairAsset.id}'}',
       );
       final size = MediaQuery.of(context).size;
       final Widget inner;
@@ -6830,14 +7023,16 @@ class _ImmichScreensaverState extends State<ImmichScreensaver>
                   children: [...previous, ?current],
                 ),
                 transitionBuilder: (child, animation) =>
-                    _handOff(transition, key, child, animation),
+                    slideHandOff(transition, key, child, animation),
                 child: slide,
               ),
             );
     }
+    final shownAsset = _shownAsset;
+    final shownPairAsset = _shownPairAsset;
     final showMetadata =
         _problem == null &&
-        _assets.isNotEmpty &&
+        shownAsset != null &&
         (_image != null || video != null) &&
         immichMetadataShown(c.settings);
     final pairIndex = _pairIndex;
@@ -6852,8 +7047,8 @@ class _ImmichScreensaverState extends State<ImmichScreensaver>
             // rather than one panel speaking for a photo it may not
             // even be next to. The corners are fixed here (the widget
             // layer stands down from both while the pair holds them).
-            if (pairIndex == null)
-              _immichMetadata(_assets[_index])
+            if (pairIndex == null || shownPairAsset == null)
+              _immichMetadata(shownAsset)
             else ...[
               if (_pairing == ImmichPairing.stacked)
                 // The top photo's panel lives in the top half, so its
@@ -6869,19 +7064,19 @@ class _ImmichScreensaverState extends State<ImmichScreensaver>
                   right: 0,
                   height: MediaQuery.sizeOf(context).height / 2,
                   child: _immichMetadata(
-                    _assets[_index],
+                    shownAsset,
                     corner: _pairCorners[0],
                     reportCaption: false,
                   ),
                 )
               else
                 _immichMetadata(
-                  _assets[_index],
+                  shownAsset,
                   corner: _pairCorners[0],
                   captionHalf: _CaptionHalf.left,
                 ),
               _immichMetadata(
-                _assets[pairIndex],
+                shownPairAsset,
                 corner: _pairCorners[1],
                 captionHalf: _pairing == ImmichPairing.stacked
                     ? null
@@ -7493,34 +7688,49 @@ Duration _switchDuration(String transition) => switch (transition) {
   _ => const Duration(milliseconds: 500),
 };
 
-Widget _handOff(
+/// The motion of one slide during a hand-off.
+///
+/// Every transition nests the same widgets and only swaps the animations.
+/// AnimatedSwitcher wraps the outgoing slide again with the incoming slide's
+/// transition, which Random picks anew for each slide. A different nesting
+/// would unmount the outgoing slide in the middle of its exit, and a video
+/// on a platform view would then lose its native surface and get a second
+/// one for the last few frames (issue #2163).
+@visibleForTesting
+Widget slideHandOff(
   String transition,
   Key currentKey,
   Widget child,
   Animation<double> animation,
 ) {
+  Animation<double> opacity = kAlwaysCompleteAnimation;
+  Animation<Offset> position = const AlwaysStoppedAnimation(Offset.zero);
+  Animation<double> scale = kAlwaysCompleteAnimation;
   switch (transition) {
     case 'slide':
       // A push: the newcomer enters from the right while the incumbent
       // leaves left. The outgoing child's animation runs in reverse, so
       // its zero-target tween walks it off the opposite edge.
-      final tween = child.key == currentKey
-          ? Tween(begin: const Offset(1, 0), end: Offset.zero)
-          : Tween(begin: const Offset(-1, 0), end: Offset.zero);
-      return SlideTransition(position: animation.drive(tween), child: child);
+      position = animation.drive(
+        child.key == currentKey
+            ? Tween(begin: const Offset(1, 0), end: Offset.zero)
+            : Tween(begin: const Offset(-1, 0), end: Offset.zero),
+      );
     case 'zoom':
       // One shared tween reads as a zoom-through: the newcomer settles
       // down from 1.08 as the incumbent, reversed, swells into it.
-      return FadeTransition(
-        opacity: animation,
-        child: ScaleTransition(
-          scale: animation.drive(Tween(begin: 1.08, end: 1.0)),
-          child: child,
-        ),
-      );
-    default: // fade — and the crossfade half of Ken Burns
-      return FadeTransition(opacity: animation, child: child);
+      opacity = animation;
+      scale = animation.drive(Tween(begin: 1.08, end: 1.0));
+    default: // fade, and the crossfade half of Ken Burns
+      opacity = animation;
   }
+  return FadeTransition(
+    opacity: opacity,
+    child: SlideTransition(
+      position: position,
+      child: ScaleTransition(scale: scale, child: child),
+    ),
+  );
 }
 
 /// The Ken Burns drift: a slow constant-velocity zoom anchored to a corner,

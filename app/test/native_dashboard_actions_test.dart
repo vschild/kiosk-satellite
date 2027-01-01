@@ -120,6 +120,22 @@ void main() {
     expect(label(button('number.a'), 'tap_action'), 'Default (Edit value)');
     expect(label(button('number.a'), 'hold_action'), 'Default (More info)');
     expect(label(button('light.desk'), 'hold_action'), 'Default (More info)');
+    // A Mini media player opens the kiosk's player, or its own's more info.
+    expect(
+      label({'type': 'mini-media-player'}, 'tap_action'),
+      'Default (Open Now Playing)',
+    );
+    expect(
+      label({'type': 'mini-media-player'}, 'hold_action'),
+      'Default (Nothing)',
+    );
+    expect(
+      label({
+        'type': 'mini-media-player',
+        'entity': 'media_player.den',
+      }, 'tap_action'),
+      'Default (More info)',
+    );
     // A Light card's controls are on it: a tap opens more info.
     expect(
       label({'type': 'light', 'entity': 'light.desk'}, 'tap_action'),
@@ -352,6 +368,10 @@ void main() {
     expect(row(card, 'tap_action:confirm').apply!(false)['tap_action'], {
       'action': 'toggle',
     });
+    // More info on the entity's history is an action too.
+    final hold = row(card, 'hold_action');
+    expect(hold.options, contains(('history', 'History')));
+    expect(hold.apply!('history')['hold_action'], {'action': 'history'});
     // Hold has its own.
     card = row(card, 'hold_action').apply!('more-info');
     expect(row(card, 'hold_action:confirm').value, isFalse);

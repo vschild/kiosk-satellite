@@ -916,13 +916,17 @@ void main() {
         await build();
         await settings.set(defs.haToken, 'tkn');
         await settings.set(defs.kioskPin, '1234');
-        final base = const SyncProfile(categories: {'Kiosk', 'Home Assistant'});
+        final base = const SyncProfile(
+          categories: {'Kiosk', 'Home Assistant', 'Navigation'},
+        );
         final pushed = fleet.profileSettings(base);
         expect(pushed.keys, contains('kiosk.pin'));
         expect(pushed.keys, contains('kiosk.enabled'));
         expect(pushed.keys, contains('ha.url'));
+        expect(pushed.keys, contains('nav.compass_trigger'));
         expect(pushed.keys, isNot(contains('ha.token')));
         expect(pushed.keys, isNot(contains('browser.start_url')));
+        expect(pushed.keys, isNot(contains('nav.compass_layout')));
         expect(pushed.keys, isNot(contains('screensaver.mode')));
         expect(pushed.keys, isNot(contains('device.name')));
         final withCreds = fleet.profileSettings(
@@ -933,6 +937,7 @@ void main() {
           ),
         );
         expect(withCreds['ha.token'], 'tkn');
+        expect(withCreds.keys, contains('nav.compass_layout'));
         // Picked one by one: the other two stay with the kiosk.
         expect(withCreds.keys, isNot(contains('sendspin.ma_token')));
         expect(withCreds.keys, isNot(contains('screensaver.immich_api_key')));
@@ -969,7 +974,7 @@ void main() {
             'categories': [],
             'credentials': ['ha.token', 'bogus'],
           })!.describe(),
-          'Categories: 0 of 25. Credentials: 1 of 12. Excluded: 54.',
+          'Categories: 0 of 25. Credentials: 1 of 12. Excluded: 56.',
         );
         expect(
           withCreds['browser.start_url'],
@@ -2070,6 +2075,23 @@ void main() {
         sent.where((q) => q.url.path == '/api/commands/installUploadedApk'),
         isEmpty,
       );
+
+      // One without the storage for an upload is not sent the file.
+      sent.clear();
+      answers['GET /api/fleet/status'] = (_) => {
+        'id': 'bed',
+        'version': '2026.9.19',
+        'leaderId': 'me',
+        'update': {'takesUploadedApk': false},
+      };
+      await commands.execute('fleetSyncNow', const {});
+      final small = await commands.execute('fleetInstallUploaded', {
+        'id': 'bed',
+      });
+      expect((small.data as Map)['skipped'], {
+        'Bedroom': 'no storage for an uploaded APK',
+      });
+      expect(sent.where((q) => q.url.path == '/api/update/upload'), isEmpty);
     });
 
     test('followers mirror the leader\'s custom wake word models', () async {
@@ -2587,13 +2609,19 @@ void main() {
     // volumes too (issue #998).
     // The native dashboards' sizing joined after it, the render scale
     // after that (issue #1846), then the announcement volume (issue
-    // #1882), the App Launcher's display (issue #1942) and the word that
-    // hangs up an intercom call last (issue #1976).
-    final every = defs.fleetFormerDefaultExcluded;
+    // #1882), the App Launcher's display (issue #1942), the word that hangs
+    // up an intercom call (issue #1976) and the callers the answer mode
+    // treats apart last (issue #2139).
+    final history = defs.fleetFormerDefaultExcluded;
     expect(
-      every.last,
-      defs.fleetDefaultExcluded.difference({'intercom.hangup_voice'}),
+      history.last,
+      defs.fleetDefaultExcluded.difference({
+        'intercom.auto_answer_for',
+        'intercom.always_ring_for',
+      }),
     );
+    final every = history.sublist(0, history.length - 1);
+    expect(every.last, history.last.difference({'intercom.hangup_voice'}));
     final all = every.sublist(0, every.length - 1);
     expect(all.last, every.last.difference({'launcher.display'}));
     final formers = all.sublist(0, all.length - 1);
@@ -2799,6 +2827,7 @@ void main() {
       String hash, {
       bool enabled = true,
       Map<String, Object?> config = const {},
+      List<Map<String, Object?>> settings = const [],
     }) => {
       'id': id,
       'name': id == 'hello' ? 'Hello' : 'Local',
@@ -2807,6 +2836,7 @@ void main() {
       'source': {'repository': 'https://github.com/me/$id'},
       'enabled': enabled,
       'config': config,
+      'settings': settings,
       'actionOptions': const {},
       'secretKeys': const ['token'],
       'kept': true,
@@ -3051,6 +3081,279 @@ void main() {
       final st = await commands.execute('fleetFollowerStatus', const {});
       expect((st.data as Map)['dirty'], isTrue);
     });
+
+    test('excluded plugin settings stay local on leader and follower', () async {
+      final dir = await Directory.systemTemp.createTemp('ks_fleet_excl');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = await File('${dir.path}/hello.zip').writeAsBytes(zip);
+      final manifestSettings = [
+        {'key': 'lists', 'title': 'Lists', 'description': 'Shared to-do lists'},
+        {'key': 'scale', 'title': 'Card scale', 'group': 'Layout'},
+        {'key': 'token', 'title': 'Token', 'type': 'secret'},
+      ];
+      final leaderHost = _FakePlugins()
+        ..state = [
+          plugin(
+            'hello',
+            zipHash,
+            config: {'lists': 'todo.home', 'scale': 120, 'token': 's3'},
+            settings: manifestSettings,
+          ),
+          plugin(
+            'local',
+            localHash,
+            config: {'size': 10},
+            settings: [
+              {'key': 'size', 'title': 'Size'},
+            ],
+          ),
+        ]
+        ..package = (_) => file.path;
+      await build(prefs: leaderPrefs(), pluginHost: leaderHost);
+      await settle();
+
+      // syncable lists non-secret plugin settings with their plugin and group.
+      final syncable =
+          (await commands.execute('fleetSyncable', const {})).data as List;
+      final pluginRows = [
+        for (final e in syncable.whereType<Map>())
+          if (e['plugin'] != null) e.cast<String, Object?>(),
+      ];
+      expect(pluginRows, [
+        {
+          'key': 'plugin:hello:lists',
+          'plugin': 'hello',
+          'title': 'Lists',
+          'description': 'Shared to-do lists',
+          'category': 'Plugin Manager',
+          'subpage': 'Hello',
+          'hidden': false,
+        },
+        {
+          'key': 'plugin:hello:scale',
+          'plugin': 'hello',
+          'title': 'Card scale',
+          'description': '',
+          'category': 'Plugin Manager',
+          'subpage': 'Hello \u2192 Layout',
+          'hidden': false,
+        },
+        {
+          'key': 'plugin:local:size',
+          'plugin': 'local',
+          'title': 'Size',
+          'description': '',
+          'category': 'Plugin Manager',
+          'subpage': 'Local',
+          'hidden': false,
+        },
+      ]);
+
+      // Exclude hello's scale in the profile: the leader omits it and editing
+      // it on the leader does not change the follower's revision.
+      final profile = fleet.defaultProfile.copyWith(
+        excluded: {...fleet.defaultProfile.excluded, 'plugin:hello:scale'},
+      );
+      await commands.execute('fleetSetProfile', {'profile': profile.toJson()});
+      sent.clear();
+      followerAnswers(plugins: {'hello': zipHash});
+      await commands.execute('fleetSyncNow', const {});
+      await settle();
+      final pushedPlugin =
+          (lastPush()['plugins'] as List).single as Map<String, Object?>;
+      expect(pushedPlugin['config'], {'lists': 'todo.home'});
+      final revBefore = fleet.fingerprintFor(fleet.followers.single);
+      leaderHost.byId('hello')['config'] = {
+        'lists': 'todo.home',
+        'scale': 150,
+        'token': 's3',
+      };
+      bus.publish(const RemoteStatusChanged('plugin-settings'));
+      await settle();
+      expect(fleet.fingerprintFor(fleet.followers.single), revBefore);
+
+      // On a follower, an excluded plugin setting keeps its local value across
+      // pushes and local edits to it do not mark the follower dirty.
+      final followerHost = _FakePlugins()
+        ..state = [
+          plugin(
+            'hello',
+            zipHash,
+            config: {'lists': 'todo.old', 'scale': 85, 'token': 'mine'},
+            settings: manifestSettings,
+          ),
+        ];
+      await build(prefs: followerPrefs(), pluginHost: followerHost);
+      await push([pushedPlugin]);
+      expect(followerHost.byId('hello')['config'], {
+        'lists': 'todo.home',
+        'scale': 85,
+        'token': 'mine',
+      });
+      expect(settings.get(defs.fleetAppliedRevision), 'r1');
+
+      followerHost.byId('hello')['config'] = {
+        'lists': 'todo.home',
+        'scale': 75,
+        'token': 'mine',
+      };
+      bus.publish(const RemoteStatusChanged('plugin-settings'));
+      await settle();
+      expect(settings.get(defs.fleetAppliedRevision), 'r1');
+
+      // Editing a synced plugin setting still marks the follower dirty.
+      followerHost.byId('hello')['config'] = {
+        'lists': 'todo.other',
+        'scale': 75,
+        'token': 'mine',
+      };
+      bus.publish(const RemoteStatusChanged('plugin-settings'));
+      await settle();
+      expect(settings.get(defs.fleetAppliedRevision), '');
+    });
+  });
+
+  group('VPN and roaming multi-address fallback (issue #2229)', () {
+    test(
+      'roaming follower invited by VPN IP uses Wi-Fi at home and falls back to VPN away',
+      () async {
+        peers.clear();
+        await build(prefs: {'ks.fleet.leader': true});
+        answers['GET /api/fleet/identity'] = (req) => {
+          'id': req.url.host == '192.168.1.88' ? 'guest' : 'phone',
+          'name': req.url.host == '192.168.1.88' ? 'Guest' : 'Mobile',
+          'version': '2026.9.19',
+          'leader': false,
+        };
+        answers['POST /api/fleet/invite'] = (_) => {
+          'ok': true,
+          'data': {'token': 'tok-phone'},
+        };
+        answers['GET /api/fleet/status'] = (req) {
+          if (req.url.host == '10.8.0.20') {
+            return {
+              'id': 'phone',
+              'name': 'Mobile',
+              'version': '2026.9.19',
+              'leaderId': 'me',
+              'appliedRevision': null,
+              'dirty': false,
+            };
+          }
+          // When away, DHCP handed 192.168.1.88 to another kiosk that rejects our token.
+          return http.Response(jsonEncode({'error': 'not leader'}), 403);
+        };
+        answers['POST /api/fleet/apply'] = (_) => {'ok': true, 'data': true};
+        answers['POST /api/fleet/roster'] = (_) => {'ok': true};
+
+        final inv = await commands.execute('fleetInvite', {
+          'id': 'phone',
+          'address': '10.8.0.20',
+          'port': 2324,
+        });
+        expect(inv.ok, isTrue, reason: inv.error);
+        for (var i = 0; i < 10; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(fleet.followers.single.address, '10.8.0.20');
+
+        // Phone joins home Wi-Fi: mDNS hears 192.168.1.88, while 10.8.0.20 stays saved.
+        peers = [
+          {
+            'id': 'phone',
+            'name': 'Mobile',
+            'version': '2026.9.19',
+            'address': '192.168.1.88',
+            'port': 2324,
+            'self': false,
+          },
+        ];
+        answers['GET /api/fleet/status'] = (req) => {
+          'id': 'phone',
+          'name': 'Mobile',
+          'version': '2026.9.19',
+          'leaderId': 'me',
+          'appliedRevision': fleet.fingerprintFor(fleet.followers.single),
+          'dirty': false,
+        };
+        await commands.execute('fleetSyncNow', const {});
+        for (var i = 0; i < 10; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(fleet.followers.single.address, '192.168.1.88');
+        expect(fleet.followers.single.allAddresses, [
+          '192.168.1.88',
+          '10.8.0.20',
+        ]);
+
+        // Phone leaves home Wi-Fi and old LAN IP returns 403 from a different kiosk:
+        // leader falls back to 10.8.0.20 without revoking the follower token.
+        peers = [];
+        answers['GET /api/fleet/status'] = (req) {
+          if (req.url.host == '192.168.1.88') {
+            return http.Response(jsonEncode({'error': 'not leader'}), 403);
+          }
+          return {
+            'id': 'phone',
+            'name': 'Mobile',
+            'version': '2026.9.19',
+            'leaderId': 'me',
+            'appliedRevision': fleet.fingerprintFor(fleet.followers.single),
+            'dirty': false,
+          };
+        };
+        await commands.execute('fleetSyncNow', const {});
+        for (var i = 0; i < 10; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(fleet.followers.single.token, 'tok-phone');
+        expect(fleet.followers.single.online, isTrue);
+        expect(fleet.followers.single.address, '10.8.0.20');
+      },
+    );
+
+    test(
+      'receiveRoster keeps the proven VPN leader address in fleetLeaderInfo and canonical rosterRevision',
+      () async {
+        const invitedLeader = {
+          'id': 'lead',
+          'name': 'Leader',
+          'version': '2026.12.44',
+          'address': '10.8.0.10',
+          'port': 2324,
+        };
+        const rosterDevices = [
+          {
+            'id': 'lead',
+            'name': 'Leader',
+            'version': '2026.12.44',
+            'address': '192.168.1.10',
+            'addresses': ['192.168.1.10', '10.8.0.10'],
+            'port': 2324,
+          },
+          {
+            'id': 'phone',
+            'name': 'Mobile',
+            'version': '2026.12.44',
+            'address': '10.8.0.20',
+            'port': 2324,
+          },
+        ];
+        await build(prefs: {'ks.fleet.leader_info': jsonEncode(invitedLeader)});
+        final r = await commands.execute('fleetRosterReceived', {
+          'devices': rosterDevices,
+          'senderAddress': '10.8.0.10',
+        });
+        expect(r.ok, isTrue, reason: r.error);
+        final savedLeader =
+            jsonDecode(settings.get(defs.fleetLeaderInfo)) as Map;
+        expect(savedLeader['address'], '10.8.0.10');
+        expect(savedLeader['addresses'], ['10.8.0.10', '192.168.1.10']);
+        // The stored roster stays canonical so rosterRevision matches what the leader computed.
+        final expectedCanonical = jsonEncode(rosterDevices);
+        expect(settings.get(defs.fleetRoster), expectedCanonical);
+      },
+    );
   });
 }
 
@@ -3117,7 +3420,7 @@ class _FakePlugins implements FleetPluginHost {
     p
       ..['enabled'] = entry['enabled'] == true
       ..['config'] = {
-        if (own.containsKey('token')) 'token': own['token'],
+        ...own.cast<String, Object?>(),
         ...(entry['config'] as Map).cast<String, Object?>(),
       }
       ..['actionOptions'] = entry['actionOptions'];

@@ -20,6 +20,7 @@ import '../settings/definitions.dart' as defs;
 import '../settings/settings_manager.dart';
 import '../todo/todo_model.dart';
 import '../voice/assist_view.dart';
+import '../voice/voice_manager.dart' show VoiceManager;
 import '../voice_timers/voice_timer_manager.dart';
 
 /// What plugins follow of a voice turn: the overlay's view, the level its
@@ -29,11 +30,37 @@ class PluginVoiceFeed {
     required this.view,
     required this.level,
     required this.settings,
+    this.companionState,
+    this.profile,
+    this.profileChanges,
+    this.speak,
+    this.cancelSpeech,
   });
 
   final ValueListenable<AssistView> view;
   final ValueListenable<double> level;
   final SettingsManager settings;
+
+  /// The state of the turn a companion screen shows, null when this kiosk
+  /// is not a companion screen ([VoiceManager.companionState]).
+  final String? Function()? companionState;
+
+  /// Read-only assistant profile for getVoiceProfile and voice.profile.
+  final Map<String, Object?> Function()? profile;
+  final Listenable? profileChanges;
+
+  /// Starts speaking [text] for [owner] in [assistant]'s configured voice.
+  final Future<CommandResult> Function({
+    required String owner,
+    required String text,
+    int assistant,
+    bool chime,
+    bool overlay,
+  })?
+  speak;
+
+  /// Cancels an active utterance owned by [owner] (matching [id] when given).
+  final bool Function(String owner, {String? id})? cancelSpeech;
 }
 
 /// The calendars of Settings > Calendar and the ones hidden with their
@@ -50,7 +77,7 @@ class PluginCalendarFeed {
   final bool Function(CalendarSource source)? filter;
 }
 
-/// Home Assistant's to-do lists as Settings > To-do names, colors and
+  /// Home Assistant's to-do lists as Settings > To-do names, colors and
 /// orders them, for getTodoLists and todo.state.
 class PluginTodoFeed {
   const PluginTodoFeed({
@@ -71,6 +98,34 @@ class PluginTodoFeed {
   final void Function(Object holder) follow;
   final void Function(Object holder) unfollow;
   final bool Function(TodoList list)? filter;
+}
+
+/// Read-only app and system image update state for getUpdateState and
+/// update.state.
+class PluginUpdateFeed {
+  const PluginUpdateFeed({
+    required this.appCurrentVersion,
+    required this.appAvailableVersion,
+    required this.appInProgress,
+    required this.systemSupported,
+    required this.systemTitle,
+    required this.systemCurrentVersion,
+    required this.systemAvailableVersion,
+    required this.systemManualVersion,
+    required this.systemInProgress,
+    required this.systemRebootRequired,
+  });
+
+  final String? Function() appCurrentVersion;
+  final String? Function() appAvailableVersion;
+  final bool Function() appInProgress;
+  final bool Function() systemSupported;
+  final String? Function() systemTitle;
+  final String? Function() systemCurrentVersion;
+  final String? Function() systemAvailableVersion;
+  final String? Function() systemManualVersion;
+  final bool Function() systemInProgress;
+  final bool Function() systemRebootRequired;
 }
 
 /// The screensaver mode plugins with the screensaver.mode capability read
@@ -139,12 +194,15 @@ class PluginHostApi {
     this.player,
     this.calendar,
     this.todo,
+    this.updates,
   }) {
     _events = bus.stream.listen(_onEvent);
     ha?.emit = _onHaEvent;
     ma?.emit = _onMaEvent;
     voice?.view.addListener(_onVoice);
     voice?.level.addListener(_onVoiceLevel);
+    voice?.profileChanges?.addListener(_onVoiceProfile);
+    _voiceProfileSent = jsonEncode(_voiceProfile());
     screensaver?.view.addListener(_onScreensaverAppearance);
     screensaver?.night.addListener(_onScreensaverAppearance);
     _screensaverAppearanceSent = jsonEncode(_screensaverAppearance());
@@ -159,6 +217,7 @@ class PluginHostApi {
     _calendarsSent = jsonEncode(_calendars());
     todo?.lists.addListener(_onTodo);
     _todoSent = jsonEncode(_todoLists(todo?.lists.value));
+    _updateStateSent = jsonEncode(_updateState());
   }
 
   final CommandRegistry commands;
@@ -190,6 +249,10 @@ class PluginHostApi {
 
   /// The to-do lists, for getTodoLists and todo.state.
   final PluginTodoFeed? todo;
+
+  /// The cached app and system update state, for getUpdateState and
+  /// update.state.
+  final PluginUpdateFeed? updates;
   late final StreamSubscription<AppEvent> _events;
   final _sessions = <String, _HostSession>{};
   bool _disposed = false;
@@ -197,16 +260,22 @@ class PluginHostApi {
   String? _alarmSent;
   String? _timersSent;
   String? _userSent;
+  String? _updateStateSent;
   String? _voiceTextSent;
+  String? _voiceProfileSent;
   String _overlaySent = 'hidden';
+  String _companionStateSent = 'idle';
+  int? _companionAssistantSent;
   double _voiceLevelSent = 0;
   String? _screensaverAppearanceSent;
+  final _speechTimestamps = <String, List<DateTime>>{};
 
   /// The page or view on screen, for getNavigationView. The kiosk screen
   /// publishes the first one as it starts.
   NavigationViewChanged _navigationView = const NavigationViewChanged(
-    mode: 'classic',
+    mode: 'compass',
     view: 'dashboard',
+    type: 'webview',
   );
 
   static const commandNames = [
@@ -231,6 +300,7 @@ class PluginHostApi {
     'getWakeWordState',
     'getVoiceState',
     'getVoiceAppearance',
+    'getVoiceProfile',
     'getIntercomState',
     'haStatus',
     'getHaEntityState',
@@ -247,6 +317,7 @@ class PluginHostApi {
     'getCalendars',
     'getTodoLists',
     'getActiveUser',
+    'getUpdateState',
   ];
 
   /// The player Now Playing shows and its queue, read and steered here
@@ -333,6 +404,13 @@ class PluginHostApi {
   static const voiceMatchCommandNames = ['getVoiceMatch', 'getSpeakerPicture'];
   static const voiceMatchEventNames = ['voice.match'];
 
+  /// Host-managed announcements spoken in the configured assistant voice,
+  /// for sessions that declare the voice.speak capability (issue #2189).
+  static const voiceSpeakCommandNames = ['speak', 'cancelSpeech'];
+  static const voiceSpeakEventNames = ['voice.speech'];
+  static const maxSpeakText = 500;
+  static const maxSpeechesPerMinute = 12;
+
   /// Which screensaver shows, for sessions that declare the
   /// screensaver.mode capability. A plugin holds a mode in place of the
   /// schedule and the setting until it clears it or its session ends.
@@ -360,7 +438,8 @@ class PluginHostApi {
       ].contains(params['channel']);
 
   static bool validArguments(String name, Map params) {
-    if (params.length > 2 ||
+    final maxArgs = name == 'speak' ? 4 : 2;
+    if (params.length > maxArgs ||
         params.entries.any(
           (e) =>
               e.key is! String ||
@@ -483,6 +562,18 @@ class PluginHostApi {
                 AlarmManager.sayMaxLength &&
             (!params.containsKey('percent') ||
                 _sayPercent(params['percent']) != null);
+      case 'speak':
+        return keys({'text', 'assistant', 'chime', 'overlay'}) &&
+            text('text') &&
+            (params['text'] as String).trim().length <= maxSpeakText &&
+            (!params.containsKey('assistant') ||
+                const ['1', '2'].contains(params['assistant'])) &&
+            (!params.containsKey('chime') || params['chime'] is bool) &&
+            (!params.containsKey('overlay') || params['overlay'] is bool);
+      case 'cancelSpeech':
+        return keys({'id'}) &&
+            (params.isEmpty ||
+                (text('id') && (params['id'] as String).trim().length <= 64));
       case 'startTimer':
         // The duration is seconds as text, like setVolume's percent
         // (issue #1814).
@@ -536,6 +627,7 @@ class PluginHostApi {
     'screensaver.countdown',
     'screensaver.view',
     'screensaver.appearance',
+    'screensaver.slide',
     'screen.state',
     'screen.brightness',
     'screen.ambient',
@@ -555,6 +647,7 @@ class PluginHostApi {
     'voice.overlay',
     'voice.skin',
     'voice.appearance',
+    'voice.profile',
     'intercom.state',
     'wakeword.state',
     'wakeword.detected',
@@ -572,6 +665,7 @@ class PluginHostApi {
     'calendars.state',
     'todo.state',
     'user.state',
+    'update.state',
   ];
 
   /// The controls that run an alarm command. They answer with the reason
@@ -838,7 +932,14 @@ class PluginHostApi {
       'statusLabel',
       'muted',
     ],
-    'getVoiceState': ['enabled', 'state', 'skinSelected', 'overlay'],
+    'getVoiceState': [
+      'enabled',
+      'state',
+      'companion',
+      'assistant',
+      'skinSelected',
+      'overlay',
+    ],
     'getIntercomState': ['enabled', 'state', 'kiosk', 'dnd'],
     'haStatus': ['configured', 'connected'],
     'getSendspinPlayer': [
@@ -877,6 +978,7 @@ class PluginHostApi {
               c == 'ha' ||
               c == 'ma' ||
               c == 'screensaver.mode' ||
+              c == 'voice.speak' ||
               // A renderer alone may tint the widgets over itself.
               c == 'screensaver',
         )) {
@@ -895,6 +997,7 @@ class PluginHostApi {
       canVoiceText: capabilities.contains('voice.text'),
       canVisionMatch: capabilities.contains('vision.match'),
       canVoiceMatch: capabilities.contains('voice.match'),
+      canVoiceSpeak: capabilities.contains('voice.speak'),
       canScreensaverMode: capabilities.contains('screensaver.mode'),
       canScreensaver: capabilities.contains('screensaver'),
     );
@@ -919,6 +1022,9 @@ class PluginHostApi {
     if (session.canScreensaverMode) {
       screensaverModes?.release(session.owner);
     }
+    if (session.canVoiceSpeak) {
+      voice?.cancelSpeech?.call(session.owner);
+    }
     if (session.canScreensaver) screensaver?.clearTint?.call(session.id);
   }
 
@@ -938,15 +1044,23 @@ class PluginHostApi {
   void subscription(Map args) {
     final session = _session(args);
     final name = args['event'];
+    final allowedSpeechEvent =
+        session != null &&
+        session.canVoiceSpeak &&
+        voiceSpeakEventNames.contains(name);
     if (session == null ||
-        !session.canRead ||
         name is! String ||
-        (!eventNames.contains(name) &&
-            !(session.canNoise && noiseEventNames.contains(name)) &&
-            !(session.canVoiceText && voiceTextEventNames.contains(name)) &&
-            !(session.canVisionMatch && visionMatchEventNames.contains(name)) &&
-            !(session.canVoiceMatch && voiceMatchEventNames.contains(name)) &&
-            entityEventId(name) == null)) {
+        (!allowedSpeechEvent &&
+            (!session.canRead ||
+                (!eventNames.contains(name) &&
+                    !(session.canNoise && noiseEventNames.contains(name)) &&
+                    !(session.canVoiceText &&
+                        voiceTextEventNames.contains(name)) &&
+                    !(session.canVisionMatch &&
+                        visionMatchEventNames.contains(name)) &&
+                    !(session.canVoiceMatch &&
+                        voiceMatchEventNames.contains(name)) &&
+                    entityEventId(name) == null)))) {
       return;
     }
     final entityId = entityEventId(name);
@@ -1019,6 +1133,8 @@ class PluginHostApi {
             !(session.canRead &&
                 session.canVoiceMatch &&
                 voiceMatchCommandNames.contains(name)) &&
+            !(session.canVoiceSpeak &&
+                voiceSpeakCommandNames.contains(name)) &&
             !(session.canScreensaverMode &&
                 screensaverModeCommandNames.contains(name)) &&
             !(session.canScreensaver &&
@@ -1060,6 +1176,7 @@ class PluginHostApi {
           if (session.canRead && session.canVoiceText) 'voice.text',
           if (session.canRead && session.canVisionMatch) 'vision.match',
           if (session.canRead && session.canVoiceMatch) 'voice.match',
+          if (session.canVoiceSpeak && voice?.speak != null) 'voice.speak',
           if (session.canScreensaverMode && screensaverModes != null)
             'screensaver.mode',
         ],
@@ -1073,6 +1190,8 @@ class PluginHostApi {
             ...visionMatchCommandNames,
           if (session.canRead && session.canVoiceMatch)
             ...voiceMatchCommandNames,
+          if (session.canVoiceSpeak && voice?.speak != null)
+            ...voiceSpeakCommandNames,
           if (session.canScreensaverMode && screensaverModes != null)
             ...screensaverModeCommandNames,
           if (session.canScreensaver && screensaver?.setTint != null)
@@ -1087,6 +1206,8 @@ class PluginHostApi {
           if (session.canRead && session.canVisionMatch)
             ...visionMatchEventNames,
           if (session.canRead && session.canVoiceMatch) ...voiceMatchEventNames,
+          if (session.canVoiceSpeak && voice?.speak != null)
+            ...voiceSpeakEventNames,
         ],
       }).toJson();
     }
@@ -1169,6 +1290,59 @@ class PluginHostApi {
               'KS could not complete this command. The feature may be unavailable.',
             ).toJson()
           : CommandResult.ok(appearance).toJson();
+    }
+    if (name == 'getVoiceProfile') {
+      final profile = _voiceProfile();
+      return profile == null
+          ? const CommandResult.fail(
+              'KS could not complete this command. The feature may be unavailable.',
+            ).toJson()
+          : CommandResult.ok(profile).toJson();
+    }
+    if (name == 'getUpdateState') {
+      final state = _updateState();
+      return state == null
+          ? const CommandResult.fail(
+              'KS could not complete this command. The feature may be unavailable.',
+            ).toJson()
+          : CommandResult.ok(state).toJson();
+    }
+    if (voiceSpeakCommandNames.contains(name)) {
+      final speak = voice?.speak;
+      final cancel = voice?.cancelSpeech;
+      if (speak == null || cancel == null) {
+        return const CommandResult.fail(
+          'KS could not complete this command. The feature may be unavailable.',
+        ).toJson();
+      }
+      if (name == 'cancelSpeech') {
+        final rawId = params['id'];
+        final id = rawId is String && rawId.trim().isNotEmpty
+            ? rawId.trim()
+            : null;
+        return CommandResult.ok(cancel(session.owner, id: id)).toJson();
+      }
+      final now = DateTime.now();
+      final history = _speechTimestamps.putIfAbsent(session.id, () => [])
+        ..removeWhere((t) => now.difference(t) >= const Duration(minutes: 1));
+      if (history.length >= maxSpeechesPerMinute) {
+        return const CommandResult.fail('speech rate limit exceeded').toJson();
+      }
+      final result = await speak(
+        owner: session.owner,
+        text: (params['text'] as String).trim(),
+        assistant: params['assistant'] == '2' ? 2 : 1,
+        chime: params['chime'] == true,
+        overlay: params['overlay'] == true,
+      );
+      if (result.ok) history.add(now);
+      if (_session(args) != session) {
+        if (result.ok) cancel(session.owner);
+        return const CommandResult.fail(
+          'Plugin session is no longer active',
+        ).toJson();
+      }
+      return result.toJson();
     }
     if (screensaverModeCommandNames.contains(name)) {
       final modes = screensaverModes;
@@ -1380,9 +1554,16 @@ class PluginHostApi {
             'KS returned an unexpected read response',
           ).toJson();
         }
+        final companion = name == 'getVoiceState' ? _companionState() : null;
         data = {
           for (final key in fields)
             key: switch (key) {
+              'companion' => companion != null,
+              'state' when companion != null => companion,
+              'assistant' => _activeAssistant(
+                data['assistant'],
+                companion: companion != null,
+              ),
               'skinSelected' => _skinSelected(session),
               'overlay' => _overlay(),
               _ => data[key],
@@ -1533,6 +1714,22 @@ class PluginHostApi {
     }
   }
 
+  /// Hands a slide step to the plugin whose screensaver is on screen: 1 is
+  /// the next slide, -1 the previous. Queued in order, so quick presses each
+  /// arrive. False when the plugin does not follow screensaver.slide.
+  bool stepScreensaver(String pluginId, int direction) {
+    final session = _sessions[pluginId];
+    if (_disposed ||
+        session == null ||
+        !session.subscriptions.contains('screensaver.slide')) {
+      return false;
+    }
+    _queueOrdered(session.owner, 'screensaver.slide', {
+      'direction': direction < 0 ? 'previous' : 'next',
+    }, (_) => true);
+    return true;
+  }
+
   /// Run one Music Assistant command for a plugin. Answers like [haCall].
   Future<Map<String, Object?>> maCall(Map args) async {
     final session = _maSession(args);
@@ -1656,6 +1853,7 @@ class PluginHostApi {
           'icon': icon(d['icon']),
           'custom': d['custom'] == true,
           'builtIn': d['builtIn'] == true,
+          'native': d['native'] == true,
           'views': [
             if (views[i].ok && views[i].data is List)
               for (final v in (views[i].data as List).whereType<Map>())
@@ -1677,7 +1875,9 @@ class PluginHostApi {
     UrlChanged _ => ('browser.state', {}),
     PageChanged _ => ('browser.state', {}),
     SettingChanged e
-        when e.key == defs.haUrl.key || e.key == defs.startUrl.key =>
+        when e.key == defs.haUrl.key ||
+            e.key == defs.startUrl.key ||
+            e.key == defs.navCompassLayout.key =>
       ('browser.state', {}),
     SendspinPlayerChanged e => ('sendspin.player', e.player),
     ScreensaverStateChanged e => ('screensaver.state', {'active': e.active}),
@@ -1717,7 +1917,16 @@ class PluginHostApi {
       'voice.interaction',
       {'active': e.active, 'source': e.source.name},
     ),
-    VoiceSatelliteStateChanged e => ('voice.state', {'state': e.state}),
+    // This kiosk's own turns. A companion screen's come from
+    // [_onCompanionState].
+    VoiceSatelliteStateChanged e => (
+      'voice.state',
+      {
+        'state': e.state,
+        'companion': false,
+        'assistant': e.announcement ? null : e.assistant,
+      },
+    ),
     IntercomStateChanged e => ('intercom.state', intercomSensors(e.status)),
     AlarmStateChanged e => ('alarm.state', alarmState(e.status)),
     WakeWordStateChanged e => (
@@ -1803,6 +2012,48 @@ class PluginHostApi {
     return view.docked ? 'docked' : 'full';
   }
 
+  String? _companionState() => voice?.companionState?.call();
+
+  int? _viewAssistant() {
+    final current = voice?.view.value;
+    if (current == null ||
+        !current.visible ||
+        current.phase == AssistPhase.announcement) {
+      return null;
+    }
+    return current.assistant == 2 ? 2 : 1;
+  }
+
+  int? _activeAssistant(Object? reported, {required bool companion}) {
+    if (companion) return _viewAssistant();
+    if (reported == 1 || reported == 2) return reported as int;
+    return _viewAssistant();
+  }
+
+  /// voice.state on a companion screen (issue #2112), which runs no turn of
+  /// its own: the state of the turn it shows. Goes out after the overlay
+  /// event of the same change, the order a local turn has.
+  void _onCompanionState() {
+    final companion = _companionState();
+    final state = companion ?? 'idle';
+    final assistant = companion != null ? _viewAssistant() : null;
+    if (state == _companionStateSent && assistant == _companionAssistantSent) {
+      return;
+    }
+    _companionStateSent = state;
+    _companionAssistantSent = assistant;
+    for (final session in _sessions.values) {
+      if (!session.subscriptions.contains('voice.state')) continue;
+      session.pending['voice.state'] = {
+        'state': state,
+        'companion': companion != null,
+        'assistant': assistant,
+        'time': DateTime.now().toUtc().toIso8601String(),
+      };
+      _schedule(session);
+    }
+  }
+
   void _onVoice() {
     _onVoiceLevel();
     _onVoiceSkin();
@@ -1818,6 +2069,7 @@ class PluginHostApi {
         _schedule(session);
       }
     }
+    _onCompanionState();
     final text = _voiceText();
     if (text == null) return;
     final value = jsonEncode(text);
@@ -1830,6 +2082,31 @@ class PluginHostApi {
       }
       session.pending['voice.text'] = {
         ...text,
+        'time': DateTime.now().toUtc().toIso8601String(),
+      };
+      _schedule(session);
+    }
+  }
+
+  Map<String, Object?>? _voiceProfile() {
+    final feed = voice;
+    if (feed == null) return null;
+    return feed.profile?.call() ?? VoiceManager.buildVoiceProfile(feed.settings);
+  }
+
+  void _onVoiceProfile() {
+    final profile = _voiceProfile();
+    if (profile == null) return;
+    final encoded = jsonEncode(profile);
+    if (encoded == _voiceProfileSent) return;
+    _voiceProfileSent = encoded;
+    for (final session in _sessions.values) {
+      if (!session.canRead ||
+          !session.subscriptions.contains('voice.profile')) {
+        continue;
+      }
+      session.pending['voice.profile'] = {
+        ...profile,
         'time': DateTime.now().toUtc().toIso8601String(),
       };
       _schedule(session);
@@ -2192,6 +2469,76 @@ class PluginHostApi {
     };
   }
 
+  static String? _cleanVersionText(String? raw, [int max = 255]) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    return trimmed.length > max ? trimmed.substring(0, max) : trimmed;
+  }
+
+  /// Cached app and system image update state without filesystem paths,
+  /// custom mirror URLs, installer probes or multi-release notes.
+  Map<String, Object?>? _updateState() {
+    final feed = updates;
+    if (feed == null) return null;
+    final appCurrent = _cleanVersionText(feed.appCurrentVersion());
+    final appAvailable = _cleanVersionText(feed.appAvailableVersion());
+    final appHasUpdate = appAvailable != null;
+    final appBusy = feed.appInProgress();
+    final sysSupported = feed.systemSupported();
+    final sysTitle = sysSupported ? _cleanVersionText(feed.systemTitle()) : null;
+    final sysCurrent = sysSupported
+        ? _cleanVersionText(feed.systemCurrentVersion())
+        : null;
+    final sysAvailable = sysSupported
+        ? _cleanVersionText(feed.systemAvailableVersion())
+        : null;
+    final sysBusy = sysSupported && feed.systemInProgress();
+    final sysReboot = sysSupported && feed.systemRebootRequired();
+    final sysManual = sysSupported && sysAvailable == null && !sysBusy
+        ? _cleanVersionText(feed.systemManualVersion())
+        : null;
+    final sysHasUpdate = sysAvailable != null || sysManual != null;
+    return {
+      'available': appHasUpdate || sysHasUpdate || sysReboot,
+      'app': {
+        'currentVersion': appCurrent,
+        'availableVersion': appAvailable,
+        'available': appHasUpdate,
+        'inProgress': appBusy,
+      },
+      'system': {
+        'supported': sysSupported,
+        'title': sysTitle,
+        'currentVersion': sysCurrent,
+        'availableVersion': sysAvailable,
+        'manualVersion': sysManual,
+        'available': sysHasUpdate,
+        'inProgress': sysBusy,
+        'rebootRequired': sysReboot,
+      },
+    };
+  }
+
+  void _onUpdateState() {
+    final state = _updateState();
+    if (state == null) return;
+    final encoded = jsonEncode(state);
+    if (encoded == _updateStateSent) return;
+    _updateStateSent = encoded;
+    for (final session in _sessions.values) {
+      if (!session.canRead ||
+          !session.subscriptions.contains('update.state')) {
+        continue;
+      }
+      session.pending['update.state'] = {
+        ...state,
+        'time': DateTime.now().toUtc().toIso8601String(),
+      };
+      _schedule(session);
+    }
+  }
+
   /// What getCalendars gives, or null without the calendars.
   Map<String, Object?>? _calendars() {
     final feed = calendar;
@@ -2346,6 +2693,32 @@ class PluginHostApi {
 
   void _onEvent(AppEvent event) {
     if (event is NavigationViewChanged) _navigationView = event;
+    if (event is SettingChanged) _onVoiceProfile();
+    if (event is PluginSpeechChanged) {
+      for (final session in _sessions.values) {
+        if (session.owner != event.owner ||
+            !session.canVoiceSpeak ||
+            !session.subscriptions.contains('voice.speech')) {
+          continue;
+        }
+        if (session.ordered.length >= _HostSession.maxOrdered) {
+          session.orderedDropped['voice.speech'] =
+              (session.orderedDropped['voice.speech'] ?? 0) + 1;
+        } else {
+          session.ordered.add(
+            MapEntry('voice.speech', {
+              'id': event.id,
+              'assistant': event.assistant,
+              'state': event.state,
+              if (event.error != null) 'error': event.error,
+              'time': DateTime.now().toUtc().toIso8601String(),
+            }),
+          );
+        }
+        _schedule(session);
+      }
+      return;
+    }
     // The player's layout changes with no new view, but the screensaver
     // reapplies its view when it does. Goes on to screensaver.view below.
     if (event is ScreensaverViewChanged) _onScreensaverAppearance();
@@ -2447,6 +2820,10 @@ class PluginHostApi {
         };
         _schedule(session);
       }
+      return;
+    }
+    if (event is UpdateStateChanged || event is SystemUpdateStateChanged) {
+      _onUpdateState();
       return;
     }
     if (event is ActiveUserChanged || event is UsersDirectoryChanged) {
@@ -2595,6 +2972,7 @@ class PluginHostApi {
     _sessions.clear();
     voice?.view.removeListener(_onVoice);
     voice?.level.removeListener(_onVoiceLevel);
+    voice?.profileChanges?.removeListener(_onVoiceProfile);
     screensaver?.view.removeListener(_onScreensaverAppearance);
     screensaver?.night.removeListener(_onScreensaverAppearance);
     player?.nowPlaying.removeListener(_onNowPlaying);
@@ -2632,6 +3010,7 @@ class _HostSession {
     this.canVoiceText = false,
     this.canVisionMatch = false,
     this.canVoiceMatch = false,
+    this.canVoiceSpeak = false,
     this.canScreensaverMode = false,
     this.canScreensaver = false,
   });
@@ -2652,6 +3031,9 @@ class _HostSession {
 
   /// voice.match: who Voice Match placed in the voice turn.
   final bool canVoiceMatch;
+
+  /// voice.speak: host-managed speech in the configured assistant voice.
+  final bool canVoiceSpeak;
   final bool canScreensaverMode;
 
   /// The plugin publishes screensavers, so it may tint the widgets over

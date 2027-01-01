@@ -14,14 +14,17 @@ import 'package:kiosk_satellite/ui/entity_picker.dart';
 import 'package:kiosk_satellite/core/command_registry.dart';
 import 'package:kiosk_satellite/core/event_bus.dart';
 import 'package:kiosk_satellite/core/events.dart';
+import 'package:kiosk_satellite/core/headless.dart';
 import 'package:kiosk_satellite/core/logging.dart';
 import 'package:kiosk_satellite/managers/plugins/plugin_manager.dart';
 import 'package:kiosk_satellite/managers/settings/definitions.dart'
     show screensaverMode;
+import 'package:kiosk_satellite/managers/shizuku/shizuku_manager.dart';
 import 'package:kiosk_satellite/ui/plugin_overlay.dart';
 import 'package:kiosk_satellite/ui/ui_scale.dart';
 import 'package:kiosk_satellite/ui/kit.dart';
 import 'package:kiosk_satellite/ui/plugin_settings.dart';
+import 'package:kiosk_satellite/ui/plugin_setup.dart';
 
 class _WindowMessages extends UiStringsEn {
   @override
@@ -65,6 +68,13 @@ class _ZipPicker extends FilePicker {
   }
 }
 
+/// Whether the keyboard focus is on the page's slider.
+bool _sliderFocused(WidgetTester tester) {
+  final focused = FocusManager.instance.primaryFocus?.context;
+  return focused != null &&
+      focused.findAncestorWidgetOfExactType<Slider>() != null;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   FilePicker.platform = _ZipPicker();
@@ -99,6 +109,28 @@ void main() {
     'title': 'Hello World',
     'message': message,
     'buttonLabel': 'Say hello',
+  });
+
+  test('Shizuku never prompts on a device without a screen', () async {
+    Headless.debugActive = true;
+    var status = 'permission_required';
+    final asked = <String>[];
+    messenger.setMockMethodCallHandler(PluginManager.channel, (call) async {
+      asked.add(call.method);
+      return {'status': status, 'granted': status == 'ready'};
+    });
+    addTearDown(() => Headless.debugActive = false);
+    final refused = await commands.execute('requestPluginShizukuPermission', {
+      'id': 'hello-world',
+    });
+    expect(refused.ok, isFalse);
+    expect(refused.error, contains(ShizukuManager.grantCommand));
+    status = 'ready';
+    final ready = await commands.execute('requestPluginShizukuPermission', {
+      'id': 'hello-world',
+    });
+    expect(ready.ok, isTrue);
+    expect(asked, isNot(contains('requestShizukuPermission')));
   });
 
   test('screensavers reject stale sessions and clear on disable', () async {
@@ -161,6 +193,33 @@ void main() {
     await publish({'html': '<p>Bedside</p>', 'alarms': true});
     expect(plugins.screensaverAlarms(mode), isFalse);
     expect(plugins.screensaverAlarms('plugin:hello-world:other'), isFalse);
+  });
+
+  // Discussion #2128: only a native renderer that takes touch can close
+  // itself.
+  test('a screensaver closes itself only as a touch view', () async {
+    await native('hostSession', {
+      'id': 'hello-world',
+      'session': 'first',
+      'capabilities': ['screensaver', 'host.control'],
+    });
+    Future<void> publish(Map<String, Object?> renderer) =>
+        native('screensavers', {
+          'id': 'hello-world',
+          'session': 'first',
+          'screensavers': [
+            {'key': 'photos', 'title': 'Photos', ...renderer},
+          ],
+        });
+    const mode = 'plugin:hello-world:photos';
+    await publish({'view': true, 'touch': true, 'closes': true});
+    expect(plugins.screensaverCloses(mode), isTrue);
+    await publish({'view': true, 'touch': true});
+    expect(plugins.screensaverCloses(mode), isFalse);
+    await publish({'view': true, 'touch': false, 'closes': true});
+    expect(plugins.screensaverCloses(mode), isFalse);
+    await publish({'html': '<p>Photos</p>', 'closes': true});
+    expect(plugins.screensaverCloses(mode), isFalse);
   });
 
   test(
@@ -1783,6 +1842,157 @@ void main() {
     await tester.pump();
     expect(tester.widget<PickField>(find.byType(PickField)).enabled, isTrue);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('setup result links validate URLs, copy full links and adapt to narrow screens', (
+    tester,
+  ) async {
+    expect(
+      pluginSetupLink({
+        'state': 'success',
+        'code': '',
+        'link': {
+          'url': 'http://192.168.1.43:8765/download?token=abc&u=a@b',
+          'label': ' Open download page ',
+        },
+      }),
+      isA<({Uri uri, String url, String? label})>()
+          .having((r) => r.url, 'url', 'http://192.168.1.43:8765/download?token=abc&u=a@b')
+          .having((r) => r.label, 'label', 'Open download page'),
+    );
+    for (final bad in [
+      'javascript:alert(1)',
+      'data:text/html,hi',
+      'file:///etc/passwd',
+      'ks://plugin/hello-world/test',
+      'http://user:pass@192.168.1.43/',
+      'http://@192.168.1.43/',
+      'http://192.168.1.43/with space',
+    ]) {
+      expect(
+        pluginSetupLink({
+          'state': 'success',
+          'code': '',
+          'link': {'url': bad, 'label': 'Open'},
+        }),
+        isNull,
+        reason: bad,
+      );
+    }
+    expect(
+      pluginSetupLink({
+        'state': 'error',
+        'code': 'timeout',
+        'link': {'url': 'http://192.168.1.43:8765/'},
+      }),
+      isNull,
+    );
+
+    String? copiedText;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copiedText = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+
+    installed[0]['settings'] = const [];
+    installed[0]['buttons'] = [
+      {
+        'id': 'download',
+        'title': 'Boot logo helper',
+        'label': 'Generate link',
+        'group': 'Tools',
+      },
+    ];
+    installed[0]['values'] = const {};
+    await plugins.refresh();
+    await native('hostSession', {
+      'id': 'hello-world',
+      'session': 's-link',
+      'capabilities': <String>[],
+    });
+    const url = 'http://192.168.1.43:8765/download?token=abc-123_XYZ';
+    await native('setup', {
+      'id': 'hello-world',
+      'session': 's-link',
+      'setup': {
+        'runs': {
+          'button:download': {
+            'run': 'dl-1',
+            'state': 'success',
+            'message': 'Download page ready for 10 minutes.',
+            'code': '',
+            'origin': 'device',
+            'confirm': null,
+            'link': {'url': url, 'label': 'Open download page'},
+          },
+        },
+        'choices': const {},
+      },
+    });
+
+    for (final size in const [
+      Size(1200, 800),
+      Size(787, 393),
+      Size(360, 780),
+    ]) {
+      await tester.binding.setSurfaceSize(size);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(size: size),
+            child: Scaffold(
+              body: SingleChildScrollView(
+                child: PluginDetailPanel(plugins: plugins, id: 'hello-world'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Open download page'), findsOneWidget);
+      expect(find.text('Copy link'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.tap(find.byKey(const ValueKey('plugin-setup-copy-link')));
+    await tester.pump();
+    expect(copiedText, url);
+    await tester.pump(const Duration(seconds: 3));
+
+    // Omitting the label falls back to Open link, even with an empty message.
+    await native('setup', {
+      'id': 'hello-world',
+      'session': 's-link',
+      'setup': {
+        'runs': {
+          'button:download': {
+            'run': 'dl-2',
+            'state': 'success',
+            'message': '',
+            'code': '',
+            'origin': 'device',
+            'confirm': null,
+            'link': {'url': 'https://example.com/pair'},
+          },
+        },
+        'choices': const {},
+      },
+    });
+    await tester.pump();
+    expect(find.text('Open link'), findsOneWidget);
+    expect(find.text('Copy link'), findsOneWidget);
   });
 
   testWidgets('the plugin hears when its settings page opens and closes', (
@@ -3788,6 +3998,132 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a nested list on the second line names its rows', (
+    tester,
+  ) async {
+    PickCatalog.reset();
+    addTearDown(PickCatalog.reset);
+    installed[0]['settings'] = [
+      {
+        'key': 'cameras',
+        'title': 'Cameras',
+        'type': 'list',
+        'group': 'Cameras',
+        'row': {
+          'title': 'name',
+          'subtitle': ['objects', 'lights', 'note'],
+        },
+        'default': [],
+        'fields': [
+          {'key': 'name', 'title': 'Name', 'type': 'string'},
+          {'key': 'note', 'title': 'Note', 'type': 'string'},
+          {
+            'key': 'objects',
+            'title': 'Objects',
+            'type': 'list',
+            'fields': [
+              {
+                'key': 'object',
+                'title': 'Object',
+                'type': 'string',
+                'choices': 'plugin',
+              },
+            ],
+          },
+          {
+            'key': 'lights',
+            'title': 'Lights',
+            'type': 'list',
+            'row': {'title': 'light'},
+            'fields': [
+              {'key': 'light', 'title': 'Light', 'type': 'entity'},
+            ],
+          },
+        ],
+      },
+    ];
+    installed[0]['values'] = {
+      'cameras': [
+        {
+          'name': 'Driveway',
+          'note': 'Front',
+          'objects': [
+            {'object': 'person'},
+            {'object': ' '},
+            {'object': 'car'},
+          ],
+          'lights': [],
+        },
+        {
+          'name': 'Porch',
+          'note': 'Side',
+          'objects': [],
+          'lights': [
+            {'light': 'light.porch'},
+            {'light': 'light.gone'},
+          ],
+        },
+        {
+          'name': 'Garden',
+          'note': 'Back',
+          'objects': [
+            {'object': ''},
+          ],
+          'lights': [],
+        },
+      ],
+    };
+    await plugins.refresh();
+    await native('hostSession', {
+      'id': 'hello-world',
+      'session': 's',
+      'capabilities': <String>[],
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: PluginDetailPanel(plugins: plugins, id: 'hello-world'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // IDs show until the names arrive. Blank rows are left out and a list
+    // with no titles gives way to the next key.
+    expect(find.text('person, car'), findsOneWidget);
+    expect(find.text('light.porch, light.gone'), findsOneWidget);
+    expect(find.text('Back'), findsOneWidget);
+    expect(find.text('Front'), findsNothing);
+
+    await native('setup', {
+      'id': 'hello-world',
+      'session': 's',
+      'setup': {
+        'runs': const {},
+        'choiceRevisions': {'cameras.objects.object': 1},
+        'choices': {
+          'cameras.objects.object': [
+            {'id': 'person', 'label': 'Person'},
+            {'id': 'car', 'label': 'Car'},
+          ],
+        },
+      },
+    });
+    await tester.pump();
+    expect(find.text('Person, Car'), findsOneWidget);
+
+    await PickCatalog.load(
+      'entities',
+      () async => PickList([
+        const PickItem(id: 'light.porch', name: 'Porch light', state: 'On'),
+      ]),
+    );
+    await tester.pump();
+    expect(find.text('Porch light, light.gone'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('list settings edit rows in a modal and save the whole list', (
     tester,
   ) async {
@@ -4084,6 +4420,139 @@ void main() {
     expect(find.text('Delete'), findsOneWidget);
     expect(find.text('Duplicate'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+  group('a number slider moved with the keyboard', () {
+    late List<Completer<void>> saves;
+    late List<Object?> saved;
+
+    // Holds every save until the test completes it.
+    Future<void> pumpSlider(WidgetTester tester) async {
+      saves = [];
+      saved = [];
+      installed[0]['settings'] = [
+        {
+          'key': 'volume',
+          'title': 'Volume',
+          'type': 'number',
+          'min': 0,
+          'max': 100,
+          'step': 1,
+          'default': 50,
+        },
+      ];
+      installed[0]['values'] = {'volume': 50};
+      messenger.setMockMethodCallHandler(PluginManager.channel, (call) async {
+        if (call.method == 'configure') {
+          final values = (call.arguments as Map)['values'] as Map;
+          saved.add(values['volume']);
+          final save = Completer<void>();
+          saves.add(save);
+          await save.future;
+          installed[0]['values'] = {...values};
+        }
+        if (call.method == 'list' || call.method == 'configure') {
+          return [
+            for (final plugin in installed) {...plugin},
+          ];
+        }
+        return null;
+      });
+      await plugins.refresh();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PluginDetailPanel(plugins: plugins, id: 'hello-world'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 20 && !_sliderFocused(tester); i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(_sliderFocused(tester), isTrue);
+    }
+
+    double shown(WidgetTester tester) =>
+        tester.widget<Slider>(find.byType(Slider)).value;
+
+    Future<void> right(WidgetTester tester) async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('keeps its focus and saves the steps made during a save', (
+      tester,
+    ) async {
+      await pumpSlider(tester);
+      for (final value in [51, 52, 53]) {
+        await right(tester);
+        expect(shown(tester), value);
+        expect(_sliderFocused(tester), isTrue);
+      }
+      expect(saved, [51]);
+      // The answer to the first save does not move the slider back.
+      saves[0].complete();
+      await tester.pumpAndSettle();
+      expect(shown(tester), 53);
+      expect(saved, [51, 53]);
+      saves[1].complete();
+      await tester.pumpAndSettle();
+      expect(shown(tester), 53);
+      expect(saved, [51, 53]);
+      await right(tester);
+      expect(saved, [51, 53, 54]);
+      saves[2].complete();
+      await tester.pumpAndSettle();
+      expect(_sliderFocused(tester), isTrue);
+    });
+
+    testWidgets('goes back to the saved value when a save fails', (
+      tester,
+    ) async {
+      await pumpSlider(tester);
+      await right(tester);
+      saves[0].completeError(PlatformException(code: 'failed'));
+      await tester.pumpAndSettle();
+      expect(shown(tester), 50);
+      expect(_sliderFocused(tester), isTrue);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('saves the last step after its page closes', (tester) async {
+      await pumpSlider(tester);
+      await right(tester);
+      await right(tester);
+      await tester.pumpWidget(const SizedBox());
+      saves[0].complete();
+      await tester.pumpAndSettle();
+      expect(saved, [51, 52]);
+      saves[1].complete();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('keeps a drag that is under way when a save ends', (
+      tester,
+    ) async {
+      await pumpSlider(tester);
+      await right(tester);
+      tester.widget<Slider>(find.byType(Slider)).onChanged!(70);
+      await tester.pump();
+      saves[0].complete();
+      await tester.pumpAndSettle();
+      expect(shown(tester), 70);
+      expect(saved, [51]);
+      tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(70);
+      await tester.pumpAndSettle();
+      expect(saved, [51, 70]);
+      saves[1].complete();
+      await tester.pumpAndSettle();
+      expect(shown(tester), 70);
+    });
   });
   testWidgets('SDK 1 controls retain edits during runtime status updates', (
     tester,

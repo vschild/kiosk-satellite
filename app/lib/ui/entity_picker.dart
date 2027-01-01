@@ -292,7 +292,9 @@ PickSpec playerSpec(
 /// The players the speaker selection pill can offer (issue #974): Music
 /// Assistant's players and every Sonos room, each under its source's
 /// name with chips to show one source. Sonos is left out while it knows
-/// no speakers, and one source alone reads as a plain list.
+/// no speakers, and one source alone reads as a plain list. Players hidden
+/// in Music Assistant never join a group from the pill, so the list leaves
+/// them out.
 PickSpec speakerPillSpec(BuildContext context, CommandRegistry commands) =>
     PickSpec(
       key: 'players:pill',
@@ -300,6 +302,7 @@ PickSpec speakerPillSpec(BuildContext context, CommandRegistry commands) =>
       searchHint: mediaText(context, 'Search players'),
       noGroup: '',
       byGroupName: false,
+      keep: (item) => item.raw['hidden'] != true,
       noteText: mediaError,
     );
 
@@ -391,15 +394,13 @@ PickSpec drawerItemSpec(BuildContext context, AppContainer container) {
     'now_playing': (strings.drawerNowPlaying, 'mdi:album'),
     'screensaver': (strings.drawerScreensaver, 'mdi:weather-night'),
     'lockdown': (strings.drawerLockdown, 'mdi:lock-outline'),
-    'hold': (
-      strings.settingKioskAllowHoldTitle,
-      'mdi:pause-circle-outline',
-    ),
+    'hold': (strings.settingKioskAllowHoldTitle, 'mdi:pause-circle-outline'),
     'battery_saver': (
       strings.settingKioskAllowBatterySaverTitle,
       'mdi:battery-plus-variant',
     ),
     'apps': (strings.drawerApps, 'mdi:apps'),
+    'reload': (strings.drawerReload, 'mdi:refresh'),
     'clear_cache': (strings.drawerClearCache, 'mdi:broom'),
     'restart': (strings.drawerRestartDevice, 'mdi:restart'),
     'exit': (strings.drawerExitApplication, 'mdi:power'),
@@ -1317,6 +1318,10 @@ String? _stateOf(BuildContext context, PickItem item) {
   return item.available ? null : mediaText(context, 'Offline');
 }
 
+/// The same for a field that draws a pick itself.
+String? pickState(BuildContext context, PickItem item) =>
+    _stateOf(context, item);
+
 /// An item's icon: its MDI icon, else a generic one.
 class PickIcon extends StatelessWidget {
   const PickIcon({
@@ -1522,7 +1527,8 @@ class _ItemRow extends StatelessWidget {
                               ),
                             ),
                             // An entity Home Assistant hides, marked the way
-                            // Home Assistant marks it.
+                            // Home Assistant marks it, or a player Music
+                            // Assistant hides.
                             if (item.raw['hidden'] == true) ...[
                               const SizedBox(width: 6),
                               Icon(

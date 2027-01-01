@@ -15,6 +15,7 @@ import '../../core/events.dart';
 import '../../core/json_worker.dart';
 import '../../core/manager.dart';
 import '../browser/rotation_fade_script.dart';
+import '../kiosk/kiosk_link.dart';
 import '../settings/definitions.dart' as defs;
 import '../settings/settings_manager.dart';
 import '../voice/ha_socket.dart';
@@ -288,7 +289,9 @@ class HomeAssistantManager extends Manager {
                 if (p['domains'] is List)
                   for (final d in p['domains'] as List) '$d',
               ],
-              deviceClass: p['device_class'] as String?,
+              deviceClass: p['device_class'] is String
+                  ? p['device_class'] as String
+                  : null,
             );
             if (entities == null) {
               return const CommandResult.fail('could not list entities');
@@ -314,7 +317,7 @@ class HomeAssistantManager extends Manager {
           handler: (p) async {
             final matches = await searchEntities(
               '${p['query'] ?? ''}',
-              filter: p['filter'] as String?,
+              filter: p['filter'] is String ? p['filter'] as String : null,
             );
             return matches == null
                 ? const CommandResult.fail('could not list entities')
@@ -464,7 +467,20 @@ class HomeAssistantManager extends Manager {
                 'button, when the kiosk has no dashboard page to move',
           },
           handler: (p) async {
-            final path = normalizeViewPath('${p['path'] ?? ''}');
+            final rawPath = '${p['path'] ?? ''}'.trim();
+            final link = rawPath.isEmpty ? null : kioskLinkAction(rawPath);
+            if (link?['type'] == 'native_dashboard') {
+              await commands.execute('stopScreensaver', const {});
+              await commands.execute('hideCameraView', const {});
+              final opened = await commands.execute('openNativeDashboard', {
+                'path': link!['path'],
+                if (link['view'] is String) 'view': link['view'],
+              });
+              return opened.ok
+                  ? const CommandResult.ok('navigated')
+                  : CommandResult.fail(opened.error ?? 'no such dashboard');
+            }
+            final path = normalizeViewPath(rawPath);
             if (path.isEmpty) return const CommandResult.fail('no path');
             if (!configured) {
               return const CommandResult.fail('Home Assistant not configured');
@@ -1046,7 +1062,8 @@ class HomeAssistantManager extends Manager {
   /// The start URL's navigation path ("url_path/view-route"), or null when
   /// it carries none (a bare origin has no view to soft-navigate to).
   /// Public: the settings UIs show it as the return target.
-  String? homeViewPath() => viewPathOfUrl(_settings.get(defs.startUrl));
+  String? homeViewPath() =>
+      viewPathOfUrl(startUrlOverride?.call() ?? _settings.get(defs.startUrl));
 
   /// The navigation path of [start], or null when [start] is empty, a
   /// native dashboard link or a bare origin with no view path.
@@ -1232,10 +1249,9 @@ class HomeAssistantManager extends Manager {
       case 'last':
         return _saverStartPath;
       case 'custom':
-        final view = _settings
-            .get(defs.sendspinFullscreenReturnView)
-            .trim()
-            .replaceAll(RegExp(r'^/+|/+$'), '');
+        final raw = _settings.get(defs.sendspinFullscreenReturnView).trim();
+        if (kioskLinkAction(raw)?['type'] == 'native_dashboard') return null;
+        final view = raw.replaceAll(RegExp(r'^/+|/+$'), '');
         return view.isEmpty ? null : view;
       default:
         return null;
@@ -1838,22 +1854,16 @@ class HomeAssistantManager extends Manager {
         timeout: GlanceSubscription.subscribeTimeout,
       );
 
-      final Future<(int, void Function())>? forecastFuture =
-          forecastEntity != null && onForecast != null
-          ? _hub.subscribeRaw(
-              {
-                'type': 'weather/subscribe_forecast',
-                'entity_id': forecastEntity,
-                'forecast_type': forecastType,
-              },
-              (event) {
-                if (!subscription.isClosed) {
-                  onForecast(forecastDays(forecastType, event['forecast']));
-                }
-              },
-              timeout: GlanceSubscription.subscribeTimeout,
-            )
-          : null;
+      if (forecastEntity != null && onForecast != null) {
+        unawaited(
+          _attachForecast(
+            subscription,
+            forecastEntity,
+            forecastType,
+            onForecast,
+          ),
+        );
+      }
 
       final Future<Object?>? entriesFuture =
           onPrecision != null || onStateLabels != null
@@ -1884,24 +1894,6 @@ class HomeAssistantManager extends Manager {
         .._addUnsubscribe(unsubEntities)
         .._markSubscribed();
 
-      if (forecastFuture != null) {
-        unawaited(
-          forecastFuture.then(
-            (pair) {
-              final (_, unsubForecast) = pair;
-              if (subscription.isClosed) {
-                unsubForecast();
-              } else {
-                subscription._addUnsubscribe(unsubForecast);
-              }
-            },
-            onError: (Object e) {
-              log.warn(name, 'forecast subscription ignored: $e');
-            },
-          ),
-        );
-      }
-
       Map<String, (String, String)>? labelEntries;
       if (entriesFuture != null) {
         try {
@@ -1931,6 +1923,48 @@ class HomeAssistantManager extends Manager {
     } catch (e) {
       log.warn(name, 'glance socket error: $e');
       subscription._markClosed();
+    }
+  }
+
+  /// Opens [entity]'s forecast on [subscription], of [type] when it has
+  /// one.
+  Future<void> _attachForecast(
+    GlanceSubscription subscription,
+    String entity,
+    String type,
+    void Function(Object? forecast) onForecast,
+  ) async {
+    try {
+      final opened = await openDaysForecast(
+        (type) => _hub.subscribeRaw(
+          {
+            'type': 'weather/subscribe_forecast',
+            'entity_id': entity,
+            'forecast_type': type,
+          },
+          (event) {
+            if (!subscription.isClosed) {
+              onForecast(forecastDays(type, event['forecast']));
+            }
+          },
+          timeout: GlanceSubscription.subscribeTimeout,
+        ),
+        first: type,
+        wanted: () => !subscription.isClosed,
+        onWaiting: (e) => log.warn(
+          name,
+          'no forecast for $entity yet, asking again until there is: $e',
+        ),
+      );
+      if (opened == null) return;
+      final (_, unsubscribe) = opened;
+      if (subscription.isClosed) {
+        unsubscribe();
+      } else {
+        subscription._addUnsubscribe(unsubscribe);
+      }
+    } catch (e) {
+      log.warn(name, 'forecast subscription ignored: $e');
     }
   }
 
@@ -2127,9 +2161,14 @@ class HomeAssistantManager extends Manager {
     for (final state in states) {
       final id = '${state['entity_id'] ?? ''}';
       if (id.isEmpty) continue;
-      final attributes = (state['attributes'] as Map?) ?? const {};
+      final attributes = state['attributes'] is Map
+          ? state['attributes'] as Map
+          : const {};
       if (filter == 'illuminance' && !_isIlluminance(attributes)) continue;
-      final name = '${attributes['friendly_name'] ?? _prettifyEntityId(id)}';
+      final friendly = attributes['friendly_name'];
+      final name = friendly is String && friendly.trim().isNotEmpty
+          ? friendly
+          : _prettifyEntityId(id);
       if (needle.isNotEmpty &&
           !id.toLowerCase().contains(needle) &&
           !name.toLowerCase().contains(needle)) {
@@ -2319,15 +2358,23 @@ class HomeAssistantManager extends Manager {
         if ('${state['entity_id'] ?? ''}'.isNotEmpty)
           (() {
             final id = '${state['entity_id']}';
-            final a = (state['attributes'] as Map?) ?? const {};
+            final a = state['attributes'] is Map
+                ? state['attributes'] as Map
+                : const {};
             final reg = registry[id];
             final areaId =
                 reg?['area_id'] ?? deviceAreas['${reg?['device_id']}'];
-            final unit = a['unit_of_measurement'] as String?;
+            final unit = switch (a['unit_of_measurement']) {
+              final String s when s.isNotEmpty => s,
+              _ => null,
+            };
             final deviceName = deviceNames['${reg?['device_id']}'];
             final named = entityListName(
               fallback: _prettifyEntityId(id),
-              friendlyName: a['friendly_name']?.toString(),
+              friendlyName: switch (a['friendly_name']) {
+                final String s => s,
+                _ => null,
+              },
               ownName: entityOwnName(
                 name: reg?['name'],
                 originalName: reg?['original_name'],
@@ -2336,13 +2383,23 @@ class HomeAssistantManager extends Manager {
               ),
               deviceName: deviceName,
             );
+            final icon = switch (a['icon']) {
+              final String s when s.isNotEmpty => s,
+              _ => switch (reg?['icon']) {
+                final String s when s.isNotEmpty => s,
+                _ => null,
+              },
+            };
             return _entityRow({
               'entity_id': id,
               'name': named.name,
               'device': named.device,
               'state': formatStateFallback('${state['state'] ?? ''}', unit),
-              'icon': a['icon'] ?? reg?['icon'],
-              'device_class': a['device_class'],
+              'icon': icon,
+              'device_class': switch (a['device_class']) {
+                final String s when s.isNotEmpty => s,
+                _ => null,
+              },
               'unit': unit,
               'area': areaId == null ? null : areas['$areaId'],
               'hidden': reg?['hidden_by'] != null,
@@ -2356,11 +2413,20 @@ class HomeAssistantManager extends Manager {
   static Map<String, Object?> _entityRow(Map<String, Object?> e) {
     final id = '${e['entity_id']}';
     final domain = id.split('.').first;
-    final deviceClass = e['device_class'] as String?;
+    final deviceClass = switch (e['device_class']) {
+      final String s when s.isNotEmpty => s,
+      _ => null,
+    };
+    final unit = switch (e['unit']) {
+      final String s when s.isNotEmpty => s,
+      _ => null,
+    };
     final icon = e['icon'];
     return {
       ...e,
       'domain': domain,
+      'device_class': deviceClass,
+      'unit': unit,
       'icon': icon is String && icon.isNotEmpty
           ? icon
           : defaultEntityIcon(domain, deviceClass),

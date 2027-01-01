@@ -72,6 +72,7 @@ class LibrarySpeaker {
     required this.name,
     this.available = true,
     this.self = false,
+    this.hidden = false,
   });
 
   /// The player pick it writes: '' for this device, else `ma:`, `ha:` or
@@ -82,6 +83,9 @@ class LibrarySpeaker {
 
   /// This device's own player.
   final bool self;
+
+  /// Hidden in Music Assistant.
+  final bool hidden;
 }
 
 /// The Music Library: a full screen overlay that browses Music Assistant,
@@ -442,6 +446,7 @@ class MusicLibraryManager extends Manager {
       request: (command) =>
           _ha.request(command, timeout: const Duration(seconds: 20)),
       baseUrl: () => defs.normalizeBaseUrl(_settings.get(defs.haUrl)),
+      supportsMediaSourceSearch: () => _ha.supportsMediaSourceSearch,
     )..follow(pick.value),
     'sonos' => SonosLibrarySource(hosts: () => _sonosHosts),
     _ => MaLibrarySource(
@@ -742,6 +747,7 @@ class MusicLibraryManager extends Manager {
           pick: '${r['id']}',
           name: '${r['name']}',
           available: r['available'] != false,
+          hidden: r['hidden'] == true,
         ),
     ];
     return (
@@ -905,7 +911,8 @@ class MusicLibraryManager extends Manager {
   LibrarySource? pickerSource(String key, String speaker) {
     if (key != 'ha') return sourceFor(key);
     if (!available.contains('ha')) return null;
-    final ha = _pickerHa ??= _build('ha');
+    // Every entry: what the library hides stays pickable and searchable.
+    final ha = _pickerHa ??= (_build('ha')..hidden = () => const {});
     if (ha is HaLibrarySource) unawaited(ha.follow(speaker));
     return ha;
   }
@@ -1213,7 +1220,9 @@ class MusicLibraryManager extends Manager {
         clearMaToken: p['clearMaToken'] == true,
       );
     }
-    return pickerSource(key, speaker);
+    final src = pickerSource(key, speaker);
+    if (src is HaLibrarySource) await src.ready;
+    return src;
   }
 
   Future<CommandResult> _pickerCall(

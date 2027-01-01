@@ -1,9 +1,10 @@
 import { fleetStatusText, profileName } from './fleet-messages.js';
-import { fleetText, t, navigationText, localizeSetting, pluginError } from './localization.js';
+import { fleetText, voiceText, t, navigationText, localizeSetting, pluginError } from './localization.js';
+import { groundControlTag } from './ground_control.js';
 import { watchUpdates } from './live.js';
 import { cmd, state } from './core.js';
 import { settingRow } from './rows.js';
-import { SEARCH_CATEGORY_TABS } from './search.js';
+import { SEARCH_CATEGORY_TABS, jumpToResult } from './search.js';
 import { applySubpageView, currentPath, refreshNavigationText, setCurrentPath, showTab } from './tabs.js';
 import { SUBPAGE_ICONS } from './icons.js';
 import { banner, hintRow, messageBox, localizedMessageBox, modalShell, showToast } from './widgets.js';
@@ -75,9 +76,11 @@ function kioskRow({ name, address, version, tags = [], dim = false }) {
   nameEl.appendChild(nameText);
   const desc = document.createElement('div');
   desc.className = 'desc';
-  const ip = document.createElement('span');
-  ip.textContent = address || '';
-  desc.appendChild(ip);
+  if (address) {
+    const ip = document.createElement('span');
+    ip.textContent = address;
+    desc.appendChild(ip);
+  }
   if (version) desc.appendChild(tag(version, ''));
   for (const t of tags) desc.appendChild(t);
   info.append(nameEl, desc);
@@ -187,14 +190,20 @@ function openProfilePicker({ who, selected = 'default', confirm = fleetText('Sav
 }
 
 // The full path to a setting: category, page, title.
-const settingPresentation = (e) => localizeSetting({...e, titleMessageId: byKey(e.key)?.titleMessageId, descriptionMessageId: byKey(e.key)?.descriptionMessageId});
-const pathOf = (e) => [...[e.category, e.subpage].filter(Boolean).map(navigationText), settingPresentation(e).title].filter(Boolean).join(' \u2192 ');
+const settingPresentation = (e) => e.plugin
+  ? { title: e.title || '', description: e.description || '' }
+  : localizeSetting({...e, titleMessageId: byKey(e.key)?.titleMessageId, descriptionMessageId: byKey(e.key)?.descriptionMessageId});
+const pathOf = (e) => [
+  e.category && navigationText(e.category),
+  e.subpage && (e.plugin ? e.subpage : navigationText(e.subpage)),
+  settingPresentation(e).title,
+].filter(Boolean).join(' \u2192 ');
 // Category, then page, then title; a key the list does not know last.
 const orderOf = (e, key) => (e ? `${e.category}\u0000${e.subpage || ''}\u0000${e.title}` : `~${key}`).toLowerCase();
 
 let syncableCache = null;
-async function syncable() {
-  if (syncableCache) return syncableCache;
+async function syncable({ fresh = false } = {}) {
+  if (syncableCache && !fresh) return syncableCache;
   try {
     const r = await cmd('fleetSyncable');
     if (r.ok) syncableCache = Object.fromEntries((r.data || []).map((e) => [e.key, e]));
@@ -319,15 +328,18 @@ function openPluginsModal(picked) {
 // The settings a profile leaves out whatever their category says, each
 // with a way back in and a picker to add any other. Resolves to the keys,
 // null when cancelled.
-function openExcludedModal(excluded) {
+function openExcludedModal(excluded, plugins = []) {
   const chosen = new Set(excluded);
+  const syncedPlugins = new Set(plugins);
+  let first = true;
   return new Promise((resolve) => {
     const shell = modalShell({ title: fleetText('Excluded settings'), width: 560, onDismiss: () => { shell.close(); resolve(null); } });
     shell.body.appendChild(hintRow(fleetText('The settings on this list will not be synced to the followers.')));
     const list = document.createElement('div');
     shell.body.appendChild(list);
     const paint = async () => {
-      const known = await syncable();
+      const known = await syncable({ fresh: first });
+      first = false;
       list.textContent = '';
       if (!chosen.size) list.appendChild(infoRow(fleetText('Nothing left out'), ''));
       const ordered = [...chosen].sort((a, b) => orderOf(known[a], a).localeCompare(orderOf(known[b], b)));
@@ -349,7 +361,7 @@ function openExcludedModal(excluded) {
     // Add a setting in the footer, on the left, where it stays in view
     // however long the list above grows.
     const add = button(fleetText('Add a setting'), 'btn-ghost', async () => {
-      const key = await openExcludePicker(chosen);
+      const key = await openExcludePicker(chosen, syncedPlugins);
       if (key) { chosen.add(key); paint(); }
     });
     add.style.marginRight = 'auto';
@@ -364,7 +376,7 @@ function openExcludedModal(excluded) {
 // Pick a setting to exclude: every syncable one not yet out, filtered by
 // what is typed, each with its page. Resolves to the key, null when
 // cancelled. Opened over the excluded modal, so it closes back onto it.
-function openExcludePicker(already) {
+function openExcludePicker(already, syncedPlugins = new Set()) {
   return new Promise(async (resolve) => {
     const known = await syncable();
     const shell = modalShell({ title: fleetText('Exclude a setting'), width: 480,
@@ -382,6 +394,7 @@ function openExcludePicker(already) {
       list.textContent = '';
       const rows = Object.values(known)
         .filter((e) => !already.has(e.key) && !e.hidden
+          && (!e.plugin || syncedPlugins.has(e.plugin))
           && (!q || `${pathOf(e)} ${e.title} ${e.category} ${e.subpage || ''}`.toLowerCase().includes(q)))
         .sort((a, b) => orderOf(a, a.key).localeCompare(orderOf(b, b.key)));
       for (const e of rows.slice(0, 80)) {
@@ -504,7 +517,7 @@ function profilePanel(p) {
     card1.appendChild(openerRow(fleetText('Excluded settings'),
       x === 0 ? fleetText('None') : x === 1 ? fleetText('One setting left out') : t("fleetCountSettingsLeftOut", {count: x}),
       async () => {
-        const picked = await openExcludedModal(p.excluded || []);
+        const picked = await openExcludedModal(p.excluded || [], p.plugins || []);
         if (picked) await saveProfile({ ...p, excluded: picked });
       }));
   }
@@ -720,6 +733,16 @@ export async function renderFleetPage({ fetch = true } = {}) {
     tab.appendChild(card);
   }
 
+  if (status.groundControl) {
+    const [h, card] = titled(fleetText('Ground Control Fleet Sync'));
+    card.dataset.searchId = 'x:fleet_ground_control';
+    card.append(
+      gcFleetRow(status.groundControl, 'sync', { leading, following: !!following }),
+      gcFleetRow(status.groundControl, 'backups', { leading, following: !!following }),
+    );
+    tab.append(h, card);
+  }
+
   if (enabled && leading) {
     // Followers.
     const [h, card] = titled(fleetText('Followers'));
@@ -875,6 +898,96 @@ function ago(at) {
   const h = Math.floor(m / 60);
   if (h < 48) return t("fleetCountHAgo", {count: h});
   return t("fleetCountDaysAgo", {count: Math.floor(h / 24)});
+}
+
+const CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"'
+  + ' stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+  + '<path d="m9 18 6-6-6-6"/></svg>';
+
+function gcConnectionState(gc) {
+  const base = gc.baseUrl || '';
+  const states = {
+    connected: [voiceText('Connected'), 'ok', base],
+    connecting: [voiceText('Connecting'), '', base],
+    unreachable: [voiceText('Not reachable'), 'warn', base],
+    waiting_ha: [voiceText('Waiting for Home Assistant'), 'warn', voiceText("Ground Control can't connect to Home Assistant. The kiosk keeps trying.")],
+    refused: [voiceText('Sign-in refused'), 'warn', voiceText("Home Assistant refused this kiosk's token.")],
+    pending: [voiceText('Waiting for approval'), 'warn', voiceText('Approve this kiosk on the Kiosks page of the Ground Control app.')],
+    declined: [voiceText('Declined'), 'warn', voiceText('This kiosk was declined in the Ground Control app. Approve it on the Kiosks page.')],
+    unsigned: [voiceText('Not accepted'), 'warn', voiceText("This build of Kiosk Satellite can't connect to Ground Control.")],
+  };
+  return states[gc.status] || [voiceText('Searching'), '', voiceText('Looking for Ground Control on the network.')];
+}
+
+function gcFleetRow(gc, kind, { leading = false, following = false } = {}) {
+  const connected = gc.connected === true;
+  const [connWord, connTone, connDetail] = gcConnectionState(gc);
+  let title;
+  let subtitle;
+  let statusLabel;
+  let tone = '';
+  let targetKey;
+  if (kind === 'sync') {
+    title = voiceText('Settings Sync');
+    targetKey = 'ground_control.fleet_sync';
+    if (!gc.settingsSync) {
+      subtitle = fleetText('Turned off in Ground Control settings.');
+      statusLabel = t('groundControlValueOff', {}, 'Off');
+    } else if (!connected) {
+      subtitle = connDetail || voiceText('Looking for Ground Control on the network.');
+      statusLabel = connWord;
+      tone = connTone;
+    } else {
+      subtitle = leading
+        ? fleetText('Syncing this fleet through Ground Control.')
+        : following
+        ? fleetText('Synced through Ground Control, even when the leader is offline.')
+        : fleetText('Ready to sync through Ground Control.');
+      statusLabel = voiceText('Connected');
+      tone = 'ok';
+    }
+  } else {
+    title = voiceText('Automatic Backups');
+    targetKey = 'ground_control.fleet_backups';
+    const lastBackupAt = Number(gc.lastBackupAt) || 0;
+    if (!gc.automaticBackups) {
+      subtitle = fleetText('Turned off in Ground Control settings.');
+      statusLabel = t('groundControlValueOff', {}, 'Off');
+    } else {
+      subtitle = !connected && connDetail
+        ? connDetail
+        : fleetText('Settings, credentials and Native Dashboards.');
+      if (lastBackupAt > 0) {
+        statusLabel = t('fleetGcBackedUpTime', { time: ago(lastBackupAt) }, `Backed up ${ago(lastBackupAt)}`);
+        tone = connected ? 'ok' : '';
+      } else if (connected) {
+        statusLabel = t('groundControlValueOn', {}, 'On');
+        tone = 'ok';
+      } else {
+        statusLabel = connWord;
+        tone = connTone;
+      }
+    }
+  }
+  const row = infoRow(title, subtitle);
+  row.classList.add('setting-link');
+  row.querySelector('.name').append(' ', groundControlTag('fleet'));
+  const st = document.createElement('span');
+  st.className = 'fleet-status' + (tone ? ' ' + tone : '');
+  st.textContent = statusLabel;
+  const chev = document.createElement('span');
+  chev.className = 'chev';
+  chev.innerHTML = CHEVRON;
+  const trail = document.createElement('div');
+  trail.style.cssText = 'display:flex; align-items:center; gap:6px; flex:none; margin-left:auto;';
+  trail.append(st, chev);
+  row.appendChild(trail);
+  row.addEventListener('click', () => jumpToResult({
+    tab: 'groundcontrol',
+    key: targetKey,
+    sub: 'Fleet Management',
+  }));
+  return row;
 }
 
 /* ---- the banner on a follower's synced categories ---- */

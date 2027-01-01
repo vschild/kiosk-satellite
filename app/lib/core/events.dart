@@ -240,6 +240,25 @@ class DeviceSensorAppeared extends AppEvent {
   final String sensor;
 }
 
+/// A camera came or went while the app runs: a USB camera plugged in or
+/// unplugged, or one the camera service listed only after the app started
+/// (issue #2140). Internal: published by DeviceCameraManager.
+class CamerasChanged extends AppEvent {
+  const CamerasChanged({required this.facings, required this.changed});
+
+  /// The lens facings the device has now: `front`, `back` and `external`.
+  final List<String> facings;
+
+  /// The facings that came or went. A camera unplugged and plugged back in
+  /// counts too, since a session on it ended.
+  final Set<String> changed;
+
+  /// Whether a session that uses [facing] has to be bound again. Without
+  /// that camera, whichever one is there stands in for it.
+  bool affects(String facing) =>
+      changed.contains(facing) || !facings.contains(facing);
+}
+
 /// The light level adaptive brightness follows moved, or its source did
 /// (issue #911): the device's own sensor, or a Home Assistant entity in
 /// its place. [lux] is null while the source has nothing to report yet,
@@ -632,6 +651,11 @@ class VoiceInteractionChanged extends AppEvent {
   /// keep playing at full volume (issue #1603).
   static const settingsReason = 'settings';
 
+  /// The reason audio-only plugin speech holds with: it ducks music while
+  /// leaving the screensaver, open camera views and wake word detection as
+  /// they are.
+  static const pluginSpeechReason = 'plugin_speech';
+
   /// What kind of interaction, as reported by the page: 'voice',
   /// 'announcement', 'ask_question', 'start_conversation', 'timer', 'media',
   /// or '' when the page did not say (the legacy pauseScreensaver fallback).
@@ -649,12 +673,22 @@ class VoiceInteractionChanged extends AppEvent {
 /// [baseUrl] is its http(s) address (no trailing slash), null when there
 /// is none to use: Voice Match off, not found, or the kiosk's token refused.
 class GroundControlServiceChanged extends AppEvent {
-  const GroundControlServiceChanged(this.baseUrl, {this.ticket});
+  const GroundControlServiceChanged(this.baseUrl, {this.ticket, this.deviceId});
   final String? baseUrl;
 
   /// What the session and enrollment sockets show the service: it took
   /// this kiosk as Kiosk Satellite and it is approved.
   final String? ticket;
+
+  /// The kiosk's Ground Control device id for ticket-authenticated HTTP calls.
+  final String? deviceId;
+}
+
+/// A Fleet Management notification from Ground Control on `/api/kiosk`.
+class GroundControlFleetEvent extends AppEvent {
+  const GroundControlFleetEvent(this.type, [this.data = const {}]);
+  final String type;
+  final Map<String, Object?> data;
 }
 
 /// Who is talking on this kiosk, for the Speaker sensor and the lights.
@@ -692,6 +726,26 @@ class VoiceSpeakerChanged extends AppEvent {
   final String? person;
 }
 
+/// Who Voice Match placed on the kiosk this companion screen shows.
+/// Empty [name] when a turn starts there or the voice is not enrolled.
+class CompanionSpeakerChanged extends AppEvent {
+  const CompanionSpeakerChanged(
+    this.name, {
+    this.color,
+    this.id,
+    this.by,
+    this.score,
+    this.person,
+  });
+
+  final String name;
+  final double? score;
+  final String? id;
+  final String? by;
+  final String? color;
+  final String? person;
+}
+
 /// Voice Match asks this kiosk to record a person's voice (the Voice Match
 /// app started an enrollment here).
 class VoiceMatchEnrollRequested extends AppEvent {
@@ -716,12 +770,37 @@ class VoiceMatchEnrollmentChanged extends AppEvent {
 }
 
 class VoiceSatelliteStateChanged extends AppEvent {
-  const VoiceSatelliteStateChanged(this.state, {this.announcement = false});
+  const VoiceSatelliteStateChanged(
+    this.state, {
+    this.announcement = false,
+    this.assistant,
+  });
   final String state;
 
   /// Responding to an announcement rather than answering a turn. Home
   /// Assistant calls both responding, the VS_ broadcasts tell them apart.
   final bool announcement;
+
+  /// Which Assistant (1 or 2) owns the active or lingering turn, or null
+  /// when idle or playing a passive announcement.
+  final int? assistant;
+}
+
+/// A plugin utterance moved through speaking, done, canceled or error.
+class PluginSpeechChanged extends AppEvent {
+  const PluginSpeechChanged({
+    required this.owner,
+    required this.id,
+    required this.assistant,
+    required this.state,
+    this.error,
+  });
+
+  final String owner;
+  final String id;
+  final int assistant;
+  final String state;
+  final String? error;
 }
 
 /// Native Voice Satellite's timers changed: one started, changed, was
@@ -1230,12 +1309,20 @@ class ProximityDetected extends AppEvent {
 /// one; [hands] is 0 once the hand has gone. Internal only: the gestures
 /// manager turns it into a [GestureDetected].
 class PalmDetected extends AppEvent {
-  const PalmDetected({required this.hands, this.fingers, this.fingersUp});
+  const PalmDetected({
+    required this.hands,
+    this.fingers,
+    this.fingersUp,
+    this.looking = false,
+  });
   final int hands;
   final int? fingers;
 
   /// Which digits are up, thumb first then index to pinky, when judged.
   final List<bool>? fingersUp;
+
+  /// Whether a face is looking at the kiosk, or was within the grace window.
+  final bool looking;
 }
 
 // ── Device camera ──────────────────────────────────────────────────────
@@ -1434,14 +1521,16 @@ class CalendarViewChanged extends AppEvent {
 }
 
 /// The page or view on screen changed: the dashboard, an overlay page, a
-/// KS page such as the calendar, a camera view, Now Playing or the menu.
-/// [mode] is the navigation style, classic or compass. [id] is the camera
-/// view's ID, null for every other view. Internal: plugins hear it as
-/// navigation.view.
+/// KS page such as the calendar, a camera view, Now Playing or Quick
+/// Controls. [mode] is `compass`. [type] is `native` or `webview` while
+/// [view] is `dashboard`, null for every other view. [id] is the camera or
+/// plugin view's ID, null for every other view. Internal: plugins hear it
+/// as navigation.view.
 class NavigationViewChanged extends AppEvent {
   const NavigationViewChanged({
     required this.mode,
     required this.view,
+    this.type,
     this.id,
     this.dialog,
     this.nowPlaying,
@@ -1449,6 +1538,12 @@ class NavigationViewChanged extends AppEvent {
 
   final String mode;
   final String view;
+
+  /// Which kind of dashboard is on screen while [view] is `dashboard`:
+  /// `native` for a native dashboard or `webview` for the WebView page.
+  /// Null for every other view.
+  final String? type;
+
   final String? id;
 
   /// What a native dashboard shows over its view while [view] is the
@@ -1464,6 +1559,7 @@ class NavigationViewChanged extends AppEvent {
   Map<String, Object?> toJson() => {
     'mode': mode,
     'view': view,
+    'type': type,
     'id': id,
     'dialog': dialog,
     'nowPlayingLayout': nowPlaying?.layout,
@@ -1477,12 +1573,13 @@ class NavigationViewChanged extends AppEvent {
       other is NavigationViewChanged &&
       other.mode == mode &&
       other.view == view &&
+      other.type == type &&
       other.id == id &&
       other.dialog == dialog &&
       other.nowPlaying == nowPlaying;
 
   @override
-  int get hashCode => Object.hash(mode, view, id, dialog, nowPlaying);
+  int get hashCode => Object.hash(mode, view, type, id, dialog, nowPlaying);
 }
 
 /// How the Now Playing view is drawn, as the view reports it after each

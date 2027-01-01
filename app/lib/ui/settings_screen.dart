@@ -29,7 +29,11 @@ import '../managers/camera/models.dart'
 import '../managers/launcher/app_launcher_manager.dart'
     show LauncherApp, decodeLauncherApps;
 import '../managers/screensaver/immich_manager.dart'
-    show ImmichNamed, decodeImmichNamed;
+    show
+        ImmichNamed,
+        decodeImmichNamed,
+        decodeImmichNamedList,
+        immichAllSharedAlbums;
 import '../managers/notifications/notification_sounds.dart';
 import '../managers/screensaver/screensaver_manager.dart'
     show upsertScheduleEntry;
@@ -49,8 +53,17 @@ import '../managers/music_library/music_library_manager.dart'
     show HideableSource;
 import '../managers/plugins/plugin_players.dart' show PluginPlayers;
 import '../managers/screen/adaptive_light_manager.dart' show followsLightEntity;
+import '../managers/screen/brightness_levels.dart';
 import '../managers/service/service_manager.dart'
-    show batteryAdbHint, overlayAdbHint;
+    show
+        allFilesAdbHint,
+        batteryAdbHint,
+        deviceAdminAdbHint,
+        notificationAccessAdbHint,
+        overlayAdbHint,
+        uiGuardAdbHint,
+        usageAccessAdbHint,
+        writeSettingsAdbHint;
 import '../managers/settings/export_filename.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'brightness_curve_editor.dart';
@@ -88,6 +101,7 @@ import 'media_picker.dart';
 import 'theme.dart';
 import 'toast.dart';
 import 'voice_settings.dart';
+import 'visualizer/visualizer_picker.dart';
 import 'ground_control_settings.dart';
 import 'ground_control_tag.dart';
 import 'mic_level_meter.dart';
@@ -283,7 +297,7 @@ const _categories = <(String, String, Object, String)>[
     'Ground Control',
     'Ground Control',
     'assets/svg/kiosk-satellite.svg',
-    'Voice Match and Vision Match',
+    'Voice Match, Vision Match, fleet',
   ),
   (
     'Users & Roles',
@@ -602,6 +616,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           for (final (category, title, _, subtitle) in _categories)
             if (_categoryShown(category)) (category, title, subtitle),
         ],
+        takesUploads: widget.container.update.takesUploads,
         pageText: (text) => navigationText(context, text),
         deviceTextFor: (text) => deviceText(context, text),
         haTextFor: (text) => haText(context, text),
@@ -1779,6 +1794,7 @@ class _CategoryContentState extends State<_CategoryContent> {
   /// row a failed start (a port conflict, issue #240) renders a page that
   /// looks exactly like a working one.
   String? _espStartError;
+  String? _ibeaconStartError;
 
   Future<void> _pollBtAdapter() async {
     final result = await widget.container.commands.execute(
@@ -1789,12 +1805,28 @@ class _CategoryContentState extends State<_CategoryContent> {
       'esphomeStatus',
       const {},
     );
+    final beacon = await widget.container.commands.execute(
+      'ibeaconStatus',
+      const {},
+    );
     String? error;
     if (status.ok && status.data is Map) {
       error = (status.data as Map)['startError'] as String?;
     }
-    if (mounted && error != _espStartError) {
-      setState(() => _espStartError = error);
+    String? beaconError;
+    if (beacon.ok && beacon.data is Map) {
+      final rawErr = (beacon.data as Map)['error'] as String?;
+      if (rawErr != null &&
+          rawErr != 'Nearby devices permission not granted.') {
+        beaconError = rawErr;
+      }
+    }
+    if (mounted &&
+        (error != _espStartError || beaconError != _ibeaconStartError)) {
+      setState(() {
+        _espStartError = error;
+        _ibeaconStartError = beaconError;
+      });
     }
     if (!result.ok) return;
     final on = (result.data as Map?)?['on'] == true;
@@ -1859,6 +1891,9 @@ class _CategoryContentState extends State<_CategoryContent> {
       // The proxy switch reads the platform's Bluetooth LE answer the same
       // way the face rows read the vision runtime's (issue #326).
       widget.container.btProxy.bleSupport().then((_) {
+        if (mounted) setState(() {});
+      });
+      widget.container.btProxy.ibeaconSupport().then((_) {
         if (mounted) setState(() {});
       });
       // And the Report location switch reads the receiver's answer.
@@ -2417,6 +2452,12 @@ class _CategoryContentState extends State<_CategoryContent> {
       onTap: onTap,
     );
     return [
+      if (container.systemUpdate.supported || device.romInfo != null)
+        _SystemAboutSection(
+          container: container,
+          githubMark: _githubMark,
+          onOpenLink: _openLink,
+        ),
       SectionHeading(supportText(context, 'App')),
       SettingsCard(
         children: [
@@ -2495,10 +2536,12 @@ class _CategoryContentState extends State<_CategoryContent> {
         child: Text(
           supportText(
             context,
-            'Kiosk Satellite is free for personal, non-commercial use. It is '
-            'licensed under CC BY-NC-ND 4.0: you may use and share it, but '
-            'commercial use of the app and redistribution of modified app '
-            'builds are not permitted. Independent plugins have additional '
+            'Kiosk Satellite is source available and free for personal, '
+            'non-commercial use. It is licensed under CC BY-NC-ND 4.0: you may '
+            'use and share it, but commercial use of the app and '
+            'redistribution of modified app builds are not permitted. '
+            'Commercial use includes use in hotels, offices, other businesses '
+            'and properties you rent out. Independent plugins have additional '
             'permission under PLUGIN-EXCEPTION.md.',
           ),
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -3273,6 +3316,17 @@ class _CategoryContentState extends State<_CategoryContent> {
   /// key and handed to every render of the category, the pages below it
   /// included, so a replacement follows its row onto its page.
   Map<String, Widget> _rowReplacements(AppContainer container) => {
+    // Picked from pictures. Mirrored on the remote (rows.js).
+    if (widget.category == 'Sendspin')
+      sendspinVisualizerStyle.key: SearchLandingTarget(
+        id: sendspinVisualizerStyle.key,
+        child: VisualizerRow(
+          container: container,
+          onChanged: () {
+            if (mounted) setState(() {});
+          },
+        ),
+      ),
     // The buttons this kiosk puts on the screen of the kiosk it calls, in
     // the plugin list editor. Mirrored on the remote (intercom.js).
     if (widget.category == 'Intercom')
@@ -3280,6 +3334,19 @@ class _CategoryContentState extends State<_CategoryContent> {
         id: intercomCallButtons.key,
         child: IntercomCallButtonsRow(container: container),
       ),
+    // The callers the answer mode treats apart: names and a checkbox list,
+    // in the place of the text field. Mirrored on the remote (rows.js).
+    if (widget.category == 'Intercom')
+      for (final def in [intercomAutoAnswerFor, intercomAlwaysRingFor])
+        def.key: SearchLandingTarget(
+          id: def.key,
+          child: IntercomCallersRow(
+            container: container,
+            def: def,
+            // A kiosk picked here reveals Answer with camera on.
+            onChanged: () => setState(() {}),
+          ),
+        ),
     if (widget.category == 'ESPHome')
       esphomeExcludedEntities.key: SearchLandingTarget(
         id: esphomeExcludedEntities.key,
@@ -3331,6 +3398,22 @@ class _CategoryContentState extends State<_CategoryContent> {
             esphomeText(
               context,
               container.btProxy.bleHint ?? 'Not available on this device.',
+            ),
+          ),
+          value: false,
+          onChanged: null,
+        ),
+      ),
+    if (widget.category == 'ESPHome' &&
+        container.btProxy.ibeaconKnownUnsupported)
+      ibeaconEnabled.key: SearchLandingTarget(
+        id: ibeaconEnabled.key,
+        child: SwitchListTile(
+          title: Text(ibeaconEnabled.localizedTitle(context)),
+          subtitle: Text(
+            esphomeText(
+              context,
+              container.btProxy.ibeaconHint ?? 'Not available on this device.',
             ),
           ),
           value: false,
@@ -3441,7 +3524,7 @@ class _CategoryContentState extends State<_CategoryContent> {
           title: Text(defaultBrightness.localizedTitle(context)),
           subtitle: Text(screenAudioText(context, _adaptiveOwnsNote)),
           trailing: Text(
-            '${(container.settings.get(defaultBrightness) * 100).round()}%',
+            '${brightnessPercent(container.settings.get(defaultBrightness))}%',
           ),
         ),
       ),
@@ -3546,20 +3629,16 @@ class _CategoryContentState extends State<_CategoryContent> {
           subtitle: Text(
             cameraText(context, 'The only camera this device has.'),
           ),
-          // A USB or monitor webcam is not a picker option, so it
-          // takes its label from the camera strings.
           trailing: Text(
-            container.deviceCamera.knownFacings!.single == 'external'
-                ? cameraText(context, 'External')
-                : cameraDevice.localizedOption(
-                    context,
+            cameraDevice.localizedOption(
+              context,
+              container.deviceCamera.knownFacings!.single,
+              container.settings.optionLabel(
+                    cameraDevice,
                     container.deviceCamera.knownFacings!.single,
-                    cameraDevice.optionLabels?[container
-                            .deviceCamera
-                            .knownFacings!
-                            .single] ??
-                        container.deviceCamera.knownFacings!.single,
-                  ),
+                  ) ??
+                  container.deviceCamera.knownFacings!.single,
+            ),
           ),
         ),
       ),
@@ -3687,6 +3766,14 @@ class _CategoryContentState extends State<_CategoryContent> {
       cameraEnabled.key: Column(
         children: [
           _NoCameraRow(container: container),
+          if (container.settings.usbCameraUnsupported)
+            WarnRow(
+              cameraText(
+                context,
+                'A USB camera is connected, but Android on this device does '
+                'not support it.',
+              ),
+            ),
           if (container.deviceCamera.effectiveEnabled) ...[
             _CameraGrantRow(key: UniqueKey()),
             ValueListenableBuilder<bool>(
@@ -4039,6 +4126,41 @@ class _CategoryContentState extends State<_CategoryContent> {
       ];
     }
 
+    if (widget.category == 'ESPHome' && subpage == 'iBeacon') {
+      final defs = [
+        for (final def in _defsFor(widget.category))
+          if (def.subpage == subpage) def,
+      ];
+      final cards = <Widget>[
+        ...sectioned(defs),
+        if (_ibeaconStartError != null &&
+            container.settings.get(ibeaconEnabled))
+          WarnRow(esphomeText(context, _ibeaconStartError!)),
+        SectionHeading(esphomeText(context, 'Required system permissions')),
+        SearchLandingTarget(
+          id: 'x:ibeacon_permissions',
+          child: SettingsCard(
+            children: [_IBeaconPermissionsTile(container: container)],
+          ),
+        ),
+      ];
+      if (_btAdapterOn != false ||
+          widget.container.btProxy.ibeaconKnownUnsupported) {
+        return cards;
+      }
+      return [
+        NoticeBanner(
+          text: esphomeText(
+            context,
+            'Bluetooth is off. Turn it on to broadcast the iBeacon.',
+          ),
+        ),
+        AbsorbPointer(
+          child: Opacity(opacity: 0.45, child: Column(children: cards)),
+        ),
+      ];
+    }
+
     if (widget.category == 'ESPHome' && subpage == 'Notifications') {
       // Where notifications come from and a way to hear one, above the
       // sound and volume they arrive with. Mirrored on the remote
@@ -4270,14 +4392,19 @@ class _CategoryContentState extends State<_CategoryContent> {
         // An APK uploaded through the remote admin (issue #566): the
         // upload itself happens in a browser, the install can be started
         // from either side.
-        SettingsCard(
-          children: [
-            SearchLandingTarget(
-              id: 'x:update_upload',
-              child: _UploadedApkRow(container: container),
-            ),
-          ],
-        ),
+        if (container.update.takesUploads)
+          SettingsCard(
+            children: [
+              SearchLandingTarget(
+                id: 'x:update_upload',
+                child: _UploadedApkRow(container: container),
+              ),
+            ],
+          ),
+        if (container.systemUpdate.supportsCustomUrl)
+          SettingsCard(
+            children: [_RomCustomUrlRow(container: container)],
+          ),
         // Last: how to host a repository of your own, for whoever picked
         // Custom Repository above and wonders what goes in the folder.
         SettingsCard(
@@ -5733,16 +5860,32 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
         (mode.isEmpty ? mode : mode[0].toUpperCase() + mode.substring(1)),
   );
 
+  String _immichAlbumLabel(BuildContext context, List<ImmichNamed>? albums) {
+    if (albums == null) return screensaverText(context, 'Default');
+    if (albums.isEmpty) return screensaverText(context, 'All media');
+    return [
+      for (final a in albums) a.name.isEmpty ? a.id : a.name,
+    ].join(', ');
+  }
+
   /// The row's second line: the mode, then only the overrides actually set,
   /// so a plain entry reads as one word instead of a row of "default"s.
   String _summary(Map<String, Object?> entry) {
     final parts = <String>[_modeLabel('${entry['mode']}')];
+    if (entry['mode'] == 'immich' && entry['immich_album'] is List) {
+      parts.add(
+        _immichAlbumLabel(
+          context,
+          decodeImmichNamedList(entry['immich_album'] as List),
+        ),
+      );
+    }
     final brightness = entry['brightness'];
     if (brightness is num) {
       parts.add(
         l10n(
           context,
-        ).screensaverBrightnessPercent('${(brightness * 100).round()}'),
+        ).screensaverBrightnessPercent('${brightnessPercent(brightness)}'),
       );
     }
     if (entry['motion'] is bool) {
@@ -5834,6 +5977,10 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
       if (existing?['screen_off'] is num)
         'screen_off': (existing!['screen_off'] as num).clamp(0, 60).toInt(),
     };
+    List<ImmichNamed>? immichAlbums = existing?['immich_album'] is List
+        ? decodeImmichNamedList(existing!['immich_album'] as List)
+        : null;
+    final immichValidated = s.get(screensaverImmichValidated);
     // The value a screen-off slider drag started from, for the warning.
     var screenOffBefore = 0;
     final cameraOn = widget.container.deviceCamera.effectiveEnabled;
@@ -5862,6 +6009,7 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
           }) => LabeledField(
             label: title,
             child: DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: switch (entry[key]) {
                 true => 'on',
                 false => 'off',
@@ -5930,6 +6078,7 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
                     LabeledField(
                       label: screensaverText(context, 'Screensaver'),
                       child: DropdownButtonFormField<String>(
+                        isExpanded: true,
                         initialValue:
                             (widget.container.settings
                                     .optionsFor(screensaverMode)
@@ -5956,6 +6105,66 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
                         ),
                       ),
                     ),
+                    if (entry['mode'] == 'immich')
+                      LabeledField(
+                        label: screensaverText(context, 'Albums'),
+                        helper: immichValidated
+                            ? null
+                            : screensaverText(
+                                context,
+                                'Set up and validate Immich Media first.',
+                              ),
+                        child: Opacity(
+                          opacity: immichValidated ? 1 : 0.5,
+                          child: ControlBox(
+                            onTap: immichValidated
+                                ? () async {
+                                    final picked =
+                                        await _pickScheduleImmichAlbums(
+                                          context,
+                                          immichAlbums,
+                                        );
+                                    if (picked != null) {
+                                      setDialogState(
+                                        () => immichAlbums = picked.albums,
+                                      );
+                                    }
+                                  }
+                                : null,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _immichAlbumLabel(context, immichAlbums),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(
+                                          color: immichAlbums == null
+                                              ? Theme.of(
+                                                  context,
+                                                ).colorScheme.onSurfaceVariant
+                                              : Theme.of(
+                                                  context,
+                                                ).colorScheme.onSurface,
+                                        ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Icon(
+                                  Icons.keyboard_arrow_down,
+                                  size: 20,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     // The same switch as the main screensaver page: off,
                     // the entry follows the Screensaver brightness setting
                     // outside the schedule (which may itself be off, leaving
@@ -6000,18 +6209,19 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
                           ),
                           Expanded(
                             child: Slider(
-                              value: level.clamp(0.0, 1.0),
-                              divisions: 100,
+                              value: brightnessStopFor(level).toDouble(),
+                              max: (brightnessStops.length - 1).toDouble(),
+                              divisions: brightnessStops.length - 1,
                               onChanged: (v) => setDialogState(
                                 () => entry['brightness'] =
-                                    (v * 100).round() / 100,
+                                    brightnessStops[v.round()],
                               ),
                             ),
                           ),
                           SizedBox(
                             width: 44,
                             child: Text(
-                              '${(level * 100).round()}%',
+                              '${brightnessPercent(level)}%',
                               textAlign: TextAlign.end,
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
@@ -6070,9 +6280,9 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
                           ),
                           Expanded(
                             child: Slider(
-                              value: screenOff.clamp(0, 60).toDouble(),
-                              max: 60,
-                              divisions: 60,
+                              value: screenOff.clamp(0, 120).toDouble(),
+                              max: 120,
+                              divisions: 120,
                               onChangeStart: (_) => screenOffBefore = screenOff,
                               onChanged: (v) => setDialogState(
                                 () => entry['screen_off'] = v.round(),
@@ -6186,7 +6396,131 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
       ),
     );
     if (submitted != true) return;
+    if (entry['mode'] == 'immich' && immichAlbums != null) {
+      entry['immich_album'] = [for (final a in immichAlbums!) a.toJson()];
+    }
     await _save(upsertScheduleEntry(_entries(), entry, index));
+  }
+
+  Future<({List<ImmichNamed>? albums})?> _pickScheduleImmichAlbums(
+    BuildContext context,
+    List<ImmichNamed>? current,
+  ) async {
+    final result = await widget.container.commands.execute('immichAlbums', {});
+    if (!context.mounted) return null;
+    if (!result.ok) {
+      showToast(
+        context,
+        title: screensaverText(context, 'Could not list the albums'),
+        message: result.error == null
+            ? null
+            : immichError(context, result.error!),
+        kind: ToastKind.error,
+      );
+      return null;
+    }
+    final items = (result.data as List).cast<Map>();
+    final options = [
+      for (final item in items)
+        ImmichNamed(id: '${item['id']}', name: '${item['name']}'),
+    ];
+    final details = {
+      for (final item in items)
+        if (item['count'] != null)
+          '${item['id']}': l10n(
+            context,
+          ).screensaverMediaItems('${item['count']}'),
+    };
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    var follow = current == null;
+    final selected = {
+      if (current != null)
+        for (final n in current) n.id,
+    };
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: Text(screensaverText(context, 'Albums')),
+          content: SizedBox(
+            width: 420,
+            child: EdgeFade(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: follow,
+                    title: Text(
+                      screensaverText(context, 'Follow Immich Media setting'),
+                    ),
+                    subtitle: Text(
+                      screensaverText(
+                        context,
+                        'Use the media source chosen in Immich Media. Turn '
+                        'this off to pick albums for these hours or leave all '
+                        'unchecked for all media.',
+                      ),
+                    ),
+                    onChanged: (on) => setState(() => follow = on),
+                  ),
+                  const Divider(),
+                  if (options.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        screensaverText(
+                          context,
+                          'No albums yet. Create one in Immich first.',
+                        ),
+                        style: TextStyle(color: muted),
+                      ),
+                    )
+                  else
+                    for (final option in options)
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: !follow && selected.contains(option.id),
+                        title: Text(option.name),
+                        subtitle: details[option.id] != null
+                            ? Text(details[option.id]!)
+                            : null,
+                        onChanged: follow
+                            ? null
+                            : (on) => setState(() {
+                                if (on == true) {
+                                  selected.add(option.id);
+                                } else {
+                                  selected.remove(option.id);
+                                }
+                              }),
+                      ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(screensaverText(context, 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(screensaverText(context, 'Save')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved != true) return null;
+    return (
+      albums: follow
+          ? null
+          : [
+              for (final option in options)
+                if (selected.contains(option.id)) option,
+            ],
+    );
   }
 
   @override
@@ -8878,13 +9212,27 @@ class _AdminAddressCard extends StatefulWidget {
 
 class _AdminAddressCardState extends State<_AdminAddressCard> {
   String? _ip;
+  StreamSubscription<SettingChanged>? _sub;
 
   @override
   void initState() {
     super.initState();
+    _refreshIp();
+    _sub = widget.container.bus.on<SettingChanged>().listen((e) {
+      if (e.key == remotePreferVpn.key) _refreshIp();
+    });
+  }
+
+  void _refreshIp() {
     widget.container.device.ipAddress().then((ip) {
       if (mounted) setState(() => _ip = ip);
     });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
   }
 
   @override
@@ -10473,19 +10821,45 @@ class _ServicePermissionsTileState extends State<_ServicePermissionsTile>
           ),
         if (reasons.contains('bluetooth'))
           _row(
-            granted: perms?.bluetooth,
-            needed: needed['bluetooth'] == true,
+            granted: perms == null
+                ? null
+                : perms.bluetooth &&
+                      (!reasons.contains('ibeacon') ||
+                          perms.bluetoothAdvertise),
+            needed:
+                needed['bluetooth'] == true ||
+                needed['bluetoothAdvertise'] == true,
             missingIcon: Icons.bluetooth_disabled_outlined,
             title: 'Nearby devices',
             held: 'The Bluetooth proxy can scan for nearby devices.',
             missing: perms?.bluetoothPair == false
                 ? 'The Bluetooth proxy is switched on and cannot scan.'
+                : reasons.contains('ibeacon') &&
+                      perms?.bluetoothAdvertise == false
+                ? 'iBeacon is switched on and cannot broadcast.'
                 : perms?.location == false
                 ? 'Bluetooth scanning needs the Location permission.'
                 : 'Location is off in the device settings, so Bluetooth '
                       'scanning finds nothing.',
             idle: 'Needed by the Bluetooth proxy to scan for devices.',
-            onGrant: SystemPermissions.requestBluetooth,
+            onGrant: () async {
+              await SystemPermissions.requestBluetooth();
+              widget.container.btProxy.syncIBeacon();
+            },
+          )
+        else if (reasons.contains('ibeacon'))
+          _row(
+            granted: perms?.bluetoothAdvertise,
+            needed: needed['bluetoothAdvertise'] == true,
+            missingIcon: Icons.bluetooth_disabled_outlined,
+            title: 'Nearby devices',
+            held: 'Allows Bluetooth LE iBeacon broadcasts.',
+            missing: 'iBeacon is switched on and cannot broadcast.',
+            idle: 'Needed by iBeacon to broadcast.',
+            onGrant: () async {
+              await SystemPermissions.requestBluetoothAdvertise();
+              widget.container.btProxy.syncIBeacon();
+            },
           ),
       ]),
     );
@@ -10643,39 +11017,62 @@ class _DevicePermissionsTileState extends State<_DevicePermissionsTile>
           onGrant: BackgroundListening.requestBatteryUnrestricted,
           adbHint: perms?.batteryRequestable == false ? batteryAdbHint : null,
         ),
-        _row(
-          granted: perms?.camera,
-          needed: settings.get(cameraEnabled),
-          missingIcon: Icons.videocam_off_outlined,
-          title: devicePermissionDescriptions['camera']!.title,
-          held: devicePermissionDescriptions['camera']!.description,
-          missing: 'The camera is switched on and cannot be opened.',
-          idle:
-              'Needed by motion detection, camera snapshots and pages '
-              'that ask for the camera.',
-          onGrant: () => ensureOsPermission(Permission.camera),
-        ),
-        _row(
-          granted: perms?.bluetooth,
-          needed: settings.get(btproxyEnabled),
-          missingIcon: Icons.bluetooth_disabled_outlined,
-          title: devicePermissionDescriptions['bluetooth']!.title,
-          held: devicePermissionDescriptions['bluetooth']!.description,
-          // Name the actual blocker: the pair, the location grant, or the
-          // system-wide location switch (issues #240, #246; location gates
-          // Bluetooth scanning on every Android version).
-          missing: perms?.bluetoothPair == false
-              ? 'The Bluetooth proxy is switched on and cannot scan.'
-              : perms?.location == false
-              ? 'Bluetooth scanning needs the Location permission.'
-              : 'Location is off in the device settings, so Bluetooth '
-                    'scanning finds nothing.',
-          idle: 'Needed by the Bluetooth proxy to scan for devices.',
-          // On 12+ that is the "Nearby devices" pair; below it is the
-          // location permission (and the location switch), the gate scan
-          // results actually ride on there (issue #240).
-          onGrant: SystemPermissions.requestBluetooth,
-        ),
+        if (perms?.hasCamera != false)
+          _row(
+            granted: perms?.camera,
+            needed: settings.get(cameraEnabled),
+            missingIcon: Icons.videocam_off_outlined,
+            title: devicePermissionDescriptions['camera']!.title,
+            held: devicePermissionDescriptions['camera']!.description,
+            missing: 'The camera is switched on and cannot be opened.',
+            idle:
+                'Needed by motion detection, camera snapshots and pages '
+                'that ask for the camera.',
+            onGrant: () => ensureOsPermission(Permission.camera),
+          ),
+        if (perms?.hasBluetooth != false)
+          Builder(
+            builder: (_) {
+              final proxyOn =
+                  settings.get(esphomeEnabled) && settings.get(btproxyEnabled);
+              final beaconOn = settings.get(ibeaconEnabled);
+              final beaconOnly = beaconOn && !proxyOn;
+              return _row(
+                granted: perms == null
+                    ? null
+                    : beaconOnly
+                    ? perms.bluetoothAdvertise
+                    : beaconOn
+                    ? perms.bluetooth && perms.bluetoothAdvertise
+                    : perms.bluetooth,
+                needed: proxyOn || beaconOn,
+                missingIcon: Icons.bluetooth_disabled_outlined,
+                title: devicePermissionDescriptions['bluetooth']!.title,
+                held: beaconOnly
+                    ? 'Allows Bluetooth LE iBeacon broadcasts.'
+                    : devicePermissionDescriptions['bluetooth']!.description,
+                missing: beaconOnly
+                    ? 'iBeacon is switched on and cannot broadcast.'
+                    : perms?.bluetoothPair == false
+                    ? 'The Bluetooth proxy is switched on and cannot scan.'
+                    : beaconOn && perms?.bluetoothAdvertise == false
+                    ? 'iBeacon is switched on and cannot broadcast.'
+                    : perms?.location == false
+                    ? 'Bluetooth scanning needs the Location permission.'
+                    : 'Location is off in the device settings, so Bluetooth '
+                          'scanning finds nothing.',
+                idle: 'Needed by the Bluetooth proxy to scan for devices.',
+                onGrant: () async {
+                  if (beaconOnly) {
+                    await SystemPermissions.requestBluetoothAdvertise();
+                  } else {
+                    await SystemPermissions.requestBluetooth();
+                  }
+                  widget.container.btProxy.syncIBeacon();
+                },
+              );
+            },
+          ),
         _row(
           granted: perms?.notification,
           // The service's notification is part of every install's deal.
@@ -10724,6 +11121,9 @@ class _DevicePermissionsTileState extends State<_DevicePermissionsTile>
               "Needed to set the panel's real brightness rather than "
               'dimming the app window.',
           onGrant: () => _requestVia('writeSettings'),
+          adbHint: perms?.writeSettingsRequestable == false
+              ? writeSettingsAdbHint
+              : null,
         ),
         _row(
           granted: _uiGuard,
@@ -10740,6 +11140,7 @@ class _DevicePermissionsTileState extends State<_DevicePermissionsTile>
               'protects the screen.',
           action: 'Enable',
           onGrant: widget.container.kiosk.openUiGuardSettings,
+          adbHint: perms?.uiGuardRequestable == false ? uiGuardAdbHint : null,
         ),
         // Never marked needed: the Screen entity falls back to a dark
         // panel without it, which is a lesser version of
@@ -10756,6 +11157,9 @@ class _DevicePermissionsTileState extends State<_DevicePermissionsTile>
               'blacking it out.',
           action: 'Enable',
           onGrant: () => _requestVia('deviceAdmin'),
+          adbHint: perms?.deviceAdminRequestable == false
+              ? deviceAdminAdbHint
+              : null,
         ),
         // Same shape as Device admin: without it the File Manager still
         // works on the app's own folder, a lesser version of the feature
@@ -10771,6 +11175,7 @@ class _DevicePermissionsTileState extends State<_DevicePermissionsTile>
               'Lets the File Manager browse the shared storage instead of '
               'only the app folder.',
           onGrant: () => _requestVia('allFiles'),
+          adbHint: perms?.allFilesRequestable == false ? allFilesAdbHint : null,
         ),
         // Same shape again: without it the Foreground app sensor still
         // reports Kiosk Satellite itself, it just cannot name other apps.
@@ -10785,6 +11190,9 @@ class _DevicePermissionsTileState extends State<_DevicePermissionsTile>
               'Lets the Foreground app sensor name apps other than '
               'Kiosk Satellite.',
           onGrant: () => _requestVia('usageAccess'),
+          adbHint: perms?.usageAccessRequestable == false
+              ? usageAccessAdbHint
+              : null,
         ),
         // The Local Media Session player reads other apps' sessions
         // through it, so it counts as missing only while it is picked.
@@ -10799,6 +11207,9 @@ class _DevicePermissionsTileState extends State<_DevicePermissionsTile>
               'Playing cannot follow the apps playing on this device.',
           idle: 'Lets Now Playing follow the apps playing on this device.',
           onGrant: () => _requestVia('notificationAccess'),
+          adbHint: perms?.notificationAccessRequestable == false
+              ? notificationAccessAdbHint
+              : null,
         ),
         // Pages ask for this themselves when they need it, and Bluetooth
         // scanning cannot run without it on any Android version: the scan
@@ -11657,6 +12068,83 @@ class _BtProxyPermissionsTileState extends State<_BtProxyPermissionsTile>
   }
 }
 
+class _IBeaconPermissionsTile extends StatefulWidget {
+  const _IBeaconPermissionsTile({required this.container});
+
+  final AppContainer container;
+
+  @override
+  State<_IBeaconPermissionsTile> createState() =>
+      _IBeaconPermissionsTileState();
+}
+
+class _IBeaconPermissionsTileState extends State<_IBeaconPermissionsTile>
+    with WidgetsBindingObserver {
+  bool? _granted;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  final _returned = ReturnWatch();
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_returned.returned(state)) _refresh();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final perms = await SystemPermissions.read();
+      if (!mounted) return;
+      setState(() => _granted = perms.bluetoothAdvertise);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _granted = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final ok = _granted == true;
+    return SettingsRow(
+      leading: Icon(
+        ok ? Icons.check_circle_outline : Icons.bluetooth_disabled_outlined,
+        color: ok ? null : theme.colorScheme.error,
+      ),
+      title: Text(esphomeText(context, 'Nearby devices')),
+      subtitle: Text(
+        esphomeText(
+          context,
+          ok
+              ? 'Allows Bluetooth LE iBeacon broadcasts.'
+              : 'Without this the iBeacon cannot broadcast.',
+        ),
+      ),
+      trailing: ok
+          ? null
+          : TextButton(
+              onPressed: () async {
+                await SystemPermissions.requestBluetoothAdvertise();
+                widget.container.btProxy.syncIBeacon();
+                await _refresh();
+              },
+              child: Text(esphomeText(context, 'Grant')),
+            ),
+    );
+  }
+}
+
 /// Drop the cached models and re-download them.
 ///
 /// Mirrored by the web admin's "Clear cache" button (both call
@@ -11823,6 +12311,7 @@ class _SliderTileState extends State<_SliderTile> {
 
   String _label(num v) {
     final def = widget.def;
+    if (brightnessStopKeys.contains(def.key)) return '${brightnessPercent(v)}%';
     if (def.unit == '%') {
       // max <= 1 marks a 0..1 fraction stored, percentage shown.
       return '${(def.max! <= 1 ? v * 100 : v).round()}%';
@@ -11859,6 +12348,10 @@ class _SliderTileState extends State<_SliderTile> {
     final value =
         _drag ??
         (widget.container.settings.get(def) as num).toDouble().clamp(min, max);
+    // A screen brightness slider holds the index of its stop, so the ones
+    // below 1% take as much room as a whole percent.
+    final stops = brightnessStopKeys.contains(def.key) ? brightnessStops : null;
+    double level(double v) => stops == null ? v : stops[v.round()];
     return Column(
       children: [
         ListTile(
@@ -11872,15 +12365,19 @@ class _SliderTileState extends State<_SliderTile> {
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
           child: Slider(
-            value: value,
-            min: min,
-            max: max,
-            divisions: step != null ? ((max - min) / step).round() : null,
-            onChanged: (v) => setState(() => _drag = v),
+            value: stops == null ? value : brightnessStopFor(value).toDouble(),
+            min: stops == null ? min : 0,
+            max: stops == null ? max : (stops.length - 1).toDouble(),
+            divisions: stops != null
+                ? stops.length - 1
+                : step != null
+                ? ((max - min) / step).round()
+                : null,
+            onChanged: (v) => setState(() => _drag = level(v)),
             onChangeEnd: (v) async {
               _drag = null;
               // Trim float noise so a whole value stores as a whole value.
-              final parsed = num.parse(v.toStringAsFixed(4));
+              final parsed = num.parse(level(v).toStringAsFixed(4));
               // Enabling real screen-off gets a warning first: what a dark
               // panel does to Wi-Fi, the camera and the app itself is the
               // manufacturer's call, not the app's (issue #184 and kin),
@@ -12463,6 +12960,7 @@ class SettingTile extends StatelessWidget implements ContinuesRow {
             title: def.localizedTitle(context),
             description: def.localizedDescription(context),
             value: c.settings.get(def as SettingDef<String>),
+            native: def.key == sendspinFullscreenReturnView.key,
             onPick: (path) async {
               await c.settings.setFromJson(def.key, path);
               onChanged();
@@ -12534,6 +13032,23 @@ class SettingTile extends StatelessWidget implements ContinuesRow {
             ),
             trailing: const Icon(Icons.edit_outlined),
             onTap: () => _pickImmichNamed(context, immichNamed),
+          );
+        }
+        if (def.key == screensaverImmichSharedAlbums.key) {
+          final raw = value as String;
+          final all = immichAllSharedAlbums(raw);
+          final chosen = all ? const <ImmichNamed>[] : decodeImmichNamed(raw);
+          return ListTile(
+            title: settingTitle(context, def),
+            subtitle: Text(
+              all
+                  ? screensaverText(context, 'All shared albums.')
+                  : chosen.isEmpty
+                  ? screensaverText(context, 'No shared albums.')
+                  : chosen.map((n) => n.name).join(', '),
+            ),
+            trailing: const Icon(Icons.edit_outlined),
+            onTap: () => _pickImmichSharedAlbums(context),
           );
         }
         // Show lists and folders: what the Music Library shows, ticked off
@@ -12909,6 +13424,123 @@ class SettingTile extends StatelessWidget implements ContinuesRow {
     onChanged();
   }
 
+  Future<void> _pickImmichSharedAlbums(BuildContext context) async {
+    final result = await c.commands.execute('immichAlbums', {});
+    if (!context.mounted) return;
+    if (!result.ok) {
+      showToast(
+        context,
+        title: screensaverText(context, 'Could not list the albums'),
+        message: result.error == null
+            ? null
+            : immichError(context, result.error!),
+        kind: ToastKind.error,
+      );
+      return;
+    }
+    final sharedItems = [
+      for (final item in (result.data as List).cast<Map>())
+        if (item['shared'] == true) item,
+    ];
+    final options = [
+      for (final item in sharedItems)
+        ImmichNamed(id: '${item['id']}', name: '${item['name']}'),
+    ];
+    final details = {
+      for (final item in sharedItems)
+        if (item['count'] != null)
+          '${item['id']}': l10n(
+            context,
+          ).screensaverMediaItems('${item['count']}'),
+    };
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final raw = c.settings.get(screensaverImmichSharedAlbums);
+    var all = immichAllSharedAlbums(raw);
+    final selected = {
+      if (!all)
+        for (final n in decodeImmichNamed(raw)) n.id,
+    };
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: Text(screensaverImmichSharedAlbums.localizedTitle(context)),
+          content: SizedBox(
+            width: 420,
+            child: EdgeFade(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: all,
+                    title: Text(screensaverText(context, 'All shared albums')),
+                    subtitle: Text(
+                      screensaverText(
+                        context,
+                        'Include every shared album, including ones shared later.',
+                      ),
+                    ),
+                    onChanged: (on) => setState(() => all = on),
+                  ),
+                  const Divider(),
+                  if (options.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        screensaverText(context, 'No shared albums yet.'),
+                        style: TextStyle(color: muted),
+                      ),
+                    )
+                  else
+                    for (final option in options)
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: all || selected.contains(option.id),
+                        title: Text(option.name),
+                        subtitle: details[option.id] != null
+                            ? Text(details[option.id]!)
+                            : null,
+                        onChanged: all
+                            ? null
+                            : (on) => setState(() {
+                                if (on == true) {
+                                  selected.add(option.id);
+                                } else {
+                                  selected.remove(option.id);
+                                }
+                              }),
+                      ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(screensaverText(context, 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(screensaverText(context, 'Save')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved != true) return;
+    await c.settings.setFromJson(
+      screensaverImmichSharedAlbums.key,
+      all
+          ? immichSharedAlbumsAll
+          : jsonEncode([
+              for (final option in options)
+                if (selected.contains(option.id)) option.toJson(),
+            ]),
+    );
+    onChanged();
+  }
+
   Future<void> _pickTime(BuildContext context, String current) async {
     final picked = await showKsTimePicker(
       context,
@@ -13263,6 +13895,424 @@ class _RtspPageState extends State<_RtspPage> {
     return l10n(
       context,
     ).cameraDurationHours('${s ~/ 3600}', '${(s % 3600) ~/ 60}');
+  }
+}
+
+/// The System group at the top of Settings > About: ROM identity, attribution
+/// and OTA status, matching the remote admin's About > System card.
+class _SystemAboutSection extends StatefulWidget {
+  const _SystemAboutSection({
+    required this.container,
+    required this.githubMark,
+    required this.onOpenLink,
+  });
+
+  final AppContainer container;
+  final String githubMark;
+  final void Function(String url) onOpenLink;
+
+  @override
+  State<_SystemAboutSection> createState() => _SystemAboutSectionState();
+}
+
+class _SystemAboutSectionState extends State<_SystemAboutSection> {
+  bool _checking = false;
+  bool _acting = false;
+
+  Future<void> _checkNow() async {
+    if (_checking) return;
+    setState(() => _checking = true);
+    final res = await widget.container.commands.execute(
+      'checkSystemUpdateNow',
+      const {},
+    );
+    if (!mounted) return;
+    setState(() => _checking = false);
+    final data = res.data is Map ? res.data as Map : const {};
+    if (!res.ok || data['reachable'] == false) {
+      showToast(
+        context,
+        title: deviceText(context, 'Updates'),
+        message: supportText(
+          context,
+          'Update check failed. Can the device reach GitHub?',
+        ),
+        kind: ToastKind.error,
+      );
+    } else if (data['availableVersion'] == null) {
+      showToast(
+        context,
+        title: deviceText(context, 'Updates'),
+        message: supportText(context, 'You are on the latest version.'),
+      );
+    }
+  }
+
+  String _restartHelp(BuildContext context, String? rebootMode) {
+    final strings = l10n(context);
+    return switch (rebootMode) {
+      'single' => strings.aboutSystemRestartSingleHelp,
+      'seamless' => strings.aboutSystemRestartSeamlessHelp,
+      _ => strings.aboutSystemRestartHelp,
+    };
+  }
+
+  Future<void> _confirmAndInstall(String version, String notes) async {
+    final sys = widget.container.systemUpdate;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n(context).deviceInstallVersion(version)),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460, maxHeight: 360),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  notes.trim().isEmpty
+                      ? supportText(context, 'No release notes.')
+                      : notes.trim(),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _restartHelp(context, sys.rebootMode),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(l10n(context).commonCancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(deviceText(context, 'Install')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _acting = true);
+    final res = await widget.container.commands.execute(
+      'installSystemUpdate',
+      const {},
+    );
+    if (!mounted) return;
+    setState(() => _acting = false);
+    if (!res.ok) {
+      showToast(
+        context,
+        title: deviceText(context, 'Updates'),
+        message: l10n(context).aboutDownloadFailed(
+          res.error ?? supportText(context, 'device unreachable'),
+        ),
+        kind: ToastKind.error,
+      );
+    }
+  }
+
+  Future<void> _completeReboot() async {
+    setState(() => _acting = true);
+    final res = await widget.container.commands.execute(
+      'completeSystemUpdateReboot',
+      const {},
+    );
+    if (!mounted) return;
+    setState(() => _acting = false);
+    if (!res.ok) {
+      showToast(
+        context,
+        title: deviceText(context, 'Updates'),
+        message: l10n(context).aboutDownloadFailed(
+          res.error ?? supportText(context, 'device unreachable'),
+        ),
+        kind: ToastKind.error,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sys = widget.container.systemUpdate;
+    final rom = widget.container.device.romInfo;
+    final strings = l10n(context);
+    final maxTrailing = MediaQuery.sizeOf(context).width * .48;
+
+    Widget row(
+      String name,
+      String value, {
+      String? subtitle,
+      VoidCallback? onTap,
+    }) => ListTile(
+      title: Text(name),
+      subtitle: subtitle == null ? null : Text(subtitle),
+      trailing: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxTrailing),
+        child: Text(
+          value,
+          textAlign: TextAlign.end,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            color: onTap == null ? null : Theme.of(context).colorScheme.primary,
+          ),
+        ),
+      ),
+      onTap: onTap,
+    );
+
+    return ListenableBuilder(
+      listenable: Listenable.merge([sys.status, sys.manual]),
+      builder: (context, _) {
+        final st = sys.status.value;
+        final manual = sys.manual.value;
+        final romName = rom?.name ?? sys.title;
+        final version = (st != null && st.current.isNotEmpty)
+            ? st.current
+            : rom?.version;
+        final repo = (rom?.repository?.isNotEmpty == true)
+            ? rom!.repository!
+            : (sys.repository ?? '');
+        final tiles = <Widget>[];
+
+        if (romName != null && romName.isNotEmpty) {
+          tiles.add(row(strings.aboutSystemRom, romName));
+        }
+        if (rom?.device != null && rom!.device!.isNotEmpty) {
+          tiles.add(row(strings.deviceModel, rom.device!));
+        }
+        if (version != null && version.isNotEmpty) {
+          tiles.add(
+            row(
+              strings.aboutSystemVersion,
+              _checking ? supportText(context, 'Checking…') : version,
+              onTap: sys.supported && !_checking && st?.busy != true
+                  ? _checkNow
+                  : null,
+            ),
+          );
+        }
+        if (rom?.buildDate != null) {
+          tiles.add(row(strings.aboutSystemBuildDate, rom!.buildDate!));
+        }
+        if (sys.supported && st != null) {
+          final errText = st.error.isNotEmpty && !st.busy
+              ? strings.aboutDownloadFailed(st.error)
+              : null;
+          if (st.busy) {
+            final label = switch (st.state) {
+              'downloading' => strings.aboutDownloadProgress(
+                '${((st.progress ?? 0) * 100).round()}',
+              ),
+              'verifying' => strings.aboutSystemVerifying,
+              _ => strings.aboutSystemInstalling,
+            };
+            tiles.add(row(deviceText(context, 'Updates'), label));
+          } else if (st.rebootRequired) {
+            tiles.add(
+              SettingsRow(
+                title: Text(supportText(context, 'Update available')),
+                subtitle: errText == null ? null : Text(errText),
+                trailing: OutlinedButton(
+                  onPressed: _acting ? null : _completeReboot,
+                  child: Text(strings.aboutSystemRestartNow),
+                ),
+              ),
+            );
+          } else if (st.available) {
+            tiles.add(
+              SettingsRow(
+                title: Text(supportText(context, 'Update available')),
+                subtitle: errText == null ? null : Text(errText),
+                trailing: OutlinedButton(
+                  onPressed: _acting
+                      ? null
+                      : () => _confirmAndInstall(st.latest, st.notes),
+                  child: Text(strings.deviceInstallVersion(st.latest)),
+                ),
+              ),
+            );
+          } else if (manual != null) {
+            tiles.add(
+              row(
+                strings.aboutSystemManual,
+                deviceText(context, 'Open guide'),
+                subtitle: strings.aboutSystemManualHelp(manual.version),
+                onTap: () => widget.onOpenLink(manual.url),
+              ),
+            );
+          } else {
+            tiles.add(
+              row(
+                deviceText(context, 'Updates'),
+                supportText(context, 'Up to date'),
+                subtitle: errText,
+              ),
+            );
+          }
+        }
+        if (rom?.maintainer != null) {
+          tiles.add(
+            row(
+              supportText(context, 'Author'),
+              rom!.maintainer!,
+              onTap: rom.maintainerUrl == null
+                  ? null
+                  : () => widget.onOpenLink(rom.maintainerUrl!),
+            ),
+          );
+        }
+        if (rom?.website != null) {
+          tiles.add(
+            row(
+              supportText(context, 'Website'),
+              rom!.website!.replaceFirst(RegExp(r'^https?://'), ''),
+              onTap: () => widget.onOpenLink(rom.website!),
+            ),
+          );
+        }
+        if (rom?.guideUrl != null) {
+          tiles.add(
+            row(
+              strings.aboutSystemGuide,
+              deviceText(context, 'Open guide'),
+              onTap: () => widget.onOpenLink(rom!.guideUrl!),
+            ),
+          );
+        }
+        if (repo.isNotEmpty) {
+          final isGithub = repo.startsWith('https://github.com/');
+          final display = isGithub
+              ? repo.substring('https://github.com/'.length)
+              : repo.replaceFirst(RegExp(r'^https?://'), '');
+          tiles.add(
+            ListTile(
+              title: Text(supportText(context, 'Source code')),
+              trailing: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxTrailing),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (isGithub) ...[
+                      SvgPicture.string(
+                        widget.githubMark,
+                        height: 15,
+                        colorFilter: ColorFilter.mode(
+                          Theme.of(context).colorScheme.onSurface,
+                          BlendMode.srcIn,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                    ],
+                    Flexible(
+                      child: Text(
+                        display,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                        textAlign: TextAlign.end,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              onTap: () => widget.onOpenLink(repo),
+            ),
+          );
+        }
+        if (rom?.license != null) {
+          tiles.add(row(supportText(context, 'License'), rom!.license!));
+        }
+        if (tiles.isEmpty) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SectionHeading(strings.aboutSystem),
+            SettingsCard(children: tiles),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Optional custom release feed URL row on Settings > Device > Updates for a
+/// custom ROM updater that supports offline mirrors.
+class _RomCustomUrlRow extends StatefulWidget {
+  const _RomCustomUrlRow({required this.container});
+
+  final AppContainer container;
+
+  @override
+  State<_RomCustomUrlRow> createState() => _RomCustomUrlRowState();
+}
+
+class _RomCustomUrlRowState extends State<_RomCustomUrlRow> {
+  Future<void> _edit() async {
+    final current = widget.container.systemUpdate.status.value?.customUrl ?? '';
+    final controller = TextEditingController(text: current);
+    final next = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n(context).deviceRomUpdateUrlTitle),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(
+            hintText: 'http://nas.local/rom-releases.json',
+          ),
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(l10n(context).commonCancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: Text(l10n(context).commonSave),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (next == null || !mounted) return;
+    final res = await widget.container.commands.execute(
+      'setSystemUpdateCustomUrl',
+      {'url': next},
+    );
+    if (!mounted) return;
+    if (!res.ok) {
+      showToast(
+        context,
+        title: l10n(context).deviceRomUpdateUrlTitle,
+        message: res.error,
+        kind: ToastKind.error,
+      );
+    } else {
+      setState(() {});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sys = widget.container.systemUpdate;
+    return ValueListenableBuilder(
+      valueListenable: sys.status,
+      builder: (context, st, _) {
+        final url = st?.customUrl ?? '';
+        return ListTile(
+          title: Text(l10n(context).deviceRomUpdateUrlTitle),
+          subtitle: Text(
+            url.isNotEmpty ? url : l10n(context).deviceRomUpdateUrlHelp,
+          ),
+          trailing: const Icon(Icons.edit_outlined),
+          onTap: _edit,
+        );
+      },
+    );
   }
 }
 

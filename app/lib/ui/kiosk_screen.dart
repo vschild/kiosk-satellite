@@ -5,6 +5,8 @@ import 'dart:io' show Platform;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart'
+    show GestureBinding, PointerDownEvent;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/rendering.dart';
@@ -95,6 +97,7 @@ import 'kiosk_drawer.dart';
 import 'sendspin_player_overlay.dart';
 import 'assist/assist_overlay.dart';
 import 'toast.dart';
+import 'touch_activity_listener.dart';
 import 'settings_screen.dart';
 import 'face_enroll_overlay.dart';
 import 'voice_match_enroll_overlay.dart';
@@ -275,6 +278,60 @@ class _KioskScreenState extends State<KioskScreen>
       c.intercom.rosterVisible.value ||
       c.pluginViews.activeViewId.value != null;
 
+  late final Listenable _compassPageFlags = Listenable.merge([
+    c.musicLibrary.compassView,
+    c.calendar.compassView,
+    c.todo.compassView,
+    c.alarms.compassView,
+    c.voiceTimers.compassView,
+    c.launcher.compassView,
+    c.intercom.compassView,
+    c.pluginViews.compassViewId,
+  ]);
+
+  bool get _nonCompassTimersUp =>
+      c.voiceTimers.visible.value && !c.voiceTimers.compassView.value;
+
+  bool get _anyNonCompassFullPageUp =>
+      (c.musicLibrary.visible.value && !c.musicLibrary.compassView.value) ||
+      (c.calendar.visible.value && !c.calendar.compassView.value) ||
+      (c.todo.visible.value && !c.todo.compassView.value) ||
+      (c.alarms.visible.value && !c.alarms.compassView.value) ||
+      _nonCompassTimersUp ||
+      (c.launcher.visible.value && !c.launcher.compassView.value) ||
+      (c.intercom.rosterVisible.value && !c.intercom.compassView.value) ||
+      (c.pluginViews.activeViewId.value != null &&
+          !c.pluginViews.showingCompassView);
+
+  /// What hides one of the full-screen pages: the surfaces above the group,
+  /// a non-Compass Timers overlay over the pages below it or any non-Compass
+  /// full-screen overlay opened on top of the active Compass view.
+  late final Listenable _fullPageOverlayCover = Listenable.merge([
+    _pagesCover,
+    _fullPages,
+    _compassPageFlags,
+  ]);
+
+  bool _underCoverOrOverlay({required bool isCompass}) =>
+      _underCover() ||
+      _nonCompassTimersUp ||
+      (isCompass &&
+          (_anyNonCompassFullPageUp ||
+              _nowPlayingCovers ||
+              screensaverHidesDashboard(c.screensaver.activeView.value)));
+
+  bool _pagesHiddenOrOverlay({required bool isCompass}) =>
+      _pagesHidden() ||
+      _nonCompassTimersUp ||
+      (isCompass && _anyNonCompassFullPageUp);
+
+  bool _timersHidden() =>
+      _underCover() ||
+      (c.voiceTimers.compassView.value &&
+          (_anyNonCompassFullPageUp ||
+              _nowPlayingCovers ||
+              screensaverHidesDashboard(c.screensaver.activeView.value)));
+
   /// What the native dashboard's [_HiddenUnder] reads: the pages' covers
   /// and the screensaver's view.
   late final Listenable _dashboardCover = Listenable.merge([
@@ -435,11 +492,13 @@ class _KioskScreenState extends State<KioskScreen>
       return;
     }
     // A native dashboard's more info dialog closes before the dashboard.
-    // One opened from a group's goes back to the group first.
+    // One opened from a group's goes back to the group first, and its
+    // history to the controls it was opened from before that.
     if (!c.screensaver.isActive &&
         !c.dlna.coversScreen &&
         c.nativeDashboards.moreInfo.value != null) {
-      if (!c.nativeDashboards.moreInfoBack()) {
+      if (!c.nativeDashboards.moreInfoHistoryBack() &&
+          !c.nativeDashboards.moreInfoBack()) {
         c.nativeDashboards.closeMoreInfo();
       }
       return;
@@ -529,19 +588,52 @@ class _KioskScreenState extends State<KioskScreen>
       case BackAction.closeDrawerAndBack:
         break;
       case BackAction.hideLauncher:
-        // The library steps back out of an opened album first.
+        if (_nonCompassTimersUp) {
+          c.voiceTimers.visible.value = false;
+          break;
+        }
+        final nonCompassUp = _anyNonCompassFullPageUp;
+        // The library steps back out of an opened album first when it is on
+        // top rather than covered by another overlay.
         if (c.musicLibrary.visible.value &&
+            (!c.musicLibrary.compassView.value || !nonCompassUp) &&
             (c.musicLibrary.backHandler?.call() ?? false)) {
           break;
         }
         if (c.pluginViews.activeViewId.value != null &&
+            (!c.pluginViews.showingCompassView || !nonCompassUp) &&
             c.pluginViews.activeCanGoBack) {
           unawaited(() async {
             if (await c.pluginViews.handleBack()) return;
             if (!mounted) return;
-            if (_compass.closeToCenter(_compass.currentView.kind)) return;
+            if (!nonCompassUp &&
+                _compass.closeToCenter(_compass.currentView.kind)) {
+              return;
+            }
             c.pluginViews.hideView();
           }());
+          break;
+        }
+        if (nonCompassUp) {
+          if (!c.launcher.compassView.value) c.launcher.visible.value = false;
+          if (!c.intercom.compassView.value) {
+            c.intercom.rosterVisible.value = false;
+          }
+          if (!c.alarms.compassView.value) c.alarms.visible.value = false;
+          if (!c.voiceTimers.compassView.value) {
+            c.voiceTimers.visible.value = false;
+          }
+          if (!c.calendar.compassView.value) c.calendar.visible.value = false;
+          if (!c.todo.compassView.value) c.todo.visible.value = false;
+          if (!c.musicLibrary.compassView.value) {
+            c.musicLibrary.visible.value = false;
+          }
+          if (!c.pluginViews.showingCompassView) c.pluginViews.hideView();
+          final native = c.nativeDashboards.current.value;
+          if (native != null &&
+              c.nativeDashboards.compassPath.value != native.path) {
+            c.nativeDashboards.close();
+          }
           break;
         }
         // The page is a Compass view on a side: back goes to the center
@@ -881,6 +973,7 @@ class _KioskScreenState extends State<KioskScreen>
     // Quick Controls items and the Music Assistant address decide which
     // items Quick Controls offers.
     if (e.key == defs.uiDrawerItems.key ||
+        e.key == defs.navCompassLayout.key ||
         e.key == defs.sendspinMaUrl.key ||
         e.key == defs.intercomEnabled.key ||
         e.key == defs.remoteEnabled.key ||
@@ -955,7 +1048,8 @@ class _KioskScreenState extends State<KioskScreen>
               help: request.message ?? l10n(context).pluginScanHelp,
               source: l10n(context).pluginScanSource(name),
               formats: codeScanFormats(request.formats),
-              facing: facing == 'back' ? CameraFacing.back : CameraFacing.front,
+              facing: CameraFacing.of(facing),
+              camera: facing,
               timeout: request.timeout,
               cancel: cancel,
               closeOnError: true,
@@ -1027,6 +1121,7 @@ class _KioskScreenState extends State<KioskScreen>
     // of the key pipeline; see _onKey for why it takes two.
     HardwareKeyboard.instance.addHandler(_onKey);
     FocusManager.instance.addEarlyKeyEventHandler(_onEarlyKey);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onAnyPointer);
     // A service call, script, automation or event fired from a gesture
     // changes nothing on this screen, so the toast is the only sign the
     // gesture landed, or the only word on why it did not.
@@ -1038,7 +1133,9 @@ class _KioskScreenState extends State<KioskScreen>
       showToast(
         context,
         source: 'gestures',
-        title: gestureText(context, gestureActionKindTitle(e.action)),
+        title: e.action['type'] == 'native_dashboard'
+            ? l10n(context).compassKindNativeDashboard
+            : gestureText(context, gestureActionKindTitle(e.action)),
         message: e.ok || error == null || error.isEmpty
             ? outcome
             : '$outcome: $error',
@@ -1526,8 +1623,8 @@ class _KioskScreenState extends State<KioskScreen>
     if (rawUrl == null || rawUrl.isEmpty) return;
     final uri = Uri.tryParse(rawUrl);
     if (uri == null || !c.browser.isDashboardOrigin(uri)) return;
-    final start = c.effectiveStartUrl.trim();
-    if (isNativeDashboardLink(start)) return;
+    final start = c.effectiveRoleDashboardUrl.trim();
+    if (start.isEmpty || isNativeDashboardLink(start)) return;
     final viewPath = c.homeAssistant.viewPathOfUrl(rawUrl);
     final homeViewPath = c.homeAssistant.viewPathOfUrl(start);
     if (viewPath == null ||
@@ -1719,6 +1816,16 @@ class _KioskScreenState extends State<KioskScreen>
   KeyEventResult _onEarlyKey(KeyEvent event) =>
       _onKey(event) ? KeyEventResult.handled : KeyEventResult.ignored;
 
+  /// Quick Controls' focus scope: the arrows walk its controls and a
+  /// directional search never leaves its nearest scope, so focus cannot
+  /// wander onto the dashboard behind it.
+  final _menuFocus = FocusScopeNode(debugLabel: 'quick controls');
+
+  /// A touch anywhere puts the focus ring of Quick Controls away.
+  void _onAnyPointer(PointerEvent event) {
+    if (event is PointerDownEvent) c.kiosk.keysDriving.value = false;
+  }
+
   bool _decideKey(KeyEvent event) {
     if (event is KeyUpEvent) return false;
     final key = event.logicalKey;
@@ -1747,6 +1854,8 @@ class _KioskScreenState extends State<KioskScreen>
       }
     }
     if (!nav) return false;
+    final ringShown = c.kiosk.keysDriving.value;
+    c.kiosk.keysDriving.value = true;
     // A focused slider answers to every arrow, vertical included, so up
     // and down could never leave its row: this handler runs ahead of the
     // slider's own shortcuts, and turns the vertical arrows back into
@@ -1777,7 +1886,6 @@ class _KioskScreenState extends State<KioskScreen>
           c.calendar.visible.value ||
           c.todo.visible.value ||
           c.musicLibrary.visible.value ||
-          _compass.menuVisible.value ||
           c.nativeDashboards.current.value != null ||
           c.nativeDashboards.popup.value != null ||
           c.browser.overlayUrl.value != null ||
@@ -1787,13 +1895,15 @@ class _KioskScreenState extends State<KioskScreen>
       // confirm, the PIN prompt, a picker.
       routeCovered:
           _settingsOpen || !(ModalRoute.of(context)?.isCurrent ?? true),
-      drawerOpen: false,
-      drawerFocused: false,
+      menuOpen: _compass.menuVisible.value,
+      menuFocused: ringShown && _menuFocus.focusedChild?.hasFocus == true,
     )) {
       case KeyNavAction.pass:
         return false;
       case KeyNavAction.swallow:
-      case KeyNavAction.focusDrawer:
+        return true;
+      case KeyNavAction.focusMenu:
+        focusQuickControls(_menuFocus);
         return true;
     }
   }
@@ -1943,12 +2053,14 @@ class _KioskScreenState extends State<KioskScreen>
     c.jsApi.detach();
     HardwareKeyboard.instance.removeHandler(_onKey);
     FocusManager.instance.removeEarlyKeyEventHandler(_onEarlyKey);
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onAnyPointer);
     _compass.menuVisible.removeListener(_onOverlayChanged);
     c.nativeDashboards.current.removeListener(_onOverlayChanged);
     c.nativeDashboards.popup.removeListener(_onOverlayChanged);
     _dlnaCover.removeListener(_onOverlayChanged);
     _navView.dispose();
     _compass.dispose();
+    _menuFocus.dispose();
     _settingsSub?.cancel();
     _gestureSub?.cancel();
     _activeUserSub?.cancel();
@@ -2173,9 +2285,10 @@ class _KioskScreenState extends State<KioskScreen>
         body: CompassGestureLayer(
           controller: _compass,
           canAnimate: () => _activityAttached,
-          child: Listener(
-            onPointerDown: (_) =>
+          child: TouchActivityListener(
+            onTouch: () =>
                 c.bus.publish(const ActivityDetected(source: 'touch')),
+            onDrag: c.screensaver.touchDragged,
             child: PopScope(
               canPop: false,
               onPopInvokedWithResult: (didPop, _) {
@@ -2209,6 +2322,7 @@ class _KioskScreenState extends State<KioskScreen>
                     hidden: _underCover,
                     child: _CompassMenu(
                       compass: _compass,
+                      focus: _menuFocus,
                       onSettings: _openSettings,
                       onUnlock: _unlockMenu,
                     ),
@@ -2217,59 +2331,73 @@ class _KioskScreenState extends State<KioskScreen>
                   // Below the screensaver: an abandoned launcher gives way
                     // to it (the manager also closes on screensaver start).
                     _HiddenUnder(
-                      listenable: _coverAbove,
-                      hidden: _underCover,
+                      listenable: _fullPageOverlayCover,
+                      hidden: () => _underCoverOrOverlay(
+                        isCompass: c.launcher.compassView.value,
+                      ),
                       child: AppLauncherOverlay(container: c),
                     ),
                     // The intercom's Call a kiosk screen, the launcher's
                     // twin: full screen, below the screensaver, closed by
                     // the manager when a call starts.
                     _HiddenUnder(
-                      listenable: _coverAbove,
-                      hidden: _underCover,
+                      listenable: _fullPageOverlayCover,
+                      hidden: () => _underCoverOrOverlay(
+                        isCompass: c.intercom.compassView.value,
+                      ),
                       child: IntercomRosterOverlay(container: c),
                     ),
                     // The alarm list, the launcher's twin again: full
                     // screen, below the screensaver.
                     _HiddenUnder(
-                      listenable: _coverAbove,
-                      hidden: _underCover,
+                      listenable: _fullPageOverlayCover,
+                      hidden: () => _underCoverOrOverlay(
+                        isCompass: c.alarms.compassView.value,
+                      ),
                       child: AlarmsOverlay(container: c),
-                    ),
-                    // The timers view, the alarm list's twin: full screen,
-                    // below the screensaver. A timer near its end or
-                    // finished dismisses the screensaver and holds it
-                    // instead of showing over it (VoiceTimerManager).
-                    _HiddenUnder(
-                      listenable: _coverAbove,
-                      hidden: _underCover,
-                      child: TimersOverlay(container: c),
                     ),
                     // The family calendar, the launcher's twin as well:
                     // full screen, below the screensaver.
                     _HiddenUnder(
-                      listenable: _pagesCover,
-                      hidden: _pagesHidden,
+                      listenable: _fullPageOverlayCover,
+                      hidden: () => _pagesHiddenOrOverlay(
+                        isCompass: c.calendar.compassView.value,
+                      ),
                       child: CalendarOverlay(container: c),
                     ),
                     // The to-do lists, the same kind of page.
                     _HiddenUnder(
-                      listenable: _pagesCover,
-                      hidden: _pagesHidden,
+                      listenable: _fullPageOverlayCover,
+                      hidden: () => _pagesHiddenOrOverlay(
+                        isCompass: c.todo.compassView.value,
+                      ),
                       child: TodoOverlay(container: c),
                     ),
                     // The music library, the same kind of page: full
                     // screen, below the screensaver, so Now Playing opened
                     // from its player bar comes up over it.
                     _HiddenUnder(
-                      listenable: _pagesCover,
-                      hidden: _pagesHidden,
+                      listenable: _fullPageOverlayCover,
+                      hidden: () => _pagesHiddenOrOverlay(
+                        isCompass: c.musicLibrary.compassView.value,
+                      ),
                       child: MusicLibraryOverlay(container: c),
                     ),
                     _HiddenUnder(
-                      listenable: _pagesCover,
-                      hidden: _pagesHidden,
+                      listenable: _fullPageOverlayCover,
+                      hidden: () => _pagesHiddenOrOverlay(
+                        isCompass: c.pluginViews.showingCompassView,
+                      ),
                       child: PluginViewOverlay(container: c),
+                    ),
+                    // The timers view: full screen, below the screensaver and
+                    // above the other full-screen pages so started, near-end
+                    // and finished timers (shared ones included) show over an
+                    // open Music Library, Calendar, To-do or Plugin View.
+                    _HiddenUnder(
+                      listenable: _fullPageOverlayCover,
+                      hidden: _timersHidden,
+                      child: TimersOverlay(container: c),
                     ),
                     // Draws native dashboard views offscreen for the remote
                     // admin's editor. It shows nothing.
@@ -4239,17 +4367,21 @@ class _ScreensaverFadeState extends State<ScreensaverFade>
 class _CompassMenu extends StatelessWidget {
   const _CompassMenu({
     required this.compass,
+    required this.focus,
     required this.onSettings,
     required this.onUnlock,
   });
 
   final CompassController compass;
+  final FocusScopeNode focus;
   final VoidCallback onSettings;
   final VoidCallback onUnlock;
 
   static bool _affectsMenu(SettingChanged e) {
     final k = e.key;
     return k == defs.uiDrawerItems.key ||
+        k == defs.navCompassLayout.key ||
+        k == defs.startUrl.key ||
         k == defs.uiTheme.key ||
         k == defs.haKioskMode.key ||
         k == defs.haHoldMode.key ||
@@ -4286,11 +4418,13 @@ class _CompassMenu extends StatelessWidget {
             stream: c.bus.on<SettingChanged>().where(_affectsMenu),
             builder: (context, _) => KioskDrawer(
               container: c,
+              focus: focus,
               tiles: true,
               restricted:
                   (c.kiosk.locked || !c.users.canAdminister) &&
                   !compass.menuUnlocked.value,
               onClose: () {},
+              onDashboardAction: compass.returnToDashboard,
               onSettings: onSettings,
               onUnlock: onUnlock,
             ),

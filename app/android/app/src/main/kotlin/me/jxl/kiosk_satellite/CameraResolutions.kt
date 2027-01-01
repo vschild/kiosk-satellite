@@ -9,24 +9,44 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import kotlin.math.abs
 
-/** Read the same first matching facing used by the app's camera selector. */
+/** Read the selected camera's output sizes, matching [cameraSelectorFor] and [resolveCameraSelector]. */
 internal fun cameraStreamResolutions(context: Context, facing: String): List<String> {
     val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-    val cameras = manager.cameraIdList.mapNotNull { id ->
+    val requested = parseRequestedCamera(facing)
+    val ids = try {
+        manager.cameraIdList
+    } catch (_: Exception) {
+        return emptyList()
+    } catch (_: AssertionError) {
+        return emptyList()
+    }
+    val cameras = ids.mapNotNull { id ->
+        val characteristics = cameraCharacteristicsOrNull(manager, id) ?: return@mapNotNull null
         try {
-            manager.getCameraCharacteristics(id).takeIf {
-                it.get(CameraCharacteristics.LENS_FACING) in listOf(
+            val capabilities = characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+            if (!isCameraXBackwardCompatible(id, capabilities)) return@mapNotNull null
+            if (characteristics.get(CameraCharacteristics.LENS_FACING) !in listOf(
                     CameraCharacteristics.LENS_FACING_FRONT,
                     CameraCharacteristics.LENS_FACING_BACK,
                     CameraCharacteristics.LENS_FACING_EXTERNAL,
                 )
-            }
-        } catch (_: Exception) { null }
+            ) return@mapNotNull null
+            id to characteristics
+        } catch (_: Exception) {
+            null
+        } catch (_: AssertionError) {
+            null
+        }
     }
-    val lens = if (facing == "back") CameraCharacteristics.LENS_FACING_BACK
-        else CameraCharacteristics.LENS_FACING_FRONT
-    val camera = cameras.firstOrNull { it.get(CameraCharacteristics.LENS_FACING) == lens }
-        ?: cameras.firstOrNull() ?: return emptyList()
+    val lens = when (requested.facing) {
+        "back" -> CameraCharacteristics.LENS_FACING_BACK
+        "external" -> CameraCharacteristics.LENS_FACING_EXTERNAL
+        else -> CameraCharacteristics.LENS_FACING_FRONT
+    }
+    val camera = (requested.cameraId?.let { id ->
+        cameras.firstOrNull { it.first == id && it.second.get(CameraCharacteristics.LENS_FACING) == lens }
+    } ?: cameras.firstOrNull { it.second.get(CameraCharacteristics.LENS_FACING) == lens }
+        ?: cameras.firstOrNull())?.second ?: return emptyList()
     return camera.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
         ?.getOutputSizes(SurfaceTexture::class.java).orEmpty()
         .filter { it.width > 0 && it.height > 0 }

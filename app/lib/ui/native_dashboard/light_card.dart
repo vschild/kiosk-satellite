@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -16,9 +17,11 @@ import 'settings_schema.dart';
 /// The Light card: a room's lights on one card, as the light control card
 /// people build from Mushroom cards. The light's icon and name over a wide
 /// slider filled in the light's own color, an extra button (such as an
-/// Adaptive Lighting switch) and a power button beside the name, color
+/// Adaptive Lighting switch or the presets of a WLED light) and a power
+/// button beside the name, color
 /// temperature and color buttons that turn the slider into a warm to cool
-/// or a hue slider, and a row of scene chips under it.
+/// or a hue slider, and a row of scene chips under it. Without its slider
+/// it is one row, as a tile.
 
 /// What the slider of a Light card sets.
 enum LightSliderMode { brightness, temperature, color }
@@ -47,7 +50,9 @@ bool _supportsColor(EntityState? s) => lightColorModes(
   s,
 ).any((m) => const {'hs', 'xy', 'rgb', 'rgbw', 'rgbww'}.contains(m));
 
-/// The scene chips of a Light card: its `scenes`, plain ids or rows.
+/// The scene chips of a Light card: its `scenes`, plain ids or rows. A
+/// scene or a script is a chip that runs it, and a select or an input
+/// select one that opens the list of its options.
 List<Map<String, Object?>> lightScenes(DashboardCard card) => [
   if (card.config['scenes'] case final List list)
     for (final row in list)
@@ -57,16 +62,81 @@ List<Map<String, Object?>> lightScenes(DashboardCard card) => [
         row.cast<String, Object?>(),
 ];
 
+/// Whether a row of a Light card's `scenes` is a select or an input select.
+bool lightSceneIsSelect(Map<String, Object?> row) {
+  final id = row['entity'];
+  return id is String && _isSelectId(id);
+}
+
+bool _isSelectId(String id) =>
+    id.startsWith('select.') || id.startsWith('input_select.');
+
+/// Opens the list of the options of the select [s] beside the widget of
+/// [context] and picks the one tapped.
+Future<void> _pickFrom(
+  BuildContext context,
+  CardScope scope,
+  EntityState s, {
+  bool alignRight = false,
+}) async {
+  final picked = await showSkinMenu(
+    context,
+    scope,
+    options: selectOptions(s),
+    current: s.pickedOption,
+    alignRight: alignRight,
+  );
+  if (picked != null) pickSelectOption(scope, s, picked);
+}
+
+final _lineSizeCache = <(String, TextStyle, TextScaler), Size>{};
+
+/// How large [text] draws on one line in [style].
+Size _lineSize(BuildContext context, String text, TextStyle style) {
+  final merged = DefaultTextStyle.of(context).style.merge(style);
+  final scaler = MediaQuery.textScalerOf(context);
+  final key = (text, merged, scaler);
+  final hit = _lineSizeCache[key];
+  if (hit != null) return hit;
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: merged),
+    textDirection: TextDirection.ltr,
+    textScaler: scaler,
+    maxLines: 1,
+  )..layout();
+  final size = painter.size;
+  painter.dispose();
+  if (_lineSizeCache.length >= 256) {
+    _lineSizeCache.remove(_lineSizeCache.keys.first);
+  }
+  return _lineSizeCache[key] = size;
+}
+
+/// The share of the chips' row a select's chip may take, so a long option
+/// leaves the next chip in sight.
+const _selectChipShare = .58;
+
+/// Whether a Light card has its slider, and with it the color temperature
+/// and color buttons, which change what it sets.
+bool lightShowsSlider(DashboardCard card) =>
+    card.config['show_slider'] != false;
+
 /// The height of a Light card: its header, its slider and its scene chips.
+/// The header alone is one row, as tall as the tile beside it.
 double lightCardHeight(DashboardCard card, DashboardMetrics m) {
+  final slider = lightShowsSlider(card);
   final scenes = lightScenes(card).isNotEmpty;
+  if (!slider && !scenes) return m.rowHeight;
   return 2 * m.inset -
       _headerAround(m) +
       _headerHeight(m) +
-      m.gap * 1.5 +
-      m.rowHeight +
-      (scenes ? m.gap * 2.5 + _chipHeight(m) : 0);
+      (slider ? m.gap * 1.5 + m.rowHeight : 0) +
+      (scenes ? _chipsGap(slider, m) + _chipHeight(m) : 0);
 }
+
+/// The room over the scene chips, less right under the header.
+double _chipsGap(bool slider, DashboardMetrics m) =>
+    m.gap * (slider ? 2.5 : 1.5);
 
 double _headerHeight(DashboardMetrics m) => m.rowHeight * .85;
 
@@ -166,7 +236,7 @@ class _LightCardState extends State<LightCard> {
     final off =
         _mode == LightSliderMode.brightness && data['brightness_pct'] == 0;
     unawaited(
-      widget.scope.manager.runAction({
+      widget.scope.run({
         'action': 'perform-action',
         'perform_action': off ? 'light.turn_off' : 'light.turn_on',
         'target': {'entity_id': id},
@@ -198,6 +268,9 @@ class _LightCardState extends State<LightCard> {
             ? own
             : scope.nameOf(s) ?? id;
         final scenes = lightScenes(card);
+        final hasSlider = lightShowsSlider(card);
+        // The header alone stands in the middle of the card.
+        final alone = !hasSlider && scenes.isEmpty;
         final temperature =
             card.config['show_color_temp_control'] != false &&
             _supportsTemperature(s);
@@ -219,6 +292,10 @@ class _LightCardState extends State<LightCard> {
           required VoidCallback? onTap,
           bool circle = true,
           double? size,
+          // A button that opens a list is never lit: its icon's color,
+          // and the option picked for a screen reader.
+          Color? listIcon,
+          String? option,
         }) {
           // The header's power and extra buttons a little smaller than
           // the header, their icons the size of the slider's buttons'.
@@ -226,8 +303,9 @@ class _LightCardState extends State<LightCard> {
           final box = Size.square(d);
           return Semantics(
             button: true,
-            toggled: lit,
+            toggled: listIcon == null ? lit : null,
             label: label,
+            value: option,
             child: SizedBox.square(
               dimension: d,
               child: LiftedControl(
@@ -262,7 +340,7 @@ class _LightCardState extends State<LightCard> {
                             ? t.wood
                                   ? ctl.onIcon(accent)
                                   : accent
-                            : ctl.mutedIcon,
+                            : listIcon ?? ctl.mutedIcon,
                         fallback: Icons.circle_outlined,
                       ),
                     ),
@@ -274,6 +352,15 @@ class _LightCardState extends State<LightCard> {
         }
 
         final extra = textOf(card.config['toggle_entity']);
+        final select = extra != null && _isSelectId(extra) ? extra : null;
+        // No name with Show name off or a `name` of no text. The buttons
+        // keep their place, and their labels still say the name.
+        final title = Text(
+          showsOwnName(card.config) ? name : '',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: scope.titleText,
+        );
         return Opacity(
           opacity: unavailable ? .5 : 1,
           child: CardShell(
@@ -281,13 +368,18 @@ class _LightCardState extends State<LightCard> {
             on: on,
             unavailable: unavailable,
             child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                m.inset,
-                m.inset - _headerAround(m),
-                m.inset,
-                m.inset,
-              ),
+              padding: alone
+                  ? EdgeInsets.symmetric(horizontal: m.inset)
+                  : EdgeInsets.fromLTRB(
+                      m.inset,
+                      m.inset - _headerAround(m),
+                      m.inset,
+                      m.inset,
+                    ),
               child: Column(
+                mainAxisAlignment: alone
+                    ? MainAxisAlignment.center
+                    : MainAxisAlignment.start,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SizedBox(
@@ -317,27 +409,33 @@ class _LightCardState extends State<LightCard> {
                                   // The plain icon stands where words
                                   // do, a little further in.
                                   SizedBox(width: m.pad - m.inset),
-                                  MdiIcon(
-                                    name:
-                                        card.icon ??
-                                        s?.icon ??
-                                        domainIcon(s, fallbackDomain: 'light'),
-                                    size: header * .5,
-                                    color: t.text,
-                                    fallback: Icons.lightbulb_outline,
+                                  FlashSlot(
+                                    spec: card.ruled?.iconFlash,
+                                    preview: scope.preview,
+                                    child: MdiIcon(
+                                      name:
+                                          card.icon ??
+                                          s?.icon ??
+                                          domainIcon(
+                                            s,
+                                            fallbackDomain: 'light',
+                                          ),
+                                      size: header * .5,
+                                      color: t.text,
+                                      fallback: Icons.lightbulb_outline,
+                                    ),
                                   ),
                                   SizedBox(width: m.inset),
                                   Expanded(
-                                    // No name with Show name off or a
-                                    // `name` of no text. The buttons
-                                    // keep their place, and their labels
-                                    // still say the name.
-                                    child: Text(
-                                      showsOwnName(card.config) ? name : '',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: scope.titleText,
-                                    ),
+                                    child: select == null
+                                        ? title
+                                        : _TitleWithOption(
+                                            select: select,
+                                            title: title,
+                                            named: showsOwnName(card.config),
+                                            height: header,
+                                            scope: scope,
+                                          ),
                                   ),
                                 ],
                               ),
@@ -350,26 +448,63 @@ class _LightCardState extends State<LightCard> {
                             valueListenable: scope.manager.entities.watch(
                               extra,
                             ),
-                            builder: (context, x, _) => roundButton(
-                              icon:
-                                  textOf(card.config['toggle_icon']) ??
-                                  x?.icon ??
-                                  domainIcon(x),
-                              lit: entityIsActive(x),
-                              accent:
-                                  settingColor(card.config['toggle_color']) ??
-                                  const Color(0xFFFFC107),
-                              label: scope.nameOf(x) ?? extra,
-                              onTap: x == null || x.unavailable
-                                  ? null
-                                  : scope.tapped(
-                                      () => unawaited(
-                                        scope.manager.runAction(const {
-                                          'action': 'toggle',
-                                        }, entity: extra),
+                            builder: (context, x, _) {
+                              final own = textOf(card.config['toggle_icon']);
+                              if (select != null) {
+                                final option = x?.pickedOption;
+                                final down =
+                                    x == null ||
+                                    x.unavailable ||
+                                    selectOptions(x).isEmpty;
+                                return Opacity(
+                                  opacity: down ? .5 : 1,
+                                  child: roundButton(
+                                    icon:
+                                        own ??
+                                        x?.icon ??
+                                        'mdi:format-list-bulleted',
+                                    lit: false,
+                                    accent: t.text,
+                                    listIcon:
+                                        t.namedColor(
+                                          card.config['toggle_color'],
+                                        ) ??
+                                        (option == null
+                                            ? ctl.mutedIcon
+                                            : t.text),
+                                    label: scope.nameOf(x) ?? select,
+                                    option: option,
+                                    onTap: down
+                                        ? null
+                                        : () => unawaited(
+                                            _pickFrom(
+                                              context,
+                                              scope,
+                                              x,
+                                              alignRight: true,
+                                            ),
+                                          ),
+                                  ),
+                                );
+                              }
+                              return roundButton(
+                                icon: own ?? x?.icon ?? domainIcon(x),
+                                lit: entityIsActive(x),
+                                accent:
+                                    settingColor(card.config['toggle_color']) ??
+                                    const Color(0xFFFFC107),
+                                label: scope.nameOf(x) ?? extra,
+                                onTap: x == null || x.unavailable
+                                    ? null
+                                    : scope.tapped(
+                                        () => unawaited(
+                                          scope.run(const {
+                                            'action': 'toggle',
+                                          }, entity: extra),
+                                        ),
                                       ),
-                                    ),
-                            ),
+                              );
+                            },
                           ),
                         ],
                         if (card.config['show_power'] != false) ...[
@@ -383,7 +518,7 @@ class _LightCardState extends State<LightCard> {
                                 ? null
                                 : scope.tapped(
                                     () => unawaited(
-                                      scope.manager.runAction(const {
+                                      scope.run(const {
                                         'action': 'toggle',
                                       }, entity: id),
                                     ),
@@ -393,87 +528,98 @@ class _LightCardState extends State<LightCard> {
                       ],
                     ),
                   ),
-                  SizedBox(height: m.gap * 1.5),
-                  SizedBox(
-                    height: slider,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _LightSlider(
-                            mode: _mode,
-                            value: value,
-                            lit: on || _drag != null,
-                            shine: shine,
-                            kelvin: _kelvinRange(s),
-                            scope: scope,
-                            enabled:
-                                !unavailable &&
-                                (_mode != LightSliderMode.brightness ||
-                                    lightHasBrightness(s)),
-                            label: name,
-                            onChanged: (v) {
-                              if (_mode == LightSliderMode.brightness) {
-                                _ticks.move(v);
-                              }
-                              setState(() => _drag = v);
-                            },
-                            onDone: () => _done(s),
-                          ),
-                        ),
-                        if (temperature) ...[
-                          SizedBox(width: m.gap * 1.5),
-                          roundButton(
-                            icon: 'mdi:thermometer',
-                            lit: _mode == LightSliderMode.temperature,
-                            accent: t.primary,
-                            label: scope.manager.serviceName(
-                              'light',
-                              'turn_on',
-                              'Color temperature',
-                              field: 'color_temp_kelvin',
-                            ),
-                            circle: false,
-                            size: slider,
-                            onTap: scope.tapped(
-                              () => _setMode(LightSliderMode.temperature),
-                            ),
-                          ),
-                        ],
-                        if (color) ...[
-                          SizedBox(width: m.gap * 1.5),
-                          roundButton(
-                            icon: 'mdi:palette',
-                            lit: _mode == LightSliderMode.color,
-                            accent: t.primary,
-                            label: scope.manager.serviceName(
-                              'light',
-                              'turn_on',
-                              'Color',
-                              field: 'rgb_color',
-                            ),
-                            circle: false,
-                            size: slider,
-                            onTap: scope.tapped(
-                              () => _setMode(LightSliderMode.color),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  if (scenes.isNotEmpty) ...[
-                    SizedBox(height: m.gap * 2.5),
+                  if (hasSlider) ...[
+                    SizedBox(height: m.gap * 1.5),
                     SizedBox(
-                      height: _chipHeight(m),
-                      child: ListView(
-                        controller: _chips,
-                        scrollDirection: Axis.horizontal,
+                      height: slider,
+                      child: Row(
                         children: [
-                          for (final (i, row) in scenes.indexed) ...[
-                            if (i > 0) SizedBox(width: m.gap),
-                            _SceneChip(row: row, scope: scope),
+                          Expanded(
+                            child: _LightSlider(
+                              mode: _mode,
+                              value: value,
+                              lit: on || _drag != null,
+                              shine: shine,
+                              kelvin: _kelvinRange(s),
+                              scope: scope,
+                              enabled:
+                                  !unavailable &&
+                                  (_mode != LightSliderMode.brightness ||
+                                      lightHasBrightness(s)),
+                              label: name,
+                              onChanged: (v) {
+                                if (_mode == LightSliderMode.brightness) {
+                                  _ticks.move(v);
+                                }
+                                setState(() => _drag = v);
+                              },
+                              onDone: () => _done(s),
+                            ),
+                          ),
+                          if (temperature) ...[
+                            SizedBox(width: m.gap * 1.5),
+                            roundButton(
+                              icon: 'mdi:thermometer',
+                              lit: _mode == LightSliderMode.temperature,
+                              accent: t.primary,
+                              label: scope.manager.serviceName(
+                                'light',
+                                'turn_on',
+                                'Color temperature',
+                                field: 'color_temp_kelvin',
+                              ),
+                              circle: false,
+                              size: slider,
+                              onTap: scope.tapped(
+                                () => _setMode(LightSliderMode.temperature),
+                              ),
+                            ),
+                          ],
+                          if (color) ...[
+                            SizedBox(width: m.gap * 1.5),
+                            roundButton(
+                              icon: 'mdi:palette',
+                              lit: _mode == LightSliderMode.color,
+                              accent: t.primary,
+                              label: scope.manager.serviceName(
+                                'light',
+                                'turn_on',
+                                'Color',
+                                field: 'rgb_color',
+                              ),
+                              circle: false,
+                              size: slider,
+                              onTap: scope.tapped(
+                                () => _setMode(LightSliderMode.color),
+                              ),
+                            ),
                           ],
                         ],
+                      ),
+                    ),
+                  ],
+                  if (scenes.isNotEmpty) ...[
+                    SizedBox(height: _chipsGap(hasSlider, m)),
+                    SizedBox(
+                      height: _chipHeight(m),
+                      child: LayoutBuilder(
+                        builder: (context, box) => ListView(
+                          controller: _chips,
+                          scrollDirection: Axis.horizontal,
+                          children: [
+                            for (final (i, row) in scenes.indexed) ...[
+                              if (i > 0) SizedBox(width: m.gap),
+                              if (lightSceneIsSelect(row))
+                                _SelectChip(
+                                  row: row,
+                                  scope: scope,
+                                  maxWidth: box.maxWidth * _selectChipShare,
+                                )
+                              else
+                                _SceneChip(row: row, scope: scope),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -485,6 +631,53 @@ class _LightCardState extends State<LightCard> {
       },
     );
   }
+}
+
+/// The name of a Light card over the option picked in the select on its
+/// extra button. The header keeps its height, so at a Text scale where two
+/// lines do not fit the name stands alone.
+class _TitleWithOption extends StatelessWidget {
+  const _TitleWithOption({
+    required this.select,
+    required this.title,
+    required this.named,
+    required this.height,
+    required this.scope,
+  });
+
+  final String select;
+  final Text title;
+
+  /// Whether [title] says a name. The option has the line without one.
+  final bool named;
+  final double height;
+  final CardScope scope;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<EntityState?>(
+    valueListenable: scope.manager.entities.watch(select),
+    builder: (context, s, _) {
+      final option = s?.pickedOption;
+      if (option == null) return title;
+      final style = scope.secondaryText;
+      final line = Text(
+        option,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
+      if (!named) return line;
+      final both =
+          _lineSize(context, title.data!, scope.titleText).height +
+          _lineSize(context, option, style).height;
+      if (both > height) return title;
+      return Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [title, line],
+      );
+    },
+  );
 }
 
 /// The wide slider of a Light card: the brightness filled in the light's
@@ -591,29 +784,12 @@ class _LightSlider extends StatelessWidget {
                       width: w,
                       height: h,
                       child: range == null && lit
-                          ? Align(
-                              alignment: Alignment.centerLeft,
-                              child: Padding(
-                                // Past the fill's edge while it is too short
-                                // to hold the words.
-                                padding: EdgeInsets.only(
-                                  left: value * w < 60 ? value * w + 10 : 16,
-                                ),
-                                child: Text(
-                                  '$pct%',
-                                  style: TextStyle(
-                                    fontSize: scope.metrics.name,
-                                    fontWeight: FontWeight.w600,
-                                    // On the fill once it reaches past the
-                                    // words, else on the track.
-                                    color: value * w < 60 || t.linen
-                                        ? t.text
-                                        : shine.computeLuminance() > .45
-                                        ? Colors.black.withValues(alpha: .62)
-                                        : Colors.white,
-                                  ),
-                                ),
-                              ),
+                          ? _SliderLabel(
+                              text: '$pct%',
+                              fill: value * w,
+                              width: w,
+                              shine: shine,
+                              scope: scope,
                             )
                           : null,
                     ),
@@ -623,6 +799,79 @@ class _LightSlider extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// The percentage on a Light card's slider, always on one line. It stands
+/// on the fill, or past the fill's edge while the fill is too short to hold
+/// it. A slider too narrow for either has it across the edge, each part in
+/// the color that reads on what is under it. One narrower than the words
+/// has none.
+class _SliderLabel extends StatelessWidget {
+  const _SliderLabel({
+    required this.text,
+    required this.fill,
+    required this.width,
+    required this.shine,
+    required this.scope,
+  });
+
+  final String text;
+
+  /// How far the fill reaches, and the slider's width.
+  final double fill;
+  final double width;
+  final Color shine;
+  final CardScope scope;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = scope.theme;
+    final style = TextStyle(
+      fontSize: scope.metrics.name,
+      fontWeight: FontWeight.w600,
+    );
+    final words = _lineSize(context, text, style).width;
+    if (words > width) return const SizedBox.shrink();
+    final past = fill < 60 && fill + 10 + words + 4 <= width;
+    final left = past ? fill + 10 : math.min(16.0, (width - words) / 2);
+    final onTrack = t.text;
+    final onFill = t.linen
+        ? t.text
+        : shine.computeLuminance() > .45
+        ? Colors.black.withValues(alpha: .62)
+        : Colors.white;
+    Widget label(Color color, {List<Shadow>? shadows}) => Text(
+      text,
+      maxLines: 1,
+      softWrap: false,
+      style: style.copyWith(color: color, shadows: shadows),
+    );
+    final splitX = fill - left;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: EdgeInsets.only(left: left),
+        child: splitX <= 0
+            ? label(onTrack)
+            : splitX >= words || onFill == onTrack
+            ? label(onFill)
+            : Text(
+                text,
+                maxLines: 1,
+                softWrap: false,
+                style: style.copyWith(
+                  shadows: const [],
+                  foreground: Paint()
+                    ..shader = ui.Gradient.linear(
+                      Offset(splitX - .25, 0),
+                      Offset(splitX + .25, 0),
+                      [onFill, onTrack],
+                    ),
+                ),
+              ),
       ),
     );
   }
@@ -719,7 +968,9 @@ class _SceneChip extends StatelessWidget {
     return ValueListenableBuilder<EntityState?>(
       valueListenable: scope.manager.entities.watch(id),
       builder: (context, s, _) {
-        final color = settingColor(row['color']) ?? t.text;
+        // The skin's own color of that name, as on a tile: Linen's are
+        // quiet.
+        final color = t.namedColor(row['color']) ?? t.text;
         final chip = Material(
           color: Colors.transparent,
           shape: StadiumBorder(
@@ -734,9 +985,7 @@ class _SceneChip extends StatelessWidget {
                 ? null
                 : scope.tapped(
                     () => unawaited(
-                      scope.manager.runAction(const {
-                        'action': 'toggle',
-                      }, entity: id),
+                      scope.run(const {'action': 'toggle'}, entity: id),
                     ),
                   ),
             child: Padding(
@@ -762,6 +1011,101 @@ class _SceneChip extends StatelessWidget {
           ),
         );
         return SizedBox(height: h, child: chip);
+      },
+    );
+  }
+}
+
+/// A select's chip among the scene chips: its icon in its color, the
+/// option picked and a drop arrow. A tap opens the list of its options, as
+/// a tile's Select options feature does. With none picked, as a WLED
+/// light's preset is while the light is not on a saved preset, it shows
+/// the select's name and still opens.
+class _SelectChip extends StatelessWidget {
+  const _SelectChip({
+    required this.row,
+    required this.scope,
+    required this.maxWidth,
+  });
+
+  final Map<String, Object?> row;
+  final CardScope scope;
+
+  /// The widest the chip gets. A longer option is cut short.
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = scope.theme, m = scope.metrics;
+    final id = row['entity'] as String;
+    final h = _chipHeight(m);
+    return ValueListenableBuilder<EntityState?>(
+      valueListenable: scope.manager.entities.watch(id),
+      builder: (context, s, _) {
+        final options = selectOptions(s);
+        final option = s?.pickedOption;
+        final name = textOf(row['name']) ?? scope.nameOf(s) ?? id;
+        final down = s == null || s.unavailable || options.isEmpty;
+        final color = t.namedColor(row['color']) ?? t.text;
+        final chip = Material(
+          color: Colors.transparent,
+          shape: StadiumBorder(
+            side: BorderSide(
+              color: t.sketch ? t.cardBorder : t.muted.withValues(alpha: .35),
+              width: t.sketch ? 1.4 : 1,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: down ? null : () => unawaited(_pickFrom(context, scope, s)),
+            child: Padding(
+              // Less room after the arrow, which has its own around it.
+              padding: EdgeInsets.only(left: h * .36, right: h * .14),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  MdiIcon(
+                    name:
+                        textOf(row['icon']) ??
+                        s?.icon ??
+                        'mdi:format-list-bulleted',
+                    size: h * .5,
+                    color: color,
+                    fallback: Icons.format_list_bulleted,
+                  ),
+                  SizedBox(width: h * .18),
+                  Flexible(
+                    child: Text(
+                      option ?? name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: option == null
+                          ? scope.captionText.copyWith(color: t.muted)
+                          : scope.captionText,
+                    ),
+                  ),
+                  Icon(Icons.arrow_drop_down, size: h * .6, color: t.muted),
+                ],
+              ),
+            ),
+          ),
+        );
+        return Opacity(
+          opacity: down ? .5 : 1,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            child: SizedBox(
+              height: h,
+              child: Semantics(
+                button: true,
+                enabled: !down,
+                label: name,
+                value: option,
+                child: chip,
+              ),
+            ),
+          ),
+        );
       },
     );
   }

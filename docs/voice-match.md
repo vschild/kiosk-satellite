@@ -55,6 +55,8 @@ With a [realtime assistant](voice-satellite.md), Trimming works for the whole co
 - **Talking over an answer** stops it only when it is the user. A TV or another voice never interrupts the assistant. The stop word still stops an answer whoever says it.
 - **The assistant knows who is talking.** OpenAI, xAI and Gemini are told the speaker's name, so "my" means them. The conversation also ends after the idle time when only the TV is talking.
 
+With **Enable Trimming** off, the microphone streams directly to the provider and the provider's own speech detection ends each turn. The speaker is still recognized from the wake word or their speech, OpenAI, xAI and Gemini receive their name, the Speaker sensor updates and the voice overlay shows who is talking. Because audio reaches the provider before an unallowed voice can be turned away, keep **Enable Trimming** on when the kiosk is set to **Allowed users on this kiosk** and strict gating matters.
+
 If Ground Control goes away mid-conversation, the provider's own speech detection takes over and the conversation goes on.
 
 ## Settings
@@ -79,8 +81,8 @@ If Ground Control goes away mid-conversation, the provider's own speech detectio
 
 A voice is recognized best on the kinds of device it was enrolled on, so enrollment always records with a kiosk's own microphone. Enroll each person once on every kind of device they talk to, such as once on an Echo Show and once on an Echo Dot.
 
-1. In the Ground Control app, open **People** and choose **Enroll a person** or open a person to enroll them on another kind of device.
-2. Pick the kiosk to record on. Only kiosks with **Allow enrollment here** on are listed.
+1. In the Ground Control app, open **People** and pick the person or choose **Add a person**. Then choose **Enroll** next to the kind of device.
+2. Pick the kiosk to record on and choose **Start**. Only kiosks with **Allow enrollment here** on are listed.
 3. Read the text aloud for about 45 seconds while walking slowly around the room.
 
 While the person reads:
@@ -121,7 +123,7 @@ variables:
        | map('states') | first | default('') }}
 ```
 
-**For LLM conversation agents**, expose each kiosk's Speaker sensor to Assist and add the instructions block from the Ground Control app's Settings page to the agent's instructions. The agent reads the sensor with GetLiveContext on each request, so it knows who is talking even when the conversation continues from an earlier command. The agent needs the Assist API.
+**For LLM conversation agents**, expose each kiosk's Speaker sensor to Assist and paste the template from **Settings > System > Tell your assistant who is speaking** in the Ground Control app at the end of the agent's instructions. The agent reads the sensor with GetLiveContext on each request, so it knows who is talking even when the conversation continues from an earlier command. The agent needs the Assist API.
 
 ## Plugins and Pages
 
@@ -131,7 +133,7 @@ Plugins that declare the `voice.match` capability can read who is talking as soo
 
 "Add milk to my list" goes on Ana's list when Ana says it and on Leo's list when Leo does. Set each user's personal calendar, to-do list, Music Assistant playlist and Home Assistant `person` under [Settings > Users & Roles](users.md) and link them to their Ground Control person. Anyone without a list of their own uses the shared list. Any legacy associations saved earlier in Ground Control still work as a fallback and are adopted automatically when you import users from Home Assistant. When Voice Match is off, `"my"` commands use whichever non-Guest [user profile](users.md) is active on the kiosk.
 
-Under **Settings > Users & Roles > Profile Switching on This Kiosk**, **Switch profile with Voice Match** can also switch the kiosk's active profile on screen whenever a linked speaker is recognized.
+Under **Settings > Users & Roles > Profile Switching on This Kiosk**, **Switch profile with Voice Match** can also switch the active profile on screen whenever a linked speaker is recognized, both on the kiosk you talk to and on any paired [companion screen](voice-satellite.md#companion-screens).
 
 > [!NOTE]
 > These use the same events as the calendar and music blueprints, so the long-lived token under **Settings, Home Assistant** must belong to a Home Assistant administrator.

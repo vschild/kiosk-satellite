@@ -60,7 +60,7 @@ Opening a non-admin role leads to a live auto-saving settings page grouped by fe
 | | **At a Glance actions** | Run tap actions on entities in the screensaver's [At a Glance](at-a-glance.md) row. With Face Recognition on, taps also run for any recognized user allowed on this kiosk whose role permits At a Glance actions. |
 | **Dashboards** | **Dashboards** | Navigate dashboards and toggle HA Kiosk Mode. |
 | | **Home Assistant Kiosk Mode** | 3-state override (**Use kiosk setting**, **Enabled** or **Disabled**) for **Home Assistant > Enable Home Assistant Kiosk Mode**. |
-| | **Access other dashboards** | Navigate to dashboards other than this user's personal dashboard. |
+| | **Access other dashboards** | Navigate to dashboards other than this user's personal dashboard, including from a link or a popup link on a native dashboard's card. |
 | **Media & Music** | **Media & Music** | Open [Now Playing](sendspin.md) and control media playback. |
 | | **Music Library** | Open the [Music Library](music-library.md) view. |
 | | **Change music source** | 3-state override for **Music Library > Show source selection**. |
@@ -113,7 +113,7 @@ With [Ground Control](ground-control.md) connected, the kiosk can switch profile
 | --- | --- | --- |
 | **Switch profile with Vision Match** | Disabled | Needs [Vision Match](vision-match.md) Face Recognition. **Switch automatically** activates a recognized user's profile when they arrive at the kiosk and returns to the default user when they leave and the screensaver starts or the idle timeout expires. **Ask on recognition card** shows a tap prompt on the recognition card instead. While someone is actively touching the screen, another face walking past behind them does not take over their session. |
 | **Switch to PIN-protected profiles** | off | Allows **Switch automatically** in Vision Match to activate profiles that require a PIN when switching manually. When off, PIN-protected users get the tap prompt instead so they can enter their PIN. |
-| **Switch profile with Voice Match** | Disabled | Needs [Voice Match](voice-match.md). **Switch automatically** activates the recognized speaker's profile when they speak a voice command. Even when this is **Disabled**, a recognized speaker's own voice turn still uses their personal calendar, to-do list, playlist, Music Assistant token and Home Assistant MCP token without changing the profile on screen. |
+| **Switch profile with Voice Match** | Disabled | Needs [Voice Match](voice-match.md). **Switch automatically** activates the recognized speaker's profile when they speak a voice command, including on a paired [companion screen](voice-satellite.md#companion-screens) using that screen's own allowed users, PIN rules and idle timeout. Even when this is **Disabled**, a recognized speaker's own voice turn still uses their personal calendar, to-do list, playlist, Music Assistant token and Home Assistant MCP token without changing the profile on screen. |
 | **Unlock PIN profiles by voice** | off | Allows Voice Match to switch the screen profile to a PIN-protected user. Keep this off if you do not want a recording or a similar voice to unlock a PIN-protected profile. |
 
 See [Face Recognition Is Not Security](vision-match.md#face-recognition-is-not-security) before allowing face or voice recognition to unlock PIN-protected profiles.
@@ -136,6 +136,8 @@ Under **Settings > Users & Roles > Profile Switching on This Kiosk**, each kiosk
 | **Allowed users on this kiosk** | All users | Restricts which users appear in the profile switcher and automatic switching on this kiosk. Administrative users and the kiosk's default profile always remain selectable so a kiosk cannot lock out its administrators. |
 | **Allow manual profile switching** | on | Shows the active user pill in Quick Controls and the view header switcher across views once users have been customized or added. |
 | **Switch back to default user** | 2 minutes | Returns to **Default user on this kiosk** after no touch for the chosen time (1, 2, 5, 10 or 30 minutes or **Never**). |
+
+On a device without a screen, such as an Echo Dot, the remote admin shows **Default user on this kiosk** and **Allowed users on this kiosk**, plus the Voice Match switching options while [Voice Match](voice-match.md) is on. Pick the users there when **Answer** under Voice Match is set to **Allowed users on this kiosk**.
 
 ## Home Assistant, Pages, Plugins and Fleets
 

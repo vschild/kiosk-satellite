@@ -18,6 +18,7 @@ import '../music_library/music_pick.dart';
 import '../native_dashboards/dashboard_gradient.dart'
     show defaultGradient, isGradient;
 import '../navigation/compass_layout.dart';
+import '../screen/brightness_levels.dart' show brightnessPercent;
 import '../todo/todo_model.dart' show validateTodoSources;
 import '../users/user_model.dart'
     show
@@ -46,6 +47,8 @@ class SettingDef<T> {
     this.dependsOnValue = true,
     this.alsoDependsOn,
     this.alsoDependsOnValue = true,
+    this.orDependsOn,
+    this.orDependsOnValue = true,
     this.offWhen,
     this.offWhenValue = true,
     this.offNote,
@@ -160,6 +163,20 @@ class SettingDef<T> {
 
   bool alsoDependsSatisfiedBy(Object? value) =>
       _satisfies(value, alsoDependsOnValue);
+
+  /// Another way to meet [dependsOn], for a row that means something under
+  /// either of two settings (Answer with camera on: Answer automatically
+  /// picked, OR a kiosk picked in Answer automatically for). One of the two
+  /// has to hold, each through its own chain, and [alsoDependsOn] still has
+  /// to hold beside them. Search and the subpage rules follow [dependsOn]
+  /// alone.
+  final String? orDependsOn;
+
+  /// The value [orDependsOn] must hold, the shape of [dependsOnValue].
+  final Object orDependsOnValue;
+
+  bool orDependsSatisfiedBy(Object? value) =>
+      _satisfies(value, orDependsOnValue);
 
   /// Key of a setting that switches this row off while it holds
   /// [offWhenValue]. Unlike [dependsOn] the row stays, greyed out with
@@ -311,6 +328,7 @@ const Map<String, String> subpageHints = {
   'Voice Match': 'Recognition, Trimming and Isolation',
   'Vision Match':
       'Face recognition, detection, hand gestures and presence detection',
+  'Fleet Management': 'Settings Sync and Automatic Backups',
   // Its entry row sits under the tester, not with the three pages above.
   'Wake word diagnostics':
       'Recent activations and near misses with audio clips',
@@ -353,12 +371,15 @@ const Map<String, String> subpageHints = {
   'AirPlay': 'Play audio from an iPhone, iPad or Mac',
   'Floating Player': 'The small card over the dashboard',
   'Now Playing': 'Full-screen view while music plays',
+  'Visualizer': 'Draw the music on Now Playing',
   'Music Library': 'Browse music and play it on a speaker',
   'Lyrics': 'Synchronized lyrics, their source and timing',
   // ESPHome.
   'Notifications': 'Transparency, blur, notification sound, test notification',
   'Announcements': 'Spoken announcements from Home Assistant',
   'Bluetooth Proxy': 'Relay nearby Bluetooth devices to Home Assistant',
+  'iBeacon':
+      'Broadcast a Bluetooth LE iBeacon for room presence and proxy calibration',
   'GPS Sensor': 'Expose GPS sensor data to Home Assistant',
   'Advanced settings': 'Real or spoofed Wi-Fi MAC address',
   // Timers. Full screen view and Pills show with their Show timers as
@@ -517,6 +538,22 @@ Object normalizeImmichAlbumsSetting(Object value) {
   return jsonEncode([
     {'id': trimmed, 'name': ''},
   ]);
+}
+
+const immichSharedAlbumsAll = 'all';
+
+/// The Immich shared-album pick for All media (issue #2183): `all` for
+/// every shared album on the account or the `[{id, name}]` list of the
+/// chosen shared albums.
+Object normalizeImmichSharedAlbumsSetting(Object value) {
+  if (value is! String) return value;
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) return '[]';
+  if (trimmed == immichSharedAlbumsAll ||
+      trimmed == '"$immichSharedAlbumsAll"') {
+    return immichSharedAlbumsAll;
+  }
+  return trimmed;
 }
 
 // ── Browser ────────────────────────────────────────────────────────────
@@ -1975,7 +2012,7 @@ String? validateMinBelowMax(Object? value, Object? Function(String key) read) {
   final max = _asNum(read(adaptiveMaxBrightness.key));
   if (min == null || max == null || min < max) return null;
   return 'Minimum brightness must be below Maximum brightness '
-      '(${(max * 100).round()}%)';
+      '(${brightnessPercent(max)}%)';
 }
 
 String? validateMaxAboveMin(Object? value, Object? Function(String key) read) {
@@ -1983,7 +2020,7 @@ String? validateMaxAboveMin(Object? value, Object? Function(String key) read) {
   final min = _asNum(read(adaptiveMinBrightness.key));
   if (min == null || max == null || max > min) return null;
   return 'Maximum brightness must be above Minimum brightness '
-      '(${(min * 100).round()}%)';
+      '(${brightnessPercent(min)}%)';
 }
 
 num? _asNum(Object? value) =>
@@ -5003,6 +5040,24 @@ const screensaverImmichAlbum = SettingDef<String>(
   dependsOn: 'screensaver.immich_validated',
 );
 
+// Shared albums to include alongside All media (issue #2183): '[]' for none,
+// 'all' for every shared album on the account or [{id, name}] for the ones
+// picked from immichAlbums. Hidden when specific albums are picked in
+// immich_album, since shared albums are already in that list.
+const screensaverImmichSharedAlbums = SettingDef<String>(
+  key: 'screensaver.immich_shared_albums',
+  type: SettingType.string,
+  defaultValue: '[]',
+  title: 'Shared albums',
+  description: 'Also include albums shared with or by this account.',
+  normalizer: normalizeImmichSharedAlbumsSetting,
+  category: 'Screensaver',
+  section: 'Media',
+  subpage: 'Immich Media screensaver',
+  dependsOn: 'screensaver.immich_album',
+  dependsOnValue: '[]',
+);
+
 // Motion/Live photos often land in Immich as short video assets, which make
 // for a choppy slideshow next to stills (issue #32).
 const screensaverImmichPhotosOnly = SettingDef<bool>(
@@ -5802,7 +5857,7 @@ const screensaverScreenOffMinutes = SettingDef<num>(
   type: SettingType.number,
   defaultValue: 0,
   min: 0,
-  max: 60,
+  max: 120,
   step: 1,
   unit: ' min',
   title: 'Turn screen off after',
@@ -6703,11 +6758,27 @@ const cameraDevice = SettingDef<String>(
   title: 'Camera',
   description: 'Which camera to use.',
   category: 'Camera',
-  options: ['front', 'back'],
-  optionLabels: {'front': 'Front', 'back': 'Back'},
+  // Only the cameras the device has are offered (SettingsManager.optionsFor).
+  options: ['front', 'back', 'external'],
+  optionLabels: {'front': 'Front', 'back': 'Back', 'external': 'External'},
   dependsOn: 'camera.enabled',
   perDevice: true,
 );
+
+final RegExp _cameraDevicePattern = RegExp(
+  r'^(front|back|external)(:[A-Za-z0-9._-]+)?$',
+);
+
+bool isCameraDeviceOption(String value) => _cameraDevicePattern.hasMatch(value);
+
+String cameraBaseFacing(String value) {
+  final colon = value.indexOf(':');
+  final base = colon >= 0 ? value.substring(0, colon) : value;
+  return switch (base) {
+    'back' || 'external' || 'front' => base,
+    _ => 'front',
+  };
+}
 
 /// Whether the barcode scanner lights the code with a white screen around
 /// a smaller preview, for a front camera with little light on the code
@@ -7270,7 +7341,7 @@ const screensaverScheduleEnabled = SettingDef<bool>(
 );
 
 /// JSON list of `{"at": "HH:MM", "mode": "...", "brightness": 0..1,
-/// "screen_off": 0..60}` entries, kept sorted by time. Each entry applies
+/// "screen_off": 0..120}` entries, kept sorted by time. Each entry applies
 /// from its time until the next entry's; the latest entry of the day
 /// carries over past midnight. The brightness, when present, overrides the
 /// global screensaver brightness while the entry is active; absent (issue
@@ -7352,14 +7423,13 @@ const micSoftwareEchoCancellation = SettingDef<bool>(
   perDevice: true,
 );
 
-/// Which echo canceller runs (SoftwareEcho.kt): LocalVQE's GTCRN or
-/// WebRTC's AEC3. Automatic runs GTCRN and judges it while the kiosk plays:
-/// a microphone that comes through a vendor's own adaptive canceller
-/// leaves an echo GTCRN cannot follow. Its verdict is stored as
-/// `auto:gtcrn` or `auto:aec3` and shown as "(detected)"
-/// (SettingsManager.optionsFor), and picking Automatic again starts the
-/// test over. A system update starts it over too, since it can change the
-/// microphone path (AudioRoutingManager).
+/// Which echo canceller runs (SoftwareEcho.kt): KS-AEC or WebRTC's AEC3.
+/// Automatic runs KS-AEC and judges it while the kiosk plays: a microphone
+/// that comes through a vendor's own adaptive canceller can leave a moving
+/// residual echo. Its verdict is stored as `auto:gtcrn` or `auto:aec3` and
+/// shown as "(detected)" (SettingsManager.optionsFor) and picking Automatic
+/// again starts the test over. A system update starts it over too, since it
+/// can change the microphone path (AudioRoutingManager).
 const micEchoCancellationMethod = SettingDef<String>(
   key: 'audio.echo_cancellation_method',
   type: SettingType.select,
@@ -7367,14 +7437,14 @@ const micEchoCancellationMethod = SettingDef<String>(
   options: ['auto', 'gtcrn', 'aec3'],
   optionLabels: {
     'auto': 'Automatic (default)',
-    'gtcrn': 'GTCRN',
+    'gtcrn': 'KS-AEC',
     'aec3': 'AEC3',
-    'auto:gtcrn': 'GTCRN (detected)',
+    'auto:gtcrn': 'KS-AEC (detected)',
     'auto:aec3': 'AEC3 (detected)',
   },
   title: 'Echo cancellation method',
   description:
-      'Automatic tests GTCRN while the kiosk plays sounds and switches to '
+      'Automatic tests KS-AEC while the kiosk plays sounds and switches to '
       'AEC3 if it leaves too much echo. Pick Automatic to test again.',
   category: 'Screen & Audio',
   section: 'Microphone settings',
@@ -7388,20 +7458,21 @@ const micEchoCancellationMethod = SettingDef<String>(
 bool isEchoMethodVerdict(Object? previous, Object? value) =>
     previous == 'auto' && value is String && value.startsWith('auto:');
 
-/// WebRTC's noise suppressor over the capture (SoftwareEcho.kt), on any
-/// source: the raw microphone's hiss carried straight into intercom calls
-/// on an Echo Show 8. Off by default, since it changes what the wake word
-/// hears. The key is the old platform suppressor's, so a kiosk that had it
-/// on keeps it on. The Echo images hide it and keep it off
-/// (echo_image_settings.dart).
+/// Voice-tap noise cleanup (SoftwareEcho.kt): KS-AEC neural denoising,
+/// dereverberation and 50/60 Hz hum removal when KS-AEC is active, falling
+/// back to WebRTC's noise suppressor on the voice tap otherwise. Off by
+/// default because neural speech recognition and voiceprint matching perform
+/// best on un-denoised microphone audio.
 const micNoiseSuppression = SettingDef<bool>(
   key: 'audio.mic_noise_suppression',
   type: SettingType.boolean,
   defaultValue: false,
   title: 'Noise suppression',
   description:
-      'Takes the hiss out of the microphone. It changes what the wake '
-      'word hears, so turn it on for a microphone that hisses.',
+      'Reduces steady microphone hiss and mains hum in calls, streams and '
+      'voice commands without changing wake word detection. Leave it off for '
+      'best speech recognition accuracy unless microphone hiss is noticeable '
+      'in intercom calls or camera streams.',
   category: 'Screen & Audio',
   section: 'Microphone settings',
   subpage: 'Microphone settings',
@@ -7823,15 +7894,22 @@ const voiceTtsOutputVolume = SettingDef<num>(
 const voiceWakeWordEngine = SettingDef<String>(
   key: 'voice.wake_word_engine',
   type: SettingType.select,
-  defaultValue: 'vswakeword',
+  defaultValue: 'ks_wake',
   title: 'Wake word engine',
   description: 'Which engine listens. All models ship with the app.',
   category: 'Voice Satellite',
   subpage: 'Wake Word',
   // pryon is Amazon's engine, only on the Echo images (PryonCatalog
   // hides it everywhere else).
-  options: ['vswakeword', 'microwakeword', 'openwakeword', 'pryon'],
+  options: [
+    'ks_wake',
+    'vswakeword',
+    'microwakeword',
+    'openwakeword',
+    'pryon',
+  ],
   optionLabels: {
+    'ks_wake': 'KS-Wake',
     'vswakeword': 'vsWakeWord',
     'microwakeword': 'microWakeWord',
     'openwakeword': 'openWakeWord',
@@ -8061,6 +8139,24 @@ const voiceRealtimeOpenAiEndpoint = SettingDef<String>(
   subpage: 'Realtime',
   section: 'Providers',
   placeholder: 'Provider default',
+  dependsOn: 'voice.enabled',
+);
+
+/// OpenAI's semantic turn detection (`semantic_vad`): keeps a turn open
+/// longer when what was said sounds unfinished instead of ending after
+/// 500 ms of silence. Not used while Ground Control Trimming ends the turns.
+const voiceRealtimeOpenAiSemanticVad = SettingDef<bool>(
+  key: 'voice.realtime_openai_semantic_vad',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Semantic turn detection',
+  description:
+      'Turns stay open longer when a sentence sounds unfinished instead of '
+      'ending after a fixed pause. Not used when Ground Control Trimming is '
+      'on.',
+  category: 'Voice Satellite',
+  subpage: 'Realtime',
+  section: 'Providers',
   dependsOn: 'voice.enabled',
 );
 
@@ -8443,6 +8539,7 @@ const realtimeProviderSettings = <String, List<SettingDef<String>>>{
 /// The switches each provider's Configure dialog holds after the settings
 /// above, by provider id. Hidden from the page the same way.
 const realtimeProviderSwitches = <String, List<SettingDef<bool>>>{
+  'openai': [voiceRealtimeOpenAiSemanticVad],
   'xai': [voiceRealtimeXaiSearch, voiceRealtimeXaiXSearch],
   'gemini': [voiceRealtimeGeminiSearch, voiceRealtimeGeminiProactive],
 };
@@ -8605,6 +8702,20 @@ const voiceRealtimeMcpToken = SettingDef<String>(
   dependsOnValue: 'custom',
 );
 
+const voiceRealtimeCamera = SettingDef<bool>(
+  key: 'voice.realtime_camera',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Camera snapshots',
+  description:
+      'Lets the model take a snapshot from this kiosk\'s camera or your '
+      'configured cameras when asked.',
+  category: 'Voice Satellite',
+  subpage: 'Realtime',
+  section: 'Camera',
+  dependsOn: 'voice.enabled',
+);
+
 // Ground Control: Kiosk Satellite Ground Control, a Home Assistant app or
 // Docker container, runs what is too heavy for a kiosk on a capable machine.
 // The kiosk signs in with its Home Assistant token and finds it by mDNS
@@ -8617,8 +8728,8 @@ const groundControlEnabled = SettingDef<bool>(
   defaultValue: false,
   title: 'Enable Ground Control',
   description:
-      'Connect to Kiosk Satellite Ground Control, which runs Voice Match and '
-      'Vision Match on a capable machine.',
+      'Connect to Kiosk Satellite Ground Control, which runs Voice Match, '
+      'Vision Match and Fleet Management on a capable machine.',
   category: 'Ground Control',
 );
 
@@ -8635,8 +8746,61 @@ const groundControlAddress = SettingDef<String>(
   dependsOn: 'ground_control.enabled',
 );
 
-// Ground Control's feature pages, Voice Match and Vision Match, follow
-// Connection on its page.
+// Ground Control's feature pages, Voice Match, Vision Match and Fleet
+// Management, follow Connection on its page.
+
+const groundControlFleetEnabled = SettingDef<bool>(
+  key: 'ground_control.fleet_enabled',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Enable Fleet Management',
+  description: 'Settings Sync and Automatic Backups. Needs Ground Control.',
+  category: 'Ground Control',
+  subpage: 'Fleet Management',
+  dependsOn: 'ground_control.enabled',
+);
+
+const groundControlFleetSync = SettingDef<bool>(
+  key: 'ground_control.fleet_sync',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Enable Settings Sync',
+  description:
+      'Sync fleet settings, profiles, plugins and Native Dashboards through '
+      'Ground Control so followers stay in sync even when the leader kiosk '
+      'is offline.',
+  category: 'Ground Control',
+  subpage: 'Fleet Management',
+  section: 'Settings Sync',
+  dependsOn: 'ground_control.fleet_enabled',
+);
+
+const groundControlFleetBackups = SettingDef<bool>(
+  key: 'ground_control.fleet_backups',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Enable Automatic Backups',
+  description:
+      "Allow Ground Control to back up this kiosk's settings, credentials "
+      'and Native Dashboards on its backup schedule.',
+  category: 'Ground Control',
+  subpage: 'Fleet Management',
+  section: 'Automatic Backups',
+  dependsOn: 'ground_control.fleet_enabled',
+);
+
+/// When Ground Control last stored a configuration backup from this kiosk,
+/// milliseconds since the epoch, for the Ground Control Fleet Sync card.
+const groundControlLastBackupAt = SettingDef<num>(
+  key: 'ground_control.last_backup_at',
+  type: SettingType.number,
+  defaultValue: 0,
+  title: 'Last Ground Control backup',
+  description: 'Internal: when Ground Control last stored a backup.',
+  category: 'Ground Control',
+  hidden: true,
+  perDevice: true,
+);
 
 // Vision Match, with Ground Control: the camera's face and hand looks run on
 // Ground Control instead of this device, each feature by its own switch. The
@@ -9153,7 +9317,7 @@ const voiceStopWord = SettingDef<bool>(
   defaultValue: false,
   title: 'Stop word interruption',
   description:
-      'Say "stop" to cut off an answer, a timer alert or an announcement.',
+      'Listen for the stop word whenever there is something to interrupt.',
   category: 'Voice Satellite',
   subpage: 'Wake Word',
   dependsOn: 'voice.enabled',
@@ -9172,7 +9336,8 @@ const voiceStopWordFineTune = SettingDef<num>(
   title: 'Fine-tune stop word sensitivity',
   description:
       'Adjusts the stop word sensitivity in smaller steps. Raise it if you '
-      'often have to repeat "stop", lower it if answers stop by mistake.',
+      'often have to repeat the stop word, lower it if answers stop by '
+      'mistake.',
   category: 'Voice Satellite',
   subpage: 'Wake Word',
   perDevice: true,
@@ -10149,6 +10314,26 @@ const voiceChimeTimerVolume = SettingDef<num>(
   unit: '%',
   title: 'Timer sound volume',
   description: 'A share of the assistant volume.',
+  category: 'Timers',
+  subpage: 'When a timer ends',
+  section: 'When a timer ends',
+  dependsOn: 'timers.enabled',
+);
+
+/// The timer sound and the spoken phrase on Android's alarm stream (issue
+/// #2157), the timers' own [notificationsAlarmStream]: a kiosk left quiet
+/// after the morning radio still has to be heard over the cooking. Neither
+/// the master volume nor the assistant volume reaches them there, so Timer
+/// sound volume is the whole of their loudness. Off by default: a kiosk
+/// turned down keeps its timers turned down.
+const timersAlarmStream = SettingDef<bool>(
+  key: 'timers.alarm_stream',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Ignore master volume',
+  description:
+      'Play the timer sound and the phrase on the alarm stream. Only Timer '
+      'sound volume then sets how loud they are.',
   category: 'Timers',
   subpage: 'When a timer ends',
   section: 'When a timer ends',
@@ -11781,6 +11966,25 @@ const sendspinFullscreenControls = SettingDef<bool>(
   dependsOn: 'sendspin.player_active',
 );
 
+/// The volume button of the Now Playing view and the sliders in its
+/// speaker group menu (issue #2275), for a screen children can reach. The
+/// hardware volume keys still steer the player and the view then shows
+/// the level with nothing to drag. The menu opens with the media controls
+/// off too, so this does not depend on them.
+const sendspinFullscreenVolume = SettingDef<bool>(
+  key: 'sendspin.fullscreen_volume',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Show volume control',
+  description:
+      'Show the volume button and the volume sliders in the speaker group '
+      'menu.',
+  category: 'Sendspin',
+  subpage: 'Now Playing',
+  section: 'User Interface',
+  dependsOn: 'sendspin.player_active',
+);
+
 const sendspinFullscreenTextScale = SettingDef<num>(
   key: 'sendspin.fullscreen_text_scale',
   type: SettingType.number,
@@ -12109,6 +12313,133 @@ const sendspinFullscreenQueue = SettingDef<bool>(
   hidden: true,
 );
 
+// ── Visualizer ─────────────────────────────────────────────────────────
+// What Now Playing draws from the music. Off by default, and off it looks
+// the way it always did.
+
+const sendspinVisualizer = SettingDef<bool>(
+  key: 'sendspin.visualizer',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Enable visualizer',
+  description: 'Draws the music on Now Playing while it plays.',
+  category: 'Sendspin',
+  subpage: 'Visualizer',
+  section: 'Visualizer',
+  dependsOn: 'sendspin.player_active',
+);
+
+/// A visualizer a plugin publishes: `plugin:`, the plugin's id and the
+/// visualizer's key. One that is not there is drawn as Halo.
+bool isPluginVisualizer(Object? value) =>
+    value is String &&
+    RegExp(
+      r'^plugin:[a-z][a-z0-9_-]{0,63}:[a-z][a-z0-9_]{0,39}$',
+    ).hasMatch(value);
+
+const sendspinVisualizerStyle = SettingDef<String>(
+  key: 'sendspin.visualizer_style',
+  type: SettingType.select,
+  defaultValue: 'halo',
+  title: 'Visualizer',
+  description: 'Plugins can add more.',
+  category: 'Sendspin',
+  subpage: 'Visualizer',
+  section: 'Visualizer',
+  options: ['halo', 'ridge'],
+  optionLabels: {'halo': 'Halo', 'ridge': 'Ridge'},
+  dependsOn: 'sendspin.visualizer',
+);
+
+const sendspinVisualizerColors = SettingDef<String>(
+  key: 'sendspin.visualizer_colors',
+  type: SettingType.select,
+  defaultValue: 'album',
+  title: 'Colors',
+  description: 'Taken from the album art or one color you pick.',
+  category: 'Sendspin',
+  subpage: 'Visualizer',
+  section: 'Visualizer',
+  options: ['album', 'custom'],
+  optionLabels: {'album': 'Album art', 'custom': 'Custom'},
+  dependsOn: 'sendspin.visualizer',
+);
+
+const sendspinVisualizerColor = SettingDef<String>(
+  key: 'sendspin.visualizer_color',
+  type: SettingType.string,
+  // Stored as "r,g,b"; both UIs render a real color picker for it.
+  defaultValue: '95,190,255',
+  title: 'Color',
+  description: 'The other shades follow from it.',
+  category: 'Sendspin',
+  subpage: 'Visualizer',
+  section: 'Visualizer',
+  dependsOn: 'sendspin.visualizer_colors',
+  dependsOnValue: 'custom',
+);
+
+const sendspinVisualizerIntensity = SettingDef<num>(
+  key: 'sendspin.visualizer_intensity',
+  type: SettingType.number,
+  defaultValue: 100,
+  title: 'Intensity',
+  description: 'How much it moves with the music.',
+  category: 'Sendspin',
+  subpage: 'Visualizer',
+  section: 'Visualizer',
+  min: 50,
+  max: 200,
+  step: 5,
+  unit: '%',
+  dependsOn: 'sendspin.visualizer',
+);
+
+const sendspinVisualizerShowArt = SettingDef<bool>(
+  key: 'sendspin.visualizer_show_art',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Show album art',
+  description:
+      'Keeps a small cover on screen when the visualizer does not show one.',
+  category: 'Sendspin',
+  subpage: 'Visualizer',
+  section: 'Now Playing',
+  dependsOn: 'sendspin.visualizer',
+);
+
+/// Not under Enable visualizer: the button is what turns it on.
+const sendspinVisualizerButton = SettingDef<bool>(
+  key: 'sendspin.visualizer_button',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Show visualizer button',
+  description:
+      'Turns the visualizer on and off from Now Playing. Hold it to pick '
+      'another.',
+  category: 'Sendspin',
+  subpage: 'Visualizer',
+  section: 'Now Playing',
+  dependsOn: 'sendspin.player_active',
+);
+
+/// The followed player is another speaker, so the music reaches the kiosk
+/// through the room only.
+const sendspinVisualizerMicrophone = SettingDef<bool>(
+  key: 'sendspin.visualizer_microphone',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Listen with the microphone',
+  description:
+      'Follows the music in the room when it plays on another speaker. '
+      'Quiet music is boosted automatically. While this is off, Now '
+      'Playing shows the album art.',
+  category: 'Sendspin',
+  subpage: 'Visualizer',
+  section: 'Music on other speakers',
+  dependsOn: 'sendspin.visualizer',
+);
+
 /// Lyrics for every source, on the Lyrics page. The master switch: off,
 /// the Now Playing view has no lyrics button and fetches nothing.
 const sendspinLyricsEnabled = SettingDef<bool>(
@@ -12159,6 +12490,23 @@ const sendspinLyricsFallback = SettingDef<bool>(
   section: 'Lyrics',
   dependsOn: 'sendspin.lyrics_source',
   dependsOnValue: 'lrclib',
+);
+
+/// A station reports the time since it was tuned in, not where its song is
+/// (discussion #2277). Off, the lyrics follow a clock that starts at each
+/// title change.
+const sendspinLyricsHideRadio = SettingDef<bool>(
+  key: 'sendspin.lyrics_hide_radio',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Hide lyrics on radio stations',
+  description:
+      'Stations do not report when a song starts. When off, lyrics start '
+      'at each title change and their timing is approximate.',
+  category: 'Sendspin',
+  subpage: 'Lyrics',
+  section: 'Lyrics',
+  dependsOn: 'sendspin.lyrics_enabled',
 );
 
 const sendspinLyricsOffset = SettingDef<num>(
@@ -12395,6 +12743,35 @@ const librarySpeakerPill = SettingDef<bool>(
   defaultValue: true,
   title: 'Show speaker selection pill',
   description: 'Show the speaker picker at the top of the library.',
+  category: 'Sendspin',
+  subpage: 'Music Library',
+  section: 'User Interface',
+);
+
+/// The volume in the library's player bar and the sliders in the Speakers
+/// sheet (issue #2275), for a screen children can reach.
+const libraryVolume = SettingDef<bool>(
+  key: 'library.volume',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Show volume control',
+  description:
+      'Show the volume in the player bar and the volume sliders in the '
+      'speaker picker.',
+  category: 'Sendspin',
+  subpage: 'Music Library',
+  section: 'User Interface',
+);
+
+/// The players hidden in Music Assistant, under Other speakers and Move in
+/// the Speakers sheet (issue #2184). Group leaves them out either way. The
+/// followed player shows on the sheet's own card, hidden or not.
+const libraryHiddenSpeakers = SettingDef<bool>(
+  key: 'library.hidden_speakers',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Show hidden speakers',
+  description: 'List the speakers that are hidden in Music Assistant.',
   category: 'Sendspin',
   subpage: 'Music Library',
   section: 'User Interface',
@@ -13226,6 +13603,181 @@ const btproxyMinConnectRssi = SettingDef<String>(
   dependsOn: 'btproxy.connections',
 );
 
+// ── iBeacon ────────────────────────────────────────────────────────────
+// Broadcasts an Apple iBeacon frame from the device's Bluetooth LE radio
+// for room presence and Bluetooth proxy distance calibration (issue #2230).
+// Listed under ESPHome beside Bluetooth Proxy, without gating on
+// esphome.enabled so a kiosk can act as a fixed beacon even with the
+// ESPHome server turned off.
+
+const ibeaconEnabled = SettingDef<bool>(
+  key: 'ibeacon.enabled',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Enable iBeacon',
+  description:
+      'Broadcast a Bluetooth LE iBeacon for room presence and Bluetooth '
+      'proxy distance calibration.',
+  category: 'ESPHome',
+  section: 'iBeacon',
+  subpage: 'iBeacon',
+);
+
+const ibeaconUuid = SettingDef<String>(
+  key: 'ibeacon.uuid',
+  type: SettingType.string,
+  defaultValue: '',
+  title: 'UUID',
+  description:
+      'Proximity UUID broadcast in the beacon frame. Generated automatically '
+      'on first start, or enter your own. Clear the field to generate a new '
+      'one.',
+  category: 'ESPHome',
+  section: 'iBeacon',
+  subpage: 'iBeacon',
+  placeholder: 'Generated on first start',
+  dependsOn: 'ibeacon.enabled',
+  validator: validateIBeaconUuid,
+  normalizer: normalizeIBeaconUuidSetting,
+  perDevice: true,
+);
+
+const ibeaconMajor = SettingDef<num>(
+  key: 'ibeacon.major',
+  type: SettingType.number,
+  defaultValue: 1,
+  title: 'Major',
+  description:
+      'Group identifier from 0 to 65535, often used for a floor or zone.',
+  category: 'ESPHome',
+  section: 'iBeacon',
+  subpage: 'iBeacon',
+  dependsOn: 'ibeacon.enabled',
+  validator: validateIBeaconId,
+  perDevice: true,
+);
+
+const ibeaconMinor = SettingDef<num>(
+  key: 'ibeacon.minor',
+  type: SettingType.number,
+  defaultValue: 1,
+  title: 'Minor',
+  description:
+      'Beacon identifier from 0 to 65535, often used for a room or '
+      'individual kiosk.',
+  category: 'ESPHome',
+  section: 'iBeacon',
+  subpage: 'iBeacon',
+  dependsOn: 'ibeacon.enabled',
+  validator: validateIBeaconId,
+  perDevice: true,
+);
+
+const ibeaconInterval = SettingDef<String>(
+  key: 'ibeacon.interval',
+  type: SettingType.select,
+  defaultValue: '250ms',
+  title: 'Advertising interval',
+  description:
+      'How often beacon frames are sent. Faster intervals update room '
+      'presence sooner.',
+  category: 'ESPHome',
+  section: 'iBeacon',
+  subpage: 'iBeacon',
+  options: ['100ms', '250ms', '1000ms'],
+  optionLabels: {
+    '100ms': '100 ms (fast)',
+    '250ms': '250 ms (balanced)',
+    '1000ms': '1000 ms (low power)',
+  },
+  dependsOn: 'ibeacon.enabled',
+);
+
+const ibeaconTxPower = SettingDef<String>(
+  key: 'ibeacon.tx_power',
+  type: SettingType.select,
+  defaultValue: 'medium',
+  title: 'Transmit power',
+  description:
+      'Radio output power. Lower levels keep the signal from reaching '
+      'neighboring rooms.',
+  category: 'ESPHome',
+  section: 'iBeacon',
+  subpage: 'iBeacon',
+  options: ['high', 'medium', 'low', 'ultra_low'],
+  optionLabels: {
+    'high': 'High',
+    'medium': 'Medium',
+    'low': 'Low',
+    'ultra_low': 'Ultra low',
+  },
+  dependsOn: 'ibeacon.enabled',
+);
+
+const ibeaconMeasuredPower = SettingDef<num>(
+  key: 'ibeacon.measured_power',
+  type: SettingType.number,
+  defaultValue: -59,
+  min: -100,
+  max: 0,
+  step: 1,
+  unit: 'dBm',
+  title: 'Measured power at 1 m',
+  description:
+      'Expected signal strength one meter away, sent in the beacon frame so '
+      'positioning integrations can estimate distance.',
+  category: 'ESPHome',
+  section: 'iBeacon',
+  subpage: 'iBeacon',
+  dependsOn: 'ibeacon.enabled',
+  perDevice: true,
+);
+
+/// Canonical lowercase hyphenated form of an iBeacon UUID typed either as
+/// 8-4-4-4-12 or as 32 bare hex digits, or null when malformed.
+String? normalizeIBeaconUuid(String raw) {
+  final trimmed = raw.trim().toLowerCase();
+  if (RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+  ).hasMatch(trimmed)) {
+    return trimmed;
+  }
+  if (RegExp(r'^[0-9a-f]{32}$').hasMatch(trimmed)) {
+    return '${trimmed.substring(0, 8)}-${trimmed.substring(8, 12)}-'
+        '${trimmed.substring(12, 16)}-${trimmed.substring(16, 20)}-'
+        '${trimmed.substring(20, 32)}';
+  }
+  return null;
+}
+
+/// Empty clears the UUID so a fresh one is generated on the next active run.
+String? validateIBeaconUuid(Object? value) {
+  if (value is! String || value.trim().isEmpty) return null;
+  if (normalizeIBeaconUuid(value) == null) {
+    return 'Enter a valid 32-character hexadecimal UUID.';
+  }
+  return null;
+}
+
+Object normalizeIBeaconUuidSetting(Object value) =>
+    value is String ? (normalizeIBeaconUuid(value) ?? value.trim()) : value;
+
+String? validateIBeaconId(Object? value) {
+  final num? parsed = value is num
+      ? value
+      : value is String
+      ? num.tryParse(value.trim())
+      : null;
+  if (parsed == null ||
+      !parsed.isFinite ||
+      parsed != parsed.roundToDouble() ||
+      parsed < 0 ||
+      parsed > 65535) {
+    return 'Enter a whole number between 0 and 65535.';
+  }
+  return null;
+}
+
 // ── Kiosk Satellite Service ────────────────────────────────────────────
 
 // The one input the keep-alive service takes from the user. The service
@@ -13332,6 +13884,22 @@ const remoteAdminUrl = SettingDef<String>(
   dependsOn: 'remote.fleet_discovery',
   validator: validateAdminUrl,
   normalizer: normalizeAdminUrlSetting,
+  perDevice: true,
+);
+
+const remotePreferVpn = SettingDef<bool>(
+  key: 'remote.prefer_vpn',
+  type: SettingType.boolean,
+  defaultValue: false,
+  title: 'Prefer VPN address',
+  description:
+      'Advertise the active VPN tunnel address as the primary IPv4 '
+      'address for Remote Administration, Fleet Management and Home '
+      'Assistant.',
+  category: 'Device',
+  section: 'Remote Administration',
+  subpage: 'Remote Administration',
+  dependsOn: 'remote.enabled',
   perDevice: true,
 );
 
@@ -13471,6 +14039,20 @@ const batterySaverBluetoothScan = SettingDef<bool>(
       'Pause Bluetooth proxy scanning while the screen is off. Nearby '
       'Bluetooth devices stop updating through this kiosk until the screen '
       'turns on.',
+  category: 'Device',
+  section: 'Settings',
+  subpage: 'Battery Saver Mode',
+  perDevice: true,
+);
+
+const batterySaverBluetoothBeacon = SettingDef<bool>(
+  key: 'battery_saver.bluetooth_beacon',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Bluetooth beacon',
+  description:
+      'Pause iBeacon broadcasting while the screen is off. Nearby proxies '
+      'and phones stop hearing this beacon until the screen turns on.',
   category: 'Device',
   section: 'Settings',
   subpage: 'Battery Saver Mode',
@@ -13809,6 +14391,44 @@ const intercomAnswerMode = SettingDef<String>(
   dependsOn: 'intercom.enabled',
 );
 
+/// The kiosks whose calls open on their own while [intercomAnswerMode] is
+/// Ring (issue #2139): a JSON list of `{id, name}`, the ids the discovery
+/// knows them by. Apart from [intercomAlwaysRingFor], so switching the
+/// answer mode never turns the callers that have to ring into the ones that
+/// are answered with nobody at the kiosk.
+const intercomAutoAnswerFor = SettingDef<String>(
+  key: 'intercom.auto_answer_for',
+  type: SettingType.string,
+  defaultValue: '[]',
+  title: 'Answer automatically for',
+  description: 'Calls from these kiosks open after a chime.',
+  category: 'Intercom',
+  section: 'Answer',
+  dependsOn: 'intercom.answer_mode',
+  dependsOnValue: 'ring',
+);
+
+/// The callers that still ring while [intercomAnswerMode] is Answer
+/// automatically (issue #2139), the shape of [intercomAutoAnswerFor]. The id
+/// [intercomNotKiosks] stands for every caller that is not a kiosk.
+const intercomAlwaysRingFor = SettingDef<String>(
+  key: 'intercom.always_ring_for',
+  type: SettingType.string,
+  defaultValue: '[]',
+  title: 'Always ring for',
+  description: 'These callers ring instead of being answered automatically.',
+  category: 'Intercom',
+  section: 'Answer',
+  dependsOn: 'intercom.answer_mode',
+  dependsOnValue: 'auto',
+);
+
+/// The pick in [intercomAlwaysRingFor] for the callers that are not kiosks,
+/// such as a door phone a plugin puts through. Those are on no list to pick
+/// from, and one plugin places all its calls under one id. Not the shape of
+/// a kiosk's id, which is 16 hex digits.
+const intercomNotKiosks = 'not_kiosks';
+
 /// Opt in to the one case where the camera goes on with nobody tapping: a
 /// call that opens on its own, from a caller with their camera on. Each
 /// kiosk decides for its own room, so it never travels with a fleet.
@@ -13823,6 +14443,10 @@ const intercomAutoAnswerCamera = SettingDef<bool>(
   perDevice: true,
   dependsOn: 'intercom.answer_mode',
   dependsOnValue: 'auto',
+  orDependsOn: 'intercom.auto_answer_for',
+  orDependsOnValue: {
+    'ne': ['', '[]'],
+  },
   alsoDependsOn: 'intercom.video',
 );
 
@@ -14259,7 +14883,7 @@ const alarmsStopWord = SettingDef<String>(
   defaultValue: 'stop',
   title: 'Stop word action',
   description:
-      'What saying "stop" does to a ringing alarm. Needs Stop word '
+      'What the stop word does to a ringing alarm. Needs Stop word '
       'interruption on.',
   category: 'Alarms',
   section: 'Defaults',
@@ -14561,7 +15185,20 @@ const calendarTodoOpen = SettingDef<bool>(
   perDevice: true,
 );
 
-/// New event, the empty-hour slot in Day and Edit on an event. Off keeps
+/// The Week view's side panel is open, as its button left it on this kiosk.
+const calendarWeekPanelOpen = SettingDef<bool>(
+  key: 'calendar.week_panel_open',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Week side panel open',
+  description:
+      'The side panel is open beside the Week view\'s hours on this kiosk.',
+  category: 'Calendar',
+  hidden: true,
+  perDevice: true,
+);
+
+/// New event, the empty-hour slot in Day and Week and Edit on an event. Off keeps
 /// the calendar read only on the touch screen.
 const calendarAllowEdit = SettingDef<bool>(
   key: 'calendar.allow_edit',
@@ -15150,7 +15787,7 @@ const fleetFormerCategoryCredentials = {
 };
 
 /// The dashboard: synced only when the leader was told to include it.
-const fleetDashboardKeys = {'browser.start_url'};
+const fleetDashboardKeys = {'browser.start_url', 'nav.compass_layout'};
 
 /// The credentials a new follower gets unless the leader says otherwise:
 /// the Music Assistant and Immich ones, which a household shares, not the
@@ -15237,6 +15874,9 @@ const fleetDefaultExcluded = {
   'intercom.ring_volume',
   // The answer mode carries Do not disturb, which each room sets for itself.
   'intercom.answer_mode',
+  // Who each answer mode makes an exception for goes with the mode.
+  'intercom.auto_answer_for',
+  'intercom.always_ring_for',
   // A word that ends the call is for the room that needs it.
   'intercom.hangup_voice',
   // Voice Satellite's mute is the room's, and every room plays its sounds
@@ -15900,6 +16540,63 @@ const fleetFormerDefaultExcluded = <Set<String>>[
     'dashboards.text_scale',
     'browser.render_scale',
   },
+  // Before the callers the answer mode treats apart joined (issue #2139).
+  {
+    'browser.zoom',
+    'screensaver.website_zoom',
+    'screensaver.clock_scale',
+    'screensaver.widget_scale',
+    'screensaver.immich_metadata_scale',
+    'screensaver.glance_scale',
+    'face.preview_scale',
+    'sendspin.player_size',
+    'screen.default_brightness',
+    'screen.adaptive_min_brightness',
+    'screen.adaptive_max_brightness',
+    'screen.adaptive_dark_lux',
+    'screen.adaptive_bright_lux',
+    'screen.adaptive_use_entity',
+    'screen.adaptive_light_entity',
+    'screensaver.brightness_level',
+    'screensaver.dim_level',
+    'audio.media_volume',
+    'audio.assistant_volume',
+    'notifications.volume',
+    'ha.tap_sound_volume',
+    'voice_chimes.wake_volume',
+    'voice_chimes.done_volume',
+    'voice_chimes.error_volume',
+    'voice_chimes.alert_volume',
+    'voice_chimes.announce_volume',
+    'audio.adaptive_volume_assistant',
+    'audio.adaptive_volume_media',
+    'audio.adaptive_volume_intercom',
+    'audio.adaptive_volume_curve',
+    'screensaver.gallery_items',
+    'screensaver.local_folder',
+    'screensaver.clock_background',
+    'notifications.chime_file',
+    'launcher.apps',
+    'launcher.display',
+    'motion.sensitivity',
+    'motion.fps',
+    'face.sensitivity',
+    'camera.snapshot_resolution',
+    'motion.use_entity',
+    'motion.entity',
+    'browser.cutout_mode',
+    'screen.orientation',
+    'intercom.volume',
+    'intercom.ring_volume',
+    'intercom.answer_mode',
+    'intercom.hangup_voice',
+    'voice.mute',
+    'voice.tts_output',
+    'voice.tts_output_volume',
+    'dashboards.ui_scale',
+    'dashboards.text_scale',
+    'browser.render_scale',
+  },
 ];
 
 /// Hidden settings that travel in a fleet exactly when another one does:
@@ -16175,17 +16872,39 @@ String effectiveHostname(String typed, String deviceName) {
   return esphomeNodeFromDeviceName(deviceName);
 }
 
-/// The name this kiosk goes by in Ground Control: the hostname above,
-/// else `kiosk-satellite-` and the end of the fleet id (the Android ID),
-/// the name the Bluetooth proxy takes without one. So a kiosk with no
-/// device name and no mDNS name still connects (Ground Control #15).
-/// Empty only while the fleet id is not written yet.
+/// The id for this kiosk in Ground Control: its fleet id (seeded from the
+/// Android ID so a rename keeps the same entry and two devices of the same
+/// model stay separate), else the hostname when no fleet id is set.
 String groundControlDeviceId(String typed, String deviceName, String fleetId) {
+  final id = esphomeNodeSlug(fleetId);
+  if (id.isNotEmpty) return id;
+  return effectiveHostname(typed, deviceName);
+}
+
+/// The name-based Ground Control ids an earlier version used for this kiosk,
+/// sent in hello so Ground Control moves an existing entry to the fleet id
+/// without asking for approval again.
+List<String> groundControlLegacyDeviceIds(
+  String typed,
+  String deviceName,
+  String fleetId,
+) {
+  final current = groundControlDeviceId(typed, deviceName, fleetId);
+  if (current.isEmpty) return const [];
+  final out = <String>[];
   final named = effectiveHostname(typed, deviceName);
-  if (named.isNotEmpty) return named;
-  final id = esphomeNodeSlug(fleetId).replaceAll('-', '');
-  if (id.isEmpty) return '';
-  return 'kiosk-satellite-${id.length > 6 ? id.substring(id.length - 6) : id}';
+  if (named.isNotEmpty && named != current) out.add(named);
+  final fromName = esphomeNodeFromDeviceName(deviceName);
+  if (fromName.isNotEmpty && fromName != current && !out.contains(fromName)) {
+    out.add(fromName);
+  }
+  final compact = esphomeNodeSlug(fleetId).replaceAll('-', '');
+  if (compact.isNotEmpty) {
+    final short =
+        'kiosk-satellite-${compact.length > 6 ? compact.substring(compact.length - 6) : compact}';
+    if (short != current && !out.contains(short)) out.add(short);
+  }
+  return out;
 }
 
 const uiLanguage = SettingDef<String>(
@@ -16236,16 +16955,17 @@ const disableImpeller = SettingDef<bool>(
   perDevice: true,
 );
 
-// The second half of the same escape hatch (issue #302). Hybrid composition
-// draws the dashboard into the Android view hierarchy and hands Flutter its
-// own frames back through an ImageReader; on Android 9 and older that reader
-// asks for RGBA_8888 with no say in what the GPU produces, and a driver that
-// answers in BGRA (the Mali T628 in the 2014 Galaxy Note 10.1) takes the
-// process down the instant the dashboard appears. On means the WebView is
-// drawn into a texture instead, which costs a copy per frame, so this stays
-// off everywhere the native path works. Read natively as well
-// (WebViewCompositingGuard.kt), which turns it on by itself where the GPU
-// fails the probe.
+// The second half of the same escape hatch (issues #302 and #2212). Hybrid
+// composition draws WebViews into the Android view hierarchy and hands Flutter
+// its own frames back through an ImageReader. On Android 9 and older that
+// reader asks for RGBA_8888 with no usage flags and locks each plane on the
+// CPU, so a driver that answers in BGRA (the Mali T628 in the 2014 Galaxy Note
+// 10.1) or refuses to lock the GPU buffer for CPU read (the Spreadtrum SC8830
+// in the Galaxy Tab 3 Lite) takes the process down the instant a WebView
+// appears. On means WebViews are drawn into a texture instead, which costs a
+// copy per frame, so this stays off everywhere the native path works. Read
+// natively as well (WebViewCompositingGuard.kt), which turns it on by itself
+// where the GPU fails the probe.
 const legacyWebView = SettingDef<bool>(
   key: 'render.legacy_webview',
   type: SettingType.boolean,
@@ -16403,6 +17123,19 @@ const navCompassTwoFinger = SettingDef<bool>(
   section: 'Compass options',
   dependsOn: 'nav.compass_trigger',
   dependsOnValue: ['edges', 'anywhere'],
+);
+
+/// When this is off, a swipe past the last view of a side springs back.
+const navCompassLoop = SettingDef<bool>(
+  key: 'nav.compass_loop',
+  type: SettingType.boolean,
+  defaultValue: true,
+  title: 'Loop views',
+  description:
+      'Swipe past the last view on one side to go to the last view on the '
+      'opposite side. Needs views on both sides.',
+  category: 'Navigation',
+  section: 'Compass options',
 );
 
 const navCompassAnimation = SettingDef<String>(
@@ -17310,6 +18043,7 @@ const List<SettingDef<Object>> allSettings = [
   navCompassTrigger,
   navCompassEdgeWidth,
   navCompassTwoFinger,
+  navCompassLoop,
   navCompassAnimation,
   navCompassPosition,
   navCompassReturnMinutes,
@@ -17598,6 +18332,7 @@ const List<SettingDef<Object>> allSettings = [
   screensaverImmichApiKey,
   screensaverImmichValidated,
   screensaverImmichAlbum,
+  screensaverImmichSharedAlbums,
   screensaverImmichPhotosOnly,
   screensaverImmichAlbumName,
   screensaverImmichCache,
@@ -17767,6 +18502,7 @@ const List<SettingDef<Object>> allSettings = [
   voiceRealtimeOpenAiVoice,
   voiceRealtimeOpenAiEndpoint,
   voiceRealtimeOpenAiReasoning,
+  voiceRealtimeOpenAiSemanticVad,
   voiceRealtimeOpenAiValidated,
   voiceRealtimeXaiApiKey,
   voiceRealtimeXaiModel,
@@ -17798,6 +18534,7 @@ const List<SettingDef<Object>> allSettings = [
   voiceRealtimeTools,
   voiceRealtimeMcpUrl,
   voiceRealtimeMcpToken,
+  voiceRealtimeCamera,
   groundControlEnabled,
   groundControlAddress,
   voiceMatchEnabled,
@@ -17829,6 +18566,10 @@ const List<SettingDef<Object>> allSettings = [
   visionMatchLinkLockdownRelock,
   visionMatchLinkCalendarFocus,
   visionMatchLinkTodoFocus,
+  groundControlFleetEnabled,
+  groundControlFleetSync,
+  groundControlFleetBackups,
+  groundControlLastBackupAt,
   voiceWakeWordSensitivity,
   voiceWakeWordFineTune,
   voiceNoiseGate,
@@ -17879,6 +18620,7 @@ const List<SettingDef<Object>> allSettings = [
   voiceTimersReceive,
   voiceChimeTimer,
   voiceChimeTimerVolume,
+  timersAlarmStream,
   voiceMuteTimers,
   timersSilenceAfter,
   timersDismissAfter,
@@ -17980,6 +18722,8 @@ const List<SettingDef<Object>> allSettings = [
   libraryNavigation,
   librarySourcePicker,
   librarySpeakerPill,
+  libraryVolume,
+  libraryHiddenSpeakers,
   libraryHidden,
   librarySort,
   libraryAlbumArtists,
@@ -17991,6 +18735,7 @@ const List<SettingDef<Object>> allSettings = [
   sendspinPlayerShortcut,
   sendspinFullscreenOnPlay,
   sendspinFullscreenControls,
+  sendspinFullscreenVolume,
   sendspinFullscreenTextScale,
   sendspinFullscreenButtonScale,
   sendspinFullscreenLayout,
@@ -18012,9 +18757,18 @@ const List<SettingDef<Object>> allSettings = [
   sendspinFullscreenOverrideBrightness,
   sendspinFullscreenSplitHideArt,
   sendspinFullscreenSplitHideLyrics,
+  sendspinVisualizer,
+  sendspinVisualizerStyle,
+  sendspinVisualizerColors,
+  sendspinVisualizerColor,
+  sendspinVisualizerIntensity,
+  sendspinVisualizerShowArt,
+  sendspinVisualizerButton,
+  sendspinVisualizerMicrophone,
   sendspinLyricsEnabled,
   sendspinLyricsSource,
   sendspinLyricsFallback,
+  sendspinLyricsHideRadio,
   sendspinLyricsOffset,
   sendspinPlayerPos,
   voiceTimerPosition,
@@ -18061,7 +18815,14 @@ const List<SettingDef<Object>> allSettings = [
   btproxyMinConnectRssi,
   btproxyMacLookup,
   btproxyNearbySort,
-  // The GPS Sensor page sits under the Bluetooth Proxy one.
+  ibeaconEnabled,
+  ibeaconUuid,
+  ibeaconMajor,
+  ibeaconMinor,
+  ibeaconInterval,
+  ibeaconTxPower,
+  ibeaconMeasuredPower,
+  // The GPS Sensor page sits under the Bluetooth Proxy and iBeacon ones.
   locationEnabled,
   locationInterval,
   // The Advanced settings page closes the ESPHome page.
@@ -18086,6 +18847,7 @@ const List<SettingDef<Object>> allSettings = [
   remotePassword,
   remoteFleetDiscovery,
   remoteAdminUrl,
+  remotePreferVpn,
   batterySaverEnabled,
   batterySaverMenu,
   batterySaverDisableWhenPlugged,
@@ -18095,6 +18857,7 @@ const List<SettingDef<Object>> allSettings = [
   batterySaverCpuLock,
   batterySaverAudioLock,
   batterySaverBluetoothScan,
+  batterySaverBluetoothBeacon,
   batterySaverLocation,
   batterySaverWebview,
   batterySaverCamera,
@@ -18129,6 +18892,8 @@ const List<SettingDef<Object>> allSettings = [
   intercomKey,
   intercomMenu,
   intercomAnswerMode,
+  intercomAutoAnswerFor,
+  intercomAlwaysRingFor,
   intercomAutoAnswerCamera,
   intercomRingSeconds,
   intercomRingSound,
@@ -18172,6 +18937,7 @@ const List<SettingDef<Object>> allSettings = [
   calendarShowTodo,
   calendarTodoLists,
   calendarTodoOpen,
+  calendarWeekPanelOpen,
   calendarAllowEdit,
   calendarAllowDelete,
   calendarFaceFocus,

@@ -72,6 +72,7 @@ own login card shows first if its password differs.
 | Saved fleet members | Accepted members remain listed without multicast. Leaders store their followers and send the member directory to each follower. Discovery refreshes known addresses. Opening another kiosk still requires a reachable admin endpoint. |
 | HTTPS with an imported certificate | A kiosk serving HTTPS with an imported certificate also announces the first DNS name that certificate covers, skipping wildcard and `.local` names. The switcher opens it by that name instead of its IP address, so the browser accepts the certificate. The name has to resolve to the kiosk on your network. A kiosk with only a wildcard certificate or the generated one is opened by its IP address. |
 | Behind a reverse proxy | **Admin URL** under Settings → Device → Remote Administration takes an address such as `https://kiosk.example.com`, with an optional port and no path. The kiosk announces it, and the switcher opens it ahead of the certificate's name and the IP address. Blank by default. Fleet sync and the intercom keep using the IP address. It never syncs from a fleet leader. |
+| Over a VPN | **Prefer VPN address** under Settings > Device > Remote Administration advertises the active VPN tunnel IPv4 address ahead of physical LAN interfaces for Remote Administration, Fleet Management and Home Assistant entities. Off by default. Local Cast and DLNA callbacks continue using the physical LAN address. Fleet directories and Intercom probes also keep alternate LAN and VPN addresses for fallback when roaming. |
 | Switch | **Find other kiosks** under Settings → Device → Remote Administration, on by default. Off, the kiosk neither announces nor listens, and the dropdown stays plain text. The [intercom](intercom.md), [shared timers](timers.md) and [companion screens](voice-satellite.md) need it on. |
 | Command | `fleet` answers the same list: `{enabled, devices: [{id, name, version, address, port, url, self}]}`, plus `adminUrl` on a kiosk that has one. The WebSocket carries a `fleet` event on every change. |
 | Port 5353 | Hearing the others needs the mDNS port. Where something on the device holds it exclusively the kiosk still announces, and the log says the others will not be heard. |
@@ -141,7 +142,7 @@ is administrable here by construction.
 | `/api/camera/snapshot` | GET | The latest device-camera frame as JPEG (404 until one has been captured). `X-Snapshot-At` carries the capture time as ISO 8601 UTC. Serves the cached frame; it never triggers a capture (use the `takeCameraSnapshot` command for that). |
 | `/api/files/download` | GET | Stream a device file. Query params: `root` (`shared` or `app`), `path` (relative to the root) |
 | `/api/files/upload` | POST | Write the raw request body to a device file, same `root`/`path` query params. Parent folders are created |
-| `/api/update/upload` | POST | Take in a Kiosk Satellite APK as the raw request body, for a kiosk that can reach neither GitHub nor a custom repository. The kiosk reads package, version and build out of it and refuses another package, an older build or a file its cache cannot hold twice. Answers `{version, buildNumber, size, currentVersion, currentBuild}`. Nothing installs until `installUploadedApk` is called; `getUpdateStatus` reports the waiting file under `uploaded` and `installing` while the hand-off runs, then the outcome in `lastOutcome`. See [Updates](updates.md#installing-an-uploaded-apk) |
+| `/api/update/upload` | POST | Take in a Kiosk Satellite APK as the raw request body, for a kiosk that can reach neither GitHub nor a custom repository. The kiosk reads package, version and build out of it and refuses another package, an older build or a file its cache cannot hold twice. A device without the storage for one refuses every upload and reports `takesUploadedApk` as false in `getUpdateStatus` and `getDeviceInfo`. Answers `{version, buildNumber, size, currentVersion, currentBuild}`. Nothing installs until `installUploadedApk` is called; `getUpdateStatus` reports the waiting file under `uploaded` and `installing` while the hand-off runs, then the outcome in `lastOutcome`. See [Updates](updates.md#installing-an-uploaded-apk) |
 | `/api/fleet/identity`, `/api/fleet/invite`, `/api/fleet/invite/<nonce>` | GET, POST, GET | Fleet Management's public face, for a kiosk with no token here: who this kiosk is, an invitation to follow (answered on the kiosk screen or with `fleetAccept` and `fleetDecline` in its remote admin) and what became of one. See [Fleet Management](fleet.md) |
 | `/api/fleet/status`, `/api/fleet/apply`, `/api/fleet/leave`, `/api/fleet/roster` | GET, POST, POST, POST | The follower's side of the fleet: opened by the fleet token a follower mints on accepting, which is good for these, `getUpdateStatus`, `checkUpdateNow`, `installUpdate`, `/api/update/upload` and `installUploadedApk` and nothing else, only while it names this kiosk's leader |
 | `/api/intercom/identity`, `/api/intercom/call`, `/api/intercom/call/<id>`, `/api/intercom/audio/<id>`, `/api/intercom/video/<id>` | GET, POST, POST, WebSocket, WebSocket | The [intercom's](intercom.md#remote-api) wire between kiosks: who this kiosk is (public), a call or broadcast coming in, the answer going back and the voice socket. All but the identity carry a token signed with the shared intercom key, never an admin token |
@@ -173,8 +174,11 @@ true}` the session's, `{panel: true}` what the panel shows),
 when the screensaver cannot start, for example while Hold mode is on),
 `postponeScreensaver` (reset the idle timer, dismissing a showing
 screensaver first), `nextScreensaverSlide` / `previousScreensaverSlide`
-(step a showing photo-mode slideshow; a no-op for other modes, the
-result says whether anything stepped),
+(step a showing photo-mode slideshow, Camera Streams rotation or plugin
+screensaver with slides; a no-op for other modes, the result says whether
+anything stepped),
+`getScreensaverPhotos` (the photos a slideshow has on screen, with their
+details, see [Photos on screen](#photos-on-screen)),
 `setWakeWordActive {active}`, `showCameraView {viewId}`,
 `hideCameraView`, `getCameraViewState` (`{active, viewId, viewName,
 focusedCameraId}`), `cameraGetConfig`, `restartApp`, `rebootDevice`
@@ -223,6 +227,70 @@ with the `id` to dismiss later, notifications stack newest on top up to
 four, and `dismissNotification` without an id clears them all. Home
 Assistant setups can push the same thing as an ESPHome action, see
 [esphome.md](esphome.md)).
+
+## Photos on screen
+
+`getScreensaverPhotos` answers with the photos and videos that a slideshow
+screensaver has on screen: Immich Media, Home Assistant Media, Local Media,
+Photo Gallery and Image URL. `data` is always a list. It has two entries for an
+Immich [photo pair](immich.md#pair-portrait-photos), the left or top photo
+first. It is empty when the screensaver is off, shows something else or has not
+loaded a photo yet.
+
+```json
+{
+  "ok": true,
+  "data": [
+    {
+      "source": "immich",
+      "type": "photo",
+      "id": "5f0c3a52-0d1e-4c5e-9d0b-6a7a0f6f2b11",
+      "album": {"id": "0b9d6f0e-7c0a-4a55-8a5e-2f6f6b1c9a10", "name": "Living room"},
+      "fileName": "IMG_1042.jpg",
+      "taken": "2025-03-29T14:22:00.000Z",
+      "camera": "Canon EOS R5",
+      "exposure": "35mm  f/1.8  ISO 400",
+      "location": "Lima, Peru",
+      "description": "At the lake"
+    }
+  ]
+}
+```
+
+| Field | Content |
+|---|---|
+| `source` | `immich`, `media` (Home Assistant Media), `local`, `gallery` or `url` |
+| `type` | `photo` or `video` |
+| `id` | The Immich asset id, the media content id in Home Assistant, the path of the file on the device or the image URL |
+| `album`, `person`, `tag` | Immich only. The album, person or tag picked in the settings that the photo came from, as `{id, name}`. When a photo matches several picks, only the first is listed. A running slideshow keeps its photos after the picks change and these fields keep naming the pick they came from |
+| `fileName` | Immich, Local Media and Photo Gallery |
+| `taken` | ISO 8601. From Immich it is in UTC. From a photo's own EXIF it is the camera's clock, with no time zone |
+| `camera`, `exposure` | From the photo's EXIF |
+| `location`, `description` | Immich only |
+
+`source`, `type` and `id` are always there. The other fields are left out when
+the photo has no such detail or when Immich or Home Assistant takes more than 3
+seconds to answer. They don't depend on the **Show metadata** setting. Cameras
+in a Home Assistant Media folder are not listed.
+
+From a Home Assistant script, with the token from
+[Calling from Home Assistant automations](#calling-from-home-assistant-automations):
+
+```yaml
+rest_command:
+  tablet_photos:
+    url: "http://<device-ip>:2324/api/commands/getScreensaverPhotos"
+    method: post
+    headers:
+      authorization: "Bearer <token>"
+```
+
+```yaml
+- action: rest_command.tablet_photos
+  response_variable: photos
+- variables:
+    asset_ids: "{{ photos.content.data | map(attribute='id') | list }}"
+```
 
 ## Calling from Home Assistant automations
 

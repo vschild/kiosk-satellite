@@ -1,5 +1,6 @@
 import { confirmRemoteProtocol } from './tls.js';
 import { brightnessCurveRow } from './brightness_curve.js';
+import { BRIGHTNESS_STOPS, BRIGHTNESS_STOP_KEYS, brightnessPercent, brightnessStopFor } from './adaptive_curve.js';
 import { volumeCurveRow } from './volume_curve.js';
 import { esphomeText, kioskText, launcherText, messageLanguage, voiceText } from './localization.js';
 import { intercomError, mediaText, cameraText, cameraError, deviceText, haText, screensaverText, screensaverError, t } from './localization.js';
@@ -33,11 +34,14 @@ import {
   syncScreenOffAdminNotice,
 } from './notices.js';
 import {
+  IMMICH_SHARED_ALBUMS_ALL,
   TOAST_SOURCES,
   WAKE_SOURCES,
   decodeToastsHidden,
   decodeWakeSources,
   openImmichNamesPicker,
+  openImmichScheduleAlbumsPicker,
+  openImmichSharedAlbumsPicker,
   openLauncherAppsPicker,
   openMediaBrowser,
   openToastsPicker,
@@ -45,6 +49,7 @@ import {
   toastsShownText,
   wakeSourcesText,
 } from './pickers.js';
+import { pictureRow } from './picture_picker.js';
 import { loadSettings, refreshRealMacNote, syncSubpages, updateCelestialLocationRow, updateCelestialPermissionRows, updateWebGeolocationRows, updateClockNightAdminRows, updateOnvifEventsRows, updatePersonSensorRows, updateRtspRows } from './settings.js';
 import { dashboardField } from './dashboard_picker.js';
 import { describeGestureAction, loadPluginActionNames } from './gestures.js';
@@ -52,6 +57,8 @@ import { drawerItemsText, openDrawerItemsPicker } from './drawer_items.js';
 import { decodeLibraryHidden, encodeLibraryHidden, libraryHiddenText, openLibraryHiddenPicker } from './library_hidden.js';
 import { calendarTodoText, loadTodoLists, openCalendarTodoPicker } from './todo.js';
 import { compassLayoutRow } from './compass.js';
+import { ALWAYS_RING_FOR, AUTO_ANSWER_FOR, callersPicked, callersSpec, callersText,
+  openCallersPicker } from './intercom.js';
 import { KIOSK_ICON, openShareWithPicker, shareKiosksSpec, shareWithPicked, shareWithText } from './timers.js';
 import { groundControlTag, groundControlValueText } from './ground_control.js';
 import { SEARCH_CATEGORY_TABS, jumpToResult } from './search.js';
@@ -611,8 +618,13 @@ export function settingRow(s) {
       value: current(),
       title: s.title,
       onPick: (path) => save(path),
-      // The Native Dashboard screensaver takes a native dashboard alone.
-      ...(s.key === 'screensaver.native_dashboard' ? { native: 'only' } : {}),
+      // The Native Dashboard screensaver takes a native dashboard alone; Now
+      // Playing's chosen view takes either Home Assistant or native views.
+      ...(s.key === 'screensaver.native_dashboard'
+        ? { native: 'only' }
+        : s.key === 'sendspin.fullscreen_return_view'
+          ? { native: true }
+          : {}),
     });
     field.el.addEventListener('dp-painted', (e) => { missing.hidden = !e.detail.missing; });
     // Once more now that someone listens: the first paint went unheard.
@@ -743,6 +755,28 @@ export function settingRow(s) {
     }, { iconPath: KIOSK_ICON });
     // The names the kiosks have now, once the network answers.
     const spec = shareKiosksSpec();
+    onListLoaded(spec.key, field.el, paint);
+    loadList(spec);
+    bindUpdate(field.el, paint);
+    paint();
+    row.classList.add('dp-field-row');
+    row.appendChild(field.el);
+    return row;
+  }
+
+  // Answer automatically for and Always ring for on the Intercom page,
+  // mirroring the device's rows: the picked callers by name in the same box
+  // as Share with. Stored as a JSON list of {id, name}.
+  if (s.key === AUTO_ANSWER_FOR || s.key === ALWAYS_RING_FOR) {
+    const paint = () => { field.setText(callersText(s.key)); field.setIcon(callersPicked(s.key)); };
+    const field = choiceBox(callersText(s.key), async () => {
+      const value = await openCallersPicker(s.key, s.title);
+      if (value == null) return;
+      await save(value);
+      paint();
+    }, { iconPath: KIOSK_ICON });
+    // The names the kiosks have now, once the device answers.
+    const spec = callersSpec(s.key);
     onListLoaded(spec.key, field.el, paint);
     loadList(spec);
     bindUpdate(field.el, paint);
@@ -948,6 +982,44 @@ export function settingRow(s) {
     return row;
   }
 
+  if (s.key === 'screensaver.immich_shared_albums') {
+    const raw = String(s.value || '[]').trim();
+    const all = raw === IMMICH_SHARED_ALBUMS_ALL;
+    let chosen = [];
+    if (!all) {
+      try { chosen = JSON.parse(raw) || []; } catch (_) {}
+    }
+    const val = document.createElement('span');
+    val.className = 'device';
+    val.style.cssText =
+      'flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap';
+    val.textContent = all
+      ? screensaverText('All shared albums')
+      : (Array.isArray(chosen) && chosen.length)
+        ? chosen.map((n) => n.name).join(', ')
+        : screensaverText('No shared albums');
+    const btn = document.createElement('button');
+    btn.className = 'btn-ghost'; btn.textContent = screensaverText('Edit');
+    btn.style.flex = 'none';
+    btn.addEventListener('click', async () => {
+      const picked = await openImmichSharedAlbumsPicker({
+        title: s.title, current: raw,
+      });
+      if (picked !== null) {
+        await api('/api/settings', { method: 'PATCH', body: JSON.stringify({
+          [s.key]: picked,
+        }) });
+        await loadSettings();
+      }
+    });
+    const controls = document.createElement('div');
+    controls.style.cssText =
+      'display:flex; gap:10px; align-items:center; min-width:0; max-width:60%; flex:0 1 auto';
+    controls.append(val, btn);
+    row.appendChild(controls);
+    return row;
+  }
+
   // The At a Glance entities, mirroring the device's picker. The picker row
   // holds only the button; the chosen entities get a row each below it, so
   // the group reads like every other list in this admin instead of cramming
@@ -963,6 +1035,11 @@ export function settingRow(s) {
     const modes = (modeDef && modeDef.options) || [];
     const labels = (modeDef && modeDef.optionLabels) || {};
     const label = (m) => labels[m] || (m?.startsWith('plugin:') ? screensaverText('Unavailable plugin screensaver') : (m ? m[0].toUpperCase() + m.slice(1) : m));
+    const immichAlbumText = (albums) => {
+      if (!Array.isArray(albums)) return screensaverText('Default');
+      if (!albums.length) return screensaverText('All media');
+      return albums.map((a) => (a && (a.name || a.id)) || '').filter(Boolean).join(', ');
+    };
 
     // Real siblings, not a wrapper: the card's dividers are drawn between
     // adjacent .row elements (see the glance editor above).
@@ -1015,6 +1092,47 @@ export function settingRow(s) {
         choices.map((m) => ({ value: m, label: label(m) })),
         choices.includes(start.mode) ? start.mode : ((modeDef && modeDef.value) || 'clock'));
 
+      let immichAlbums = Array.isArray(start.immich_album)
+        ? start.immich_album
+          .filter((a) => a && String(a.id || '').trim())
+          .map((a) => ({ id: String(a.id).trim(), name: String(a.name || '') }))
+        : null;
+      const immichValidated = ((state.settings || [])
+        .find((x) => x.key === 'screensaver.immich_validated') || {}).value === true;
+      const albumWrap = document.createElement('div');
+      albumWrap.className = 'form-field';
+      const albumTitle = document.createElement('span');
+      albumTitle.className = 'desc';
+      albumTitle.textContent = screensaverText('Albums');
+      const albumBox = choiceBox(
+        immichAlbumText(immichAlbums),
+        immichValidated
+          ? async () => {
+              const picked = await openImmichScheduleAlbumsPicker({
+                title: screensaverText('Albums'),
+                current: immichAlbums,
+              });
+              if (!picked) return;
+              immichAlbums = picked.albums;
+              albumBox.setText(immichAlbumText(immichAlbums));
+            }
+          : null,
+      );
+      albumWrap.append(albumTitle, albumBox.el);
+      if (!immichValidated) {
+        const hint = screensaverText('Set up and validate Immich Media first.');
+        albumBox.el.title = hint;
+        const albumHint = document.createElement('span');
+        albumHint.className = 'desc';
+        albumHint.textContent = hint;
+        albumWrap.appendChild(albumHint);
+      }
+      const syncModeFields = () => {
+        albumWrap.style.display = modeSel.select.value === 'immich' ? '' : 'none';
+      };
+      syncModeFields();
+      modeSel.select.addEventListener('change', syncModeFields);
+
       // The same switch as the main screensaver page: off, the entry
       // follows the Screensaver brightness setting outside the schedule
       // (which may itself be off, leaving the panel to the device or
@@ -1033,14 +1151,15 @@ export function settingRow(s) {
       brightLine.style.cssText = 'display:flex; align-items:center; gap:10px;';
       const rng = document.createElement('input');
       rng.type = 'range'; rng.className = 'range';
-      rng.min = '0'; rng.max = '100'; rng.step = '1';
-      rng.value = String(Math.round((hasLevel ? start.brightness : globalLevel) * 100));
+      rng.min = '0'; rng.max = String(BRIGHTNESS_STOPS.length - 1); rng.step = '1';
+      rng.value = String(brightnessStopFor(hasLevel ? start.brightness : globalLevel));
       rng.style.cssText = 'flex:1;';
       const pct = document.createElement('span');
       pct.className = 'device';
       pct.style.cssText = 'width:42px; text-align:right; flex-shrink:0;';
-      pct.textContent = rng.value + '%';
-      rng.addEventListener('input', () => { pct.textContent = rng.value + '%'; });
+      const rngText = () => `${brightnessPercent(BRIGHTNESS_STOPS[+rng.value])}%`;
+      pct.textContent = rngText();
+      rng.addEventListener('input', () => { pct.textContent = rngText(); });
       brightLine.append(rng, pct);
       brightWrap.append(brightTitle, brightLine);
       // Inline display, not the hidden attribute: .form-field's own
@@ -1078,8 +1197,8 @@ export function settingRow(s) {
       offLine.style.cssText = 'display:flex; align-items:center; gap:10px;';
       const offRng = document.createElement('input');
       offRng.type = 'range'; offRng.className = 'range';
-      offRng.min = '0'; offRng.max = '60'; offRng.step = '1';
-      offRng.value = String(hasOff ? Math.min(60, Math.max(0, start.screen_off)) : globalOff);
+      offRng.min = '0'; offRng.max = '120'; offRng.step = '1';
+      offRng.value = String(hasOff ? Math.min(120, Math.max(0, start.screen_off)) : globalOff);
       offRng.style.cssText = 'flex:1;';
       const offLabel = document.createElement('span');
       offLabel.className = 'device';
@@ -1168,7 +1287,7 @@ export function settingRow(s) {
         + 'shared layout when Now Playing is enabled. Off hides Now Playing during these hours.');
       nowPlaying.wrap.append(nowPlayingHint);
 
-      body.append(timeWrap, modeSel.wrap, brightOn.wrap, brightWrap,
+      body.append(timeWrap, modeSel.wrap, albumWrap, brightOn.wrap, brightWrap,
         offOn.wrap, offWrap, motion.wrap, face.wrap, proximity.wrap);
       if (personShown) body.append(person.wrap);
       body.append(widgets.wrap, glance.wrap, nowPlaying.wrap);
@@ -1183,7 +1302,10 @@ export function settingRow(s) {
             at: time.value,
             mode: modeSel.select.value,
           };
-          if (brightOn.input.checked) entry.brightness = (+rng.value) / 100;
+          if (entry.mode === 'immich' && Array.isArray(immichAlbums)) {
+            entry.immich_album = immichAlbums;
+          }
+          if (brightOn.input.checked) entry.brightness = BRIGHTNESS_STOPS[+rng.value];
           if (offOn.input.checked) entry.screen_off = +offRng.value;
           // The person field rides along unseen where the page is hidden,
           // so an entry's value from another device survives an edit here.
@@ -1204,8 +1326,12 @@ export function settingRow(s) {
     // "default"s. Kept word-for-word with the device's summary.
     const summary = (e) => {
       const parts = [label(e.mode)];
+      if (e.mode === 'immich' && Array.isArray(e.immich_album)) {
+        const valid = e.immich_album.filter((a) => a && String(a.id || '').trim());
+        parts.push(immichAlbumText(valid));
+      }
       if (typeof e.brightness === 'number') {
-        parts.push(t('screensaverBrightnessPercent', {percent: String(Math.round(e.brightness * 100))}));
+        parts.push(t('screensaverBrightnessPercent', {percent: String(brightnessPercent(e.brightness))}));
       }
       if (typeof e.motion === 'boolean') {
         parts.push(t(e.motion ? 'screensaverSummaryMotionOn' : 'screensaverSummaryMotionOff'));
@@ -2107,12 +2233,16 @@ export function settingRow(s) {
     // Camera auto-dismiss moves through stops, not seconds: every 30 s up to
     // 5 min, then every 5 min up to an hour. The slider holds the stop index
     // and a stored value between stops sits on the nearest one.
-    const stops = s.key === 'camera.auto_dismiss_seconds' ? CAMERA_DISMISS_STOPS : null;
+    // Screen brightness moves through stops too, for the two below 1%.
+    const brightness = BRIGHTNESS_STOP_KEYS.includes(s.key);
+    const stops = s.key === 'camera.auto_dismiss_seconds' ? CAMERA_DISMISS_STOPS
+      : brightness ? BRIGHTNESS_STOPS : null;
     const toSlider = (v) => stops
       ? stops.reduce((best, stop, i) => Math.abs(stop - v) < Math.abs(stops[best] - v) ? i : best, 0)
       : v;
     const fromSlider = (v) => stops ? stops[v] : v;
     const label = (v) => {
+      if (brightness) return `${brightnessPercent(stops[v])}%`;
       if (stops) {
         const seconds = stops[v];
         if (seconds <= 0) return t('cameraStreamsOff');
@@ -2286,7 +2416,7 @@ export function settingRow(s) {
       if (s.placeholder) inp.placeholder = s.placeholder;
     }
     inp.addEventListener('change', () =>
-      save(s.type === 'number' ? Number(inp.value) : inp.value));
+      save(s.type === 'number' ? (inp.value.trim() === '' ? null : Number(inp.value)) : inp.value));
     row.appendChild(inp);
     bindUpdate(inp, () => {
       inp.value = s.type === 'password' ? '' : s.value ?? '';
@@ -2297,6 +2427,13 @@ export function settingRow(s) {
     const fragment = document.createDocumentFragment();
     fragment.append(row, androidScreensaverExtra(s.value));
     return fragment;
+  }
+  if (s.key === 'sendspin.visualizer_style') {
+    return pictureRow(row, s.key, s.value, {
+      missing: 'Unavailable plugin visualizer',
+      text: mediaText,
+      command: (id) => ['getVisualizerPicture', { id }],
+    });
   }
   return row;
 }

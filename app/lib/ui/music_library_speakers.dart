@@ -7,6 +7,8 @@ import '../l10n/generated/ui_strings.dart';
 import '../l10n/messages.dart';
 import '../managers/music_library/music_library_manager.dart';
 import '../managers/sendspin/remote_player.dart';
+import '../managers/settings/definitions.dart'
+    show libraryHiddenSpeakers, libraryVolume;
 import 'kit.dart';
 import 'music_library_overlay.dart' show LibraryMenuText;
 import 'theme.dart';
@@ -107,6 +109,7 @@ class _SpeakersSheetState extends State<_SpeakersSheet> {
   String _following = '';
   double? _volume;
   final _levels = <String, double>{};
+  Timer? _reread;
 
   @override
   void initState() {
@@ -118,6 +121,7 @@ class _SpeakersSheetState extends State<_SpeakersSheet> {
   @override
   void dispose() {
     c.sendspin.nowPlaying.removeListener(_changed);
+    _reread?.cancel();
     super.dispose();
   }
 
@@ -148,6 +152,34 @@ class _SpeakersSheetState extends State<_SpeakersSheet> {
       }
       if (c.sendspin.groupAvailable) _group = results[i] as RemoteGroup?;
     });
+  }
+
+  /// Reads the group's volumes again once Music Assistant has moved them:
+  /// the group's slider moves every speaker and a speaker's own can move
+  /// the group's.
+  void _rereadVolumes() {
+    _reread?.cancel();
+    _reread = Timer(const Duration(seconds: 1), () async {
+      final group = await c.sendspin.fetchGroup().catchError(
+        (Object _) => null,
+      );
+      if (!mounted || group == null || (_reread?.isActive ?? false)) return;
+      setState(() {
+        _group = group;
+        _volume = null;
+        _levels.clear();
+      });
+    });
+  }
+
+  /// The source's speakers the sheet offers: all of them, or without the
+  /// ones hidden in Music Assistant.
+  List<LibrarySpeaker> get _offered {
+    final hidden = c.settings.get(libraryHiddenSpeakers);
+    return [
+      for (final sp in _speakers ?? const <LibrarySpeaker>[])
+        if (hidden || !sp.hidden) sp,
+    ];
   }
 
   Future<void> _follow(LibrarySpeaker speaker) async {
@@ -184,7 +216,7 @@ class _SpeakersSheetState extends State<_SpeakersSheet> {
         if (m.inGroup) 'ma:${m.id}',
     };
     return [
-      for (final sp in _speakers ?? const <LibrarySpeaker>[])
+      for (final sp in _offered)
         if (sp.pick != pick && !sp.self && !grouped.contains(sp.pick)) sp,
     ];
   }
@@ -223,13 +255,10 @@ class _SpeakersSheetState extends State<_SpeakersSheet> {
     final current = source == null || c.musicLibrary.pickIn(source);
     final prompt = widget.prompt ?? (current ? null : s.libraryPickSpeakerHint);
     final speakers = [
-      for (final sp in _speakers ?? const <LibrarySpeaker>[])
+      for (final sp in _offered)
         if (sp.pick != pick) sp,
     ];
-    final members = [
-      for (final m in _group?.members ?? const <GroupMember>[])
-        if (m.inGroup && m.id != _group?.selfId) m,
-    ];
+    final members = _group?.speakers ?? const <GroupMember>[];
     final grouped = members.isNotEmpty;
     final canGroup = c.sendspin.groupAvailable;
     // Music Assistant's queues are the ones that move, to its own players.
@@ -238,7 +267,14 @@ class _SpeakersSheetState extends State<_SpeakersSheet> {
         c.sendspin.moveAvailable &&
         _moveTargets().any((sp) => sp.available);
     final actionIcon = MediaQuery.textScalerOf(context).scale(20);
-    final volume = c.sendspin.volumeAvailable ? c.sendspin.volumeLevel : null;
+    // With Adjust the group volume off the player's volume is its own, which
+    // is in the list of its group's speakers already.
+    final listed =
+        !c.sendspin.groupVolumeActive && members.any((m) => m.volume != null);
+    final volumes = c.settings.get(libraryVolume);
+    final volume = volumes && c.sendspin.volumeAvailable && !listed
+        ? c.sendspin.volumeLevel
+        : null;
     final label = TextStyle(
       fontSize: 12,
       fontWeight: FontWeight.w600,
@@ -325,19 +361,24 @@ class _SpeakersSheetState extends State<_SpeakersSheet> {
                               strong: grouped,
                               value: _volume ?? volume.toDouble(),
                               onChanged: (v) => setState(() => _volume = v),
-                              onChangeEnd: (v) =>
-                                  unawaited(c.sendspin.setVolume(v.round())),
+                              onChangeEnd: (v) {
+                                unawaited(c.sendspin.setVolume(v.round()));
+                                if (grouped) _rereadVolumes();
+                              },
                             ),
                           for (final m in members)
-                            if (m.volume != null)
+                            if (volumes && m.volume != null)
                               _VolumeRow(
                                 label: m.name,
                                 value: _levels[m.id] ?? m.volume!.toDouble(),
                                 onChanged: (v) =>
                                     setState(() => _levels[m.id] = v),
-                                onChangeEnd: (v) => unawaited(
-                                  c.sendspin.setMemberVolume(m.id, v.round()),
-                                ),
+                                onChangeEnd: (v) {
+                                  unawaited(
+                                    c.sendspin.setMemberVolume(m.id, v.round()),
+                                  );
+                                  _rereadVolumes();
+                                },
                               ),
                           if (canGroup || canMove)
                             Padding(
@@ -439,15 +480,13 @@ class _SpeakersSheetState extends State<_SpeakersSheet> {
 
   /// The followed player's name, with its group's other members.
   String _shownName(UiStrings s) {
-    final name = c.sendspin.playerChipName;
-    final others = [
-      for (final m in _group?.members ?? const <GroupMember>[])
-        if (m.inGroup && m.id != _group?.selfId) m.name,
-    ];
-    if (_group != null && !_group!.leads) {
-      return s.libraryGroupName(_group!.leaderName, '${others.length}');
-    }
-    return others.isEmpty ? name : s.libraryGroupName(name, '${others.length}');
+    final group = _group;
+    final name = group == null || group.leads
+        ? c.sendspin.playerChipName
+        : group.leaderName;
+    // The leader gives the name, so the others are all its members.
+    final others = group?.members.where((m) => m.inGroup).length ?? 0;
+    return others == 0 ? name : s.libraryGroupName(name, '$others');
   }
 }
 

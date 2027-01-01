@@ -52,6 +52,7 @@ const pluginTextMessageIds = <String, String>{
   "Connected with root access": "deviceShizukuRoot",
   "Connected with shell access": "deviceShizukuShell",
   "Tap to grant access. Approve the request on this kiosk.": "deviceShizukuGrant",
+  "This device has no screen. Grant access over adb with this command, then start Shizuku again.": "deviceHeadlessAdbShizuku",
   "Allow Kiosk Satellite in the Shizuku app.": "deviceShizukuDenied",
   "Shizuku 13 or later is required. Tap for setup instructions.": "pluginShizuku13OrLaterIsRequiredTapForSetup",
   "Start Shizuku on this device. Tap for setup instructions.": "pluginStartShizukuOnThisDeviceTapForSetupInstructions",
@@ -203,6 +204,8 @@ const pluginTextMessageIds = <String, String>{
   "The plugin did not answer in time.": "pluginThePluginDidNotAnswerInTime",
   "No choices yet. Refresh to look for them.": "pluginNoChoicesYetRefreshToLookForThem",
   "This choice is no longer listed.": "pluginThisChoiceIsNoLongerListed",
+  "Open link": "pluginOpenLink",
+  "Copy link": "pluginCopyLink",
   "Browse plugins": "pluginBrowsePlugins",
   "Find plugins made by the community": "pluginFindPluginsMadeByTheCommunity",
   "Search plugins": "pluginSearchPlugins",
@@ -246,5 +249,11 @@ const pluginTextMessageIds = <String, String>{
   "This plugin has no code and runs nothing on its own. It only adds files to Kiosk Satellite, such as dashboard skins and cards.": "pluginNoCodeNotice",
   "Quick Controls": "pluginQuickControls",
   "Show in Quick Controls": "pluginShowInQuickControls",
-  "Also available while locked if Quick Controls is allowed.": "pluginAlsoAvailableWhileLockedQc"
+  "Also available while locked if Quick Controls is allowed.": "pluginAlsoAvailableWhileLockedQc",
+  "This plugin can show its overlays over other apps.": "pluginSystemOverlayNotice",
+  "The plugin can show its overlays over other apps.": "pluginSystemOverlayHeld",
+  "Without this the plugin cannot show its overlays over other apps.": "pluginSystemOverlayMissing",
+  "Required system permissions": "deviceRequiredPermissions",
+  "Display over other apps": "deviceOverlay",
+  "Grant": "commonGrant"
 };

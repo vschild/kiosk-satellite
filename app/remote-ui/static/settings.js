@@ -13,7 +13,7 @@ import {
   updateMicChannelRow,
 } from './audio.js';
 import { MIC_GROUP_NOTE, cameraAction, cameraIcon, exportFileName } from './cameras.js';
-import { $, api, cacheSettings, cmd, depSatisfied, state, syncOffRows } from './core.js';
+import { $, api, cacheSettings, cmd, depSatisfied, gatedOn, state, syncOffRows } from './core.js';
 import { readOnlyRow, renderAnalyticsIntro, renderBatterySaverPage, renderUpdateHelper, renderUpdateSourceDocs } from './device.js';
 import { adbHint, permissionSpecs } from './permissions.js';
 import { renderServicePage } from './service.js';
@@ -24,6 +24,7 @@ import {
   updateAdaptiveBrightnessRows,
   updateAdaptiveVolumeRows,
   updateCameraFacingsRow,
+  updateUsbCameraNotice,
   updateCameraGrantNotice,
   updateCameraAnalysisNotice,
   updateCameraSnapshotPanel,
@@ -300,7 +301,7 @@ async function flushSettingsUpdates() {
     }
     const shapeChanged = JSON.stringify({ ...previous, value: null })
       !== JSON.stringify({ ...setting, value: null });
-    const hasDependants = state.settings.some(s => s.dependsOn === setting.key || s.alsoDependsOn === setting.key);
+    const hasDependants = gatedOn(state.settings, setting.key).length > 0;
     // Background listening, wake word arbitration and the stop word each
     // gate one row in their own card. Their live update can use the same
     // dependency placement as a local save.
@@ -336,11 +337,13 @@ async function flushSettingsUpdates() {
     // Hang up call when pressing this button reveals Hang up button while
     // ringing in its own card (issue #991), Video calls reveals Video
     // quality and both Video calls and Answer mode gate Answer with camera
-    // on, in place like the switches above.
+    // on, as does a kiosk picked in Answer automatically for, in place like
+    // the switches above.
     // Show progress bar reveals its color and transparency in the Immich
     // Slideshow card (issue #1522), and Fill the screen reveals Crop around
     // faces there (issue #1552), in place the same way.
     if (!shapeChanged && ['intercom.hangup_key', 'intercom.video', 'intercom.answer_mode',
+      'intercom.auto_answer_for',
       'screensaver.immich_progress_bar', 'screensaver.immich_fill',
       'users.vision_switch', 'users.vision_switch_pin',
       'users.voice_switch', 'users.voice_switch_pin',
@@ -361,6 +364,13 @@ async function flushSettingsUpdates() {
         updateMotionCameraRows();
         continue;
       }
+    }
+    // A USB camera was plugged in or unplugged (issue #2140): the Camera
+    // tab reads which cameras there are again and is drawn from that.
+    if (shapeChanged && setting.key === 'camera.device') {
+      state.cameraFacings = undefined;
+      rebuild = true;
+      continue;
     }
     // The text to speech pickers repaint themselves, and the rows they
     // gate (the engine's Language and Voice, Play sounds on's Play as) come
@@ -1610,10 +1620,10 @@ async function renderSettings({ cached = false } = {}) {
             // screen when the system switch is off).
             await api('/api/commands/requestOsPermissions', { method: 'POST',
               body: JSON.stringify(
-                { which: ['bluetoothScan', 'bluetoothConnect'] }) });
+                { which: ['bluetoothScan', 'bluetoothConnect', 'bluetoothAdvertise'] }) });
           } catch (_) {}
           for (let i = 0; i < 30; i++) {
-            await new Promise((r) => setTimeout(r, 2500));
+            if (i > 0) await new Promise((r) => setTimeout(r, 2500));
             const now = await readPerm();
             if (now && now.bluetooth === true) { paint(now); return; }
           }
@@ -1638,6 +1648,67 @@ async function renderSettings({ cached = false } = {}) {
     }
   }
 
+  // ── iBeacon required system permissions ──────────────────────────────
+  if (byKey['ibeacon.enabled']?.value === true) {
+    const root = document.getElementById('tab-esphome');
+    const beaconPanel = root.querySelector('.subpage[data-subpage="iBeacon"]');
+    if (beaconPanel) {
+      const h = document.createElement('h2');
+      h.className = 'card-title';
+      h.textContent = esphomeText('Required system permissions');
+      const permCard = document.createElement('div');
+      permCard.className = 'card';
+      const row = document.createElement('div');
+      row.className = 'row';
+      const info = document.createElement('div');
+      info.className = 'info';
+      info.innerHTML = '<div class="name"></div><div class="desc"></div>';
+      info.querySelector('.name').textContent = esphomeText('Nearby devices');
+      info.querySelector('.desc').textContent = esphomeText('Checking...');
+      row.appendChild(info);
+      const stateEl = document.createElement('span');
+      stateEl.style.whiteSpace = 'nowrap';
+      row.appendChild(stateEl);
+      permCard.appendChild(row);
+      beaconPanel.append(h, permCard);
+
+      const readPerm = () => api('/api/commands/getSystemPermissions',
+        { method: 'POST', body: '{}' }).then((r) => r.json())
+        .then((res) => res.data || null).catch(() => null);
+      const paint = (p) => {
+        const ok = p === null ? null : p.bluetoothAdvertise !== false;
+        info.querySelector('.desc').textContent = ok === null
+          ? esphomeText('Status unavailable.')
+          : ok
+            ? esphomeText('Allows Bluetooth LE iBeacon broadcasts.')
+            : esphomeText('Without this the iBeacon cannot broadcast.');
+        stateEl.textContent = ok === null ? '' : ok ? esphomeText('Granted') : esphomeText('Missing');
+        stateEl.style.color = ok ? 'var(--ok)' : 'var(--error)';
+        row.querySelector('button')?.remove();
+        if (ok !== false) return;
+        const btn = document.createElement('button');
+        btn.className = 'btn-ghost';
+        btn.textContent = esphomeText('Grant on device');
+        btn.style.cssText = 'flex-shrink:0;';
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try {
+            await api('/api/commands/requestOsPermissions', { method: 'POST',
+              body: JSON.stringify({ which: ['bluetoothAdvertise'] }) });
+          } catch (_) {}
+          for (let i = 0; i < 30; i++) {
+            if (i > 0) await new Promise((r) => setTimeout(r, 2500));
+            const now = await readPerm();
+            if (now && now.bluetoothAdvertise !== false) { paint(now); return; }
+          }
+          btn.disabled = false;
+        });
+        row.appendChild(btn);
+      };
+      readPerm().then(paint);
+    }
+  }
+
   // ── Bluetooth adapter state ──────────────────────────────────────────
   // Whatever state the proxy itself is in, the tab reflects the device's
   // actual adapter: off means a notice above the Bluetooth Proxy section
@@ -1647,22 +1718,73 @@ async function renderSettings({ cached = false } = {}) {
   // settings re-render clears the markers, so the poll repaints.
   {
     const root = document.getElementById('tab-esphome');
+    let bleUnsupported = false;
+    let ibeaconUnsupported = false;
+    let lastAdapterOn = null;
     const paint = (on) => {
+      lastAdapterOn = on;
       root.querySelectorAll('.bt-inert')
         .forEach((el) => el.classList.remove('bt-inert'));
       const existing = root.querySelector('.bt-off-banner');
-      if (on !== false) { existing?.remove(); return; }
-      // Everything on the Bluetooth Proxy page; the ESPHome rows on the page
-      // above stay live (the entity server does not need the radio).
+      const existingBeacon = root.querySelector('.ibeacon-off-banner');
+      if (on !== false) {
+        existing?.remove();
+        existingBeacon?.remove();
+        return;
+      }
+      // Everything on the Bluetooth Proxy and iBeacon pages; the ESPHome
+      // rows on the page above stay live (the entity server does not need
+      // the radio).
       const panel = root.querySelector('.subpage[data-subpage="Bluetooth Proxy"]');
-      if (!panel) { existing?.remove(); return; }
-      panel.querySelectorAll(':scope > *').forEach((el) => {
-        if (!el.classList.contains('bt-off-banner')) el.classList.add('bt-inert');
-      });
-      if (existing) return;
-      panel.prepend(banner(
-        esphomeText('Bluetooth is off. Turn it on to use the proxy.'),
-        { className: 'bt-off-banner' }));
+      if (panel && !bleUnsupported) {
+        panel.querySelectorAll(':scope > *').forEach((el) => {
+          if (!el.classList.contains('bt-off-banner')) el.classList.add('bt-inert');
+        });
+        if (!existing) {
+          panel.prepend(banner(
+            esphomeText('Bluetooth is off. Turn it on to use the proxy.'),
+            { className: 'bt-off-banner' }));
+        }
+      } else {
+        existing?.remove();
+      }
+      const beaconPanel = root.querySelector('.subpage[data-subpage="iBeacon"]');
+      if (beaconPanel && !ibeaconUnsupported) {
+        beaconPanel.querySelectorAll(':scope > *').forEach((el) => {
+          if (!el.classList.contains('ibeacon-off-banner')) el.classList.add('bt-inert');
+        });
+        if (!existingBeacon) {
+          beaconPanel.prepend(banner(
+            esphomeText('Bluetooth is off. Turn it on to broadcast the iBeacon.'),
+            { className: 'ibeacon-off-banner' }));
+        }
+      } else {
+        existingBeacon?.remove();
+      }
+    };
+    const paintBeaconError = (message) => {
+      const beaconPanel = root.querySelector('.subpage[data-subpage="iBeacon"]');
+      let row = root.querySelector('.ibeacon-start-error');
+      const clean = message && message !== 'Nearby devices permission not granted.'
+        && byKey['ibeacon.enabled']?.value === true ? message : null;
+      if (!clean || !beaconPanel) { row?.remove(); return; }
+      const text = esphomeText(clean);
+      if (row) { row.querySelector('span').textContent = text; return; }
+      row = document.createElement('div');
+      row.className = 'ibeacon-start-error';
+      row.style.cssText = 'display:flex; gap:8px; align-items:flex-start; ' +
+        'margin:0 0 14px; font-size:13px; color:var(--error); line-height:1.5';
+      row.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" ' +
+        'fill="none" stroke="currentColor" stroke-width="2" ' +
+        'stroke-linecap="round" stroke-linejoin="round" ' +
+        'style="flex:none; margin-top:2px">' +
+        '<path d="M10.3 3.9 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 ' +
+        '1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>' +
+        '<path d="M12 9v4M12 17h.01"/></svg><span></span>';
+      row.querySelector('span').textContent = text;
+      const firstCard = beaconPanel.querySelector('.card');
+      if (firstCard) firstCard.insertAdjacentElement('afterend', row);
+      else beaconPanel.appendChild(row);
     };
     // A dead server right where its switch is, mirroring the device
     // page: without this the tab renders identically whether the server
@@ -1694,7 +1816,13 @@ async function renderSettings({ cached = false } = {}) {
       : api('/api/commands/esphomeStatus', { method: 'POST', body: '{}' }).then((r) => r.json()))
       .then((res) => paintError(res.data?.startError || null))
       .catch(() => {});
+    const pollBeacon = (results) => (results?.ibeaconStatus
+      ? Promise.resolve(results.ibeaconStatus)
+      : api('/api/commands/ibeaconStatus', { method: 'POST', body: '{}' }).then((r) => r.json()))
+      .then((res) => paintBeaconError(res.data?.error || null))
+      .catch(() => {});
     pollError();
+    pollBeacon();
 
     const poll = (results) => (results?.bluetoothAdapterOn
       ? Promise.resolve(results.bluetoothAdapterOn)
@@ -1705,11 +1833,40 @@ async function renderSettings({ cached = false } = {}) {
         }
       })
       .catch(() => {});
+    let adapterPollStarted = false;
     const startAdapterPoll = () => {
+      if (adapterPollStarted) return;
+      adapterPollStarted = true;
       if (window.__btAdapterTimer) clearInterval(window.__btAdapterTimer);
-      watchUpdates(['bluetooth'], (results) => Promise.all([poll(results), pollError(results)]), { owner: root.querySelector('[data-key="btproxy.enabled"]') });
+      window.__stopBtWatch?.();
+      window.__stopBtWatch = watchUpdates(
+        ['bluetooth'],
+        (results) => Promise.all([poll(results), pollError(results), pollBeacon(results)]),
+        { visible: () => root.classList.contains('active') },
+      );
       poll();
     };
+    api('/api/commands/getIBeaconSupport', { method: 'POST', body: '{}' })
+      .then((r) => r.json())
+      .then((res) => {
+        if (!(res && res.data && res.data.supported === false)) {
+          startAdapterPoll();
+          return;
+        }
+        ibeaconUnsupported = true;
+        if (lastAdapterOn === false) paint(false);
+        const row = root.querySelector('[data-key="ibeacon.enabled"]');
+        const input = row?.querySelector('.switch input');
+        if (input) { input.checked = false; input.disabled = true; }
+        if (row && !root.querySelector('.ibeacon-unsupported-note')) {
+          const div = document.createElement('div');
+          div.className = 'row ibeacon-unsupported-note';
+          div.style.cssText = 'font-size:12.5px; color:var(--muted);';
+          div.textContent = esphomeText(res.data.hint || 'Not available on this device.');
+          row.insertAdjacentElement('afterend', div);
+        }
+      })
+      .catch(startAdapterPoll);
     // Scanning cannot work at all on this build (a Facebook Portal on
     // Android 9: no Bluetooth LE feature declared, so Android never starts
     // its GATT service): the master switch renders off and disabled with
@@ -1723,6 +1880,8 @@ async function renderSettings({ cached = false } = {}) {
           startAdapterPoll();
           return;
         }
+        bleUnsupported = true;
+        if (lastAdapterOn === false) paint(false);
         const row = root.querySelector('[data-key="btproxy.enabled"]');
         const input = row?.querySelector('.switch input');
         if (input) { input.checked = false; input.disabled = true; }
@@ -1733,8 +1892,7 @@ async function renderSettings({ cached = false } = {}) {
           div.textContent = esphomeText(res.data.hint || 'Not available on this device.');
           row.insertAdjacentElement('afterend', div);
         }
-        if (window.__btAdapterTimer) clearInterval(window.__btAdapterTimer);
-        watchUpdates(['bluetooth'], pollError, { owner: root.querySelector('[data-key="esphome.enabled"]') });
+        startAdapterPoll();
       })
       .catch(startAdapterPoll);
   }
@@ -1821,6 +1979,7 @@ kioskText('Lockdown Mode makes the dashboard non-interactive, arms every ' +
   // Awaited: the panels below read state.cameraPresent from it.
   await updateNoCameraNotice();
   await updateCameraFacingsRow();
+  updateUsbCameraNotice();
   await updateCameraGrantNotice();
   updateCameraAnalysisNotice();
   updateCameraSnapshotPanel();
@@ -1977,8 +2136,14 @@ kioskText('Lockdown Mode makes the dashboard non-interactive, arms every ' +
 
     const paint = (all) => {
       for (const { spec, row, info, state } of rendered) {
-        const ok = all[spec.key] === true;
-        const unknownState = all[spec.key] === undefined;
+        if (spec.feature && all[spec.feature] === false) {
+          row.style.display = 'none';
+          continue;
+        }
+        row.style.display = '';
+        const grantedVal = spec.granted ? spec.granted(all) : all[spec.key];
+        const ok = grantedVal === true;
+        const unknownState = grantedVal === undefined;
         // A spec text may be a function of the full payload (the Bluetooth
         // row words its "missing" by what actually blocks it).
         const text = (t) => deviceText(typeof t === 'function' ? t(all) : t);

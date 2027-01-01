@@ -12,9 +12,10 @@ import 'compass/compass_controller.dart';
 /// The view is the topmost surface in the kiosk's stack, the screensaver
 /// left out (plugins hear it through screensaver.state) except Now
 /// Playing, which reports itself while it is on screen with how it is
-/// drawn. On the dashboard it also names a native dashboard's
-/// confirmation, more info dialog or popup when one is up. Each change is
-/// published as [NavigationViewChanged].
+/// drawn. On the dashboard it reports whether a native dashboard or the
+/// WebView page is on screen and names a native dashboard's confirmation,
+/// more info dialog or popup when one is up. Each change is published as
+/// [NavigationViewChanged].
 class NavigationViewTracker {
   NavigationViewTracker(this.c, this.compass);
 
@@ -22,7 +23,11 @@ class NavigationViewTracker {
   final CompassController compass;
 
   final view = ValueNotifier<NavigationViewChanged>(
-    const NavigationViewChanged(mode: 'compass', view: 'dashboard'),
+    const NavigationViewChanged(
+      mode: 'compass',
+      view: 'dashboard',
+      type: 'webview',
+    ),
   );
 
   /// The views layer stands down under the screensaver, Quick Controls and a
@@ -33,13 +38,21 @@ class NavigationViewTracker {
   late final Listenable _inputs = Listenable.merge([
     c.camera.activeViewId,
     c.pluginViews.activeViewId,
+    c.pluginViews.compassViewId,
     c.musicLibrary.visible,
+    c.musicLibrary.compassView,
     c.calendar.visible,
+    c.calendar.compassView,
     c.todo.visible,
+    c.todo.compassView,
     c.alarms.visible,
+    c.alarms.compassView,
     c.voiceTimers.visible,
+    c.voiceTimers.compassView,
     c.intercom.rosterVisible,
+    c.intercom.compassView,
     c.launcher.visible,
+    c.launcher.compassView,
     c.browser.overlayUrl,
     c.screensaver.activeView,
     c.screensaver.nowPlayingCovers,
@@ -50,6 +63,8 @@ class NavigationViewTracker {
     compass.menuVisible,
     compass.current,
     compass.overlaysHidden,
+    c.nativeDashboards.current,
+    c.nativeDashboards.home,
     c.nativeDashboards.moreInfo,
     c.nativeDashboards.popup,
     c.nativeDashboards.confirmation,
@@ -91,12 +106,36 @@ class NavigationViewTracker {
         nowPlaying: c.sendspin.fullscreenLayout.value,
       );
     }
-    if (c.musicLibrary.visible.value) return at('music_library');
-    if (c.calendar.visible.value) return at('calendar');
-    if (c.todo.visible.value) return at('todo');
     final pluginView = c.pluginViews.activeViewId.value;
-    if (pluginView != null) return at('plugin_view', pluginView);
+    // Non-Compass overlays draw above the active Compass page, with Timers
+    // at the top of the full-screen page group.
+    if (c.voiceTimers.visible.value && !c.voiceTimers.compassView.value) {
+      return at('timers');
+    }
+    if (pluginView != null && !c.pluginViews.showingCompassView) {
+      return at('plugin_view', pluginView);
+    }
+    if (c.musicLibrary.visible.value && !c.musicLibrary.compassView.value) {
+      return at('music_library');
+    }
+    if (c.todo.visible.value && !c.todo.compassView.value) return at('todo');
+    if (c.calendar.visible.value && !c.calendar.compassView.value) {
+      return at('calendar');
+    }
+    if (c.alarms.visible.value && !c.alarms.compassView.value) {
+      return at('alarms');
+    }
+    if (c.intercom.rosterVisible.value && !c.intercom.compassView.value) {
+      return at('intercom');
+    }
+    if (c.launcher.visible.value && !c.launcher.compassView.value) {
+      return at('app_launcher');
+    }
     if (c.voiceTimers.visible.value) return at('timers');
+    if (pluginView != null) return at('plugin_view', pluginView);
+    if (c.musicLibrary.visible.value) return at('music_library');
+    if (c.todo.visible.value) return at('todo');
+    if (c.calendar.visible.value) return at('calendar');
     if (c.alarms.visible.value) return at('alarms');
     if (c.intercom.rosterVisible.value) return at('intercom');
     if (c.launcher.visible.value) return at('app_launcher');
@@ -108,6 +147,9 @@ class NavigationViewTracker {
     return NavigationViewChanged(
       mode: mode,
       view: 'dashboard',
+      type: dashboards.current.value != null || dashboards.home.value != null
+          ? 'native'
+          : 'webview',
       dialog: dashboards.confirmation.value != null
           ? 'confirmation'
           : dashboards.moreInfo.value != null

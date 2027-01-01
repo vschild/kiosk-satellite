@@ -29,6 +29,7 @@ import '../device/screen_capture.dart';
 import '../device/webview_freeze.dart';
 import '../device/webview_recovery.dart';
 import '../home_assistant/custom_pages.dart';
+import '../kiosk/kiosk_link.dart';
 import '../sendspin/music_assistant_api.dart';
 import '../settings/definitions.dart' as defs;
 import '../settings/settings_manager.dart';
@@ -201,6 +202,10 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
     return override.isNotEmpty ? override : _settings.get(defs.startUrl);
   }
 
+  /// Optional handler invoked on `loadStartUrl` when no dashboard view is
+  /// configured in the Compass layout and no WebView page is in use.
+  Future<bool> Function()? onLoadStartWithoutDashboard;
+
   /// The access token the dashboard signs in with, when it is the active
   /// user's own; supplied by the composition root like [startUrlOverride].
   String Function()? haTokenOverride;
@@ -208,11 +213,14 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
   /// The page the dashboard WebView starts on. A native start dashboard
   /// (a `ks://dashboard` start URL) draws itself, so the page, kept for a
   /// Compass dashboard view, view rotation, the Home Assistant Dashboard
-  /// screensaver or Voice Satellite, opens on Home Assistant's default
-  /// dashboard. A WebView cannot load a `ks://` link.
+  /// screensaver or Voice Satellite, opens on the stored web start URL when
+  /// one exists or on Home Assistant's default dashboard otherwise. A
+  /// WebView cannot load a `ks://` link.
   String get pageStartUrl {
     final start = startUrl;
     if (!isNativeDashboardLink(start)) return start;
+    final stored = _settings.get(defs.startUrl).trim();
+    if (stored.isNotEmpty && !isNativeDashboardLink(stored)) return stored;
     final ha = Uri.tryParse(_settings.get(defs.haUrl).trim());
     if (ha == null || !(ha.isScheme('http') || ha.isScheme('https'))) {
       return '';
@@ -391,6 +399,7 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
       // of its camera streams. So is Dim's own beside a shared player.
       final covers = e.view != null && e.view != 'dashboard' && e.view != 'dim';
       _saverShowsPage = e.view == 'dashboard';
+      _saverIsWebsite = e.view == 'website';
       _screensaverHasOverlay = covers;
       _dashboardCovered = covers && !_screensaverIsOwnOrigin(e.view);
       _scheduleFreezeSync();
@@ -460,7 +469,9 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
     });
     bus.on<SettingChanged>().listen((e) {
       // The start page is one of the allow list's exemptions.
-      if (e.key == defs.browserUrlFilter.key || e.key == defs.startUrl.key) {
+      if (e.key == defs.browserUrlFilter.key ||
+          e.key == defs.startUrl.key ||
+          e.key == defs.navCompassLayout.key) {
         unawaited(_applyUrlFilter());
       }
     });
@@ -732,6 +743,16 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
               'dashboard (discussion #110). Unlike reload, this leaves '
               'whatever page is currently shown.',
           handler: (_) async {
+            final link = kioskLinkAction(startUrl);
+            if (link?['type'] == 'native_dashboard') {
+              return commands.execute('openNativeDashboard', {
+                'path': link!['path'],
+                if (link['view'] is String) 'view': link['view'],
+              });
+            }
+            if (await onLoadStartWithoutDashboard?.call() == true) {
+              return const CommandResult.ok();
+            }
             final target = pageStartUrl;
             if (target.isEmpty) {
               return const CommandResult.fail('no Start URL configured');
@@ -835,7 +856,11 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
             // A custom page reloads its edited files too, not the copies
             // Home Assistant's service worker kept.
             if (isCustomPage(_currentUrl)) await _dropCustomPageCopies();
-            await _controller?.reload();
+            if (_currentUrl.isEmpty && pageStartUrl.isNotEmpty) {
+              await loadUrl(pageStartUrl);
+            } else {
+              await _controller?.reload();
+            }
             return const CommandResult.ok();
           },
         ),
@@ -918,7 +943,17 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
             // localStorage, and pages keep real config there (the Voice
             // Satellite card stores its per-browser satellite settings).
             await InAppWebViewController.clearAllCache();
-            await runJs(clearWebCacheScript); // SW + Cache Storage, then reload
+            if (!pageNeeded.value) {
+              log.info(name, 'web cache cleared (no dashboard page in use)');
+              return const CommandResult.ok();
+            }
+            if (_currentUrl.isEmpty && pageStartUrl.isNotEmpty) {
+              await loadUrl(pageStartUrl);
+            } else if (loadFailed.value) {
+              await _controller?.reload();
+            } else {
+              await runJs(clearWebCacheScript); // SW + Cache Storage, then reload
+            }
             log.info(name, 'web cache cleared (localStorage preserved)');
             return const CommandResult.ok();
           },
@@ -1016,6 +1051,17 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
                     );
                     if (native != null) {
                       return CommandResult.ok(base64Encode(native));
+                    }
+                    // Android 7 with no page on screen: the capture below
+                    // would show the page behind it or find none.
+                    if (_flutterOnScreen) {
+                      final drawn = await ScreenCapture.captureFlutter(
+                        width: width,
+                        quality: quality,
+                      );
+                      if (drawn != null) {
+                        return CommandResult.ok(base64Encode(drawn));
+                      }
                     }
                     // No Activity window (app backgrounded, or Android < 8): the
                     // WebView outlives the Activity, so its page capture still
@@ -1359,6 +1405,18 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
 
   bool _covers(String reason) =>
       !_saverShowsPage || !_pagesUnderDashboardSaver.contains(reason);
+
+  bool _saverIsWebsite = false;
+
+  /// Whether Flutter draws all of what is on screen: something of the
+  /// kiosk's covers the page or there is no page. Not under a website
+  /// screensaver or an overlay page, which are WebViews themselves.
+  bool get _flutterOnScreen {
+    if (_saverIsWebsite) return false;
+    if (_dashboardCovered) return true;
+    if (_coveredBy.any((r) => r != 'overlay page' && _covers(r))) return true;
+    return _controller == null && overlayUrl.value == null;
+  }
 
   /// The origin the dashboard page runs on, the secure context proxy's
   /// while that is on: its localStorage is the page's.

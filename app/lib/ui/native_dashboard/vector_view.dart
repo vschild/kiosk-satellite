@@ -10,7 +10,9 @@ import 'package:path_parsing/path_parsing.dart';
 
 import '../compass/compass_touch_claims.dart';
 import '../mdi_icon.dart';
+import 'clock_card.dart' show cardFontFamily;
 import 'dashboard_skins.dart';
+import 'scrolling_cards.dart';
 import 'template_expr.dart';
 
 /// A drawing in a template: a list of drawing operations, such as rings,
@@ -38,8 +40,8 @@ import 'template_expr.dart';
 /// * `arc` cx, cy, r, start, sweep: degrees clockwise from 3 o'clock.
 /// * `poly` points (`[x, y, x, y...]` or `[[x, y]...]`), closed, smooth.
 /// * `path` d, SVG path data.
-/// * `text` x, y, text, size, weight, align (`start`, `center`, `end`),
-///   baseline (`top`, `middle`, `bottom`).
+/// * `text` x, y, text, size, weight, font (as the Clock card's), align
+///   (`start`, `center`, `end`), baseline (`top`, `middle`, `bottom`).
 /// * `icon` cx, cy, size, icon. `image` x, y, w, h, src (`asset:<file>`),
 ///   fit, r.
 /// * `group` ops, translate `[x, y]`, rotate (degrees), scale, origin
@@ -109,9 +111,10 @@ class _Channel {
 }
 
 class _VectorViewState extends State<VectorView>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, ViewportSightMixin {
   final _frame = ValueNotifier<int>(0);
   bool _freshTick = false;
+  bool _wantsTicker = false;
   late final Ticker _ticker = createTicker((_) {
     _freshTick = true;
     _frame.value++;
@@ -120,6 +123,7 @@ class _VectorViewState extends State<VectorView>
   final _hits = _Hits();
   final _scrolls = _ScrollStates();
   final _scrollAreas = _ScrollAreas();
+  final _texts = <String, TextPainter>{};
 
   /// What a finger is setting, by the hit's name, shown until the state
   /// catches up.
@@ -137,8 +141,34 @@ class _VectorViewState extends State<VectorView>
   Offset? _scrollLastWidget;
   final _haltedFlingPointers = <int>{};
 
+  void _syncTicker() {
+    final active = cardInSight && _wantsTicker;
+    if (active && !_ticker.isActive) {
+      _ticker.start();
+    } else if (!active && _ticker.isActive) {
+      _freshTick = false;
+      _ticker.stop();
+    }
+  }
+
+  @override
+  void onSightChanged() {
+    _syncTicker();
+    if (sightInitialized && cardInSight && _wantsTicker) {
+      _frame.value++;
+    }
+  }
+
+  void _clearTexts() {
+    for (final p in _texts.values) {
+      p.dispose();
+    }
+    _texts.clear();
+  }
+
   @override
   void dispose() {
+    _clearTexts();
     _recording.dispose();
     _ticker.dispose();
     _frame.dispose();
@@ -199,12 +229,8 @@ class _VectorViewState extends State<VectorView>
     if (_dragging != null || _scrolling != null || _scrolls.simulating) {
       moving = true;
     }
-    if (moving && !_ticker.isActive) {
-      _ticker.start();
-    } else if (!moving && _ticker.isActive) {
-      _freshTick = false;
-      _ticker.stop();
-    }
+    _wantsTicker = moving;
+    _syncTicker();
   }
 
   Duration _duration(Map spec, int fallback) => Duration(
@@ -255,14 +281,17 @@ class _VectorViewState extends State<VectorView>
         out[key] = from + (to - from) * p;
       }
     }
-    if (!moving && _ticker.isActive) {
-      // Stopped after this frame is drawn, not inside it.
-      scheduleMicrotask(() {
-        if (mounted && _ticker.isActive && !_stillMoving()) {
-          _freshTick = false;
-          _ticker.stop();
-        }
-      });
+    if (!moving) {
+      _wantsTicker = false;
+      if (_ticker.isActive) {
+        // Stopped after this frame is drawn, not inside it.
+        scheduleMicrotask(() {
+          if (mounted && !_stillMoving()) {
+            _wantsTicker = false;
+            _syncTicker();
+          }
+        });
+      }
     }
     return out;
   }
@@ -299,12 +328,13 @@ class _VectorViewState extends State<VectorView>
       final scope = hit.scope;
       ask(
         _resolve(input, scope),
-        (value) =>
-            mounted ? _resolve(rest, _Locals(scope, {'value': value})) : null,
+        (value) => mounted
+            ? resolveTemplateAction(rest, _Locals(scope, {'value': value}))
+            : null,
       );
       return;
     }
-    widget.run(_resolve(action, hit.scope));
+    widget.run(resolveTemplateAction(action, hit.scope));
   }
 
   bool _hitMatchesAxis(_Hit h, Axis? axis) {
@@ -358,7 +388,8 @@ class _VectorViewState extends State<VectorView>
           }
         }
         if (started) {
-          if (!_ticker.isActive) _ticker.start();
+          _wantsTicker = true;
+          _syncTicker();
           _frame.value++;
         }
       });
@@ -419,7 +450,8 @@ class _VectorViewState extends State<VectorView>
         _dragOrigin = null;
         _dragMoveHit(hit, startAt);
       }
-      if (!_ticker.isActive) _ticker.start();
+      _wantsTicker = true;
+      _syncTicker();
       return;
     }
     if (axis == null) return;
@@ -431,7 +463,8 @@ class _VectorViewState extends State<VectorView>
     area.state
       ..stopFling()
       ..dragging = true;
-    if (!_ticker.isActive) _ticker.start();
+    _wantsTicker = true;
+    _syncTicker();
   }
 
   void _dragUpdate(DragUpdateDetails details) {
@@ -553,7 +586,9 @@ class _VectorViewState extends State<VectorView>
       final value = _input[name];
       final change = (hit.op['drag'] as Map)['on_change'];
       if (value != null && change is Map) {
-        widget.run(_resolve(change, _Locals(hit.scope, {'value': value})));
+        widget.run(
+          resolveTemplateAction(change, _Locals(hit.scope, {'value': value})),
+        );
       }
       // The finger's value until the state arrives, as the sliders keep it.
       _inputDone?.cancel();
@@ -585,24 +620,13 @@ class _VectorViewState extends State<VectorView>
     );
     if (sim != null) {
       state.startFling(sim, _freshTick ? _now : null);
-      if (!_ticker.isActive) _ticker.start();
+      _wantsTicker = true;
+      _syncTicker();
     } else {
       state.offset = state.clampedOffset;
     }
     _frame.value++;
   }
-
-  Map<String, Object?> _resolve(Map a, TemplateScope scope) => {
-    for (final e in a.entries)
-      '${e.key}': switch (e.value) {
-        final Map m => _resolve(m, scope),
-        final List l => [
-          for (final x in l)
-            x is Map ? _resolve(x, scope) : TemplateValue.cached(x).of(scope),
-        ],
-        final v => TemplateValue.cached(v).of(scope),
-      },
-  };
 
   /// The parts of the drawing that do not move, recorded once a build.
   _Recording _recording = _Recording();
@@ -627,31 +651,35 @@ class _VectorViewState extends State<VectorView>
         final size = constraints.biggest.isFinite
             ? constraints.biggest
             : box ?? const Size(100, 100);
-        return CustomPaint(
-          size: size,
-          painter: _VectorPainter(
-            block: widget.block,
-            scope: scope,
-            viewBox: box,
-            fit: '${widget.block['fit'] ?? 'contain'}',
-            values: _values,
-            inputs: _inputs,
-            hits: _hits,
-            scrolls: _scrolls,
-            scrollAreas: _scrollAreas,
-            asset: widget.asset,
-            small: widget.small,
-            fontFamily: widget.fontFamily,
-            repaint: _frame,
-            onIcon: () {
-              if (mounted) setState(() {});
-            },
-            onScrollClamped: () {
-              scheduleMicrotask(() {
-                if (mounted) _frame.value++;
-              });
-            },
-            recording: _recording,
+        return RepaintBoundary(
+          child: CustomPaint(
+            size: size,
+            painter: _VectorPainter(
+              block: widget.block,
+              scope: scope,
+              viewBox: box,
+              fit: '${widget.block['fit'] ?? 'contain'}',
+              values: _values,
+              inputs: _inputs,
+              hits: _hits,
+              scrolls: _scrolls,
+              scrollAreas: _scrollAreas,
+              hasScroll: touch.scroll,
+              texts: _texts,
+              asset: widget.asset,
+              small: widget.small,
+              fontFamily: widget.fontFamily,
+              repaint: _frame,
+              onIcon: () {
+                if (mounted) setState(() {});
+              },
+              onScrollClamped: () {
+                scheduleMicrotask(() {
+                  if (mounted) _frame.value++;
+                });
+              },
+              recording: _recording,
+            ),
           ),
         );
       },
@@ -854,6 +882,43 @@ class _Memo implements TemplateScope, TemplateFailures {
   Object? call(String fn, List<Object?> args) => parent.call(fn, args);
 }
 
+/// [action] with its expressions worked out in [scope], such as a target
+/// temperature of `=entity.attributes.temperature + 0.5`.
+///
+/// The `let` of a `popup` action names values for the popup. As in a
+/// block's `let`, each can read those before it, and so can the rest of
+/// the action, such as its `confirmation`.
+Map<String, Object?> resolveTemplateAction(Map action, TemplateScope scope) {
+  final let = action['let'];
+  if (let is! Map || !opensPopup(action, scope)) return _resolve(action, scope);
+  final values = <String, Object?>{};
+  final named = _Locals(scope, values);
+  for (final e in let.entries) {
+    values['${e.key}'] = _resolveValue(e.value, named);
+  }
+  return {
+    ..._resolve({...action}..remove('let'), named),
+    'let': values,
+  };
+}
+
+/// Whether [action] opens its card's popup.
+bool opensPopup(Map action, TemplateScope scope) =>
+    TemplateValue.cached(action['action']).of(scope) == 'popup';
+
+Map<String, Object?> _resolve(Map a, TemplateScope scope) => {
+  for (final e in a.entries) '${e.key}': _resolveValue(e.value, scope),
+};
+
+Object? _resolveValue(Object? v, TemplateScope scope) => switch (v) {
+  final Map m => _resolve(m, scope),
+  final List l => [
+    for (final x in l)
+      x is Map ? _resolve(x, scope) : TemplateValue.cached(x).of(scope),
+  ],
+  _ => TemplateValue.cached(v).of(scope),
+};
+
 /// [parent] with [locals] over it: a repeat's item, a frame's channels or
 /// a drag's value.
 class _Locals implements TemplateScope, TemplateFailures {
@@ -880,7 +945,7 @@ class _Locals implements TemplateScope, TemplateFailures {
 final _parsedOps = Expando<Map<String, TemplateValue>>();
 
 TemplateValue _value(Map op, String key) =>
-    (_parsedOps[op] ??= {})[key] ??= TemplateValue(op[key]);
+    (_parsedOps[op] ??= {})[key] ??= TemplateValue.cached(op[key]);
 
 /// SVG path data parsed, the last 256 kept: drawings from data may bring
 /// new paths, which must not pile up.
@@ -1353,6 +1418,8 @@ class _VectorPainter extends CustomPainter {
     required this.hits,
     required this.scrolls,
     required this.scrollAreas,
+    required this.hasScroll,
+    required this.texts,
     required this.asset,
     required this.small,
     required this.fontFamily,
@@ -1374,14 +1441,17 @@ class _VectorPainter extends CustomPainter {
   final _Hits hits;
   final _ScrollStates scrolls;
   final _ScrollAreas scrollAreas;
+  final bool hasScroll;
+
+  /// Laid out text owned by [_VectorViewState], kept across builds and
+  /// disposed when evicted or unmounted.
+  final Map<String, TextPainter> texts;
   final String Function(String name)? asset;
   final bool small;
   final String? fontFamily;
   final VoidCallback onIcon;
   final VoidCallback onScrollClamped;
 
-  /// Laid out text, kept while its words and style stay.
-  final _texts = <String, TextPainter>{};
   int _ops = 0;
   int _unnamedScrolls = 0;
 
@@ -1399,12 +1469,13 @@ class _VectorPainter extends CustomPainter {
       'box': boxMap,
     });
     final ops = _value(block, 'ops').of(initialFrame);
-    scrolls.seedNames(ops, initialFrame);
-    final frame = _Locals(scope, {
-      'anim': anim,
-      'input': inputs(),
-      'box': boxMap,
-    });
+    final TemplateScope frame;
+    if (hasScroll) {
+      scrolls.seedNames(ops, initialFrame);
+      frame = _Locals(scope, {'anim': anim, 'input': inputs(), 'box': boxMap});
+    } else {
+      frame = initialFrame;
+    }
     final base = Matrix4.identity();
     final box = viewBox;
     if (box != null && box.width > 0 && box.height > 0) {
@@ -1486,19 +1557,26 @@ class _VectorPainter extends CustomPainter {
       final opacity = (d('opacity') ?? 1).clamp(0.0, 1.0);
       if (opacity <= 0) continue;
       final faded = opacity < 1;
-      if (faded) {
-        canvas.saveLayer(
-          null,
-          Paint()..color = Color.fromRGBO(0, 0, 0, opacity),
-        );
-      }
       switch (op['type']) {
         case 'group':
+          if (faded) {
+            canvas.saveLayer(
+              null,
+              Paint()..color = Color.fromRGBO(0, 0, 0, opacity),
+            );
+          }
           _group(canvas, op, s, at, found, foundScrolls, clips, boxSize);
+          if (faded) canvas.restore();
         case 'repeat':
           final items = v('items');
           final name = op['as'] is String ? op['as'] as String : 'item';
-          if (items is List) {
+          if (items is List && items.isNotEmpty) {
+            if (faded) {
+              canvas.saveLayer(
+                null,
+                Paint()..color = Color.fromRGBO(0, 0, 0, opacity),
+              );
+            }
             for (final (i, item) in items.take(200).indexed) {
               _draw(
                 canvas,
@@ -1511,6 +1589,7 @@ class _VectorPainter extends CustomPainter {
                 boxSize,
               );
             }
+            if (faded) canvas.restore();
           }
         case 'hit':
           final r = d('r');
@@ -1527,16 +1606,15 @@ class _VectorPainter extends CustomPainter {
                 );
           found.add(_Hit(op, s, at.clone(), rect, r, clips));
         case 'text':
-          _text(canvas, op, s);
+          _text(canvas, op, s, opacity);
         case 'icon':
-          _icon(canvas, op, s);
+          _icon(canvas, op, s, opacity);
         case 'image':
-          _image(canvas, op, s);
+          _image(canvas, op, s, opacity);
         default:
           final shape = _shape(op, s);
-          if (shape != null) _paintShape(canvas, op, s, shape);
+          if (shape != null) _paintShape(canvas, op, s, shape, opacity);
       }
-      if (faded) canvas.restore();
     }
   }
 
@@ -1751,57 +1829,147 @@ class _VectorPainter extends CustomPainter {
   }
 
   /// A fill or stroke: a color, or `{gradient: {...}}` in the drawing's
-  /// coordinates.
-  Paint? _paint(Object? v, TemplateScope s, Rect bounds) {
+  /// coordinates, modulated by [opacity].
+  Paint? _paint(Object? v, TemplateScope s, Rect bounds, [double opacity = 1]) {
+    Color fade(Color c) =>
+        opacity >= 1 ? c : c.withValues(alpha: c.a * opacity);
     if (v is Map && v['gradient'] is Map) {
       final g = v['gradient'] as Map;
       Object? at(String k) => TemplateValue.cached(g[k]).of(s);
-      final colors = [
-        for (final c in (at('colors') as List? ?? const []))
-          ?_color(c is String ? TemplateValue.cached(c).of(s) : c),
-      ];
+      final rawColors = at('colors');
+      if (rawColors is! List) return null;
+      final rawStops = at('stops');
+      var stopsValid = rawStops is List && rawStops.length == rawColors.length;
+      final colors = <Color>[];
+      final stops = <double>[];
+      for (var i = 0; i < rawColors.length; i++) {
+        final item = rawColors[i];
+        final parsed = _color(
+          item is String ? TemplateValue.cached(item).of(s) : item,
+        );
+        if (parsed == null) continue;
+        colors.add(fade(parsed));
+        if (stopsValid) {
+          final rawStop = (rawStops as List)[i];
+          final sv = toNum(
+            rawStop is String ? TemplateValue.cached(rawStop).of(s) : rawStop,
+          )?.toDouble();
+          if (sv != null && sv.isFinite) {
+            stops.add(sv.clamp(0.0, 1.0));
+          } else {
+            stopsValid = false;
+          }
+        }
+      }
       if (colors.length < 2) return null;
-      final stops = (at('stops') as List?)
-          ?.map((e) => toNum(e)?.toDouble() ?? 0)
-          .toList();
-      double n(String k, double fallback) =>
-          toNum(at(k))?.toDouble() ?? fallback;
-      final shader = g['type'] == 'radial'
+      // dart:ui's Gradient.linear and Gradient.radial require explicit
+      // colorStops whenever colors has more than 2 entries.
+      final effectiveStops = stopsValid && stops.length == colors.length
+          ? stops
+          : colors.length > 2
+          ? [for (var i = 0; i < colors.length; i++) i / (colors.length - 1)]
+          : null;
+      double n(String k, double fallback) {
+        final x = toNum(at(k))?.toDouble();
+        return x != null && x.isFinite ? x : fallback;
+      }
+
+      Alignment? alignOf(Object? x) {
+        if (x is List && x.length == 2) {
+          final dx = toNum(
+            x[0] is String ? TemplateValue.cached(x[0]).of(s) : x[0],
+          )?.toDouble();
+          final dy = toNum(
+            x[1] is String ? TemplateValue.cached(x[1]).of(s) : x[1],
+          )?.toDouble();
+          if (dx != null && dy != null && dx.isFinite && dy.isFinite) {
+            return Alignment(dx, dy);
+          }
+        }
+        return switch (x) {
+          'top-left' => Alignment.topLeft,
+          'top' => Alignment.topCenter,
+          'top-right' => Alignment.topRight,
+          'left' => Alignment.centerLeft,
+          'center' => Alignment.center,
+          'right' => Alignment.centerRight,
+          'bottom-left' => Alignment.bottomLeft,
+          'bottom' => Alignment.bottomCenter,
+          'bottom-right' => Alignment.bottomRight,
+          _ => null,
+        };
+      }
+
+      final hasCoords =
+          g.containsKey('x1') ||
+          g.containsKey('y1') ||
+          g.containsKey('x2') ||
+          g.containsKey('y2');
+      final useAlign =
+          !hasCoords && (g.containsKey('begin') || g.containsKey('end'));
+      final from = useAlign
+          ? (alignOf(at('begin')) ?? Alignment.topCenter).withinRect(bounds)
+          : Offset(n('x1', bounds.left), n('y1', bounds.top));
+      final to = useAlign
+          ? (alignOf(at('end')) ?? Alignment.bottomCenter).withinRect(bounds)
+          : Offset(n('x2', bounds.left), n('y2', bounds.bottom));
+      final shader = at('type') == 'radial'
           ? ui.Gradient.radial(
               Offset(n('cx', bounds.center.dx), n('cy', bounds.center.dy)),
-              n('r', bounds.shortestSide / 2),
+              math.max(0.0, n('r', bounds.shortestSide / 2)),
               colors,
-              stops?.length == colors.length ? stops : null,
+              effectiveStops,
             )
-          : ui.Gradient.linear(
-              Offset(n('x1', bounds.left), n('y1', bounds.top)),
-              Offset(n('x2', bounds.left), n('y2', bounds.bottom)),
-              colors,
-              stops?.length == colors.length ? stops : null,
-            );
+          : ui.Gradient.linear(from, to, colors, effectiveStops);
       return Paint()..shader = shader;
     }
     final c = _color(v);
-    return c == null ? null : (Paint()..color = c);
+    return c == null ? null : (Paint()..color = fade(c));
   }
 
-  void _paintShape(Canvas canvas, Map op, TemplateScope s, Path shape) {
+  void _paintShape(
+    Canvas canvas,
+    Map op,
+    TemplateScope s,
+    Path shape,
+    double opacity,
+  ) {
     final bounds = shape.getBounds();
     final blur = small ? null : toNum(_value(op, 'blur').of(s))?.toDouble();
     final glow = blur != null && blur > 0
         ? MaskFilter.blur(BlurStyle.normal, blur)
         : null;
-    final fill = _paint(_value(op, 'fill').of(s), s, bounds);
-    if (fill != null && op['type'] != 'line' && op['type'] != 'arc') {
+    final canFill = op['type'] != 'line' && op['type'] != 'arc';
+    final rawFill = canFill ? _value(op, 'fill').of(s) : null;
+    final rawStroke = _value(op, 'stroke').of(s);
+    final maybeBoth = opacity < 1 && rawFill != null && rawStroke != null;
+    final paintOpacity = maybeBoth ? 1.0 : opacity;
+    var fill = canFill ? _paint(rawFill, s, bounds, paintOpacity) : null;
+    var stroke = _paint(rawStroke, s, bounds, paintOpacity);
+    final both = maybeBoth && fill != null && stroke != null;
+    if (maybeBoth && !both) {
+      if (fill != null) fill = _paint(rawFill, s, bounds, opacity);
+      if (stroke != null) stroke = _paint(rawStroke, s, bounds, opacity);
+    }
+    final strokeWidth = stroke != null
+        ? (toNum(_value(op, 'width').of(s))?.toDouble() ?? 1)
+        : 0.0;
+    if (both) {
+      final pad = strokeWidth / 2 + (blur != null && blur > 0 ? blur * 3 : 2);
+      canvas.saveLayer(
+        bounds.inflate(pad),
+        Paint()..color = Color.fromRGBO(0, 0, 0, opacity),
+      );
+    }
+    if (fill != null) {
       canvas.drawPath(shape, fill..maskFilter = glow);
     }
-    final stroke = _paint(_value(op, 'stroke').of(s), s, bounds);
     if (stroke != null) {
       canvas.drawPath(
         shape,
         stroke
           ..style = PaintingStyle.stroke
-          ..strokeWidth = toNum(_value(op, 'width').of(s))?.toDouble() ?? 1
+          ..strokeWidth = strokeWidth
           ..strokeCap = switch (_value(op, 'cap').of(s)) {
             'butt' => StrokeCap.butt,
             'square' => StrokeCap.square,
@@ -1811,14 +1979,16 @@ class _VectorPainter extends CustomPainter {
           ..maskFilter = glow,
       );
     }
+    if (both) canvas.restore();
   }
 
-  void _text(Canvas canvas, Map op, TemplateScope s) {
+  void _text(Canvas canvas, Map op, TemplateScope s, double opacity) {
     Object? v(String key) => _value(op, key).of(s);
     final text = toText(v('text'));
     if (text.isEmpty) return;
     final size = (toNum(v('size'))?.toDouble() ?? 14).clamp(1.0, 400.0);
-    final color = _color(v('fill') ?? v('color')) ?? const Color(0xFFFFFFFF);
+    var color = _color(v('fill') ?? v('color')) ?? const Color(0xFFFFFFFF);
+    if (opacity < 1) color = color.withValues(alpha: color.a * opacity);
     final weight = switch (v('weight')) {
       'light' => FontWeight.w300,
       'medium' => FontWeight.w500,
@@ -1826,9 +1996,15 @@ class _VectorPainter extends CustomPainter {
       'bold' => FontWeight.w700,
       _ => FontWeight.w400,
     };
-    final key = '$text|$size|${color.toARGB32()}|$weight';
-    final painter = _texts[key] ??= () {
-      if (_texts.length > 64) _texts.clear();
+    final family = cardFontFamily(v('font')) ?? fontFamily;
+    final key = '$text|$size|${color.toARGB32()}|$weight|$family';
+    final painter = texts[key] ??= () {
+      if (texts.length > 64) {
+        for (final p in texts.values) {
+          p.dispose();
+        }
+        texts.clear();
+      }
       return TextPainter(
         text: TextSpan(
           text: text,
@@ -1836,7 +2012,7 @@ class _VectorPainter extends CustomPainter {
             fontSize: size,
             color: color,
             fontWeight: weight,
-            fontFamily: fontFamily,
+            fontFamily: family,
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -1857,7 +2033,7 @@ class _VectorPainter extends CustomPainter {
     painter.paint(canvas, Offset(x, y));
   }
 
-  void _icon(Canvas canvas, Map op, TemplateScope s) {
+  void _icon(Canvas canvas, Map op, TemplateScope s, double opacity) {
     Object? v(String key) => _value(op, key).of(s);
     final name = toText(v('icon'));
     if (name.isEmpty) return;
@@ -1870,7 +2046,8 @@ class _VectorPainter extends CustomPainter {
     final path = known.path;
     if (path == null) return;
     final size = toNum(v('size'))?.toDouble() ?? 24;
-    final color = _color(v('fill') ?? v('color')) ?? const Color(0xFFFFFFFF);
+    var color = _color(v('fill') ?? v('color')) ?? const Color(0xFFFFFFFF);
+    if (opacity < 1) color = color.withValues(alpha: color.a * opacity);
     final cx = toNum(v('cx'))?.toDouble() ?? size / 2;
     final cy = toNum(v('cy'))?.toDouble() ?? size / 2;
     canvas
@@ -1881,7 +2058,7 @@ class _VectorPainter extends CustomPainter {
       ..restore();
   }
 
-  void _image(Canvas canvas, Map op, TemplateScope s) {
+  void _image(Canvas canvas, Map op, TemplateScope s, double opacity) {
     Object? v(String key) => _value(op, key).of(s);
     final src = toText(v('src'));
     final key = asset;
@@ -1899,6 +2076,7 @@ class _VectorPainter extends CustomPainter {
       canvas: canvas,
       rect: dst,
       image: image,
+      opacity: opacity,
       fit: v('fit') == 'contain' ? BoxFit.contain : BoxFit.cover,
       filterQuality: FilterQuality.medium,
     );

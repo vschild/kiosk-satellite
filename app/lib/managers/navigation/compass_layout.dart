@@ -67,6 +67,24 @@ class CompassView {
   /// that a layout holds as many as it has room for.
   bool get isNative => kind == 'native_dashboard';
 
+  /// The native dashboard's own path (`office` for both `office` and
+  /// `office/kitchen`), empty for any other kind.
+  String get nativeDashboard {
+    if (!isNative) return '';
+    final slash = path.indexOf('/');
+    return slash < 0 ? path : path.substring(0, slash);
+  }
+
+  /// The view segment of a native dashboard (`kitchen` for `office/kitchen`),
+  /// or null when the dashboard opens on its start view.
+  String? get nativeView {
+    if (!isNative) return null;
+    final slash = path.indexOf('/');
+    if (slash < 0) return null;
+    final view = path.substring(slash + 1);
+    return view.isEmpty ? null : view;
+  }
+
   /// A full-screen plugin view (`<pluginId>/<viewKey>`). Like native
   /// dashboards, a layout can hold several distinct plugin views.
   bool get isPluginView => kind == 'plugin_view';
@@ -365,7 +383,8 @@ class CompassLayout {
   /// starts on and one on a side goes. Unchanged, the same object, when
   /// every native dashboard placed is there.
   CompassLayout withNativesAmong(Set<String> paths) {
-    bool gone(CompassView view) => view.isNative && !paths.contains(view.path);
+    bool gone(CompassView view) =>
+        view.isNative && !paths.contains(view.nativeDashboard);
     if (!slots.any((slot) => gone(viewAt(slot)!))) return this;
     final middle = gone(center) ? CompassView.home : center;
     // The start dashboard placed on a side too goes, as a layout holds
@@ -414,9 +433,15 @@ class CompassLayout {
   /// along a side the next view out, back toward the center the next view
   /// in, and from the center the first view of that side. A move across a
   /// side (up while on the right) leads nowhere.
+  ///
+  /// With [loop] a move past the last view of a side goes on to the
+  /// outermost view of the opposite side. It takes views on both sides:
+  /// the end of a row with nothing opposite stays the end, so the center
+  /// never leads around.
   CompassSlot? step(
     CompassSlot from,
     CompassMove move, {
+    bool loop = false,
     bool Function(CompassView view)? available,
   }) {
     bool ok(CompassSlot slot) {
@@ -442,6 +467,12 @@ class CompassLayout {
       for (var i = start; i < views.length; i++) {
         final slot = CompassSlot(outArm, i);
         if (ok(slot)) return slot;
+      }
+      if (loop && !from.isCenter) {
+        for (var i = side(backArm).length - 1; i >= 0; i--) {
+          final slot = CompassSlot(backArm, i);
+          if (ok(slot)) return slot;
+        }
       }
       return null;
     }
@@ -469,32 +500,6 @@ class CompassLayout {
     down: down ?? this.down,
     left: left ?? this.left,
   );
-
-  /// The layout with the native dashboard at [path] as its dashboard, for
-  /// Set as default: in place of the first native dashboard view, else of
-  /// the first Home Assistant dashboard view, else at the end of the first
-  /// side with room, right, left, down then up. Unchanged when it holds
-  /// that dashboard already, and null when there is nowhere to put it.
-  CompassLayout? withDefaultNative(String path) {
-    final view = CompassView('native_dashboard', path: path);
-    if (slotOf(view) != null) return this;
-    final placed = slots.map((s) => (s, viewAt(s)!)).toList();
-    final at =
-        placed.where((p) => p.$2.isNative).firstOrNull?.$1 ??
-        placed.where((p) => p.$2.isDashboard).firstOrNull?.$1;
-    if (at != null) return withViewAt(at, view);
-    for (final arm in const [
-      CompassArm.right,
-      CompassArm.left,
-      CompassArm.down,
-      CompassArm.up,
-    ]) {
-      if (side(arm).length < compassSideLimit) {
-        return withSide(arm, [...side(arm), view]);
-      }
-    }
-    return null;
-  }
 
   /// The layout with [view] at [slot] in place of what was there.
   CompassLayout withViewAt(CompassSlot slot, CompassView view) {

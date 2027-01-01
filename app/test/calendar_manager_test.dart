@@ -19,7 +19,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _FakeSocket extends HaSocket {
   _FakeSocket({this.live = true}) : super(baseUrl: () => '', token: () => '');
 
-  final bool live;
+  bool live;
+
+  /// The calendars Home Assistant has not loaded yet, and whether it has
+  /// not set up its calendars at all.
+  final notLoaded = <String>{};
+  bool noCalendarsYet = false;
   final subscriptions = <Map<String, Object?>>[];
   final listeners = <String, void Function(Map<String, Object?>)>{};
   final events = <String, List<Map<String, Object?>>>{};
@@ -28,6 +33,7 @@ class _FakeSocket extends HaSocket {
   /// Each calendar's supported_features, as its state carries them.
   final features = <String, int>{};
   int ended = 0;
+  int refused = 0;
 
   /// The forecast types asked for, in order, the entries each one sends
   /// and whether the weather entity has no daily forecast.
@@ -35,6 +41,9 @@ class _FakeSocket extends HaSocket {
   final forecasts = <String, List<Map<String, Object?>>>{};
   bool noDaily = false;
   bool noTwiceDaily = false;
+
+  /// Whether Home Assistant has not loaded the weather entity yet.
+  bool noWeatherYet = false;
 
   @override
   bool get connected => true;
@@ -48,8 +57,17 @@ class _FakeSocket extends HaSocket {
     void Function(Map<String, Object?> event) onEvent, {
     Duration timeout = const Duration(seconds: 10),
   }) async {
-    if (command['type'] == 'calendar/event/subscribe' && !live) {
-      throw StateError('Unknown command.');
+    if (command['type'] == 'calendar/event/subscribe') {
+      if (!live || noCalendarsYet) {
+        throw HaError('Unknown command.', code: 'unknown_command');
+      }
+      if (notLoaded.contains(command['entity_id'])) {
+        refused++;
+        throw HaError(
+          'Calendar entity not found: ${command['entity_id']}',
+          code: 'not_found',
+        );
+      }
     }
     // The people's pictures and the calendars' features: the states
     // right after the result, as Home Assistant sends them.
@@ -70,6 +88,12 @@ class _FakeSocket extends HaSocket {
     if (command['type'] == 'weather/subscribe_forecast') {
       final type = '${command['forecast_type']}';
       forecastTypes.add(type);
+      if (noWeatherYet) {
+        throw HaError(
+          'Weather entity not found: ${command['entity_id']}',
+          code: 'invalid_entity_id',
+        );
+      }
       if ((noDaily && type == 'daily') ||
           (noTwiceDaily && type == 'twice_daily')) {
         throw HaError(
@@ -101,6 +125,12 @@ class _FakeSocket extends HaSocket {
     Duration timeout = const Duration(seconds: 10),
   }) async {
     requests.add(command);
+    if (noCalendarsYet) {
+      throw HaError(
+        'Service calendar.get_events not found.',
+        code: 'not_found',
+      );
+    }
     final ids = ((command['target'] as Map)['entity_id'] as List)
         .cast<String>();
     return {
@@ -291,6 +321,32 @@ void main() {
     calendar.unwatch(holder);
   });
 
+  // Home Assistant restarted and its weather entity is not loaded yet
+  // (issue #2271).
+  test('the weather comes once its entity is loaded', () async {
+    await build();
+    await settings.set(defs.calendarWeatherEntity, 'weather.home');
+    socket.noWeatherYet = true;
+    socket.forecasts['daily'] = [
+      {
+        'datetime': '2026-10-19T00:00:00+00:00',
+        'condition': 'sunny',
+        'temperature': 68,
+        'templow': 54,
+      },
+    ];
+    final holder = Object();
+    calendar.watch(holder, DateTime(2026, 10, 18), DateTime(2026, 10, 25));
+    await settle();
+    expect(socket.forecastTypes, ['daily']);
+    expect(calendar.forecast.value, isEmpty);
+    socket.noWeatherYet = false;
+    await Future<void>.delayed(const Duration(milliseconds: 2200));
+    expect(socket.forecastTypes, ['daily', 'daily']);
+    expect(calendar.forecast.value[DateTime(2026, 10, 19)]!.high, 68);
+    calendar.unwatch(holder);
+  });
+
   test('an entity with no daily forecast gives its twice daily one', () async {
     await build();
     await settings.set(defs.calendarWeatherEntity, 'weather.knyc');
@@ -357,6 +413,140 @@ void main() {
     calendar.watch(Object(), DateTime(2026, 10, 19), DateTime(2026, 10, 20));
     await settle();
     expect(socket.subscriptions.length, count);
+  });
+
+  test(
+    'spans apart get their own subscriptions, spans that touch one',
+    () async {
+      await build();
+      socket.events['calendar.leo'] = [soccer];
+      final week = Object(), today = Object();
+      calendar.watch(week, DateTime(2027, 6, 1), DateTime(2027, 6, 22));
+      calendar.watch(today, DateTime(2026, 10, 19), DateTime(2026, 10, 20));
+      await settle();
+      final leo = [
+        for (final s in socket.subscriptions)
+          if (s['entity_id'] == 'calendar.leo') s,
+      ];
+      expect(leo.map((s) => s['start']), [
+        DateTime(2026, 10, 19).toUtc().toIso8601String(),
+        DateTime(2027, 6, 1).toUtc().toIso8601String(),
+      ]);
+      expect(
+        leo.first['end'],
+        DateTime(2026, 10, 20).toUtc().toIso8601String(),
+      );
+      // An event both spans answer with comes out once.
+      expect(calendar.snapshot.value.events, hasLength(1));
+
+      socket.subscriptions.clear();
+      calendar.watch(week, DateTime(2026, 10, 20), DateTime(2026, 11, 3));
+      await settle();
+      expect(socket.subscriptions, hasLength(2));
+      expect(
+        socket.subscriptions.first['start'],
+        DateTime(2026, 10, 19).toUtc().toIso8601String(),
+      );
+      expect(
+        socket.subscriptions.first['end'],
+        DateTime(2026, 11, 3).toUtc().toIso8601String(),
+      );
+      await calendar.dispose();
+    },
+  );
+
+  test('polling asks for each span', () async {
+    await build(live: false);
+    socket.events['calendar.leo'] = [soccer];
+    calendar.watch(Object(), DateTime(2027, 6, 1), DateTime(2027, 6, 22));
+    calendar.watch(Object(), DateTime(2026, 10, 19), DateTime(2026, 10, 20));
+    await settle();
+    expect(socket.requests, hasLength(2));
+    expect(calendar.snapshot.value.events, hasLength(1));
+    await calendar.dispose();
+  });
+
+  test('show only one calendar, then all of them', () async {
+    await build();
+    await calendar.showOnly('calendar.sam');
+    expect(calendar.hidden.value, {'calendar.leo'});
+    await calendar.showOnly(null);
+    expect(calendar.hidden.value, isEmpty);
+  });
+
+  // Home Assistant restarted and has not loaded every calendar yet.
+  test('the events of a calendar come once it is loaded', () async {
+    await build();
+    socket.events['calendar.leo'] = [soccer];
+    socket.events['calendar.sam'] = [
+      {
+        'summary': 'Book club',
+        'start': '2026-10-20T19:00:00-05:00',
+        'end': '2026-10-20T20:30:00-05:00',
+      },
+    ];
+    socket.features['calendar.sam'] = 0;
+    socket.notLoaded.add('calendar.sam');
+    final holder = Object();
+    calendar.watch(holder, DateTime(2026, 10, 18), DateTime(2026, 10, 25));
+    await settle();
+    List<String> shown() => [
+      for (final e in calendar.snapshot.value.events) e.summary,
+    ];
+    expect(shown(), ['Soccer practice']);
+    expect(calendar.snapshot.value.link, CalendarLink.live);
+
+    socket.notLoaded.clear();
+    await Future<void>.delayed(const Duration(milliseconds: 2200));
+    await settle();
+    expect(shown(), ['Soccer practice', 'Book club']);
+    // Only the late one was asked for again, and its changes arrive.
+    expect(socket.refused, 1);
+    expect(socket.subscriptions.map((s) => s['entity_id']), [
+      'calendar.leo',
+      'calendar.sam',
+    ]);
+    socket.events['calendar.sam'] = [];
+    socket.push('calendar.sam');
+    expect(shown(), ['Soccer practice']);
+
+    calendar.unwatch(holder);
+    await settle();
+    expect(socket.ended, 2);
+  });
+
+  test(
+    'a calendar that is not there is not asked for with no screen',
+    () async {
+      await build();
+      socket.notLoaded.add('calendar.sam');
+      final holder = Object();
+      calendar.watch(holder, DateTime(2026, 10, 18), DateTime(2026, 10, 25));
+      await settle();
+      expect(socket.refused, 1);
+      calendar.unwatch(holder);
+      await Future<void>.delayed(const Duration(milliseconds: 2200));
+      expect(socket.refused, 1);
+    },
+  );
+
+  // Right after a restart Home Assistant knows no calendar command either,
+  // like one older than 2026.5.
+  test('calendars that are not set up yet go live, not polled', () async {
+    await build();
+    socket.noCalendarsYet = true;
+    socket.events['calendar.leo'] = [soccer];
+    final holder = Object();
+    calendar.watch(holder, DateTime(2026, 10, 18), DateTime(2026, 10, 25));
+    await settle();
+    expect(calendar.snapshot.value.link, CalendarLink.offline);
+    socket.noCalendarsYet = false;
+    // What the link check does once it finds the link offline.
+    calendar.watch(holder, DateTime(2026, 10, 18), DateTime(2026, 10, 26));
+    await settle();
+    expect(calendar.snapshot.value.link, CalendarLink.live);
+    expect(calendar.snapshot.value.events, hasLength(1));
+    calendar.unwatch(holder);
   });
 
   test('an older Home Assistant is asked with calendar.get_events', () async {

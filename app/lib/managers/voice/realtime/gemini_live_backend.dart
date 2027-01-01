@@ -24,6 +24,7 @@ class GeminiLiveBackend implements RealtimeBackend {
     this.log,
     this.readyTimeout = const Duration(seconds: 10),
     this.speakerInSetup = false,
+    this.allowToolImages = true,
   }) : _connector = connector ?? connectRealtimeSocket;
 
   final RealtimeConfig config;
@@ -33,6 +34,20 @@ class GeminiLiveBackend implements RealtimeBackend {
   /// there ([RealtimeStart.speaker]): the Vercel AI Gateway takes no note
   /// mid-conversation ([speaker]) for Gemini.
   final bool speakerInSetup;
+
+  /// Gemini 3 and newer accept multimodal `parts` on `FunctionResponse`.
+  /// Older generations and the Vercel AI Gateway translation do not.
+  final bool allowToolImages;
+  int _imageSeq = 0;
+
+  bool get _supportsToolImages {
+    if (!allowToolImages) return false;
+    final bare = config.effectiveModel
+        .trim()
+        .toLowerCase()
+        .replaceFirst(RegExp(r'^models/'), '');
+    return !bare.startsWith('gemini-1') && !bare.startsWith('gemini-2');
+  }
 
   final RealtimeConnector _connector;
   final void Function(String line)? log;
@@ -384,6 +399,7 @@ class GeminiLiveBackend implements RealtimeBackend {
   /// The speaker the model was last told about, so a voice matched again
   /// sends no new note: a note cuts off an answer still being made.
   String _toldSpeaker = '';
+  String _pendingSpeaker = '';
 
   /// A note in the conversation that does not complete the turn: Gemini
   /// has no system items mid-conversation, and a typed turn would get an
@@ -391,7 +407,17 @@ class GeminiLiveBackend implements RealtimeBackend {
   /// went by it for the next question, a change of speaker too.
   @override
   void speaker(String name) {
-    if (!_ready || speakerInSetup || name == _toldSpeaker) return;
+    if (!_ready || speakerInSetup) return;
+    if (_responding) {
+      _pendingSpeaker = name == _toldSpeaker ? '' : name;
+      return;
+    }
+    _pendingSpeaker = '';
+    if (name == _toldSpeaker) return;
+    _sendSpeaker(name);
+  }
+
+  void _sendSpeaker(String name) {
     _toldSpeaker = name;
     _send({
       'clientContent': {
@@ -580,6 +606,11 @@ class GeminiLiveBackend implements RealtimeBackend {
     _responding = false;
     _answerEnded = DateTime.now();
     _answer.clear();
+    final pending = _pendingSpeaker;
+    _pendingSpeaker = '';
+    if (!_closing && pending.isNotEmpty && pending != _toldSpeaker) {
+      _sendSpeaker(pending);
+    }
   }
 
   void _markReady() {
@@ -617,16 +648,18 @@ class GeminiLiveBackend implements RealtimeBackend {
     // Gemini waits for the output of every call it did not take back, the
     // one that ends the conversation too: without it the turn never
     // completes.
-    final responses = [
+    final delivered = [
       for (final result in results)
-        if (result != null && !_cancelled.remove(result.id)) result.response,
+        if (result != null && !_cancelled.remove(result.id)) result,
     ];
-    if (responses.isNotEmpty) {
+    if (delivered.isNotEmpty) {
       _send({
-        'toolResponse': {'functionResponses': responses},
+        'toolResponse': {
+          'functionResponses': [for (final r in delivered) r.response],
+        },
       });
     }
-    if (results.any((result) => result?.endConversation ?? false)) {
+    if (delivered.any((result) => result.endConversation)) {
       _emit(const RealtimeEndRequested());
     }
   }
@@ -645,17 +678,46 @@ class GeminiLiveBackend implements RealtimeBackend {
       // One call that throws must not keep the others' outputs back.
       output = RealtimeToolOutput(jsonEncode({'error': '$e'}), error: true);
     }
+    if (!output.error && output.images.isNotEmpty && !_supportsToolImages) {
+      output = RealtimeToolOutput.unsupportedImages;
+    }
     if (output.error) {
       log?.call('tool $display failed: ${realtimeLogText(output.text)}');
     }
     if (_closing) return null;
     _emit(RealtimeToolActivity(display, done: true, error: output.error));
+    final hasImages = !output.error && output.images.isNotEmpty;
+    final batch = hasImages ? ++_imageSeq : 0;
+    final names = [
+      if (hasImages)
+        for (var i = 0; i < output.images.length; i++)
+          'tool_image_${batch}_${i + 1}',
+    ];
+    final text = output.text.trim();
     return (
       id: id,
       response: {
         if (id.isNotEmpty) 'id': id,
         'name': name,
-        'response': {output.error ? 'error' : 'result': output.text},
+        'response': {
+          output.error ? 'error' : 'result':
+              hasImages && text.isEmpty ? 'Image attached.' : output.text,
+          if (hasImages)
+            'images': [
+              for (final ref in names) {r'$ref': ref},
+            ],
+        },
+        if (hasImages)
+          'parts': [
+            for (var i = 0; i < output.images.length; i++)
+              {
+                'inlineData': {
+                  'mimeType': output.images[i].mimeType,
+                  'data': output.images[i].data,
+                  'displayName': names[i],
+                },
+              },
+          ],
       },
       endConversation: output.endConversation,
     );

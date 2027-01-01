@@ -1,9 +1,13 @@
+import 'dart:async' show unawaited;
+
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../core/headless.dart';
+import '../../core/lifecycle.dart';
 import '../../core/permissions.dart';
+import '../../core/rom_profile.dart';
 import 'background_listening.dart';
 
 /// The OS grants native wake-word detection needs, read in one place.
@@ -27,6 +31,7 @@ class SystemPermissions {
     required this.location,
     required this.bluetooth,
     required this.bluetoothPair,
+    this.bluetoothAdvertise = false,
     required this.bluetoothNeedsLocation,
     required this.locationServicesOn,
     required this.deviceAdmin,
@@ -37,6 +42,15 @@ class SystemPermissions {
     this.locationApproximate = false,
     this.overlayRequestable = true,
     this.batteryRequestable = true,
+    this.writeSettingsRequestable = true,
+    this.allFilesRequestable = true,
+    this.usageAccessRequestable = true,
+    this.notificationAccessRequestable = true,
+    this.deviceAdminRequestable = true,
+    this.uiGuardRequestable = true,
+    this.hasCamera = true,
+    this.hasBluetooth = true,
+    this.romPermissionService = false,
   });
 
   /// Nothing listens without this one, foreground or not.
@@ -81,6 +95,10 @@ class SystemPermissions {
   /// from the location half. Reads true below 12 (install-time grants).
   final bool bluetoothPair;
 
+  /// The 12+ BLUETOOTH_ADVERTISE grant for iBeacon broadcasting. Reads true
+  /// below 12 (install-time grants) and needs no location grant.
+  final bool bluetoothAdvertise;
+
   /// Kept true on every version now that location gates all scanning;
   /// remote admin pages built from this payload choose the row wording
   /// with it.
@@ -120,6 +138,15 @@ class SystemPermissions {
   /// instead of a button, and never blocks the setup wizard.
   final bool overlayRequestable;
   final bool batteryRequestable;
+  final bool writeSettingsRequestable;
+  final bool allFilesRequestable;
+  final bool usageAccessRequestable;
+  final bool notificationAccessRequestable;
+  final bool deviceAdminRequestable;
+  final bool uiGuardRequestable;
+  final bool hasCamera;
+  final bool hasBluetooth;
+  final bool romPermissionService;
 
   static const _brightnessChannel = MethodChannel('kiosk_satellite/brightness');
   static const _backgroundChannel = MethodChannel('kiosk_satellite/background');
@@ -176,6 +203,41 @@ class SystemPermissions {
         await Permission.bluetoothConnect.isGranted;
   }
 
+  static Future<bool> _bluetoothAdvertiseSatisfied() async {
+    if (await legacyBluetooth()) return true; // install-time grants
+    return await Permission.bluetoothAdvertise.isGranted;
+  }
+
+  static bool _syncedAdvertiseGroup = false;
+
+  /// When an existing install updates to a build that newly declares
+  /// BLUETOOTH_ADVERTISE, Android 12+ keeps BLUETOOTH_ADVERTISE denied even
+  /// when the Nearby devices group (BLUETOOTH_SCAN and BLUETOOTH_CONNECT) was
+  /// already granted until the app requests it once. Requesting it while the
+  /// group is already approved auto-grants silently with no dialog.
+  static Future<void> syncAdvertiseGroupIfHeld() async {
+    if (_syncedAdvertiseGroup) return;
+    try {
+      if (await legacyBluetooth()) {
+        _syncedAdvertiseGroup = true;
+        return;
+      }
+      if (await Permission.bluetoothAdvertise.isGranted) {
+        _syncedAdvertiseGroup = true;
+        return;
+      }
+      if (!await _bluetoothPairSatisfied()) return;
+      if (await RomChannel.hasPermissionService()) {
+        _syncedAdvertiseGroup = true;
+        await RomChannel.grantPermissions(const ['bluetoothAdvertise']);
+        return;
+      }
+      if (Headless.active || !Lifecycle.onScreen) return;
+      _syncedAdvertiseGroup = true;
+      await Permission.bluetoothAdvertise.request();
+    } catch (_) {}
+  }
+
   static Future<bool> _locationGateSatisfied() async =>
       await Permission.locationWhenInUse.isGranted &&
       (await Permission.location.serviceStatus).isEnabled;
@@ -188,12 +250,52 @@ class SystemPermissions {
   /// held but the system-wide location switch is off, the OS location
   /// settings screen is opened, the only place that can flip it.
   static Future<bool> requestBluetooth() async {
+    if (await RomChannel.hasPermissionService()) {
+      await RomChannel.grantPermissions(const [
+        'bluetoothScan',
+        'bluetoothConnect',
+        'bluetoothAdvertise',
+        'location',
+      ]);
+      if (await _bluetoothPairSatisfied() && await _locationGateSatisfied()) {
+        return true;
+      }
+    }
     if (!await legacyBluetooth()) {
       final scan = await ensureOsPermission(Permission.bluetoothScan);
       final connect = await ensureOsPermission(Permission.bluetoothConnect);
+      unawaited(Permission.bluetoothAdvertise.request());
       if (!scan || !connect) return false;
     }
     return requestLocation();
+  }
+
+  /// Ask only for the Nearby devices runtime grant iBeacon broadcasting needs,
+  /// without asking for Location. Below Android 12 advertising is covered by
+  /// install-time permissions.
+  static Future<bool> requestBluetoothAdvertise() async {
+    if (await RomChannel.hasPermissionService()) {
+      await RomChannel.grantPermissions(const [
+        'bluetoothScan',
+        'bluetoothConnect',
+        'bluetoothAdvertise',
+      ]);
+      if (await _bluetoothAdvertiseSatisfied()) return true;
+    }
+    if (await legacyBluetooth()) return true;
+    final asked = DateTime.now();
+    final outcome = await requestOsPermission(Permission.bluetoothAdvertise);
+    if (await Permission.bluetoothAdvertise.isGranted) {
+      await Permission.bluetoothConnect.request();
+      unawaited(Permission.bluetoothScan.request());
+      return true;
+    }
+    final instant =
+        DateTime.now().difference(asked) < const Duration(milliseconds: 800);
+    if ((outcome == PermissionOutcome.blocked || instant) && !Headless.active) {
+      await openOsAppSettings();
+    }
+    return false;
   }
 
   /// The location half on its own: the grant, then the OS location
@@ -207,6 +309,10 @@ class SystemPermissions {
   /// any version, the app's page in the OS settings is the only way left,
   /// so that opens instead of nothing happening.
   static Future<bool> requestLocation() async {
+    if (await RomChannel.hasPermissionService()) {
+      await RomChannel.grantPermissions(const ['location']);
+      if (await _locationGateSatisfied()) return true;
+    }
     final asked = DateTime.now();
     final outcome = await requestOsPermission(Permission.locationWhenInUse);
     // Read the grant itself: with approximate location held, the request
@@ -247,8 +353,27 @@ class SystemPermissions {
     }
   }
 
+  static Future<Map<String, Object?>> _capabilities() async {
+    try {
+      return await _backgroundChannel.invokeMapMethod<String, Object?>(
+            'permissionCapabilities',
+          ) ??
+          const {};
+    } catch (_) {
+      return const {};
+    }
+  }
+
   static Future<SystemPermissions> read() async {
+    await syncAdvertiseGroupIfHeld();
     final location = await Permission.locationWhenInUse.isGranted;
+    final caps = await _capabilities();
+    final romGrant = await RomChannel.hasPermissionService();
+    bool cap(String key, bool fallback) =>
+        romGrant || (caps[key] is bool ? caps[key] as bool : fallback);
+    final overlayFallback = await BackgroundListening.canRequestBringToFront();
+    final batteryFallback =
+        await BackgroundListening.canRequestBatteryUnrestricted();
     return SystemPermissions(
       microphone: await Permission.microphone.isGranted,
       microphoneBlocked: await Permission.microphone.isPermanentlyDenied,
@@ -262,6 +387,7 @@ class SystemPermissions {
       bluetooth:
           await _bluetoothPairSatisfied() && await _locationGateSatisfied(),
       bluetoothPair: await _bluetoothPairSatisfied(),
+      bluetoothAdvertise: await _bluetoothAdvertiseSatisfied(),
       bluetoothNeedsLocation: true,
       locationServicesOn: (await Permission.location.serviceStatus).isEnabled,
       deviceAdmin: await BackgroundListening.isScreenOffAvailable(),
@@ -269,9 +395,17 @@ class SystemPermissions {
       allFiles: await _hasAllFilesAccess(),
       usageAccess: await _hasUsageAccess(),
       notificationAccess: await _hasNotificationAccess(),
-      overlayRequestable: await BackgroundListening.canRequestBringToFront(),
-      batteryRequestable:
-          await BackgroundListening.canRequestBatteryUnrestricted(),
+      overlayRequestable: cap('overlay', overlayFallback),
+      batteryRequestable: cap('battery', batteryFallback),
+      writeSettingsRequestable: cap('writeSettings', true),
+      allFilesRequestable: cap('allFiles', true),
+      usageAccessRequestable: cap('usageAccess', true),
+      notificationAccessRequestable: cap('notificationAccess', true),
+      deviceAdminRequestable: cap('deviceAdmin', true),
+      uiGuardRequestable: cap('uiGuard', true),
+      hasCamera: caps['hasCamera'] != false,
+      hasBluetooth: caps['hasBluetooth'] != false,
+      romPermissionService: romGrant,
     );
   }
 
@@ -307,6 +441,7 @@ class SystemPermissions {
     'locationApproximate': locationApproximate,
     'bluetooth': bluetooth,
     'bluetoothPair': bluetoothPair,
+    'bluetoothAdvertise': bluetoothAdvertise,
     'bluetoothNeedsLocation': bluetoothNeedsLocation,
     'locationServicesOn': locationServicesOn,
     'deviceAdmin': deviceAdmin,
@@ -316,5 +451,14 @@ class SystemPermissions {
     'notificationAccess': notificationAccess,
     'overlayRequestable': overlayRequestable,
     'batteryRequestable': batteryRequestable,
+    'writeSettingsRequestable': writeSettingsRequestable,
+    'allFilesRequestable': allFilesRequestable,
+    'usageAccessRequestable': usageAccessRequestable,
+    'notificationAccessRequestable': notificationAccessRequestable,
+    'deviceAdminRequestable': deviceAdminRequestable,
+    'uiGuardRequestable': uiGuardRequestable,
+    'hasCamera': hasCamera,
+    'hasBluetooth': hasBluetooth,
+    'romPermissionService': romPermissionService,
   };
 }

@@ -51,8 +51,8 @@ class DeviceDetails {
   }
 
   /// Whether videos should start on a platform view instead of Flutter's
-  /// texture: Samsung Exynos devices, whose compressed decoder frames leak
-  /// graphics memory through the texture (issue #894). False where the
+  /// texture: Samsung Exynos devices (issue #894), Google Pixels
+  /// (issue #1024) and x86 targets (issue #2242). False where the
   /// platform cannot say.
   static Future<bool> platformVideoFirst() async {
     try {
@@ -224,12 +224,16 @@ class DeviceDetails {
   /// The interface order the device's address is picked by (issue #1371):
   /// `preferred` names the interfaces of the networks Android has, the
   /// default network first, and `last` names VPNs and point-to-point links.
+  /// With [preferVpn] on (issue #2229), active Android VPN interfaces lead
+  /// `preferred` while non-VPN point-to-point links stay in `last`.
   /// Null off Android or when the platform declines.
-  static Future<({List<String> preferred, List<String> last})?>
-  interfaceOrder() async {
+  static Future<({List<String> preferred, List<String> last})?> interfaceOrder({
+    bool preferVpn = false,
+  }) async {
     try {
       final raw = await _channel.invokeMapMethod<String, Object?>(
         'interfaceOrder',
+        preferVpn ? const {'preferVpn': true} : null,
       );
       if (raw == null) return null;
       List<String> names(Object? v) =>
@@ -294,12 +298,17 @@ class DeviceDetails {
   /// MediaTek's DuraSpeed is installed and on (see DeviceDetails.kt).
   bool get duraSpeed => _map('webview')?['duraSpeed'] == true;
 
+  /// Custom ROM metadata from `/system/etc/kiosk-satellite/rom.json` or
+  /// `ro.kiosk_satellite.rom.*` (RomProfile.kt), null on stock ROMs.
+  Map<String, Object?>? get rom => _map('rom');
+
   Map<String, Object?> toJson() => {
     'brand': brand,
     'manufacturer': manufacturer,
     'model': model,
     'androidBuild': androidBuild,
     'fingerprint': fingerprint,
+    if (rom != null) 'rom': rom,
     'ram': {'free': ramFree, 'total': ramTotal, 'low': ramLow},
     'storage': {
       'free': storageFree,

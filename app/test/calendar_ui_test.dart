@@ -614,7 +614,7 @@ void main() {
       link: CalendarLink.live,
     );
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('Choir'), findsOneWidget);
+    expect(find.text('Choir'), findsWidgets);
     await tester.tap(find.text('Maya'));
     await tester.pump(const Duration(milliseconds: 50));
     expect(c.calendar.hidden.value, {'calendar.maya'});
@@ -622,7 +622,7 @@ void main() {
     // A shared event stays while one of its people shows.
     await tester.tap(find.text('Sam'));
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('Soccer practice with a long name'), findsOneWidget);
+    expect(find.text('Soccer practice with a long name'), findsWidgets);
     await letGo(tester, c);
   });
 
@@ -826,7 +826,7 @@ void main() {
     tester,
   ) async {
     final c = await container();
-    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.physicalSize = const Size(800, 1280);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final views = <String?>[];

@@ -12,17 +12,21 @@ import '../build_failure.dart';
 import '../mdi_icon.dart';
 import '../theme.dart';
 import 'cover_card.dart';
+import 'cover_more_info.dart';
 import 'dashboard_cards.dart';
 import 'dashboard_theme.dart';
 import 'dial_cards.dart';
 import 'glass_material.dart';
+import 'group_members.dart';
 import 'wood_material.dart';
 import 'light_more_info.dart';
 import 'map_card.dart';
+import 'more_info_history.dart';
 import 'fan_card.dart';
 import 'vacuum_card.dart';
 import 'vacuum_rooms.dart';
 
+export 'cover_more_info.dart' show coverHasPosition;
 export 'light_more_info.dart' show kelvinColor;
 
 /// The more info dialog of the entity in
@@ -48,10 +52,12 @@ class NativeMoreInfoLayer extends StatelessWidget {
             child: BuildFailureScope(
               note: l10n(context).nativeDashboardMoreInfoFailed,
               onTap: manager.closeMoreInfo,
-              child: MoreInfoDialog(
-                key: ValueKey(id),
-                manager: manager,
-                entityId: id,
+              child: RepaintBoundary(
+                child: MoreInfoDialog(
+                  key: ValueKey(id),
+                  manager: manager,
+                  entityId: id,
+                ),
               ),
             ),
           ),
@@ -82,12 +88,16 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
   /// What a light's big control sets: `brightness`, `color` or `temp`.
   String _lightControl = 'brightness';
 
-  /// The light's entity registry entry, which holds its favorite colors
-  /// and a group's members, and whether Home Assistant has answered.
+  /// Whether a cover's controls set its tilt rather than its position.
+  bool _tiltPicked = false;
+
+  /// The registry entry of a light or a cover, which holds a light's
+  /// favorite colors and a group's members, and whether Home Assistant has
+  /// answered.
   Map<String, Object?>? _entry;
   bool _entryRead = false;
 
-  /// The lights of the group in the dialog, and which of them Home
+  /// The members of the group in the dialog, and which of them Home
   /// Assistant hides, null until it has said.
   List<String> _members = const [];
   Set<String>? _hiddenMembers;
@@ -101,11 +111,19 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
   }, 'more-info-map');
 
   NativeDashboardManager get m => widget.manager;
+  late Listenable _watched = _buildWatched();
+
+  Listenable _buildWatched() => Listenable.merge([
+    m.entities.watch(widget.entityId),
+    m.words,
+    m.precisions,
+    m.moreInfoHistory,
+  ]);
 
   @override
   void initState() {
     super.initState();
-    if (widget.entityId.startsWith('light.')) {
+    if (const {'light', 'cover'}.contains(widget.entityId.split('.').first)) {
       // Asked with the area, which reads the same entry.
       unawaited(
         m.registryEntry(widget.entityId).catchError((Object _) => null).then((
@@ -118,6 +136,14 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
           });
         }),
       );
+    }
+  }
+
+  @override
+  void didUpdateWidget(MoreInfoDialog old) {
+    super.didUpdateWidget(old);
+    if (old.entityId != widget.entityId || old.manager != widget.manager) {
+      _watched = _buildWatched();
     }
   }
 
@@ -135,11 +161,16 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
     _ => 'brightness',
   };
 
-  /// The lights to list under a group's controls: its members that Home
+  /// Whether a cover's controls set its tilt: picked, while the cover still
+  /// tilts, or the only thing the cover does.
+  bool _tiltShown(EntityState? s) =>
+      coverTilts(s) && (_tiltPicked || !coverMoves(s));
+
+  /// The entities to list under a group's controls: its members that Home
   /// Assistant does not hide, as its own more info lists them. Their
   /// states are kept live while the dialog is up.
   List<String> _membersOf(EntityState? s) {
-    final ids = _entryRead ? lightGroupMembers(s, _entry) : const <String>[];
+    final ids = _entryRead ? groupMembers(s, _entry) : const <String>[];
     if (!listEquals(ids, _members)) {
       _members = ids;
       _hiddenMembers = null;
@@ -170,7 +201,14 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
     ).withTextScale(m.textScaleOf(m.viewOnScreen));
     final t = DashboardTheme.of(context, id: m.skinOnScreen);
     // The dashboard on screen, for the name its entities go by.
-    final scope = CardScope(m, t, metrics, dashboard: m.dashboardOnScreen);
+    // Its lights fade as those of the card that opened it.
+    final scope = CardScope(
+      m,
+      t,
+      metrics,
+      dashboard: m.dashboardOnScreen,
+      transition: m.moreInfoTransition,
+    );
     // The dialog is a card of the theme: its surface and its colors.
     final panelColor = t.dialog ?? t.card;
     final dialog = Stack(
@@ -192,11 +230,7 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
           ),
         ),
         ListenableBuilder(
-          listenable: Listenable.merge([
-            m.entities.watch(widget.entityId),
-            m.words,
-            m.precisions,
-          ]),
+          listenable: _watched,
           builder: (context, _) {
             final s = m.entities.watch(widget.entityId).value;
             final phone = screen == ScreenClass.phone;
@@ -225,46 +259,54 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
                 ? BorderRadius.vertical(top: Radius.circular(round))
                 : BorderRadius.circular(round);
             final vPad = compactClimate ? 12.0 : _footGap;
-            Widget panel = Material(
-              // On glass the pane under it carries the color and the rim.
-              // On wood the panel under it is the surface.
-              color: t.glass || t.wood ? Colors.transparent : panelColor,
-              shape: RoundedRectangleBorder(borderRadius: radius),
-              textStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: t.text,
-                shadows: t.textShadows,
-                fontFamily: t.fontFamily,
-              ),
-              clipBehavior: Clip.antiAlias,
-              // The close button keeps the dialog's top right corner on
-              // every layout. The header leaves room for it.
-              child: Stack(
-                children: [
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: size.height - (phone ? 48 : 32),
+            Widget panel = RepaintBoundary(
+              child: Material(
+                // On glass the pane under it carries the color and the rim.
+                // On wood the panel under it is the surface.
+                color: t.glass || t.wood ? Colors.transparent : panelColor,
+                shape: RoundedRectangleBorder(borderRadius: radius),
+                textStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: t.text,
+                  shadows: t.textShadows,
+                  fontFamily: t.fontFamily,
+                ),
+                clipBehavior: Clip.antiAlias,
+                // The history and close buttons keep the dialog's top right
+                // corner on every layout. The header leaves room for them.
+                child: Stack(
+                  children: [
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: size.height - (phone ? 48 : 32),
+                      ),
+                      child: SingleChildScrollView(
+                        padding: phone
+                            ? const EdgeInsets.fromLTRB(24, 12, 24, _footGap)
+                            : EdgeInsets.fromLTRB(28, vPad, 28, vPad),
+                        child: content,
+                      ),
                     ),
-                    child: SingleChildScrollView(
-                      padding: phone
-                          ? const EdgeInsets.fromLTRB(24, 12, 24, _footGap)
-                          : EdgeInsets.fromLTRB(28, vPad, 28, vPad),
-                      child: content,
+                    Positioned(
+                      // In line with the area and the name.
+                      top: phone ? 12 : _footGap - 8,
+                      right: phone ? 8 : 12,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _HistoryButton(scope: scope),
+                          IconButton(
+                            tooltip: MaterialLocalizations.of(
+                              context,
+                            ).closeButtonTooltip,
+                            color: t.muted,
+                            onPressed: m.closeMoreInfo,
+                            icon: const Icon(Icons.close),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  Positioned(
-                    // In line with the area and the name.
-                    top: phone ? 12 : _footGap - 8,
-                    right: phone ? 8 : 12,
-                    child: IconButton(
-                      tooltip: MaterialLocalizations.of(
-                        context,
-                      ).closeButtonTooltip,
-                      color: t.muted,
-                      onPressed: m.closeMoreInfo,
-                      icon: const Icon(Icons.close),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             );
             // Glass bends and frosts what lies under the dialog, as the
@@ -375,7 +417,7 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
     final header = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Back to the group this light was opened from.
+        // Back to the group this entity was opened from.
         if (m.moreInfoFromGroup)
           Padding(
             padding: const EdgeInsets.only(right: 4),
@@ -425,10 +467,39 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
             ],
           ),
         ),
-        // The close button sits over this corner of the dialog.
-        const SizedBox(width: 40),
+        // The history and close buttons sit over this corner of the dialog.
+        const SizedBox(width: 88),
       ],
     );
+    final grab = Center(
+      child: Container(
+        width: 36,
+        height: 4,
+        margin: const EdgeInsets.only(bottom: 16),
+        decoration: BoxDecoration(
+          color: t.muted.withValues(alpha: .4),
+          borderRadius: BorderRadius.circular(2),
+        ),
+      ),
+    );
+    if (m.moreInfoHistory.value) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (phone) grab,
+          header,
+          MoreInfoHistory(
+            scope: scope,
+            entityId: widget.entityId,
+            state: s,
+            // A short screen's graph gives way to what is around it.
+            graphHeight: short ? (size.height - 310).clamp(120, 170) : 190,
+            rows: short ? 4 : 5,
+          ),
+        ],
+      );
+    }
     // The state and how long it has held, under a line, with as much room
     // above the line as under the words.
     final word = _stateWord(scope, s);
@@ -452,14 +523,16 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 13.5, color: t.muted),
                   )
-                : ChangedAgoBuilder(
-                    since: since,
-                    preview: scope.preview,
-                    builder: (context, ago) => Text(
-                      word.isEmpty ? ago : '$word · $ago',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13.5, color: t.muted),
+                : RepaintBoundary(
+                    child: ChangedAgoBuilder(
+                      since: since,
+                      preview: scope.preview,
+                      builder: (context, ago) => Text(
+                        word.isEmpty ? ago : '$word · $ago',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13.5, color: t.muted),
+                      ),
                     ),
                   ),
           );
@@ -469,18 +542,7 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (phone)
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 16),
-              decoration: BoxDecoration(
-                color: t.muted.withValues(alpha: .4),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
+        if (phone) grab,
         header,
         if (big != null) ...[
           SizedBox(height: gap),
@@ -502,7 +564,7 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
         ? scope.manager.stateWord(
             s.domain,
             s.state,
-            deviceClass: s.attributes['device_class'] as String?,
+            deviceClass: s.deviceClass,
           )
         : stateText(scope, s);
   }
@@ -524,7 +586,7 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
       case 'light':
         final on = s?.state == 'on';
         void turnOn(Map<String, Object?> data) => unawaited(
-          m.runAction({
+          scope.run({
             'action': 'perform-action',
             'perform_action': 'light.turn_on',
             'target': {'entity_id': id},
@@ -605,7 +667,7 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
           onDone: (v) {
             final pct = (v * 100).round();
             unawaited(
-              m.runAction({
+              scope.run({
                 'action': 'perform-action',
                 'perform_action': pct == 0 ? 'light.turn_off' : 'light.turn_on',
                 'target': {'entity_id': id},
@@ -619,49 +681,41 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
         );
       case 'cover':
         // The cover itself, as Home Assistant draws it: open as far as it
-        // is, its edge dragged to where it should go.
-        final positioned = coverHasPosition(s);
-        final p = s?.attributes['current_position'];
+        // is, its edge dragged to where it should go. Or its slats, turned
+        // as far as they are, while the controls set the tilt.
+        final tilt = _tiltShown(s);
+        final slats = coverTilt(s);
+        final stateWord = s == null
+            ? ''
+            : m.stateWord('cover', s.state, deviceClass: s.deviceClass);
         return _CoverWindow(
+          key: ValueKey(tilt ? 'tilt' : 'position'),
           feel: scope.feedback,
           theme: t,
           color: color,
           height: height,
           across: across,
+          tilt: tilt,
           opens: coverOpens(m.moreInfoOpens),
-          positioned: positioned,
-          value: positioned && p is num
-              ? (p / 100).clamp(0, 1).toDouble()
-              : s?.state == 'closed'
-              ? 0
-              : 1,
-          word: s == null
-              ? ''
-              : m.stateWord(
-                  'cover',
-                  s.state,
-                  deviceClass: s.attributes['device_class'] as String?,
-                ),
-          label: m.attributeName('cover', 'current_position', 'Position'),
+          positioned: tilt ? coverHasTiltPosition(s) : coverHasPosition(s),
+          value: tilt ? slats ?? .5 : coverPosition(s),
+          known: !tilt || slats != null,
+          word: tilt && slats != null
+              ? '${(slats * 100).round()}%'
+              : stateWord,
+          label: tilt ? _tiltLabel : _positionLabel,
           enabled: !off,
-          onDone: (v) => unawaited(
-            m.runAction(
-              positioned
-                  ? {
-                      'action': 'perform-action',
-                      'perform_action': 'cover.set_cover_position',
-                      'target': {'entity_id': id},
-                      'data': {'position': (v * 100).round()},
-                    }
-                  : {
-                      'action': 'perform-action',
-                      'perform_action': v >= .5
-                          ? 'cover.open_cover'
-                          : 'cover.close_cover',
-                      'target': {'entity_id': id},
-                    },
-            ),
-          ),
+          onDone: (v) {
+            final (service, data) = coverSetService(s, v, tilt: tilt);
+            unawaited(
+              scope.run({
+                'action': 'perform-action',
+                'perform_action': service,
+                'target': {'entity_id': id},
+                'data': ?data,
+              }),
+            );
+          },
         );
       // A fan that takes a speed: a bar across its speeds, off at the
       // start. One that takes none keeps the big toggle.
@@ -682,7 +736,7 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
           snap: (v) => speed(v) / 100,
           onDone: (v) {
             if (s == null) return;
-            unawaited(m.runAction(fanSpeedAction(s, speed(v))));
+            unawaited(scope.run(fanSpeedAction(s, speed(v))));
           },
           shown: (v) =>
               speed(v) > 0 ? '${speed(v)}%' : m.stateWord('fan', 'off'),
@@ -760,11 +814,14 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
             ? m.serviceName('lock', 'lock', 'Lock')
             : m.serviceName(_serviceDomain(domain), 'turn_off', 'Turn off'),
         onSet: (on) => unawaited(
-          m.runAction({
+          scope.run({
             'action': 'perform-action',
             'perform_action': domain == 'lock'
                 ? (on ? 'lock.unlock' : 'lock.lock')
-                : 'homeassistant.${on ? 'turn_on' : 'turn_off'}',
+                // A light's own service, which takes the seconds it
+                // fades over.
+                : '${domain == 'light' ? 'light' : 'homeassistant'}'
+                      '.${on ? 'turn_on' : 'turn_off'}',
             'target': {'entity_id': id},
           }),
         ),
@@ -842,9 +899,7 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
               onTap: off
                   ? null
                   : () => unawaited(
-                      m.runAction(
-                        call(on ? 'light.turn_off' : 'light.turn_on'),
-                      ),
+                      scope.run(call(on ? 'light.turn_off' : 'light.turn_on')),
                     ),
             ),
           if (temps || colors)
@@ -881,8 +936,7 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
                     picked: lightFavoriteIsCurrent(f, s),
                     onTap: off
                         ? null
-                        : () =>
-                              unawaited(m.runAction(call('light.turn_on', f))),
+                        : () => unawaited(scope.run(call('light.turn_on', f))),
                   ),
               ],
             ),
@@ -910,7 +964,7 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
               onTap: off
                   ? null
                   : () => unawaited(
-                      m.runAction(call(on ? 'fan.turn_off' : 'fan.turn_on')),
+                      scope.run(call(on ? 'fan.turn_off' : 'fan.turn_on')),
                     ),
             ),
           for (final c in fanSwitches(s, fanControls(s)))
@@ -922,9 +976,8 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
               fill: c.on ? t.controls.onFill(color) : null,
               onTap: off
                   ? null
-                  : () => unawaited(
-                      m.runAction(call('fan.${c.service}', c.data)),
-                    ),
+                  : () =>
+                        unawaited(scope.run(call('fan.${c.service}', c.data))),
             ),
         ];
         return [
@@ -951,24 +1004,57 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
               label: m.serviceName('cover', service, fallback),
               onTap: off
                   ? null
-                  : () => unawaited(m.runAction(call('cover.$service'))),
+                  : () => unawaited(scope.run(call('cover.$service'))),
             );
-        // The icons the Cover card gives them, by the cover's kind.
+        final tilt = _tiltShown(s);
+        // What the controls set, as Home Assistant's two buttons pick it.
+        Widget pick(bool which, String icon, String label) => _CtrlButton(
+          feel: scope.feedback,
+          theme: t,
+          icon: icon,
+          label: label,
+          selected: tilt == which,
+          onTap: () => setState(() => _tiltPicked = which),
+        );
+        final tiltButtons = coverTiltButtons(s);
+        final members = _membersOf(s);
         return [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              button(coverOpenIcon(s, m.moreInfoOpens), 'open_cover', 'Open'),
-              const SizedBox(width: 12),
-              button('mdi:stop', 'stop_cover', 'Stop'),
-              const SizedBox(width: 12),
-              button(
-                coverCloseIcon(s, m.moreInfoOpens),
-                'close_cover',
-                'Close',
-              ),
-            ],
-          ),
+          if (coverMoves(s) && coverTilts(s))
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              spacing: 12,
+              children: [
+                pick(false, 'mdi:arrow-up-down', _positionLabel),
+                pick(true, 'mdi:angle-acute', _tiltLabel),
+              ],
+            ),
+          if (tilt && tiltButtons.isNotEmpty)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              spacing: 12,
+              children: [
+                for (final b in tiltButtons)
+                  button(b.icon, b.service, b.fallback),
+              ],
+            ),
+          // The icons the Cover card gives them, by the cover's kind.
+          if (!tilt)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                button(coverOpenIcon(s, m.moreInfoOpens), 'open_cover', 'Open'),
+                const SizedBox(width: 12),
+                button('mdi:stop', 'stop_cover', 'Stop'),
+                const SizedBox(width: 12),
+                button(
+                  coverCloseIcon(s, m.moreInfoOpens),
+                  'close_cover',
+                  'Close',
+                ),
+              ],
+            ),
+          if (members.isNotEmpty)
+            CoverGroupMembers(scope: scope, members: members, tilt: tilt),
         ];
       // A vacuum's commands, as a Vacuum card's buttons, and its fan speed
       // under them.
@@ -998,7 +1084,7 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
                           : c.name == 'clean_area'
                           ? () => unawaited(showVacuumRooms(context, scope, id))
                           : () => unawaited(
-                              m.runAction(call('vacuum.${c.service}')),
+                              scope.run(call('vacuum.${c.service}')),
                             ),
                     ),
                   ),
@@ -1013,7 +1099,7 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
               title: m.attributeName('vacuum', 'fan_speed', 'Fan speed'),
               featureIcon: 'mdi:fan',
               onPick: (o) => unawaited(
-                m.runAction(call('vacuum.set_fan_speed', {'fan_speed': o})),
+                scope.run(call('vacuum.set_fan_speed', {'fan_speed': o})),
               ),
               enabled: !off,
             ),
@@ -1023,7 +1109,7 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
           final List list => list.whereType<String>().toList(),
           _ => const <String>[],
         };
-        final features = (s?.attributes['supported_features'] as num?)?.toInt();
+        final features = s?.supportedFeatures;
         final selects = <Widget>[
           for (final type in const [
             'climate-preset-modes',
@@ -1054,7 +1140,7 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
                     onPick: (o) {
                       scope.feedback(TouchFeedback.tap);
                       unawaited(
-                        m.runAction(
+                        scope.run(
                           call('climate.${spec.service}', {spec.field: o}),
                         ),
                       );
@@ -1106,7 +1192,7 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
                         : (_) {
                             scope.feedback(TouchFeedback.tap);
                             unawaited(
-                              m.runAction(
+                              scope.run(
                                 call('climate.set_hvac_mode', {
                                   'hvac_mode': mode,
                                 }),
@@ -1153,7 +1239,7 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
             onPressed: off && domain != 'scene' && domain != 'script'
                 ? null
                 : scope.tapped(
-                    () => unawaited(m.runAction(call('$domain.$service'))),
+                    () => unawaited(scope.run(call('$domain.$service'))),
                   ),
             icon: const Icon(Icons.play_arrow),
             label: Text(m.serviceName(domain, service, fallback)),
@@ -1175,6 +1261,12 @@ class _MoreInfoDialogState extends State<MoreInfoDialog> {
 
   String get _brightnessLabel =>
       m.serviceName('light', 'turn_on', 'Brightness', field: 'brightness_pct');
+
+  String get _positionLabel =>
+      m.attributeName('cover', 'current_position', 'Position');
+
+  String get _tiltLabel =>
+      m.attributeName('cover', 'current_tilt_position', 'Tilt position');
 }
 
 /// Whether the screen is too short for the dialog's tall sliders and
@@ -1198,12 +1290,6 @@ const toggleDomains = {
   'humidifier',
   'lock',
 };
-
-/// Whether a cover takes a position: Home Assistant's SET_POSITION bit.
-bool coverHasPosition(EntityState? s) {
-  final f = s?.attributes['supported_features'];
-  return f is num && (f.toInt() & 4) != 0;
-}
 
 /// The time [changedAgo] goes by. Tests set their own.
 @visibleForTesting
@@ -1522,9 +1608,10 @@ class _BigSliderState extends State<_BigSlider> {
         ? ' K'
         : '';
     final number = text.substring(0, text.length - unit.length);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
+    return RepaintBoundary(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
         Text.rich(
           TextSpan(
             children: [
@@ -1685,6 +1772,7 @@ class _BigSliderState extends State<_BigSlider> {
           },
         ),
       ],
+      ),
     );
   }
 
@@ -1711,8 +1799,14 @@ class _BigSliderState extends State<_BigSlider> {
 /// from both sides. Without a position the drag still runs, and the cover
 /// snaps fully open or closed when let go. The percentage, or the state
 /// without a position, sits above it.
+///
+/// With [tilt] it draws the cover's slats instead, turned as far as they
+/// are, and a drag up opens them.
 class _CoverWindow extends StatefulWidget {
   const _CoverWindow({
+    super.key,
+    this.tilt = false,
+    this.known = true,
     required this.feel,
     required this.theme,
     required this.color,
@@ -1733,8 +1827,15 @@ class _CoverWindow extends StatefulWidget {
   final double height;
   final bool across;
 
+  /// Shows and sets the tilt of the slats rather than the position.
+  final bool tilt;
+
   /// How it opens: `left`, `right`, `both`, `up` or `down`.
   final String opens;
+
+  /// Whether [value] is what the cover reports. Without that, [word] shows
+  /// in place of a percentage until a touch picks one.
+  final bool known;
 
   /// Whether the cover takes a position: without one it snaps to the ends.
   final bool positioned;
@@ -1782,10 +1883,12 @@ class _CoverWindowState extends State<_CoverWindow> {
     // A cover with a position says how far open it is, one without its
     // state. The line keeps its height either way, so nothing under it
     // moves while the cover is dragged.
-    final showPercent = widget.positioned;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
+    final showPercent =
+        widget.positioned && (widget.known || _drag != null || _sent != null);
+    return RepaintBoundary(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
         SizedBox(
           height: 46,
           child: Center(
@@ -1826,7 +1929,7 @@ class _CoverWindowState extends State<_CoverWindow> {
                 ((p0.dx - 10) / (w - 20)).clamp(0, 1).toDouble());
             final y = ((p0) =>
                 ((p0.dy - 10) / (h - 20)).clamp(0, 1).toDouble());
-            double at(Offset p) => switch (widget.opens) {
+            double at(Offset p) => switch (widget.tilt ? 'up' : widget.opens) {
               'both' =>
                 ((p.dx - w / 2).abs() / (w / 2 - 10)).clamp(0, 1).toDouble(),
               'right' => x(p),
@@ -1850,11 +1953,13 @@ class _CoverWindowState extends State<_CoverWindow> {
 
             final on = widget.enabled;
             // Dragged across or up and down, as the cover moves.
-            final curtain = const {
-              'left',
-              'right',
-              'both',
-            }.contains(widget.opens);
+            final curtain =
+                !widget.tilt &&
+                const {'left', 'right', 'both'}.contains(widget.opens);
+            final glass = Color.alphaBlend(
+              t.text.withValues(alpha: .05),
+              t.controls.track,
+            );
             return Semantics(
               slider: true,
               label: widget.label,
@@ -1899,26 +2004,33 @@ class _CoverWindowState extends State<_CoverWindow> {
                     : null,
                 child: CustomPaint(
                   size: Size(w, h),
-                  painter: _CoverPainter(
-                    open: value,
-                    opens: widget.opens,
-                    frame: t.controls.track,
-                    glass: Color.alphaBlend(
-                      t.text.withValues(alpha: .05),
-                      t.controls.track,
-                    ),
-                    mullion: t.muted.withValues(alpha: .35),
-                    cover: t.controls.sliderFill(widget.color),
-                    line: t.controls.knob(widget.color),
-                    rim: t.controls.rim,
-                    corners: t.controls.corners(Size(w, h)),
-                  ),
+                  painter: widget.tilt
+                      ? _TiltPainter(
+                          open: value,
+                          frame: t.controls.track,
+                          glass: glass,
+                          slat: t.controls.sliderFill(widget.color),
+                          rim: t.controls.rim,
+                          corners: t.controls.corners(Size(w, h)),
+                        )
+                      : _CoverPainter(
+                          open: value,
+                          opens: widget.opens,
+                          frame: t.controls.track,
+                          glass: glass,
+                          mullion: t.muted.withValues(alpha: .35),
+                          cover: t.controls.sliderFill(widget.color),
+                          line: t.controls.knob(widget.color),
+                          rim: t.controls.rim,
+                          corners: t.controls.corners(Size(w, h)),
+                        ),
                 ),
               ),
             );
           },
         ),
       ],
+      ),
     );
   }
 }
@@ -2069,6 +2181,91 @@ class _CoverPainter extends CustomPainter {
       old.cover != cover ||
       old.frame != frame ||
       old.line != line;
+}
+
+/// The window with a cover's slats over it, [open] 0 shut to 1 edge on,
+/// and at its right the track of the handle that turns them, as Home
+/// Assistant draws a tilt.
+class _TiltPainter extends CustomPainter {
+  const _TiltPainter({
+    required this.open,
+    required this.frame,
+    required this.glass,
+    required this.slat,
+    required this.rim,
+    required this.corners,
+  });
+
+  final double open;
+  final Color frame;
+  final Color glass;
+  final Color slat;
+  final Color? rim;
+  final BorderRadius corners;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outer = corners.toRRect(Offset.zero & size);
+    canvas.drawRRect(outer, Paint()..color = frame);
+    final pane = (Offset.zero & size).deflate(10);
+    final glassBox = RRect.fromRectAndRadius(pane, const Radius.circular(6));
+    canvas.drawRRect(glassBox, Paint()..color = glass);
+    canvas.save();
+    canvas.clipRRect(glassBox);
+    // Whole slats from top to bottom, which thin as they turn.
+    final count = (pane.height / 16).round();
+    final pitch = pane.height / count;
+    final thick = pitch + (3 - pitch) * open;
+    final fill = Paint()..color = slat;
+    final fold = Paint()
+      ..color = Color.alphaBlend(const Color(0x33000000), slat)
+      ..strokeWidth = 1.5;
+    for (var i = 0; i < count; i++) {
+      final top = pane.top + pitch * i + (pitch - thick) / 2;
+      canvas.drawRect(
+        Rect.fromLTWH(pane.left, top, pane.width, thick),
+        fill,
+      );
+      final foot = top + thick - .75;
+      canvas.drawLine(Offset(pane.left, foot), Offset(pane.right, foot), fold);
+    }
+    canvas.restore();
+    // The handle is where a touch sets it, by the pane's height.
+    final x = pane.right - 17;
+    canvas.drawRRect(
+      RRect.fromLTRBR(
+        x - 9,
+        pane.top + 6,
+        x + 9,
+        pane.bottom - 6,
+        const Radius.circular(9),
+      ),
+      Paint()..color = const Color(0x59000000),
+    );
+    final y = (pane.bottom - pane.height * open).clamp(
+      pane.top + 15,
+      pane.bottom - 15,
+    );
+    canvas.drawCircle(Offset(x, y), 7, Paint()..color = Colors.white);
+    if (rim != null) {
+      canvas.drawRRect(
+        outer.deflate(.75),
+        Paint()
+          ..color = rim!
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TiltPainter old) =>
+      old.open != open ||
+      old.slat != slat ||
+      old.frame != frame ||
+      old.glass != glass ||
+      old.rim != rim ||
+      old.corners != corners;
 }
 
 /// Home Assistant's toggle: a tall switch whose lit half shows the state
@@ -2222,6 +2419,35 @@ class _BigToggleState extends State<_BigToggle> {
   }
 }
 
+/// The button beside the dialog's close one that shows the entity's history
+/// in place of its controls, on a disc while it does.
+class _HistoryButton extends StatelessWidget {
+  const _HistoryButton({required this.scope});
+
+  final CardScope scope;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = scope.theme, m = scope.manager;
+    final on = m.moreInfoHistory.value;
+    final (fill, ink) = historyPicked(t);
+    return Semantics(
+      selected: on,
+      child: IconButton(
+        tooltip: l10n(context).nativeDashboardsHistory,
+        style: IconButton.styleFrom(backgroundColor: on ? fill : null),
+        onPressed: scope.tapped(m.toggleMoreInfoHistory),
+        icon: MdiIcon(
+          name: 'mdi:chart-box-outline',
+          size: 24,
+          color: on ? ink : t.muted,
+          fallback: Icons.insert_chart_outlined,
+        ),
+      ),
+    );
+  }
+}
+
 /// A rounded square control: power, open, what a light's big control sets.
 class _CtrlButton extends StatelessWidget {
   const _CtrlButton({
@@ -2249,6 +2475,13 @@ class _CtrlButton extends StatelessWidget {
     final t = theme;
     final ctl = t.controls;
     const size = Size.square(56);
+    // A picked tab wears the theme's primary rim.
+    final shape = selected
+        ? RoundedRectangleBorder(
+            borderRadius: ctl.corners(size),
+            side: BorderSide(color: t.primary, width: 2),
+          )
+        : ctl.shape(size);
     return Semantics(
       button: true,
       selected: selected || fill != null,
@@ -2257,15 +2490,9 @@ class _CtrlButton extends StatelessWidget {
         message: label,
         child: Material(
           color: fill ?? ctl.fill,
-          // A picked tab wears the theme's primary rim.
-          shape: selected
-              ? RoundedRectangleBorder(
-                  borderRadius: ctl.corners(size),
-                  side: BorderSide(color: t.primary, width: 2),
-                )
-              : ctl.shape(size),
-          clipBehavior: Clip.antiAlias,
+          shape: shape,
           child: InkWell(
+            customBorder: shape,
             onTap: onTap == null
                 ? null
                 : () {

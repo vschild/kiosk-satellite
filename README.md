@@ -19,7 +19,7 @@
 
 <p align="center">
   Kiosk Satellite is an Android app designed for dedicated Home Assistant kiosks, with native Voice Satellite support, synchronized music playback and photo screensavers.<br />
-  Kiosk Satellite is fully local and free for personal, non-commercial use.
+  Kiosk Satellite is fully local, source available and free for personal, non-commercial use.
 </p>
 
 <p align="center">
@@ -35,7 +35,7 @@
 &bull; **Native voice control:** Kiosk Satellite is a Home Assistant Assist satellite on its own, with [Voice Satellite](https://kiosksatellite.com/docs/voice-satellite/) built in: ten skins, timers, announcements and wake word detection that works with the screen off or, with background listening enabled, while another app is open. Nothing to install in Home Assistant.
 
 <p align="center">
-  <img src="assets/vs-demo.gif" alt="Hands-free voice control with Voice Satellite" width="650" />
+  <img src="assets/vs-demo.webp" alt="Hands-free voice control with Voice Satellite" width="650" />
 </p>
 
 &bull; **Dashboard performance:** Optional [optimizations](https://kiosksatellite.com/docs/optimizations/) reduce unnecessary dashboard updates and pause rendering during screensavers to lower CPU and GPU usage on older devices. Voice and the Home Assistant connection stay active.
@@ -140,7 +140,7 @@ For voice control, leave Voice Satellite on in the setup wizard, then add the ki
 
 &bull; **Automation and management:** [ESPHome](https://kiosksatellite.com/docs/esphome/), [fleet management](https://kiosksatellite.com/docs/fleet/), [Remote API](https://kiosksatellite.com/docs/remote-api/), [TLS encryption](https://kiosksatellite.com/docs/tls/) and [JavaScript API](https://kiosksatellite.com/docs/js-api/).
 
-&bull; **Device guides:** [Amazon Fire tablets](https://kiosksatellite.com/docs/fire/), [Echo Dot (2nd gen)](https://kiosksatellite.com/docs/echo-dot/), [Echo Dot (3rd gen)](https://kiosksatellite.com/docs/echo-dot-3rd-gen/), [Echo Show 5 (1st gen)](https://kiosksatellite.com/docs/echo-show-5-1st-gen/), [Echo Show 5 (2nd gen)](https://kiosksatellite.com/docs/echo-show-5/), [Echo Show 8 (1st gen)](https://kiosksatellite.com/docs/echo-show-8/), [Echo Show 8 (2nd gen)](https://kiosksatellite.com/docs/echo-show-8-2nd-gen/), [Meta Portal](https://kiosksatellite.com/docs/portal/) and [Raspberry Pi 4](https://kiosksatellite.com/docs/raspberry-pi/).
+&bull; **Device guides:** [Amazon Fire tablets](https://kiosksatellite.com/docs/fire/), [Echo (2nd gen)](https://kiosksatellite.com/docs/echo-2nd-gen/), [Echo Dot (2nd gen)](https://kiosksatellite.com/docs/echo-dot/), [Echo Dot (3rd gen)](https://kiosksatellite.com/docs/echo-dot-3rd-gen/), [Echo Dot (5th gen)](https://kiosksatellite.com/docs/echo-dot-5th-gen/), [Echo Show 5 (1st gen)](https://kiosksatellite.com/docs/echo-show-5-1st-gen/), [Echo Show 5 (2nd gen)](https://kiosksatellite.com/docs/echo-show-5/), [Echo Show 8 (1st gen)](https://kiosksatellite.com/docs/echo-show-8/), [Echo Show 8 (2nd gen)](https://kiosksatellite.com/docs/echo-show-8-2nd-gen/), [Meta Portal](https://kiosksatellite.com/docs/portal/), [Raspberry Pi 4](https://kiosksatellite.com/docs/raspberry-pi/) and [Custom Android ROMs](docs/custom-roms.md).
 
 &bull; **Plugin Manager:** Install and create [community plugins](https://kiosksatellite.com/docs/plugins/) for Kiosk Satellite.
 
@@ -153,7 +153,7 @@ Thank you to everyone who supports my work through [Buy Me a Coffee](https://buy
 
 ## License and credits
 
-Free for personal, non-commercial use under [CC BY-NC-ND 4.0](LICENSE). Commercial use of the application and redistribution of modified application builds are not permitted. Independent plugins have [additional permission](PLUGIN-EXCEPTION.md).
+Kiosk Satellite is source available and free for personal, non-commercial use under [CC BY-NC-ND 4.0](LICENSE). Commercial use of the application and redistribution of modified application builds are not permitted. Commercial use includes use in hotels, offices, other businesses and properties you rent out. Independent plugins have [additional permission](PLUGIN-EXCEPTION.md). The KS-AEC echo cancellation engine and model are under the [Kiosk Satellite KS-AEC License](KS-AEC-LICENSE.md) and the KS-Wake wake word engine and models are under the [Kiosk Satellite KS-Wake License](KS-WAKE-LICENSE.md). Both may only be used as part of Kiosk Satellite.
 
 <details>
 <summary>Built with these projects</summary>
@@ -161,7 +161,7 @@ Free for personal, non-commercial use under [CC BY-NC-ND 4.0](LICENSE). Commerci
   
 Thanks to [Home Assistant](https://www.home-assistant.io/), [ESPHome](https://esphome.io/), [Music Assistant](https://www.music-assistant.io/), [Immich](https://immich.app/), [Flutter](https://flutter.dev/), [flutter_inappwebview](https://inappwebview.dev/) and [ONNX Runtime](https://onnxruntime.ai/).
 
-Wake-word support builds on [vsWakeWord](https://github.com/jxlarrea/voice-satellite-card-integration), [openWakeWord](https://github.com/dscripka/openWakeWord) and [microWakeWord](https://github.com/kahrendt/microWakeWord). Echo cancellation uses [LocalVQE](https://github.com/localai-org/LocalVQE) and [ggml](https://github.com/ggml-org/ggml), with [WebRTC audio processing](https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing) and [Abseil](https://abseil.io/) as the fallback. Icons come from [Material Design Icons](https://pictogrammers.com/library/mdi/). Fonts include [Rubik](https://fonts.google.com/specimen/Rubik), [Nunito](https://fonts.google.com/specimen/Nunito), [Inter](https://rsms.me/inter/) and [DSEG](https://github.com/keshikan/DSEG).
+Wake-word support uses KS-Wake alongside [vsWakeWord](https://github.com/jxlarrea/voice-satellite-card-integration), [openWakeWord](https://github.com/dscripka/openWakeWord) and [microWakeWord](https://github.com/kahrendt/microWakeWord). Echo cancellation uses KS-AEC, with [WebRTC audio processing](https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing) and [Abseil](https://abseil.io/) as the fallback. Icons come from [Material Design Icons](https://pictogrammers.com/library/mdi/). Fonts include [Rubik](https://fonts.google.com/specimen/Rubik), [Nunito](https://fonts.google.com/specimen/Nunito), [Inter](https://rsms.me/inter/) and [DSEG](https://github.com/keshikan/DSEG).
 
 Thank you to the package authors whose work makes Kiosk Satellite possible.
 

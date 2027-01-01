@@ -55,7 +55,7 @@ A profile consists of:
 | Vercel AI Gateway API key | Off | Kiosk keeps its own. | Key syncs across fleet, and each follower validates it on its own. |
 | MCP server token | Off | Kiosk keeps its own. | Token syncs across fleet. |
 | Plugin secrets | Off | Kiosk keeps its own secret plugin settings. | Secret plugin settings sync with their plugins. |
-| Include the dashboard | Off | Kiosk keeps its local start page and dashboard. | Start page and dashboard sync. |
+| Include the dashboard | Off | Kiosk keeps its local start page and Compass layout. | Start page and Compass layout sync. |
 | Include native dashboards | On | Kiosk keeps its own native dashboards. | Every native dashboard is shared, kept by the leader. |
 
 The realtime keys are off by default because each provider bills per use. A profile saved before they became credentials keeps them on where it syncs Voice Satellite, as they were before. When a follower receives a realtime key or endpoint, it runs the same connection test as **Save & Validate**. The provider becomes a choice for its wake words once that passes, and the provider's row shows the error if it fails.
@@ -100,6 +100,7 @@ Settings that scale the UI, control screen brightness, or manage volume often de
 | `intercom.volume` Intercom volume | Screen & Audio |
 | `intercom.ring_volume` Ring volume | Intercom |
 | `intercom.answer_mode` Answer mode, which carries Do not disturb | Intercom |
+| `intercom.auto_answer_for` Answer automatically for, `intercom.always_ring_for` Always ring for | Intercom |
 | `intercom.hangup_voice` Hang up call by saying | Intercom |
 | `voice.mute` Mute, `voice.tts_output` Play sounds on, `voice.tts_output_volume` Announcement volume | Voice Satellite |
 
@@ -122,6 +123,8 @@ A profile's **Plugins** row picks which of the leader's plugins its kiosks get. 
 
 Secret plugin settings, such as a token, travel only when the profile includes **Plugin secrets** under Credentials. Otherwise each follower keeps its own.
 
+To keep an individual setting local on each kiosk, such as a layout scale or room entity, add it under **Excluded settings** on the profile. Followers keep their own value for excluded plugin settings across syncs and plugin updates or use the plugin's default until changed locally.
+
 | Detail | How it Works |
 | --- | --- |
 | Enable Plugins | Stays per kiosk. A follower with it off installs and configures the plugins but runs them only once it is switched on. |
@@ -143,7 +146,7 @@ With **Include native dashboards** on, which is the default, the kiosks of a pro
 | Changed elsewhere | Each change names the version of the dashboard it was made on. One made on an older version, because the dashboard changed on another kiosk meanwhile, is refused and not saved. |
 | Joining | The dashboards a kiosk already had join the fleet and appear on every member. One on a path the fleet already uses moves to a free path. |
 | Leaving | A kiosk that leaves the fleet, or whose profile turns **Include native dashboards** off, keeps every dashboard as its own and edits it locally. |
-| One kiosk only | Every kiosk shows the same cards. For a card that should differ between kiosks, add a copy for each kiosk and set each copy's **Visibility** to the **Kiosk** it belongs to. |
+| Different per kiosk | Every kiosk shows the same cards. To show another entity on each kiosk, turn on [Per kiosk](native-dashboards.md#per-kiosk-entities) beside a card's **Entity**. For a card that should differ in more than its entity, add a copy for each kiosk and set each copy's **Visibility** to the **Kiosk** it belongs to. |
 | Camera cards | A Camera card that plays one of the kiosk's own cameras finds the same camera on every kiosk by its Home Assistant entity, Go2RTC stream or WHEP URL, even where the camera has another name. A kiosk without that camera shows the card with no picture. |
 | Discard in the remote editor | **Discard** puts back the dashboard as it was when the editor opened. If someone changed the dashboard elsewhere during that session, **Discard** is not available, since it would undo their change too. |
 | Editing size | The remote editor opens a dashboard at the screen size of the kiosk it was made on, **Created on** in its Viewport menu. |
@@ -158,6 +161,24 @@ A configuration export from the leader carries the fleet: **Lead this fleet**, t
 
 Exports from older versions do not carry the leader's id. If the followers stop syncing after restoring one on a new or reset device, invite them again.
 
+## Fleet Management with Ground Control
+
+If you run [Ground Control](ground-control.md), navigate to **Settings > Ground Control > Fleet Management** to turn on **Enable Fleet Management**. Two independent features are available on that page:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Enable Fleet Management | off | Enables Ground Control Fleet Management on this kiosk. Needs Ground Control. |
+| **Settings Sync** | | |
+| Enable Settings Sync | on | Routes fleet syncing, profiles, plugins, custom wake word models and Native Dashboards through Ground Control so followers keep syncing and editing Native Dashboards even when the leader kiosk is offline. |
+| **Automatic Backups** | | |
+| Enable Automatic Backups | on | Allows Ground Control to back up this kiosk's full configuration (including credentials and Native Dashboards) on the schedule configured in Ground Control under **Settings > Backups**. Works for leaders, followers and standalone kiosks. |
+
+With **Enable Settings Sync** on across a fleet, one kiosk still has **Lead this fleet** turned on under **Settings > Fleet Management** and pushes changes to its followers. You can run multiple independent fleets through the same Ground Control server, for example one fleet for wall tablets and another fleet with different settings for headless speakers. Ground Control keeps the latest vault copy for each fleet on your server so followers continue syncing and saving Native Dashboard changes while their leader kiosk is powered off or unreachable. If a leader kiosk is replaced or no longer available, open **Settings > Fleet** in the Ground Control app and choose **Change leader** in the fleet's menu to pick another connected kiosk. Ground Control transfers that fleet's saved state to the new leader without re-inviting followers and automatically steps the previous leader down if it reconnects later.
+
+With **Enable Fleet Management** on, **Settings > Fleet Management** also shows a **Ground Control Fleet Sync** section right below **Lead this fleet** displaying live **Settings Sync** and **Automatic Backups** status (including the most recent backup time) and linking directly to **Settings > Ground Control > Fleet Management**.
+
+Kiosks that do not use Ground Control continue using standard peer-to-peer Fleet Management without any changes.
+
 ## Never Synced
 
 Certain settings remain unique to each kiosk regardless of the profile configuration. Followers will automatically drop these settings even if a leader attempts to send them.
@@ -165,14 +186,15 @@ Certain settings remain unique to each kiosk regardless of the profile configura
 | Group | Keys |
 | --- | --- |
 | Identity | `device.name`, `device.hostname`, `esphome.node_name`, `esphome.mac_override`, `esphome.real_mac`, `btproxy.key`, `sendspin.client_id`, `sendspin.identity_state`, `sendspin.require_pairing`, `sendspin.local_player_name`, `airplay.name` |
+| iBeacon | `ibeacon.uuid`, `ibeacon.major`, `ibeacon.minor`, `ibeacon.measured_power` |
 | Shizuku | `shizuku.install_updates` |
 | Interface language | `ui.language` |
-| Remote admin & fleet | `remote.enabled`, `remote.port`, `remote.tls`, `remote.password`, `remote.fleet_discovery`, `remote.admin_url`, `fleet.*` |
-| Battery Saver Mode | `battery_saver.enabled`, `battery_saver.disable_when_plugged`, `battery_saver.plugged_min_level`, `battery_saver.multicast_lock`, `battery_saver.wifi_lock`, `battery_saver.cpu_lock`, `battery_saver.audio_lock`, `battery_saver.bluetooth_scan`, `battery_saver.location`, `battery_saver.webview`, `battery_saver.camera`, `battery_saver.esphome` |
+| Remote admin & fleet | `remote.enabled`, `remote.port`, `remote.tls`, `remote.password`, `remote.fleet_discovery`, `remote.admin_url`, `remote.prefer_vpn`, `fleet.*` |
+| Battery Saver Mode | `battery_saver.enabled`, `battery_saver.disable_when_plugged`, `battery_saver.plugged_min_level`, `battery_saver.multicast_lock`, `battery_saver.wifi_lock`, `battery_saver.cpu_lock`, `battery_saver.audio_lock`, `battery_saver.bluetooth_scan`, `battery_saver.bluetooth_beacon`, `battery_saver.location`, `battery_saver.webview`, `battery_saver.camera`, `battery_saver.esphome` |
 | Intercom encryption, hang up button, call buttons and camera on auto answer | `intercom.tls`, `intercom.hangup_key`, `intercom.hangup_key_ringing`, `intercom.call_buttons`, `intercom.auto_answer_camera` |
 | Alarms | `alarms.list`, `alarms.runtime` |
 | Shared timers | `voice.timers_share_with` |
-| Calendar | `calendar.hidden`, `calendar.todo_open` |
+| Calendar | `calendar.hidden`, `calendar.todo_open`, `calendar.week_panel_open` |
 | To-do | `todo.hidden`, `todo.sort`, `todo.show_completed`, `todo.last_list` |
 | Users & Roles | `users.default_profile`, `users.allowed_profiles` |
 | Hold mode and Lockdown Mode | `ha.hold_mode`, `lockdown.enabled` |
@@ -190,7 +212,7 @@ Certain settings remain unique to each kiosk regardless of the profile configura
 | Realtime talk over sensitivity | `voice.realtime_talk_over_sensitivity` |
 | Wake words this kiosk listens for | `voice.wake_words`, `voice.pending_selects` |
 | Companion screens | `voice.companion_mode`, `voice.companion_of`, `voice.companion_invite`, `voice.companion_screens` |
-| Local state | `voice.timer_position`, `voice.dock_position`, `voice.realtime_openai_validated`, `voice.realtime_xai_validated`, `voice.realtime_gemini_validated`, `voice.realtime_vercel_validated`, `screensaver.saved_brightness`, `screensaver.immich_validated`, `sendspin.player_active`, `sendspin.player_pos`, `sendspin.sonos_hosts` |
+| Local state | `voice.timer_position`, `voice.dock_position`, `voice.realtime_openai_validated`, `voice.realtime_xai_validated`, `voice.realtime_gemini_validated`, `voice.realtime_vercel_validated`, `screensaver.saved_brightness`, `screensaver.immich_validated`, `sendspin.player_active`, `sendspin.player_pos`, `sendspin.sonos_hosts`, `ground_control.last_backup_at` |
 
 Plugins sync only through a profile's **Plugins** row (see [Plugins](#plugins)). Plugin entity exclusions stay local even when ordinary ESPHome exclusions are synced, and the **Enable Plugins** master switch stays on each kiosk.
 

@@ -346,6 +346,10 @@ class MusicAssistantApi {
     return entry is Map && names(entry['value']);
   }
 
+  /// Whether Music Assistant hides the player [p] in its own interface.
+  static bool isHidden(Map<Object?, Object?> p) =>
+      p['hidden'] == true || p['hide_in_ui'] == true;
+
   /// The id Music Assistant lists the player [playerId] under, out of the
   /// players [byId]: the id itself; a wrapper that [standsFor] it; a
   /// wrapper whose members name it; and last the player registered under
@@ -385,9 +389,7 @@ class MusicAssistantApi {
       String nameOf(Map<Object?, Object?> p) =>
           '${p['display_name'] ?? p['name'] ?? ''}'.trim().toLowerCase();
       final named = byId.entries.where((e) => nameOf(e.value) == name);
-      final shown = named.where(
-        (e) => e.value['hidden'] != true && e.value['hide_in_ui'] != true,
-      );
+      final shown = named.where((e) => !isHidden(e.value));
       final pick = shown.firstOrNull ?? named.firstOrNull;
       if (pick != null) return pick.key;
     }
@@ -458,11 +460,7 @@ class MusicAssistantApi {
       final id = entry.key;
       final p = entry.value;
       if (id == leaderId || id.isEmpty) continue;
-      if (p['enabled'] == false ||
-          p['hidden'] == true ||
-          p['hide_in_ui'] == true) {
-        continue;
-      }
+      if (p['enabled'] == false || isHidden(p)) continue;
       if ('${p['type'] ?? ''}' == 'group') continue;
       final grouped = inGroup.contains(id);
       final candidate =
@@ -484,6 +482,7 @@ class MusicAssistantApi {
       leaderName: nameOf(leader),
       members: RemoteGroup.ordered(members),
       leaderVolume: volumeOf(leader),
+      leaderIsGroup: leader['type'] == 'group',
     );
   }
 
@@ -707,8 +706,12 @@ Map<String, Object?>? queueTrackSnapshot(
   final duration = liveDuration is num && liveDuration > 0
       ? liveDuration
       : (item['duration'] as num?) ?? (media['duration'] as num?);
-  final elapsed = queue['elapsed_time'] as num?;
-  final measuredAt = queue['elapsed_time_last_updated'] as num?;
+  final corrected = queue['corrected_elapsed_time'] as num?;
+  final elapsed = corrected ?? (queue['elapsed_time'] as num?);
+  final measuredAt = corrected != null
+      ? null
+      : (queue['elapsed_time_last_updated'] as num?);
+  final playbackSpeed = queue['playback_speed'] as num?;
   // A radio queue's elapsed time counts from the moment the station was
   // tuned in, not from the start of the song the stream metadata names,
   // and nothing in the queue says where that song is. A duration beside
@@ -729,6 +732,8 @@ Map<String, Object?>? queueTrackSnapshot(
     if (duration != null && !radio) 'durationMs': (duration * 1000).round(),
     'positionMs': ((elapsed ?? 0) * 1000).round(),
     if (measuredAt != null) 'positionAtMs': (measuredAt * 1000).round(),
+    if (playbackSpeed != null && playbackSpeed > 0)
+      'playbackSpeed': playbackSpeed.toDouble(),
     'shuffle': queue['shuffle_enabled'] == true,
     'repeat': repeatMode('${queue['repeat_mode'] ?? ''}'),
     // The queue's identity beside the track's, so a watcher can tell a

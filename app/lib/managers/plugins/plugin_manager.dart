@@ -8,6 +8,7 @@ import 'package:flutter/painting.dart' show EdgeInsets;
 import 'package:flutter/services.dart';
 
 import '../../core/command_registry.dart';
+import '../../core/headless.dart';
 import '../../core/manager.dart';
 import '../../core/events.dart';
 import '../../ui/mdi_icon.dart';
@@ -20,6 +21,7 @@ import '../native_dashboards/dashboard_media.dart';
 import '../native_dashboards/plugin_cards.dart';
 import '../sendspin/plugin_ma_socket.dart';
 import '../settings/definitions.dart' as defs;
+import '../shizuku/shizuku_manager.dart';
 import 'plugin_camera.dart';
 import 'plugin_host_api.dart';
 import 'plugin_microphone.dart';
@@ -177,6 +179,12 @@ class PluginManager extends Manager implements FleetPluginHost {
   /// The running Kiosk Satellite release, which Browse plugins compares
   /// with each listed plugin's minAppVersion.
   String Function() appVersion = () => '';
+
+  /// What Android draws plugin overlays over other apps with: both palettes,
+  /// which one applies, the UI scale and whether Lockdown Mode hides them.
+  /// Sent and not asked for, since Android restarts the service without an
+  /// Activity and nothing of the kiosk's own UI is built then.
+  Map<String, Object?> Function()? systemOverlayLook;
   bool _initialized = false;
   bool get initialized => _initialized;
   PluginViewsManager? views;
@@ -223,11 +231,65 @@ class PluginManager extends Manager implements FleetPluginHost {
     return renderer?['view'] == true && renderer?['touch'] == true;
   }
 
+  /// Whether [mode] closes itself: a native renderer published with touch
+  /// and closes, whose every touch is the plugin's (discussion #2128).
+  bool screensaverCloses(String mode) =>
+      screensaverTouch(mode) && screensavers.value[mode]?['closes'] == true;
+
+  /// Hands a slide step to [pluginId]'s screensaver: 1 is the next slide,
+  /// -1 the previous. False when the plugin does not follow them.
+  bool stepScreensaver(String pluginId, int direction) =>
+      _hostReads.stepScreensaver(pluginId, direction);
+
   /// Whether an alarm rings on [mode] instead of on its own view: a native
   /// renderer published with touch and alarms, which draws the ring and
   /// its Snooze and Stop itself (issue #1794).
   bool screensaverAlarms(String mode) =>
       screensaverTouch(mode) && screensavers.value[mode]?['alarms'] == true;
+
+  /// The music visualizers running plugins published, by the Visualizer
+  /// setting's value.
+  final visualizers = ValueNotifier<Map<String, Map<String, Object?>>>({});
+  Map<String, String> get visualizerOptions => {
+    for (final entry in visualizers.value.entries)
+      entry.key: '${entry.value['title']}',
+  };
+
+  void _setVisualizers(String id, List value) {
+    final next = {...visualizers.value}
+      ..removeWhere((_, item) => item['pluginId'] == id);
+    for (final raw in value.whereType<Map>()) {
+      next['plugin:$id:${raw['key']}'] = {
+        ...Map<String, Object?>.from(raw),
+        'pluginId': id,
+      };
+    }
+    if (jsonEncode(next) == jsonEncode(visualizers.value)) return;
+    final options = jsonEncode(visualizerOptions);
+    visualizers.value = next;
+    if (!_disposed && options != jsonEncode(visualizerOptions)) {
+      bus.publish(SettingOptionsChanged(defs.sendspinVisualizerStyle.key));
+    }
+  }
+
+  /// The picture of the plugin visualizer [style] names, or null for none.
+  Future<Uint8List?> visualizerThumbnail(String style) {
+    final item = visualizers.value[style];
+    if (item == null || item['thumbnail'] is! String) {
+      return Future.value(null);
+    }
+    final key = 'visualizer:$style@${item['session']}@${item['generation']}';
+    return _thumbnails[key] ??= channel
+        .invokeMethod<Uint8List>('visualizerThumbnail', {
+          'id': item['pluginId'],
+          'key': item['key'],
+        })
+        .timeout(const Duration(seconds: 10))
+        .catchError((Object _) {
+          _thumbnails.remove(key);
+          return null;
+        });
+  }
 
   /// Enabled plugins that offer a voice skin, by the Skin setting's value.
   /// A disabled plugin cannot draw its skin, so it is not offered.
@@ -397,6 +459,16 @@ class PluginManager extends Manager implements FleetPluginHost {
   }
 
   StreamSubscription<ActivityAttached>? _attachSub;
+  StreamSubscription<SettingChanged>? _lookSub;
+
+  Future<void> _sendSystemOverlayLook() async {
+    final look = systemOverlayLook;
+    if (look == null || _disposed) return;
+    try {
+      await channel.invokeMethod<void>('systemOverlayLook', look());
+    } catch (_) {}
+  }
+
   Map<String, Object?>? _overlayTheme;
   final shizuku = ValueNotifier<Map<String, Object?>>(const {
     'status': 'checking',
@@ -469,6 +541,10 @@ class PluginManager extends Manager implements FleetPluginHost {
   /// Home Assistant's to-do lists, for getTodoLists. Set by the app
   /// container before [init].
   PluginTodoFeed? todo;
+
+  /// Read-only app and system update state, for getUpdateState and
+  /// update.state. Set by the app container before [init].
+  PluginUpdateFeed? updateFeed;
 
   /// The device camera for the camera and barcode capabilities. Set by the
   /// app container before [init].
@@ -612,6 +688,13 @@ class PluginManager extends Manager implements FleetPluginHost {
         overlayEpoch.value++;
       }
     });
+    _lookSub = bus.on<SettingChanged>().listen((e) {
+      if (e.key == defs.uiTheme.key ||
+          e.key == defs.uiScale.key ||
+          e.key == defs.lockdownEnabled.key) {
+        unawaited(_sendSystemOverlayLook());
+      }
+    });
     camera?.notifyClosed = (args) => unawaited(
       channel.invokeMethod<void>('cameraClosed', args).catchError((_) {}),
     );
@@ -634,6 +717,7 @@ class PluginManager extends Manager implements FleetPluginHost {
       player: player,
       calendar: calendar,
       todo: todo,
+      updates: updateFeed,
     );
     channel.setMethodCallHandler((call) async {
       if (_disposed) return null;
@@ -782,6 +866,15 @@ class PluginManager extends Manager implements FleetPluginHost {
             _setScreensavers(
               data['id'] as String,
               data['screensavers'] as List,
+            );
+          }
+        case 'visualizers':
+          final data = call.arguments as Map;
+          if (_runtimeSessions[data['id']] == data['session'] &&
+              data['session'] != null) {
+            _setVisualizers(
+              data['id'] as String,
+              data['visualizers'] as List,
             );
           }
         case 'players':
@@ -1317,6 +1410,11 @@ class PluginManager extends Manager implements FleetPluginHost {
 
   Future<void> _initialize() async {
     try {
+      // Before the first plugin starts, so its overlays never show in the
+      // wrong colors or over a locked kiosk.
+      if (systemOverlayLook != null && !Headless.active) {
+        await _sendSystemOverlayLook();
+      }
       await update('initialize', const {});
     } catch (error) {
       if (_disposed) return;
@@ -1580,6 +1678,13 @@ class PluginManager extends Manager implements FleetPluginHost {
   };
 
   Future<Map<String, Object?>> refreshShizuku({String? requestFor}) async {
+    // Shizuku would open its prompt where nobody can see it.
+    if (requestFor != null && Headless.active) {
+      final state = await refreshShizuku();
+      final reason = ShizukuManager.notReadyReason(state);
+      if (reason != null) throw StateError(reason);
+      return state;
+    }
     final value = await channel
         .invokeMapMethod<String, Object?>(
           requestFor == null ? 'shizukuState' : 'requestShizukuPermission',
@@ -2003,6 +2108,13 @@ class PluginManager extends Manager implements FleetPluginHost {
             : const [],
       );
       item.remove('screensavers');
+      _setVisualizers(
+        item['id'] as String,
+        enabled.value && item['running'] == true
+            ? item['visualizers'] as List? ?? const []
+            : const [],
+      );
+      item.remove('visualizers');
       final data = item.remove('charts');
       final cardData = item.remove('cardData');
       final renderers = item.remove('cardRenderers');
@@ -2076,6 +2188,12 @@ class PluginManager extends Manager implements FleetPluginHost {
             .map((s) => s['pluginId'] as String)
             .toSet()) {
       if (!items.any((p) => p['id'] == id)) _setScreensavers(id, const []);
+    }
+    for (final id
+        in visualizers.value.values
+            .map((s) => s['pluginId'] as String)
+            .toSet()) {
+      if (!items.any((p) => p['id'] == id)) _setVisualizers(id, const []);
     }
     for (final id in charts.value.keys.toList()) {
       if (!items.any((p) => p['id'] == id)) {
@@ -2341,6 +2459,7 @@ class PluginManager extends Manager implements FleetPluginHost {
     }
     _pageViewers.clear();
     await _attachSub?.cancel();
+    await _lookSub?.cancel();
     await microphone?.dispose();
     await _hostReads.dispose();
     haSocket?.dispose();
@@ -2358,6 +2477,7 @@ class PluginManager extends Manager implements FleetPluginHost {
     setup.dispose();
     PluginPlayers.published.removeListener(_publishLibraryOptions);
     screensavers.dispose();
+    visualizers.dispose();
     installed.dispose();
     windows.dispose();
     overlays.dispose();

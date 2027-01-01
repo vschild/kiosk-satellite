@@ -252,7 +252,7 @@ void main() {
       expect(usage['plugin_ids'], isEmpty);
       expect(usage['plugins_from_zip'], 2);
       expect(usage['fleet_role'], 'none');
-      expect(usage['wake_word_engine'], 'vsWakeWord');
+      expect(usage['wake_word_engine'], 'KS-Wake');
       expect(usage['wake_word'], 'Ok Nova');
       expect(usage['wake_word_2'], '');
       expect(usage['vs_skin'], 'kiosk-satellite');
@@ -720,6 +720,7 @@ void main() {
       expect(u['vs_answers_1'], 'openai');
       expect(u['vs_answers_2'], 'assist');
       expect(u['vs_realtime_tools'], 'home_assistant');
+      expect(u['vs_realtime_camera'], isFalse);
       expect(u['vs_realtime_talk_over'], isTrue);
       expect(u['vs_realtime_instructions'], isTrue);
       expect(u['vs_realtime_openai_model'], 'gpt-realtime-mini');
@@ -993,6 +994,7 @@ void main() {
       'ks.library.grid_density': 'compact',
       'ks.library.source_picker': false,
       'ks.library.speaker_pill': false,
+      'ks.library.hidden_speakers': false,
     }, firstDelay: const Duration(days: 1));
     await UsageCounters.bump(settings, 'library_opens');
     for (var i = 0; i < 6; i++) {
@@ -1005,6 +1007,7 @@ void main() {
     expect(u['library_menu'], isFalse);
     expect(u['library_now_playing_button'], isTrue);
     expect(u['library_kiosk_allowed'], isTrue);
+    expect(u['library_hidden_speakers'], isFalse);
     expect(u['library_idle_close_minutes'], '2');
     expect(u['library_grid_density'], 'compact');
     expect(u['library_navigation'], 'auto');
@@ -1047,7 +1050,7 @@ void main() {
     expect(u['echo_canceller_why'], 'unavailable');
     echoState = {'engine': 'gtcrn', 'why': 'testing', 'running': false};
     u = await usage();
-    expect(u['echo_canceller'], 'gtcrn');
+    expect(u['echo_canceller'], 'ks_aec');
     expect(u['echo_canceller_why'], 'testing');
     // No capture has run the canceller since the app started.
     echoState = {'engine': '', 'why': '', 'running': false};

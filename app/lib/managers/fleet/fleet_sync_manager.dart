@@ -14,12 +14,15 @@ import '../../core/command_registry.dart';
 import '../../core/events.dart';
 import '../../core/kiosk_http_client.dart';
 import '../../core/manager.dart';
+import '../device/device_details.dart';
+import '../device/ip_addresses.dart' show routableIpv4Addresses;
 import '../gestures/gesture_mappings.dart';
 import '../plugins/fleet_plugin_host.dart';
 import '../settings/definitions.dart' as defs;
 import '../settings/settings_manager.dart';
 import 'fleet_dashboards.dart';
 import 'fleet_manager.dart';
+import 'ground_control_fleet.dart';
 
 /// A profile: what a follower assigned to it gets from its leader. The
 /// categories, which of the credentials, whether the dashboard and the
@@ -215,11 +218,20 @@ class Follower {
     this.tls = false,
     this.dnsName = '',
     this.adminUrl = '',
-  }) : addedAt = addedAt ?? DateTime.now().millisecondsSinceEpoch;
+    List<String> addresses = const [],
+  }) : addedAt = addedAt ?? DateTime.now().millisecondsSinceEpoch,
+       addresses = [
+         for (final a in addresses)
+           if (a.trim().isNotEmpty &&
+               a.trim() != 'Ground Control' &&
+               a.trim() != 'unknown')
+             a.trim(),
+       ];
 
   final String id;
   String name;
   String address;
+  List<String> addresses;
   int port;
 
   /// The fleet token the kiosk minted on accepting, null until then (or
@@ -280,14 +292,55 @@ class Follower {
   /// own count, so the poll never overwrites it.
   double? sending;
 
-  String get url =>
-      Uri(scheme: tls ? 'https' : 'http', host: address, port: port).toString();
+  String get url => urlFor(address);
+
+  String urlFor(String host) =>
+      Uri(scheme: tls ? 'https' : 'http', host: host, port: port).toString();
+
+  List<String> get allAddresses {
+    final out = <String>[];
+    void add(String raw) {
+      final v = raw.trim();
+      if (v.isEmpty || v == 'Ground Control' || v == 'unknown') return;
+      if (!out.contains(v)) out.add(v);
+    }
+
+    add(address);
+    for (final a in addresses) {
+      add(a);
+    }
+    return out;
+  }
+
+  void rememberAddresses(Iterable<String> incoming, {String? primary}) {
+    final nextPrimary = primary?.trim() ?? '';
+    if (nextPrimary.isNotEmpty &&
+        nextPrimary != 'Ground Control' &&
+        nextPrimary != 'unknown') {
+      if (address.isNotEmpty &&
+          address != 'Ground Control' &&
+          address != 'unknown' &&
+          address != nextPrimary &&
+          !addresses.contains(address)) {
+        addresses = [address, ...addresses];
+      }
+      address = nextPrimary;
+    }
+    final merged = <String>[];
+    for (final a in [address, ...incoming, ...addresses]) {
+      final v = a.trim();
+      if (v.isEmpty || v == 'Ground Control' || v == 'unknown') continue;
+      if (!merged.contains(v)) merged.add(v);
+    }
+    addresses = merged;
+  }
 
   static Follower? fromJson(Object? raw) {
     if (raw is! Map) return null;
     final id = '${raw['id'] ?? ''}';
     if (id.isEmpty) return null;
     final port = raw['port'];
+    final rawAddresses = raw['addresses'];
     return Follower(
       id: id,
       name: '${raw['name'] ?? ''}',
@@ -303,25 +356,32 @@ class Follower {
       tls: raw['tls'] == true,
       dnsName: '${raw['dnsName'] ?? ''}',
       adminUrl: '${raw['adminUrl'] ?? ''}',
+      addresses: rawAddresses is List
+          ? [for (final a in rawAddresses) '$a']
+          : const [],
     );
   }
 
-  Map<String, Object?> toJson() => {
-    'id': id,
-    'name': name,
-    'address': address,
-    'port': port,
-    if (tls) 'tls': true,
-    if (dnsName.isNotEmpty) 'dnsName': dnsName,
-    if (adminUrl.isNotEmpty) 'adminUrl': adminUrl,
-    if (token != null) 'token': token,
-    if (invite != null) 'invite': invite,
-    if (profile != null) 'profile': profile,
-    if (declined) 'declined': true,
-    'addedAt': addedAt,
-    'lastSyncAt': lastSyncAt,
-    'version': version,
-  };
+  Map<String, Object?> toJson() {
+    final all = allAddresses;
+    return {
+      'id': id,
+      'name': name,
+      'address': address,
+      if (all.length > 1) 'addresses': all,
+      'port': port,
+      if (tls) 'tls': true,
+      if (dnsName.isNotEmpty) 'dnsName': dnsName,
+      if (adminUrl.isNotEmpty) 'adminUrl': adminUrl,
+      if (token != null) 'token': token,
+      if (invite != null) 'invite': invite,
+      if (profile != null) 'profile': profile,
+      if (declined) 'declined': true,
+      'addedAt': addedAt,
+      'lastSyncAt': lastSyncAt,
+      'version': version,
+    };
+  }
 }
 
 /// What the leader did so far to bring one follower to [target].
@@ -464,21 +524,57 @@ class FleetSyncManager extends Manager {
   /// leaves them out of the fleet.
   FleetDashboardHost? dashboards;
 
+  /// Ground Control's live connection description, set by the app container.
+  /// Null falls back to [_gc] in standalone tests.
+  Map<String, Object?> Function()? groundControlDescribe;
+
   /// Plugin packages a leader sent ahead of its push, by hash.
   final _staged = <String, Uint8List>{};
   bool _applyingPlugins = false;
+
+  late final GroundControlFleetClient _gc = GroundControlFleetClient(
+    clientFactory: () => clientFactory(),
+  )..haToken = () => _settings.get(defs.haToken);
+
+  Map<String, Object?>? _gcDashboardsMark;
+  final _gcUploadedBlobs = <String>{};
+  bool _steppingDown = false;
+  bool _followerGcSyncing = false;
+  bool _followerGcSyncAgain = false;
+  bool _promotingFromGc = false;
+  Timer? _followerGcBump;
+  String? _followerGcAutoUpdateTarget;
+  bool _followerGcLeftToDevice = false;
 
   /// Followers, for the device UI (the remote reads `fleetStatus`).
   List<Follower> get followers => List.unmodifiable(_followers);
 
   bool get leading => _settings.get(defs.fleetLeader);
 
-  /// Whether the feature can run: the remote admin serves, with the
-  /// discovery that names this kiosk and finds the others.
-  bool get enabled =>
+  bool get p2pEnabled =>
       _settings.get(defs.remoteEnabled) &&
       _settings.get(defs.remotePassword).isNotEmpty &&
       _settings.get(defs.remoteFleetDiscovery);
+
+  bool get gcSyncWanted =>
+      _settings.get(defs.groundControlEnabled) &&
+      _settings.get(defs.groundControlFleetEnabled) &&
+      _settings.get(defs.groundControlFleetSync);
+
+  bool get gcSyncConnected => gcSyncWanted && _gc.ready;
+
+  /// Whether the feature can run: peer discovery over remote admin or
+  /// Settings Sync through Ground Control.
+  bool get enabled => p2pEnabled || gcSyncWanted;
+
+  Map<String, Object?> _withLeaderAddress(Map<String, Object?> raw) {
+    final addr = '${raw['address'] ?? ''}'.trim();
+    if (addr.isNotEmpty) return raw;
+    if (raw['gc'] == true || gcSyncWanted) {
+      return {...raw, 'address': 'Ground Control'};
+    }
+    return raw;
+  }
 
   /// The leader this kiosk follows or null.
   Map<String, Object?>? get leader {
@@ -486,7 +582,7 @@ class FleetSyncManager extends Manager {
     if (raw.isEmpty) return null;
     try {
       final map = jsonDecode(raw);
-      return map is Map ? map.cast<String, Object?>() : null;
+      return map is Map ? _withLeaderAddress(map.cast<String, Object?>()) : null;
     } catch (_) {
       return null;
     }
@@ -500,7 +596,16 @@ class FleetSyncManager extends Manager {
     if (raw.isEmpty) return null;
     try {
       final map = jsonDecode(raw);
-      return map is Map ? map.cast<String, Object?>() : null;
+      if (map is! Map) return null;
+      final out = map.cast<String, Object?>();
+      final rawLeader = out['leader'];
+      if (rawLeader is Map) {
+        return {
+          ...out,
+          'leader': _withLeaderAddress(rawLeader.cast<String, Object?>()),
+        };
+      }
+      return out;
     } catch (_) {
       return null;
     }
@@ -582,10 +687,21 @@ class FleetSyncManager extends Manager {
     _register();
 
     _subs.add(bus.on<SettingChanged>().listen(_onSettingChanged));
+    _subs.add(
+      bus.on<GroundControlServiceChanged>().listen(_onGroundControlService),
+    );
+    _subs.add(bus.on<GroundControlFleetEvent>().listen(_onGroundControlEvent));
     // The leader's custom wake word models changed: pass them on soon, as
     // a setting change is.
     _subs.add(
       bus.on<RemoteStatusChanged>().listen((e) {
+        if (e.topic == 'ground-control') {
+          if (_settings.get(defs.groundControlEnabled) &&
+              _settings.get(defs.groundControlFleetEnabled)) {
+            _publish();
+          }
+          return;
+        }
         if (e.topic == 'plugin-settings') {
           unawaited(_onPluginsChanged());
           return;
@@ -619,7 +735,11 @@ class FleetSyncManager extends Manager {
     await _readSelf();
     if (leading) await _readPlugins();
     _timer = Timer.periodic(tickInterval, (_) => _onTimer());
-    if (leading) _scheduleTick();
+    if (leading) {
+      _scheduleTick();
+    } else if (gcSyncConnected) {
+      _scheduleFollowerGcSync();
+    }
   }
 
   void _onDashboardsChanged() {
@@ -633,6 +753,7 @@ class FleetSyncManager extends Manager {
     dashboards?.fleetChanges.removeListener(_onDashboardsChanged);
     _timer?.cancel();
     _bump?.cancel();
+    _followerGcBump?.cancel();
     for (final s in _subs) {
       await s.cancel();
     }
@@ -784,17 +905,80 @@ class FleetSyncManager extends Manager {
   void _publish() => bus.publish(const FleetSyncChanged());
 
   /// This kiosk as the discovery announces it: the id the others know it
-  /// by, its name and its version. Empty while discovery is off.
+  /// by, its name and its version. Falls back to settings and device info
+  /// when peer discovery is off (such as Ground Control Settings Sync).
   Future<void> _readSelf() async {
+    _self = null;
     final r = await commands.execute('fleet', const {});
     final data = r.data;
-    if (data is! Map) return;
-    for (final d in (data['devices'] as List? ?? const [])) {
-      if (d is Map && d['self'] == true) {
-        _self = FleetDevice.directoryEntry(d);
-        _selfId = '${d['id'] ?? ''}';
-        _selfName = '${d['name'] ?? ''}';
-        _selfVersion = '${d['version'] ?? ''}';
+    if (data is Map) {
+      for (final d in (data['devices'] as List? ?? const [])) {
+        if (d is Map && d['self'] == true) {
+          _self = FleetDevice.directoryEntry(d);
+          _selfId = '${d['id'] ?? ''}';
+          _selfName = '${d['name'] ?? ''}';
+          _selfVersion = '${d['version'] ?? ''}';
+        }
+      }
+    }
+    if (_selfId.isEmpty) {
+      var fid = _settings.get(defs.fleetId).trim();
+      if (fid.isEmpty) {
+        final aid = await DeviceDetails.androidId();
+        if (aid != null && aid.isNotEmpty) {
+          fid = aid;
+          await _settings.set(defs.fleetId, fid);
+        }
+      }
+      if (fid.isEmpty) {
+        fid = defs.groundControlDeviceId(
+          _settings.get(defs.deviceHostname),
+          _settings.get(defs.deviceName).trim(),
+          '',
+        );
+      }
+      _selfId = fid;
+    }
+    if (_selfName.isEmpty || _selfVersion.isEmpty) {
+      final info = await commands.execute('getDeviceInfo', const {});
+      final infoMap = info.ok && info.data is Map
+          ? (info.data as Map).cast<String, Object?>()
+          : const <String, Object?>{};
+      if (_selfName.isEmpty) {
+        final typed = _settings.get(defs.deviceName).trim();
+        _selfName = typed.isNotEmpty ? typed : '${infoMap['name'] ?? ''}';
+      }
+      if (_selfVersion.isEmpty) {
+        _selfVersion = '${infoMap['appVersion'] ?? ''}';
+      }
+    }
+    // Supplement or construct _self with all ordered local IPv4s (LAN and
+    // VPN) when the remote admin is serving, including when mDNS peer
+    // discovery is off under Ground Control Settings Sync.
+    if (_settings.get(defs.remoteEnabled) &&
+        _settings.get(defs.remotePassword).isNotEmpty &&
+        _selfId.isNotEmpty) {
+      final ipsRes = await commands.execute('getIpAddresses', const {});
+      final localIps = ipsRes.ok && ipsRes.data is Map
+          ? routableIpv4Addresses((ipsRes.data as Map)['ipv4'])
+          : const <String>[];
+      if (_self != null) {
+        if (localIps.isNotEmpty) {
+          _self = _self!.withAddresses(localIps);
+        }
+      } else if (localIps.isNotEmpty) {
+        _self = FleetDevice(
+          id: _selfId,
+          name: _selfName,
+          version: _selfVersion,
+          address: localIps.first,
+          port: _settings.get(defs.remotePort).toInt(),
+          self: true,
+          tls: _settings.get(defs.remoteTls),
+          adminUrl:
+              defs.adminUrlOrigin(_settings.get(defs.remoteAdminUrl)) ?? '',
+          addresses: localIps,
+        );
       }
     }
   }
@@ -818,11 +1002,27 @@ class FleetSyncManager extends Manager {
   void _onSettingChanged(SettingChanged e) {
     if (e.key == defs.fleetLeader.key) {
       if (leading) {
+        _steppingDown = false;
         _scheduleTick();
+      } else if (_steppingDown) {
+        _steppingDown = false;
       } else {
         unawaited(_disband());
       }
       _publish();
+      return;
+    }
+    if (e.key == defs.groundControlEnabled.key ||
+        e.key == defs.groundControlFleetEnabled.key ||
+        e.key == defs.groundControlFleetSync.key ||
+        e.key == defs.groundControlFleetBackups.key ||
+        e.key == defs.groundControlLastBackupAt.key) {
+      _publish();
+      if (e.key != defs.groundControlFleetBackups.key &&
+          e.key != defs.groundControlLastBackupAt.key &&
+          gcSyncConnected) {
+        _scheduleGcWork();
+      }
       return;
     }
     if (e.key == defs.fleetFollowers.key || e.key == defs.fleetProfiles.key) {
@@ -857,6 +1057,9 @@ class FleetSyncManager extends Manager {
         syncedKeys.contains(e.key) &&
         _settings.get(defs.fleetAppliedRevision).isNotEmpty) {
       unawaited(_settings.set(defs.fleetAppliedRevision, ''));
+      if (gcSyncConnected) {
+        _scheduleFollowerGcSync(delay: const Duration(seconds: 1));
+      }
     }
   }
 
@@ -902,7 +1105,14 @@ class FleetSyncManager extends Manager {
   Future<void> _disband() async {
     final gone = _followers.toList();
     _followers.clear();
+    _gcDashboardsMark = null;
     await _saveFollowers();
+    if (gcSyncConnected) {
+      await _readSelf();
+      unawaited(
+        _gc.postJson('/api/fleet/kiosk/leader/disband', {'fleet_id': _selfId}),
+      );
+    }
     for (final f in gone) {
       if (f.token != null) {
         unawaited(_post('${f.url}/api/fleet/leave', {}, token: f.token));
@@ -917,9 +1127,13 @@ class FleetSyncManager extends Manager {
 
   void _onTimer() {
     _ticks++;
-    if (!leading) return;
     final watched = _remoteObserved || DateTime.now().isBefore(_watchedUntil);
-    if (watched || _ticks % 10 == 0) unawaited(_tick());
+    if (!watched && _ticks % 10 != 0) return;
+    if (leading) {
+      unawaited(_tick());
+    } else if (gcSyncConnected) {
+      _scheduleFollowerGcSync();
+    }
   }
 
   void _scheduleTick() {
@@ -950,21 +1164,39 @@ class FleetSyncManager extends Manager {
       // set, which would clear every follower's models.
       Map<String, String>? models;
       var modelsRead = false;
+      final gcHandledIds = <String>{};
+      if (gcSyncConnected) {
+        models = await _wakeModels();
+        modelsRead = true;
+        final steppedDown = await _syncLeaderToGroundControl(
+          models: models,
+          only: only,
+          force: force,
+          handledIds: gcHandledIds,
+        );
+        if (steppedDown) return;
+      }
       for (final f in _followers) {
         if (only != null && f.id != only) continue;
         final peer = peers[f.id];
         if (peer != null) {
           final address = '${peer['address'] ?? f.address}';
+          final peerAddresses = <String>[
+            if (peer['addresses'] is List)
+              for (final a in peer['addresses'] as List) '$a',
+          ];
           final port = (peer['port'] as num?)?.toInt() ?? f.port;
           final version = '${peer['version'] ?? f.version}';
           final peerName = '${peer['name'] ?? f.name}';
           final tls = peer['tls'] == true;
           final dnsName = '${peer['dnsName'] ?? ''}';
           final adminUrl = '${peer['adminUrl'] ?? ''}';
+          final beforeAddresses = f.allAddresses;
+          f.rememberAddresses(peerAddresses, primary: address);
           if (tls != f.tls ||
               dnsName != f.dnsName ||
               adminUrl != f.adminUrl ||
-              address != f.address ||
+              !listEquals(beforeAddresses, f.allAddresses) ||
               port != f.port ||
               version != f.version ||
               peerName != f.name) {
@@ -972,12 +1204,15 @@ class FleetSyncManager extends Manager {
               ..tls = tls
               ..dnsName = dnsName
               ..adminUrl = adminUrl
-              ..address = address
               ..port = port
               ..version = version
               ..name = peerName;
             changed = true;
           }
+        }
+        if (gcHandledIds.contains(f.id) ||
+            (!p2pEnabled || f.allAddresses.isEmpty)) {
+          continue;
         }
         // Membership survives missing multicast. Try the saved endpoint
         // and let its answer determine whether this follower is online.
@@ -1033,11 +1268,25 @@ class FleetSyncManager extends Manager {
   bool _tickAgain = false;
 
   Future<bool> _pollInvite(Follower f) async {
-    final res = await _get('${f.url}/api/fleet/invite/${f.invite}');
-    final body = _jsonOf(res);
+    http.Response? res;
+    Map<String, Object?>? body;
+    String? answeredHost;
+    for (final host in f.allAddresses) {
+      final r = await _get('${f.urlFor(host)}/api/fleet/invite/${f.invite}');
+      final b = _jsonOf(r);
+      if (r?.statusCode == 200 && b != null) {
+        res = r;
+        body = b;
+        answeredHost = host;
+        break;
+      }
+    }
     if (res?.statusCode != 200 || body == null) {
       f.online = false;
       return false;
+    }
+    if (answeredHost != null) {
+      f.rememberAddresses(const [], primary: answeredHost);
     }
     f.online = true;
     switch (body['status']) {
@@ -1077,30 +1326,81 @@ class FleetSyncManager extends Manager {
   Future<void> _pollStatus(Follower f) async {
     f.online = false;
     f.rosterRevision = null;
-    final res = await _get('${f.url}/api/fleet/status', token: f.token);
-    if (res == null) {
+    final candidates = f.allAddresses;
+    http.Response? res;
+    Map<String, Object?>? body;
+    String? answeredHost;
+    http.Response? firstAuthFailure;
+    http.Response? firstOtherResponse;
+    Map<String, Object?>? firstMismatchBody;
+
+    for (final host in candidates) {
+      final r = await _get('${f.urlFor(host)}/api/fleet/status', token: f.token);
+      if (r == null) continue;
+      if (r.statusCode == 401 || r.statusCode == 403) {
+        firstAuthFailure ??= r;
+        continue;
+      }
+      final b = _jsonOf(r);
+      if (r.statusCode == 200 && b != null) {
+        if (b['id'] == f.id && b['leaderId'] == _selfId) {
+          res = r;
+          body = b;
+          answeredHost = host;
+          break;
+        }
+        firstMismatchBody ??= b;
+        continue;
+      }
+      firstOtherResponse ??= r;
+    }
+
+    if (res == null || body == null) {
+      if (firstMismatchBody != null) {
+        f.error = 'The address belongs to a different kiosk or fleet';
+        return;
+      }
+      if (firstAuthFailure != null) {
+        // When a roaming device left Wi-Fi, DHCP may have handed its old LAN
+        // IP to another kiosk that rejects our token. Only revoke the token
+        // when there is a single known address or the answering kiosk still
+        // identifies as this follower.
+        var confirmedSameKiosk = candidates.length <= 1;
+        if (!confirmedSameKiosk) {
+          for (final host in candidates) {
+            final idProbe = _jsonOf(
+              await _get('${f.urlFor(host)}/api/fleet/identity'),
+            );
+            if (idProbe != null && idProbe['id'] == f.id) {
+              confirmedSameKiosk = true;
+              break;
+            }
+          }
+        }
+        if (confirmedSameKiosk) {
+          f
+            ..token = null
+            ..error = null;
+          log.info(name, '${f.name} no longer follows this kiosk');
+        } else {
+          f.error = 'Unreachable';
+        }
+        return;
+      }
+      if (firstOtherResponse != null) {
+        f.error = 'Bad answer';
+        return;
+      }
       f.error = 'Unreachable';
       return;
     }
-    if (res.statusCode == 401 || res.statusCode == 403) {
-      // The kiosk no longer honors the token: it left or another leader
-      // has it now.
-      f
-        ..token = null
-        ..error = null;
-      log.info(name, '${f.name} no longer follows this kiosk');
-      return;
-    }
-    final body = _jsonOf(res);
-    if (res.statusCode != 200 || body == null) {
-      f.error = 'Bad answer';
-      return;
-    }
-    // A saved address can be reassigned to another kiosk by DHCP.
-    if (body['id'] != f.id || body['leaderId'] != _selfId) {
-      f.error = 'The address belongs to a different kiosk or fleet';
-      return;
-    }
+
+    final reportedAddresses = <String>[
+      if (body['addresses'] is List)
+        for (final a in body['addresses'] as List) '$a',
+      if (body['address'] is String) body['address'] as String,
+    ];
+    f.rememberAddresses(reportedAddresses, primary: answeredHost);
     f
       ..error = null
       ..online = true
@@ -1137,6 +1437,7 @@ class FleetSyncManager extends Manager {
             tls: f.tls,
             dnsName: f.dnsName,
             adminUrl: f.adminUrl,
+            addresses: f.allAddresses,
           ),
     ]..sort((a, b) => a.id.compareTo(b.id));
     final devices = [for (final member in members) member.toDirectory()];
@@ -1184,7 +1485,23 @@ class FleetSyncManager extends Manager {
     final roster = jsonEncode([
       for (final member in sorted) member.toDirectory(),
     ]);
-    final leaderInfo = jsonEncode(updatedLeader.toDirectory());
+    // Keep the roster string canonical so rosterRevision matches the leader,
+    // while preserving the proven-reachable leader address (for example a
+    // WireGuard IP) in fleetLeaderInfo alongside any alternate addresses.
+    final senderAddr = '${p['senderAddress'] ?? ''}'.trim();
+    final prevAddr = '${currentLeader['address'] ?? ''}'.trim();
+    String? leaderPrimary;
+    if (_isConcretePeerAddress(senderAddr)) {
+      leaderPrimary = senderAddr;
+    } else if (_isConcretePeerAddress(prevAddr) &&
+        updatedLeader.allAddresses.contains(prevAddr)) {
+      leaderPrimary = prevAddr;
+    }
+    final storedLeader = updatedLeader.withAddresses([
+      if (_isConcretePeerAddress(prevAddr)) prevAddr,
+      ...updatedLeader.allAddresses,
+    ], primary: leaderPrimary);
+    final leaderInfo = jsonEncode(storedLeader.toDirectory());
     if (_settings.get(defs.fleetLeaderInfo) != leaderInfo) {
       await _settings.set(defs.fleetLeaderInfo, leaderInfo);
     }
@@ -1192,6 +1509,18 @@ class FleetSyncManager extends Manager {
       await _settings.set(defs.fleetRoster, roster);
     }
     return null;
+  }
+
+  static bool _isConcretePeerAddress(String value) {
+    if (value.isEmpty ||
+        value == 'Ground Control' ||
+        value == 'unknown' ||
+        value == '0.0.0.0' ||
+        value.startsWith('127.') ||
+        value.startsWith('169.254.')) {
+      return false;
+    }
+    return true;
   }
 
   /// Push a follower everything its list allows. The full set every time,
@@ -1209,6 +1538,7 @@ class FleetSyncManager extends Manager {
     final wanted = profilePlugins(profile);
     await _sendPackages(f, wanted, force: force);
     final docs = profileDashboards(profile);
+    final docsAt = docs == null ? null : dashboards?.fleetMark;
     // The follower's way back for its dashboard changes, good only for
     // this kiosk's dashboard endpoints and only while it follows here.
     final memberToken = docs == null ? null : await _memberToken(f.id);
@@ -1220,6 +1550,7 @@ class FleetSyncManager extends Manager {
       if (docs != null && memberToken != null) ...{
         'dashboards': docs,
         'dashboardToken': memberToken,
+        'dashboardsAt': ?docsAt?.toJson(),
       },
     }, token: f.token);
     final body = _jsonOf(res);
@@ -1362,26 +1693,40 @@ class FleetSyncManager extends Manager {
       // A plugin that failed here differs on purpose: the error says so.
       if (errors.containsKey(e.key)) continue;
       final mine = state.where((p) => p['id'] == e.key).firstOrNull;
+      final rawKeys = e.value['keys'];
+      final keys = rawKeys is List ? {for (final k in rawKeys) '$k'} : null;
       if (mine == null ||
-          pluginFingerprint(mine, secrets: e.value['secrets'] == true) !=
+          pluginFingerprint(
+                mine,
+                secrets: e.value['secrets'] == true,
+                keys: keys,
+              ) !=
               e.value['fp']) {
         await _settings.set(defs.fleetAppliedRevision, '');
         _publish();
+        if (gcSyncConnected) {
+          _scheduleFollowerGcSync(delay: const Duration(seconds: 1));
+        }
         return;
       }
     }
   }
 
+  /// The key a profile's `excluded` set uses for one setting of a plugin.
+  static String pluginSettingKey(String pluginId, String settingKey) =>
+      'plugin:$pluginId:$settingKey';
+
   /// What the leader sends for each of a profile's plugins, by id order:
   /// the package by hash and where it came from, whether it runs, its
-  /// settings (the secret ones only when the profile includes plugin
-  /// secrets) and where its actions show.
+  /// settings (excluding any the profile leaves local and the secret ones
+  /// unless the profile includes plugin secrets) and where its actions show.
   List<Map<String, Object?>> profilePlugins(SyncProfile profile) {
     if (profile.plugins.isEmpty) return const [];
     final secrets = profile.credentials.contains(defs.fleetPluginSecrets);
     return [
       for (final p in _pluginState)
-        if (profile.plugins.contains(p['id'])) pluginEntry(p, secrets: secrets),
+        if (profile.plugins.contains(p['id']))
+          pluginEntry(p, secrets: secrets, excluded: profile.excluded),
     ]..sort((a, b) => '${a['id']}'.compareTo('${b['id']}'));
   }
 
@@ -1389,7 +1734,9 @@ class FleetSyncManager extends Manager {
   static Map<String, Object?> pluginEntry(
     Map<String, Object?> p, {
     required bool secrets,
+    Set<String> excluded = const {},
   }) {
+    final id = '${p['id']}';
     final secretKeys = {for (final k in (p['secretKeys'] as List?) ?? []) '$k'};
     final config = (p['config'] as Map?) ?? const {};
     return {
@@ -1402,7 +1749,9 @@ class FleetSyncManager extends Manager {
       'secrets': secrets,
       'config': {
         for (final e in config.entries)
-          if (secrets || !secretKeys.contains('${e.key}')) '${e.key}': e.value,
+          if ((secrets || !secretKeys.contains('${e.key}')) &&
+              !excluded.contains(pluginSettingKey(id, '${e.key}')))
+            '${e.key}': e.value,
       },
       'actionOptions': p['actionOptions'] ?? const {},
     };
@@ -1414,13 +1763,20 @@ class FleetSyncManager extends Manager {
   static String pluginFingerprint(
     Map<String, Object?> p, {
     required bool secrets,
+    Set<String>? keys,
   }) {
     final entry = pluginEntry(p, secrets: secrets);
+    final config = (entry['config'] as Map).cast<String, Object?>();
     return fingerprintOf(
       _canonical({
             'sha256': entry['sha256'],
             'enabled': entry['enabled'],
-            'config': entry['config'],
+            'config': keys == null
+                ? config
+                : {
+                    for (final e in config.entries)
+                      if (keys.contains(e.key)) e.key: e.value,
+                  },
             'actionOptions': entry['actionOptions'],
           })
           as Map<String, Object?>,
@@ -1762,7 +2118,10 @@ class FleetSyncManager extends Manager {
               doc.cast<String, Object?>(),
               p['base'] as String?,
             );
-            return CommandResult.ok({'doc': saved});
+            return CommandResult.ok({
+              'doc': saved.doc,
+              'at': ?saved.at?.toJson(),
+            });
           },
         ),
       )
@@ -1780,11 +2139,11 @@ class FleetSyncManager extends Manager {
           handler: (p) async {
             final why = _memberRefused('${p['member'] ?? ''}');
             if (why != null) return CommandResult.fail('fleet_refused: $why');
-            await dashboards!.memberDelete(
+            final at = await dashboards!.memberDelete(
               '${p['id'] ?? ''}',
               p['base'] as String?,
             );
-            return const CommandResult.ok();
+            return CommandResult.ok({'at': ?at?.toJson()});
           },
         ),
       )
@@ -1816,6 +2175,9 @@ class FleetSyncManager extends Manager {
           handler: (_) async {
             _watchedUntil = DateTime.now().add(const Duration(seconds: 90));
             await _readSelf();
+            if (leading && plugins != null && !_pluginsKnown) {
+              await _readPlugins();
+            }
             return CommandResult.ok(status());
           },
         ),
@@ -1932,9 +2294,13 @@ class FleetSyncManager extends Manager {
           name: 'fleetSyncable',
           description:
               'Every setting a profile can exclude: the ones that travel '
-              'with a category, each with its title and page.',
+              'with a category or an installed plugin, each with its title '
+              'and page.',
           quiet: true,
-          handler: (_) async => CommandResult.ok(syncable()),
+          handler: (_) async {
+            if (plugins != null && !_pluginsKnown) await _readPlugins();
+            return CommandResult.ok(syncable());
+          },
         ),
       )
       ..register(
@@ -2168,7 +2534,17 @@ class FleetSyncManager extends Manager {
           description: 'The leader removed this kiosk: forget it.',
           handler: (_) async {
             if (following) {
+              final followedId = '${leader?['id'] ?? ''}';
               log.info(name, '${leader?['name']} stopped leading this kiosk');
+              if (gcSyncConnected) {
+                await _readSelf();
+                unawaited(
+                  _gc.postJson('/api/fleet/kiosk/leave', {
+                    'fleet_id': _selfId,
+                    'follows_id': followedId,
+                  }),
+                );
+              }
               await _forgetLeader();
             }
             return const CommandResult.ok(true);
@@ -2217,6 +2593,30 @@ class FleetSyncManager extends Manager {
             });
           }(),
     ]);
+    if (gcSyncConnected) {
+      final seen = {for (final c in out) '${c['id']}'};
+      for (final c in await _gcCandidates()) {
+        final cid = '${c['id'] ?? ''}';
+        if (cid.isEmpty ||
+            cid == _selfId ||
+            taken.contains(cid) ||
+            seen.contains(cid)) {
+          continue;
+        }
+        seen.add(cid);
+        out.add({
+          'id': cid,
+          'name': '${c['name'] ?? cid}',
+          'address': 'Ground Control',
+          'port': 0,
+          'version': '${c['version'] ?? ''}',
+          'follows': c['follows'],
+          'leader': c['leader'] == true,
+          'supported': true,
+          'gc': true,
+        });
+      }
+    }
     out.sort(
       (a, b) =>
           '${a['name']}'.toLowerCase().compareTo('${b['name']}'.toLowerCase()),
@@ -2333,6 +2733,9 @@ class FleetSyncManager extends Manager {
       final saved = _follower(id);
       address = peer?['address'] ?? saved?.address;
       port = peer?['port'] ?? saved?.port;
+      if ((address == null || '$address'.isEmpty) && gcSyncConnected) {
+        return _inviteViaGroundControl(id, profile);
+      }
       if (address == null) return 'That kiosk is not on the network right now';
     }
     final (error, found) = await lookupKiosk(
@@ -2341,7 +2744,13 @@ class FleetSyncManager extends Manager {
       expectedId: id,
       allowExisting: !manual,
     );
-    if (error != null) return error;
+    if (error != null) {
+      if (!manual && gcSyncConnected) {
+        final gcErr = await _inviteViaGroundControl(id, profile);
+        if (gcErr == null) return null;
+      }
+      return error;
+    }
     final peer = found!;
     final host = peer['address'] as String;
     final adminPort = peer['port'] as int;
@@ -2378,7 +2787,6 @@ class FleetSyncManager extends Manager {
     f
       ..tls = peer['tls'] == true
       ..name = '${peer['name'] ?? f.name}'
-      ..address = host
       ..port = adminPort
       ..version = '${peer['version'] ?? ''}'
       ..profile = profile == null || profile == SyncProfile.defaultId
@@ -2387,6 +2795,10 @@ class FleetSyncManager extends Manager {
       ..declined = false
       ..online = true
       ..error = null;
+    f.rememberAddresses([
+      if (peer['addresses'] is List)
+        for (final a in peer['addresses'] as List) '$a',
+    ], primary: host);
     // An already trusting kiosk answers at once with a token; anyone else
     // is asked on its screen.
     final data = body?['data'];
@@ -2511,6 +2923,26 @@ class FleetSyncManager extends Manager {
               'subpage': d.subpage ?? selects[d.key],
             'hidden': d.hidden && !selects.containsKey(d.key),
           },
+      for (final p in _pluginState)
+        if (p['id'] is String && '${p['id']}'.isNotEmpty)
+          for (final s in (p['settings'] as List? ?? const []).whereType<Map>())
+            if (s['key'] is String &&
+                '${s['key']}'.isNotEmpty &&
+                s['type'] != 'secret')
+              {
+                'key': pluginSettingKey('${p['id']}', '${s['key']}'),
+                'plugin': '${p['id']}',
+                'title': '${s['title'] ?? s['key']}',
+                'description': '${s['description'] ?? ''}',
+                'category': 'Plugin Manager',
+                'subpage': [
+                  '${p['name'] ?? p['id']}',
+                  if ('${s['group'] ?? ''}'.isNotEmpty &&
+                      s['group'] != 'Settings')
+                    '${s['group']}',
+                ].join(' \u2192 '),
+                'hidden': false,
+              },
     ];
   }
 
@@ -2534,13 +2966,32 @@ class FleetSyncManager extends Manager {
   Future<Map<String, Object?>> updateFleet(String id) async {
     final started = <String>[];
     final skipped = <String, String>{};
+    final gcStarted = <String>{};
+    if (gcSyncConnected) {
+      final (_, body) = await _gc.postJson('/api/fleet/kiosk/leader/action', {
+        'action': 'update',
+        if (id.isNotEmpty) 'id': id,
+      });
+      final data = body?['data'];
+      if (data is Map) {
+        for (final name in (data['started'] as List? ?? const [])) {
+          started.add('$name');
+          gcStarted.add('$name');
+        }
+      }
+    }
     for (final f in _followers) {
       if (id.isNotEmpty && f.id != id) continue;
+      if (gcStarted.contains(f.name)) continue;
       if (f.token == null) {
         skipped[f.name] = 'not a follower yet';
         continue;
       }
       if (!f.online) {
+        skipped[f.name] = 'offline';
+        continue;
+      }
+      if (!p2pEnabled || f.address.isEmpty) {
         skipped[f.name] = 'offline';
         continue;
       }
@@ -2692,14 +3143,52 @@ class FleetSyncManager extends Manager {
     };
     _publish();
     try {
+      final gcStarted = <String>{};
+      if (gcSyncConnected) {
+        try {
+          final bytes = await file.readAsBytes();
+          final apkSha = sha256.convert(bytes).toString();
+          if (await _gc.putBlob(apkSha, bytes)) {
+            final (_, res) = await _gc.postJson(
+              '/api/fleet/kiosk/leader/action',
+              {
+                'action': 'install_apk',
+                'sha256': apkSha,
+                'version': version,
+                'buildNumber': build,
+                if (id.isNotEmpty) 'id': id,
+              },
+            );
+            final rdata = res?['data'];
+            if (rdata is Map) {
+              for (final name in (rdata['started'] as List? ?? const [])) {
+                started.add('$name');
+                gcStarted.add('$name');
+              }
+            }
+          }
+        } catch (e) {
+          log.debug(name, 'could not relay APK install via Ground Control: $e');
+        }
+      }
       for (final f in _followers) {
         if (id.isNotEmpty && f.id != id) continue;
+        if (gcStarted.contains(f.name)) continue;
         if (f.token == null) {
           skipped[f.name] = 'not a follower yet';
           continue;
         }
         if (!f.online) {
           skipped[f.name] = 'offline';
+          continue;
+        }
+        if (!p2pEnabled || f.address.isEmpty) {
+          skipped[f.name] = 'offline';
+          continue;
+        }
+        // Known from its status: nothing is sent only to be refused.
+        if (f.update?['takesUploadedApk'] == false) {
+          skipped[f.name] = 'no storage for an uploaded APK';
           continue;
         }
         log.info(name, 'sending v$version to ${f.name}');
@@ -2896,7 +3385,10 @@ class FleetSyncManager extends Manager {
     if (inv == null) return 'No invitation is waiting';
     final leaderInfo = (inv['leader'] as Map?)?.cast<String, Object?>();
     if (leaderInfo == null) return 'Malformed invitation';
-    final token = await _mintToken('${leaderInfo['id']}');
+    var token = await _mintToken('${leaderInfo['id']}');
+    if (token == null && (leaderInfo['gc'] == true || gcSyncWanted)) {
+      token = 'gc:${_nonce().substring(0, 24)}';
+    }
     if (token == null) return 'Could not mint a token';
     await _settings.set(defs.fleetLeaderInfo, jsonEncode(leaderInfo));
     await _settings.set(defs.fleetRoster, '');
@@ -2907,6 +3399,18 @@ class FleetSyncManager extends Manager {
       defs.fleetInvite,
       jsonEncode({...inv, 'status': 'accepted', 'token': token}),
     );
+    if (gcSyncConnected) {
+      await _readSelf();
+      final (code, _) = await _gc.postJson('/api/fleet/kiosk/invite/respond', {
+        'fleet_id': _selfId,
+        'invite': '${inv['invite'] ?? ''}',
+        'status': 'accepted',
+        'token': token,
+      });
+      if (code == 200) {
+        _scheduleFollowerGcSync();
+      }
+    }
     log.info(name, 'now following ${leaderInfo['name']}');
     _publish();
     return null;
@@ -2919,13 +3423,31 @@ class FleetSyncManager extends Manager {
       defs.fleetInvite,
       jsonEncode({...inv, 'status': 'declined'}),
     );
+    if (gcSyncConnected) {
+      await _readSelf();
+      await _gc.postJson('/api/fleet/kiosk/invite/respond', {
+        'fleet_id': _selfId,
+        'invite': '${inv['invite'] ?? ''}',
+        'status': 'declined',
+      });
+    }
     log.info(name, 'declined ${(inv['leader'] as Map?)?['name']}');
     _publish();
   }
 
   Future<void> leave() async {
     if (!following) return;
+    final followedId = '${leader?['id'] ?? ''}';
     log.info(name, 'left the fleet of ${leader?['name']}');
+    if (gcSyncConnected) {
+      await _readSelf();
+      unawaited(
+        _gc.postJson('/api/fleet/kiosk/leave', {
+          'fleet_id': _selfId,
+          'follows_id': followedId,
+        }),
+      );
+    }
     await _forgetLeader();
   }
 
@@ -2945,7 +3467,7 @@ class FleetSyncManager extends Manager {
   }
 
   Future<Map<String, Object?>> followerStatus() async {
-    if (_selfId.isEmpty) await _readSelf();
+    if (_selfId.isEmpty || _self == null) await _readSelf();
     final update = await commands.execute('getUpdateStatus', const {});
     final u = update.data;
     final applied = _settings.get(defs.fleetAppliedRevision);
@@ -2953,11 +3475,21 @@ class FleetSyncManager extends Manager {
     try {
       installed = await plugins?.fleetState() ?? const [];
     } catch (_) {}
+    final selfDevice = _self;
+    final selfAddresses = selfDevice?.allAddresses ?? const <String>[];
     return {
       'id': _selfId,
       'name': _selfName,
       'version': _selfVersion,
       'leaderId': leader?['id'],
+      if (selfDevice != null && selfDevice.address.isNotEmpty) ...{
+        'address': selfDevice.address,
+        if (selfAddresses.length > 1) 'addresses': selfAddresses,
+        'port': selfDevice.port,
+        if (selfDevice.tls) 'tls': true,
+        if (selfDevice.dnsName.isNotEmpty) 'dnsName': selfDevice.dnsName,
+        if (selfDevice.adminUrl.isNotEmpty) 'adminUrl': selfDevice.adminUrl,
+      },
       'rosterRevision': _rosterRevision(_settings.get(defs.fleetRoster)),
       'appliedRevision': applied.isEmpty ? null : applied,
       'dirty':
@@ -2974,6 +3506,7 @@ class FleetSyncManager extends Manager {
               'progress': u['progress'],
               'installing': u['installing'],
               'lastOutcome': u['lastOutcome'],
+              'takesUploadedApk': u['takesUploadedApk'],
             }
           : null,
     };
@@ -3016,8 +3549,10 @@ class FleetSyncManager extends Manager {
     final applied = changes.isEmpty
         ? 0
         : await _settings.import(changes, source: 'fleet');
-    await _applyDashboards(p);
-    final revision = '${p['revision'] ?? ''}';
+    // A push this kiosk could not take whole leaves it without a revision,
+    // so the leader pushes again.
+    final whole = await _applyDashboards(p);
+    final revision = whole ? '${p['revision'] ?? ''}' : '';
     await _settings.set(defs.fleetSyncedKeys, jsonEncode(wanted.keys.toList()));
     await _settings.set(defs.fleetAppliedRevision, revision);
     await _settings.set(
@@ -3045,31 +3580,35 @@ class FleetSyncManager extends Manager {
   /// The native dashboards of a push: the leader's set replaces the one the
   /// fleet shared before, and this kiosk's own dashboards go to the leader,
   /// which sends them back to every member. A push without them means the
-  /// profile stopped sharing them: they stay, as this kiosk's own.
-  Future<void> _applyDashboards(Map<String, Object?> p) async {
+  /// profile stopped sharing them: they stay, as this kiosk's own. False
+  /// when a dashboard was skipped because this kiosk changed it after the
+  /// push was put together.
+  Future<bool> _applyDashboards(Map<String, Object?> p) async {
     final host = dashboards;
-    if (host == null) return;
+    if (host == null) return true;
     final docs = p['dashboards'];
     final token = p['dashboardToken'];
     if (docs is! List || token is! String || token.isEmpty) {
       await host.releaseFleet();
-      return;
+      return true;
     }
-    final own = await host.applyFleet([
-      for (final d in docs)
-        if (d is Map) d.cast<String, Object?>(),
-    ], token);
-    if (own.isEmpty) return;
+    final (:own, :behind) = await host.applyFleet(
+      [
+        for (final d in docs)
+          if (d is Map) d.cast<String, Object?>(),
+      ],
+      token,
+      at: FleetMark.parse(p['dashboardsAt']),
+    );
+    if (own.isEmpty) return !behind;
     // After the answer to this push: the leader is busy until then.
     unawaited(
       Future<void>(() async {
         final transport = dashboardTransport;
         for (final doc in own) {
           try {
-            await host.joinedFleet(
-              await transport.save(token, doc, null),
-              '${doc['id']}',
-            );
+            final saved = await transport.save(token, doc, null);
+            await host.joinedFleet(saved.doc, '${doc['id']}', at: saved.at);
             log.info(
               name,
               'shared the dashboard ${doc['title']} with the fleet',
@@ -3080,6 +3619,7 @@ class FleetSyncManager extends Manager {
         }
       }),
     );
+    return !behind;
   }
 
   /// How the native dashboards reach the leader this kiosk follows.
@@ -3087,19 +3627,30 @@ class FleetSyncManager extends Manager {
     this,
   );
 
-  /// The leader's address for a follower's calls, or null when this kiosk
-  /// follows nobody.
-  String? get _leaderUrl {
+  /// The leader's candidate base URLs for a follower's calls, primary first.
+  List<String> get _leaderUrls {
     final l = leader;
-    if (l == null) return null;
-    final address = '${l['address'] ?? ''}';
+    if (l == null) return const [];
     final port = l['port'];
-    if (address.isEmpty || port is! num) return null;
-    return Uri(
-      scheme: l['tls'] == true ? 'https' : 'http',
-      host: address,
-      port: port.toInt(),
-    ).toString();
+    if (port is! num) return const [];
+    final scheme = l['tls'] == true ? 'https' : 'http';
+    final hosts = <String>[];
+    void add(Object? raw) {
+      final v = '${raw ?? ''}'.trim();
+      if (!_isConcretePeerAddress(v)) return;
+      if (!hosts.contains(v)) hosts.add(v);
+    }
+
+    add(l['address']);
+    if (l['addresses'] is List) {
+      for (final a in l['addresses'] as List) {
+        add(a);
+      }
+    }
+    return [
+      for (final host in hosts)
+        Uri(scheme: scheme, host: host, port: port.toInt()).toString(),
+    ];
   }
 
   /// A member's call to this leader's dashboard endpoints: [member] is the
@@ -3225,10 +3776,19 @@ class FleetSyncManager extends Manager {
           continue;
         }
         final secrets = entry['secrets'] == true;
+        final sentConfig = entry['config'];
+        final keys = sentConfig is Map
+            ? ({for (final k in sentConfig.keys) '$k'}.toList()..sort())
+            : null;
         synced[id] = {
           'name': mine['name'],
-          'fp': pluginFingerprint(mine, secrets: secrets),
+          'fp': pluginFingerprint(
+            mine,
+            secrets: secrets,
+            keys: keys?.toSet(),
+          ),
           'secrets': secrets,
+          'keys': ?keys,
           'installed': ours,
         };
       }
@@ -3270,7 +3830,9 @@ class FleetSyncManager extends Manager {
         {
           'id': f.id,
           'name': f.name,
-          'address': f.address,
+          'address': f.address.isNotEmpty
+              ? f.address
+              : (gcSyncWanted ? 'Ground Control' : ''),
           'port': f.port,
           'version': f.version,
           'online': f.online,
@@ -3365,6 +3927,7 @@ class FleetSyncManager extends Manager {
               'lastSyncAt': _settings.get(defs.fleetLastSyncAt).toInt(),
             },
       'invite': inv == null ? null : {'leader': inv['leader'], 'at': inv['at']},
+      'groundControl': _groundControlFleetStatus(),
       'categories': [
         for (final c in defs.fleetSyncCategories)
           {'id': c.$1, 'title': c.$2, 'note': c.$3},
@@ -3481,6 +4044,855 @@ class FleetSyncManager extends Manager {
       };
     }
     return {'phase': 'syncing', 'status': 'Syncing…', 'tone': 'muted'};
+  }
+
+  // ── Ground Control Settings Sync ───────────────────────────────────
+
+  bool get _useGcDashboards =>
+      gcSyncConnected && (leader?['gc'] == true || _gcServingFollower);
+  bool _gcServingFollower = false;
+
+  Map<String, Object?>? _groundControlFleetStatus() {
+    if (!_settings.get(defs.groundControlEnabled) ||
+        !_settings.get(defs.groundControlFleetEnabled)) {
+      return null;
+    }
+    final desc = groundControlDescribe?.call() ?? const <String, Object?>{};
+    final rawStatus = '${desc['status'] ?? ''}';
+    final statusWord = rawStatus.isNotEmpty
+        ? rawStatus
+        : (_gc.ready ? 'connected' : 'searching');
+    final connected = statusWord == 'connected' || _gc.ready;
+    return {
+      'status': statusWord,
+      'connected': connected,
+      'baseUrl': '${desc['baseUrl'] ?? _gc.baseUrl ?? ''}',
+      'appUrl': '${desc['appUrl'] ?? ''}',
+      'settingsSync': _settings.get(defs.groundControlFleetSync),
+      'automaticBackups': _settings.get(defs.groundControlFleetBackups),
+      'lastBackupAt': _settings.get(defs.groundControlLastBackupAt).toInt(),
+    };
+  }
+
+  void _onGroundControlService(GroundControlServiceChanged e) {
+    _gc
+      ..baseUrl = e.baseUrl
+      ..ticket = e.ticket
+      ..deviceId =
+          e.deviceId ??
+          defs.groundControlDeviceId(
+            _settings.get(defs.deviceHostname),
+            _settings.get(defs.deviceName).trim(),
+            _settings.get(defs.fleetId),
+          );
+    _gcUploadedBlobs.clear();
+    if (_settings.get(defs.groundControlEnabled) &&
+        _settings.get(defs.groundControlFleetEnabled)) {
+      _publish();
+    }
+    if (!_gc.ready) {
+      _gcServingFollower = false;
+      return;
+    }
+    if (gcSyncConnected) _scheduleGcWork();
+  }
+
+  void _onGroundControlEvent(GroundControlFleetEvent e) {
+    if (!gcSyncConnected) return;
+    switch (e.type) {
+      case 'fleet_promote':
+        unawaited(_acceptGroundControlPromotion());
+      case 'fleet_step_down':
+        if (leading) {
+          unawaited(
+            _stepDownSuperseded('${e.data['leader_name'] ?? 'another kiosk'}'),
+          );
+        }
+      case 'fleet_follower_reported':
+      case 'fleet_invite_answered':
+        if (leading) _scheduleTick();
+      case 'fleet_nudge':
+        _scheduleGcWork();
+      case 'fleet_auto_update':
+        if (!leading) {
+          unawaited(
+            _followerAutoUpdateFromGc('${e.data['target_version'] ?? ''}'),
+          );
+        }
+      case 'fleet_update_now':
+        if (!leading) unawaited(_followerUpdateNowFromGc());
+      case 'fleet_install_apk':
+        if (!leading) {
+          unawaited(_followerInstallApkBlobFromGc(e.data));
+        }
+    }
+  }
+
+  void _scheduleGcWork() {
+    if (leading) {
+      _scheduleTick();
+    } else {
+      _scheduleFollowerGcSync();
+    }
+  }
+
+  void _scheduleFollowerGcSync({
+    Duration delay = const Duration(milliseconds: 200),
+  }) {
+    _followerGcBump?.cancel();
+    _followerGcBump = Timer(delay, () => unawaited(_followerGcSync()));
+  }
+
+  Future<List<Map<String, Object?>>> _gcCandidates() async {
+    final (code, body) = await _gc.getJson('/api/fleet/kiosk/candidates');
+    if (code != 200 || body?['ok'] != true || body?['data'] is! List) {
+      return const [];
+    }
+    return [
+      for (final item in body!['data'] as List)
+        if (item is Map) item.cast<String, Object?>(),
+    ];
+  }
+
+  Future<String?> _inviteViaGroundControl(String id, String? profile) async {
+    final list = await _gcCandidates();
+    final found = list.where((c) => '${c['id']}' == id).firstOrNull;
+    final existing = _follower(id);
+    if (found == null && existing == null) {
+      return 'That kiosk is not on the network right now';
+    }
+    if (found?['leader'] == true) return 'That kiosk leads a fleet.';
+    if (found?['follows'] != null && existing == null) {
+      return 'That kiosk already follows another leader.';
+    }
+    final nonce = _nonce();
+    final f =
+        existing ??
+        Follower(
+          id: id,
+          name: '${found?['name'] ?? id}',
+          address: '',
+          port: 2324,
+        );
+    f
+      ..name = '${found?['name'] ?? f.name}'
+      ..version = '${found?['version'] ?? f.version}'
+      ..profile = profile == null || profile == SyncProfile.defaultId
+          ? null
+          : profile
+      ..token = null
+      ..invite = nonce
+      ..declined = false
+      ..online = found?['connected'] == true
+      ..error = null;
+    if (existing == null) _followers.add(f);
+    await _saveFollowers();
+    log.info(name, 'invited ${f.name} through Ground Control');
+    _publish();
+    _scheduleTick();
+    return null;
+  }
+
+  String _profileRevision(SyncProfile profile) {
+    final settings = profileSettings(profile);
+    final docs = profileDashboards(profile);
+    if (profile.plugins.isEmpty && docs == null) {
+      return fingerprintOf(settings);
+    }
+    return fingerprintOf({
+      ...settings,
+      if (profile.plugins.isNotEmpty)
+        '\u0000plugins': _canonical(profilePlugins(profile)),
+      if (docs != null)
+        '\u0000dashboards': md5
+            .convert(utf8.encode(jsonEncode(docs)))
+            .toString(),
+    });
+  }
+
+  Map<String, Object?> _masterSettings() => {
+    for (final def in defs.allSettings)
+      if (!def.perDevice &&
+          def.linksTo == null &&
+          !_pluginScreensaverSetting(def.key, _settings.get(def)))
+        def.key: _fleetValue(def.key, _settings.get(def)),
+  };
+
+  List<Map<String, Object?>> _rosterDevices() {
+    final members = <FleetDevice>[
+      ?_self,
+      for (final f in _followers)
+        if (f.token != null &&
+            f.invite == null &&
+            !f.declined &&
+            f.allAddresses.isNotEmpty)
+          FleetDevice(
+            id: f.id,
+            name: f.name,
+            version: f.version,
+            address: f.address.isNotEmpty ? f.address : f.allAddresses.first,
+            port: f.port,
+            tls: f.tls,
+            dnsName: f.dnsName,
+            adminUrl: f.adminUrl,
+            addresses: f.allAddresses,
+          ),
+    ]..sort((a, b) => a.id.compareTo(b.id));
+    return [for (final m in members) m.toDirectory()];
+  }
+
+  Future<void> _uploadLeaderBlobs(
+    Map<String, String>? models, {
+    Set<String>? onlyMissing,
+  }) async {
+    final host = plugins;
+    if (host != null) {
+      for (final p in _pluginState) {
+        final id = '${p['id'] ?? ''}';
+        final sha = '${p['sha256'] ?? ''}';
+        if (id.isEmpty || sha.isEmpty) continue;
+        if (onlyMissing == null && _gcUploadedBlobs.contains(sha)) continue;
+        if (onlyMissing != null && !onlyMissing.contains(sha)) continue;
+        try {
+          final path = await host.fleetPackage(id);
+          if (path == null) continue;
+          final bytes = await File(path).readAsBytes();
+          if (await _gc.putBlob(sha, bytes)) {
+            _gcUploadedBlobs.add(sha);
+          }
+        } catch (e) {
+          log.debug(name, 'could not upload plugin package $id to GC: $e');
+        }
+      }
+    }
+    if (models != null) {
+      for (final e in models.entries) {
+        final sha = e.value;
+        if (onlyMissing == null && _gcUploadedBlobs.contains(sha)) continue;
+        if (onlyMissing != null && !onlyMissing.contains(sha)) continue;
+        try {
+          final r = await commands.execute('customWakeModelPath', {
+            'path': e.key,
+          });
+          final local = r.ok && r.data is Map ? (r.data as Map)['path'] : null;
+          if (local is! String) continue;
+          final bytes = await File(local).readAsBytes();
+          if (await _gc.putBlob(sha, bytes)) {
+            _gcUploadedBlobs.add(sha);
+          }
+        } catch (err) {
+          log.debug(name, 'could not upload wake model ${e.key} to GC: $err');
+        }
+      }
+    }
+  }
+
+  /// Pushes the leader's vault to Ground Control and reconciles follower
+  /// reports. Returns true when another kiosk superseded this leader and
+  /// this kiosk stepped down.
+  Future<bool> _syncLeaderToGroundControl({
+    required Map<String, String>? models,
+    required String? only,
+    required bool force,
+    required Set<String> handledIds,
+  }) async {
+    if (!gcSyncConnected || _selfId.isEmpty) return false;
+    await _uploadLeaderBlobs(models);
+    final payloads = <String, Map<String, Object?>>{
+      for (final p in _profiles)
+        p.id: {
+          'revision': _profileRevision(p),
+          'settings': profileSettings(p),
+          'plugins': profilePlugins(p),
+          'share_dashboards': p.nativeDashboards,
+          'sync_wake_models': p.categories.contains('Voice Satellite'),
+        },
+    };
+    final body = <String, Object?>{
+      'fleet_id': _selfId,
+      'ks_version': _selfVersion,
+      'auto_update': _settings.get(defs.fleetAutoUpdate),
+      'master_settings': _masterSettings(),
+      'profiles': [
+        for (final p in _profiles)
+          if (!p.isUpdatesOnly) p.toJson(),
+      ],
+      'profile_payloads': payloads,
+      'followers': [for (final f in _followers) f.toJson()],
+      'all_plugins': [
+        for (final p in _pluginState) pluginEntry(p, secrets: true),
+      ],
+      'wake_models': ?models,
+      'roster': _rosterDevices(),
+      if (dashboards != null) 'dashboards': dashboards!.fleetDocuments(),
+      'base_dashboards_mark': ?_gcDashboardsMark,
+    };
+    final (code, res) = await _gc.postJson('/api/fleet/kiosk/leader/sync', body);
+    if (code == 0 || res == null) return false;
+    if (res['step_down'] == true) {
+      await _stepDownSuperseded('${res['leader_name'] ?? 'another kiosk'}');
+      return true;
+    }
+    if (res['ok'] != true) return false;
+    if (res['dashboards_at'] is Map) {
+      _gcDashboardsMark = (res['dashboards_at'] as Map).cast<String, Object?>();
+    }
+    if (res['newer_dashboards'] is Map && dashboards != null) {
+      final newer = (res['newer_dashboards'] as Map).cast<String, Object?>();
+      final docs = [
+        for (final d in (newer['docs'] as List? ?? const []))
+          if (d is Map) d.cast<String, Object?>(),
+      ];
+      await dashboards!.adoptMasterDashboards(docs);
+      if (newer['at'] is Map) {
+        _gcDashboardsMark = (newer['at'] as Map).cast<String, Object?>();
+      }
+      _tickAgain = true;
+    }
+    final missing = {
+      for (final h in (res['missing_blobs'] as List? ?? const [])) '$h',
+    };
+    if (missing.isNotEmpty) {
+      await _uploadLeaderBlobs(models, onlyMissing: missing);
+    }
+    final merged = res['followers'];
+    var followersChanged = false;
+    if (merged is List) {
+      for (final item in merged.whereType<Map>()) {
+        final fid = '${item['id'] ?? ''}';
+        final f = _follower(fid);
+        if (f == null) continue;
+        if (f.invite != null && item['invite'] == null) {
+          f.invite = null;
+          followersChanged = true;
+          if (item['token'] is String && '${item['token']}'.isNotEmpty) {
+            f
+              ..token = '${item['token']}'
+              ..declined = false;
+          } else if (item['declined'] == true) {
+            f.declined = true;
+          }
+        } else if (f.token != null &&
+            item['token'] == null &&
+            item['invite'] == null) {
+          f.token = null;
+          followersChanged = true;
+        } else if (item['refreshed_token'] == true &&
+            item['token'] is String &&
+            '${item['token']}'.isNotEmpty &&
+            f.token != item['token']) {
+          f.token = '${item['token']}';
+          followersChanged = true;
+        }
+      }
+    }
+    if (followersChanged) await _saveFollowers();
+    final reports = res['follower_reports'];
+    final nowSec = DateTime.now().millisecondsSinceEpoch / 1000.0;
+    if (reports is Map) {
+      for (final f in _followers) {
+        final rep = reports[f.id];
+        if (rep is! Map) continue;
+        final reportedAt = (rep['reportedAt'] as num?)?.toDouble() ?? 0.0;
+        if (nowSec - reportedAt > 300) continue;
+        handledIds.add(f.id);
+        final repAddr = '${rep['address'] ?? ''}'.trim();
+        final repAddrs = <String>[
+          if (rep['addresses'] is List)
+            for (final a in rep['addresses'] as List) '$a',
+          if (_isConcretePeerAddress(repAddr)) repAddr,
+        ];
+        if (repAddrs.isNotEmpty) {
+          final beforeAddrs = f.allAddresses;
+          f.rememberAddresses(
+            repAddrs,
+            primary: !_isConcretePeerAddress(f.address) &&
+                    _isConcretePeerAddress(repAddr)
+                ? repAddr
+                : null,
+          );
+          if (!listEquals(beforeAddrs, f.allAddresses)) {
+            followersChanged = true;
+          }
+        }
+        if (rep['port'] is num && (rep['port'] as num).toInt() > 0) {
+          final repPort = (rep['port'] as num).toInt();
+          if (f.port != repPort) {
+            f.port = repPort;
+            followersChanged = true;
+          }
+        }
+        if (rep['tls'] is bool && f.tls != (rep['tls'] == true)) {
+          f.tls = rep['tls'] == true;
+          followersChanged = true;
+        }
+        if (rep['dnsName'] is String && f.dnsName != rep['dnsName']) {
+          f.dnsName = rep['dnsName'] as String;
+          followersChanged = true;
+        }
+        if (rep['adminUrl'] is String && f.adminUrl != rep['adminUrl']) {
+          f.adminUrl = rep['adminUrl'] as String;
+          followersChanged = true;
+        }
+        f
+          ..online = true
+          ..error = null
+          ..version = '${rep['version'] ?? f.version}'
+          ..appliedRevision = rep['appliedRevision'] as String?
+          ..dirty = rep['dirty'] == true
+          ..update = (rep['update'] as Map?)?.cast<String, Object?>()
+          ..pluginHashes = {
+            for (final e in ((rep['plugins'] as Map?) ?? const {}).entries)
+              '${e.key}': '${e.value}',
+          }
+          ..pluginErrors = _jsonMap(
+            jsonEncode(rep['pluginErrors'] ?? const {}),
+          );
+        if (f.appliedRevision == fingerprintFor(f) &&
+            !f.dirty &&
+            reportedAt > 0) {
+          f.lastSyncAt = (reportedAt * 1000).round();
+        }
+      }
+    }
+    if (followersChanged) await _saveFollowers();
+    if (force) {
+      unawaited(
+        _gc.postJson('/api/fleet/kiosk/leader/action', {
+          'action': 'sync_now',
+          'id': ?only,
+        }),
+      );
+    }
+    return false;
+  }
+
+  Future<void> _stepDownSuperseded(String newLeaderName) async {
+    if (!leading) return;
+    _steppingDown = true;
+    try {
+      _followers.clear();
+      _gcDashboardsMark = null;
+      await _saveFollowers();
+      await _settings.set(defs.fleetLeader, false);
+      log.info(
+        name,
+        '$newLeaderName took over leading the fleet on Ground Control, stepped down',
+      );
+    } catch (_) {
+      _steppingDown = false;
+      rethrow;
+    }
+    _publish();
+    if (gcSyncConnected) _scheduleFollowerGcSync();
+  }
+
+  Future<void> _acceptGroundControlPromotion() async {
+    if (_promotingFromGc || !gcSyncConnected) return;
+    _promotingFromGc = true;
+    try {
+      await _readSelf();
+      final (code, res) = await _gc.getJson('/api/fleet/kiosk/leader/promote');
+      final data = res?['data'];
+      if (code != 200 || res?['ok'] != true || data is! Map) return;
+      final bundle = data.cast<String, Object?>();
+      if (following) await _forgetLeader();
+
+      // Install any plugins carried by the promoted fleet before importing
+      // settings that may reference them.
+      final allPlugins = bundle['all_plugins'];
+      if (allPlugins is List && plugins != null) {
+        for (final p in allPlugins.whereType<Map>()) {
+          final sha = '${p['sha256'] ?? ''}';
+          if (sha.isEmpty) continue;
+          final bytes = await _gc.getBlob(sha);
+          if (bytes != null) _staged[sha] = bytes;
+        }
+        await _applyPlugins(allPlugins);
+        await _settings.set(defs.fleetSyncedPlugins, '');
+        await _settings.set(defs.fleetPluginErrors, '');
+        await _readPlugins();
+      }
+
+      final master = bundle['master_settings'];
+      if (master is Map) {
+        final wanted = acceptable(master.cast<String, Object?>())
+          ..removeWhere((key, _) => defs.devicePinnedKeys.contains(key));
+        if (wanted.isNotEmpty) {
+          await _settings.import(wanted, source: 'fleet');
+        }
+      }
+
+      final wakeModels = bundle['wake_models'];
+      if (wakeModels is Map) {
+        await _syncWakeModelsFromGc({
+          for (final e in wakeModels.entries) '${e.key}': '${e.value}',
+        });
+      }
+
+      final dashDocs = bundle['dashboards'];
+      if (dashDocs is List && dashboards != null) {
+        await dashboards!.adoptMasterDashboards([
+          for (final d in dashDocs)
+            if (d is Map) d.cast<String, Object?>(),
+        ]);
+      }
+      if (bundle['dashboards_at'] is Map) {
+        _gcDashboardsMark = (bundle['dashboards_at'] as Map)
+            .cast<String, Object?>();
+      }
+
+      final rawProfiles = bundle['profiles'];
+      if (rawProfiles is List) {
+        _profilesRaw = jsonEncode(rawProfiles);
+        await _settings.set(defs.fleetProfiles, _profilesRaw);
+        await _loadProfiles();
+      }
+
+      final rawFollowers = bundle['followers'];
+      if (rawFollowers is List) {
+        _followers.clear();
+        for (final item in rawFollowers) {
+          final f = Follower.fromJson(item);
+          if (f != null && f.id != _selfId) _followers.add(f);
+        }
+        await _saveFollowers();
+      }
+
+      await _settings.set(
+        defs.fleetAutoUpdate,
+        bundle['auto_update'] == true,
+      );
+      await _settings.set(defs.fleetLeader, true);
+      log.info(name, 'promoted to fleet leader by Ground Control');
+      _publish();
+      await _tick(force: true);
+    } finally {
+      _promotingFromGc = false;
+    }
+  }
+
+  Future<void> _followerGcSync() async {
+    if (!gcSyncConnected || leading) return;
+    if (_followerGcSyncing) {
+      _followerGcSyncAgain = true;
+      return;
+    }
+    _followerGcSyncing = true;
+    _followerGcSyncAgain = false;
+    try {
+      await _readSelf();
+      if (_selfId.isEmpty) return;
+      final report = await followerStatus();
+      final (code, res) = await _gc.postJson(
+        '/api/fleet/kiosk/follower/status',
+        {
+          'fleet_id': _selfId,
+          'follows_id': '${leader?['id'] ?? ''}',
+          'report': report,
+        },
+      );
+      final data = res?['data'];
+      if (code != 200 || res?['ok'] != true || data is! Map) return;
+      final role = '${data['role'] ?? ''}';
+      switch (role) {
+        case 'leader':
+          if (data['promote'] == true) {
+            unawaited(_acceptGroundControlPromotion());
+          }
+        case 'step_down':
+          if (leading) {
+            await _stepDownSuperseded(
+              '${data['leader_name'] ?? 'another kiosk'}',
+            );
+          }
+        case 'standalone':
+        case 'left':
+          _gcServingFollower = false;
+          final stored = invite;
+          final waitingPickup =
+              stored != null &&
+              stored['status'] == 'accepted' &&
+              stored['leader'] is Map &&
+              '${(stored['leader'] as Map)['id'] ?? ''}' ==
+                  '${leader?['id'] ?? ''}';
+          if (data['removed'] == true && following && !waitingPickup) {
+            log.info(name, 'removed from the fleet on Ground Control');
+            await _forgetLeader();
+          }
+        case 'invited':
+          final nonce = '${data['invite'] ?? ''}';
+          final leaderRaw = data['leader'];
+          if (nonce.isNotEmpty &&
+              leaderRaw is Map &&
+              '${pendingInvite?['invite'] ?? ''}' != nonce) {
+            final cur = leader;
+            if (cur != null && '${cur['id']}' == '${leaderRaw['id']}') {
+              final existingTok = invite?['token'];
+              final token =
+                  (existingTok is String && existingTok.isNotEmpty
+                      ? existingTok
+                      : null) ??
+                  await _mintToken('${leaderRaw['id']}') ??
+                  'gc:${_nonce().substring(0, 24)}';
+              final (rCode, _) = await _gc.postJson(
+                '/api/fleet/kiosk/invite/respond',
+                {
+                  'fleet_id': _selfId,
+                  'invite': nonce,
+                  'status': 'accepted',
+                  'token': token,
+                },
+              );
+              if (rCode == 200) {
+                _followerGcSyncAgain = true;
+              }
+            } else if (!following) {
+              final invAddr = '${leaderRaw['address'] ?? ''}'.trim();
+              await _settings.set(
+                defs.fleetInvite,
+                jsonEncode({
+                  'invite': nonce,
+                  'leader': {
+                    ...leaderRaw.cast<String, Object?>(),
+                    'address': invAddr.isNotEmpty ? invAddr : 'Ground Control',
+                    'gc': true,
+                  },
+                  'at': DateTime.now().millisecondsSinceEpoch,
+                  'status': 'pending',
+                }),
+              );
+              log.info(
+                name,
+                '${leaderRaw['name']} wants to lead this kiosk (via Ground Control)',
+              );
+              _publish();
+            }
+          }
+        case 'follower':
+          _gcServingFollower = true;
+          String? refreshedToken;
+          final leaderMeta = data['leader'];
+          if (leaderMeta is Map) {
+            final prev = leader ?? const <String, Object?>{};
+            final prevId = '${prev['id'] ?? ''}';
+            final nextId = '${leaderMeta['id'] ?? prev['id'] ?? ''}';
+            final prevAddr = '${prev['address'] ?? ''}'.trim();
+            final metaAddr = '${leaderMeta['address'] ?? ''}'.trim();
+            final nextAddr =
+                (metaAddr.isNotEmpty &&
+                    (metaAddr != 'Ground Control' || prevAddr.isEmpty))
+                ? metaAddr
+                : (prevAddr.isNotEmpty ? prevAddr : 'Ground Control');
+            final mergedLeader = <String, Object?>{
+              ...prev,
+              'id': nextId,
+              'name': '${leaderMeta['name'] ?? prev['name'] ?? ''}',
+              'version': '${leaderMeta['version'] ?? prev['version'] ?? ''}',
+              'address': nextAddr,
+              if (leaderMeta['port'] is int) 'port': leaderMeta['port'],
+              'gc': true,
+            };
+            final encoded = jsonEncode(mergedLeader);
+            if (_settings.get(defs.fleetLeaderInfo) != encoded) {
+              await _settings.set(defs.fleetLeaderInfo, encoded);
+            }
+            if (prevId.isNotEmpty && nextId.isNotEmpty && prevId != nextId) {
+              refreshedToken = await _mintToken(nextId);
+            }
+          }
+          final rosterList = data['roster'];
+          FleetDevice? rosterLeader;
+          if (rosterList is List && rosterList.isNotEmpty) {
+            final sorted = [
+              for (final item in rosterList) ?FleetDevice.directoryEntry(item),
+            ]..sort((a, b) => a.id.compareTo(b.id));
+            final currentLeaderId = '${leader?['id'] ?? ''}';
+            for (final d in sorted) {
+              if (d.id == currentLeaderId) rosterLeader = d;
+            }
+            final rosterJson = jsonEncode([
+              for (final d in sorted) d.toDirectory(),
+            ]);
+            if (_settings.get(defs.fleetRoster) != rosterJson) {
+              await _settings.set(defs.fleetRoster, rosterJson);
+            }
+          }
+          if (rosterLeader != null && leader != null) {
+            final cur = Map<String, Object?>.from(leader!);
+            final prevAddr = '${cur['address'] ?? ''}'.trim();
+            final primary = _isConcretePeerAddress(prevAddr) &&
+                    rosterLeader.allAddresses.contains(prevAddr)
+                ? prevAddr
+                : rosterLeader.address;
+            final mergedAddresses = <String>[
+              if (_isConcretePeerAddress(primary)) primary,
+              for (final a in rosterLeader.allAddresses)
+                if (a != primary) a,
+              if (_isConcretePeerAddress(prevAddr) &&
+                  prevAddr != primary &&
+                  !rosterLeader.allAddresses.contains(prevAddr))
+                prevAddr,
+            ];
+            cur['address'] = primary;
+            if (mergedAddresses.length > 1) {
+              cur['addresses'] = mergedAddresses;
+            }
+            cur['port'] = rosterLeader.port;
+            if (rosterLeader.tls) cur['tls'] = true;
+            final encoded = jsonEncode(cur);
+            if (_settings.get(defs.fleetLeaderInfo) != encoded) {
+              await _settings.set(defs.fleetLeaderInfo, encoded);
+            }
+          }
+          if (data['held'] == 'version') {
+            final target = '${data['auto_update_target'] ?? ''}';
+            if (target.isNotEmpty) {
+              unawaited(_followerAutoUpdateFromGc(target));
+            }
+            break;
+          }
+          var changed = false;
+          final applyPayload = data['apply'];
+          if (applyPayload is Map) {
+            final sentPlugins = applyPayload['plugins'];
+            if (sentPlugins is List && plugins != null) {
+              final have = {
+                for (final p in (await plugins!.fleetState()))
+                  '${p['id']}': '${p['sha256']}',
+              };
+              for (final entry in sentPlugins.whereType<Map>()) {
+                final id = '${entry['id'] ?? ''}';
+                final sha = '${entry['sha256'] ?? ''}';
+                if (id.isEmpty || sha.isEmpty || have[id] == sha) continue;
+                if (_staged.containsKey(sha)) continue;
+                final bytes = await _gc.getBlob(sha);
+                if (bytes != null) _staged[sha] = bytes;
+              }
+            }
+            final (err, _) = await apply(applyPayload.cast<String, Object?>());
+            if (err == null) changed = true;
+          }
+          final wakeModels = data['wake_models'];
+          if (wakeModels is Map) {
+            final syncedWake = await _syncWakeModelsFromGc({
+              for (final e in wakeModels.entries) '${e.key}': '${e.value}',
+            });
+            if (syncedWake) changed = true;
+          }
+          if (changed || refreshedToken != null) {
+            final afterReport = await followerStatus();
+            await _gc.postJson('/api/fleet/kiosk/follower/status', {
+              'fleet_id': _selfId,
+              'follows_id': '${leader?['id'] ?? ''}',
+              'report': afterReport,
+              'new_token': ?refreshedToken,
+            });
+          }
+      }
+    } finally {
+      _followerGcSyncing = false;
+      if (_followerGcSyncAgain && gcSyncConnected && !leading) {
+        _followerGcSyncAgain = false;
+        _scheduleFollowerGcSync();
+      }
+    }
+  }
+
+  Future<bool> _syncWakeModelsFromGc(Map<String, String> wanted) async {
+    final manifestRes = await commands.execute(
+      'customWakeModelsManifest',
+      const {},
+    );
+    final files = manifestRes.ok && manifestRes.data is Map
+        ? (manifestRes.data as Map)['files']
+        : null;
+    if (files is! Map) return false;
+    final current = {
+      for (final e in files.entries) '${e.key}': '${e.value}',
+    };
+    var changed = false;
+    for (final e in wanted.entries) {
+      if (current[e.key] == e.value) continue;
+      final bytes = await _gc.getBlob(e.value);
+      if (bytes == null) continue;
+      final r = await commands.execute('receiveCustomWakeModelFile', {
+        'path': e.key,
+        'stream': Stream<List<int>>.value(bytes),
+        'length': bytes.length,
+      });
+      if (r.ok) changed = true;
+    }
+    for (final path in current.keys) {
+      if (wanted.containsKey(path)) continue;
+      final r = await commands.execute('removeCustomWakeModelFile', {
+        'path': path,
+      });
+      if (r.ok) changed = true;
+    }
+    return changed;
+  }
+
+  Future<void> _followerAutoUpdateFromGc(String targetVersion) async {
+    final target = _versionName(targetVersion);
+    if (target.isEmpty) return;
+    await _readSelf();
+    if (!isNewer(target, _selfVersion)) return;
+    if (_followerGcAutoUpdateTarget != target) {
+      _followerGcAutoUpdateTarget = target;
+      _followerGcLeftToDevice = false;
+    }
+    if (_followerGcLeftToDevice) return;
+    final st = await commands.execute('getUpdateStatus', const {});
+    final u = st.data is Map
+        ? (st.data as Map).cast<String, Object?>()
+        : const <String, Object?>{};
+    if (u['progress'] != null || u['installing'] == true) return;
+    if (u['lastOutcome'] == 'confirm' || u['lastOutcome'] == 'cancelled') {
+      _followerGcLeftToDevice = true;
+      return;
+    }
+    var offered = _versionName('${u['availableVersion'] ?? ''}');
+    if (offered != target) {
+      final chk = await commands.execute('checkUpdateNow', const {});
+      if (chk.data is Map) {
+        offered = _versionName('${(chk.data as Map)['availableVersion'] ?? ''}');
+      }
+    }
+    if (offered == target) {
+      await commands.execute('installUpdate', const {});
+      _scheduleFollowerGcSync(delay: const Duration(seconds: 2));
+    }
+  }
+
+  Future<void> _followerUpdateNowFromGc() async {
+    final chk = await commands.execute('checkUpdateNow', const {});
+    final data = chk.data;
+    if (data is Map && '${data['availableVersion'] ?? ''}'.isNotEmpty) {
+      if (data['progress'] == null) {
+        await commands.execute('installUpdate', const {});
+        _scheduleFollowerGcSync(delay: const Duration(seconds: 2));
+      }
+    }
+  }
+
+  Future<void> _followerInstallApkBlobFromGc(Map<String, Object?> msg) async {
+    final sha = '${msg['sha256'] ?? ''}';
+    final build = (msg['buildNumber'] as num?)?.toInt() ?? 0;
+    if (sha.isEmpty) return;
+    final bytes = await _gc.getBlob(sha);
+    if (bytes == null) return;
+    final up = await commands.execute('receiveUploadedUpdate', {
+      'stream': Stream<List<int>>.value(bytes),
+      'length': bytes.length,
+    });
+    if (!up.ok) return;
+    final accepted = up.data;
+    if (accepted is Map && build > 0 && accepted['currentBuild'] == build) {
+      return;
+    }
+    await commands.execute('installUploadedApk', const {});
+    _scheduleFollowerGcSync(delay: const Duration(seconds: 2));
   }
 
   // ── Helpers ─────────────────────────────────────────────────────────
@@ -3626,16 +5038,39 @@ class _LeaderDashboards implements DashboardFleetTransport {
   @override
   String get leaderName => '${_fleet.leader?['name'] ?? ''}';
 
-  String _url() {
-    final url = _fleet._leaderUrl;
-    if (url == null) {
+  List<String> _urls() {
+    final bases = _fleet._leaderUrls;
+    if (bases.isEmpty) {
       throw DashboardFleetException(
         'refused',
         'this kiosk follows no leader',
         leader: leaderName,
       );
     }
-    return '$url/api/fleet/dashboards';
+    return [for (final b in bases) '$b/api/fleet/dashboards'];
+  }
+
+  Future<http.Response?> _postToLeader(
+    String suffix,
+    Map<String, Object?> body, {
+    required String token,
+  }) async {
+    for (final base in _urls()) {
+      final res = await _fleet._post('$base$suffix', body, token: token);
+      if (res != null) return res;
+    }
+    return null;
+  }
+
+  Future<http.Response?> _getFromLeader({
+    required String token,
+    required Duration timeout,
+  }) async {
+    for (final base in _urls()) {
+      final res = await _fleet._get(base, token: token, timeout: timeout);
+      if (res != null) return res;
+    }
+    return null;
   }
 
   /// The leader's answer as data, or the reason it gave none.
@@ -3674,17 +5109,44 @@ class _LeaderDashboards implements DashboardFleetTransport {
   /// the leader back to the revision this kiosk last applied, and the
   /// leader would take this kiosk for in step while it still held the
   /// change.
-  Future<void> _stale() => _fleet._settings.set(defs.fleetAppliedRevision, '');
+  Future<void> _stale() async {
+    if (_fleet._settings.get(defs.fleetAppliedRevision).isEmpty) return;
+    await _fleet._settings.set(defs.fleetAppliedRevision, '');
+  }
 
   @override
-  Future<Map<String, Object?>> save(
+  Future<({Map<String, Object?> doc, FleetMark? at})> save(
     String token,
     Map<String, Object?> doc,
     String? base,
   ) async {
     await _stale();
+    if (_fleet._useGcDashboards) {
+      await _fleet._readSelf();
+      final (code, res) = await _fleet._gc.postJson(
+        '/api/fleet/kiosk/dashboards',
+        {'fleet_id': _fleet._selfId, 'doc': doc, 'base': base},
+      );
+      final data = _gcAnswer(code, res);
+      final saved = data['doc'];
+      if (saved is! Map) {
+        throw DashboardFleetException(
+          'invalid',
+          'Ground Control sent no dashboard back',
+          leader: leaderName,
+        );
+      }
+      await _stale();
+      _fleet._scheduleFollowerGcSync(
+        delay: const Duration(milliseconds: 300),
+      );
+      return (
+        doc: saved.cast<String, Object?>(),
+        at: FleetMark.parse(data['at']),
+      );
+    }
     final data = _answer(
-      await _fleet._post(_url(), {'doc': doc, 'base': base}, token: token),
+      await _postToLeader('', {'doc': doc, 'base': base}, token: token),
     );
     final saved = data['doc'];
     if (saved is! Map) {
@@ -3694,27 +5156,58 @@ class _LeaderDashboards implements DashboardFleetTransport {
         leader: leaderName,
       );
     }
-    return saved.cast<String, Object?>();
-  }
-
-  @override
-  Future<void> delete(String token, String id, String? base) async {
+    // Again, for a push that was applied while the leader answered.
     await _stale();
-    _answer(
-      await _fleet._post('${_url()}/delete', {
-        'id': id,
-        'base': base,
-      }, token: token),
+    return (
+      doc: saved.cast<String, Object?>(),
+      at: FleetMark.parse(data['at']),
     );
   }
 
   @override
+  Future<FleetMark?> delete(String token, String id, String? base) async {
+    await _stale();
+    if (_fleet._useGcDashboards) {
+      await _fleet._readSelf();
+      final (code, res) = await _fleet._gc.postJson(
+        '/api/fleet/kiosk/dashboards/delete',
+        {'fleet_id': _fleet._selfId, 'id': id, 'base': base},
+      );
+      final data = _gcAnswer(code, res);
+      await _stale();
+      _fleet._scheduleFollowerGcSync(
+        delay: const Duration(milliseconds: 300),
+      );
+      return FleetMark.parse(data['at']);
+    }
+    final data = _answer(
+      await _postToLeader('/delete', {
+        'id': id,
+        'base': base,
+      }, token: token),
+    );
+    await _stale();
+    return FleetMark.parse(data['at']);
+  }
+
+  @override
   Future<bool> reachable(String token) async {
+    if (_fleet._useGcDashboards) {
+      try {
+        await _fleet._readSelf();
+        final (code, res) = await _fleet._gc.getJson(
+          '/api/fleet/kiosk/dashboards?fleet_id=${Uri.encodeQueryComponent(_fleet._selfId)}',
+        );
+        _gcAnswer(code, res);
+        return true;
+      } on DashboardFleetException catch (e) {
+        return e.code != 'unreachable';
+      }
+    }
     try {
       // Asked before edit mode opens: a leader that is gone is told soon.
       _answer(
-        await _fleet._get(
-          _url(),
+        await _getFromLeader(
           token: token,
           timeout: const Duration(seconds: 3),
         ),
@@ -3725,5 +5218,33 @@ class _LeaderDashboards implements DashboardFleetTransport {
       // says why.
       return e.code != 'unreachable';
     }
+  }
+
+  Map<String, Object?> _gcAnswer(int statusCode, Map<String, Object?>? body) {
+    if (statusCode == 0) {
+      throw DashboardFleetException(
+        'unreachable',
+        'Ground Control cannot be reached',
+        leader: leaderName,
+      );
+    }
+    if (statusCode == 401 || statusCode == 403) {
+      throw DashboardFleetException(
+        'refused',
+        '${body?['error'] ?? 'Ground Control refused this kiosk'}',
+        leader: leaderName,
+      );
+    }
+    if (body == null || body['ok'] != true) {
+      final error = '${body?['error'] ?? 'Bad answer'}';
+      final code = RegExp(r'^fleet_([a-z]+): ').firstMatch(error);
+      throw DashboardFleetException(
+        code?.group(1) ?? 'invalid',
+        code == null ? error : error.substring(code.end),
+        leader: leaderName,
+      );
+    }
+    final data = body['data'];
+    return data is Map ? data.cast<String, Object?>() : const {};
   }
 }

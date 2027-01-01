@@ -16,11 +16,13 @@ import '../../managers/native_dashboards/plugin_cards.dart';
 import '../../managers/todo/todo_model.dart';
 import '../compass/compass_touch_claims.dart';
 import '../mdi_icon.dart';
+import 'clock_card.dart' show cardFontFamily;
 import 'dashboard_cards.dart';
 import 'dashboard_skins.dart';
 import 'dashboard_theme.dart';
 import 'more_info.dart'
     show changedAgo, changedAgoBucket, changedAgoNextDelay, changedAgoResumed;
+import 'scrolling_cards.dart';
 import 'template_cards.dart';
 import 'template_expr.dart';
 import 'texture_view.dart';
@@ -58,8 +60,8 @@ class TemplateCardView extends StatefulWidget {
     this.asset,
     this.config,
     this.plugin,
+    this.locals,
   }) : standalone = false,
-       locals = null,
        onAction = null,
        actionController = null;
 
@@ -82,6 +84,9 @@ class TemplateCardView extends StatefulWidget {
   final CardScope scope;
   final Map<String, Object?> helpers;
   final bool standalone;
+
+  /// Values the template reads by name, such as those a popup was opened
+  /// with.
   final Map<String, Object?>? locals;
   final Future<bool> Function(Map<String, Object?> action, {String? entity})?
   onAction;
@@ -189,9 +194,7 @@ class _TemplateCardViewState extends State<TemplateCardView> {
       );
       return true;
     }
-    final resolved = block._carded(
-      block._resolve(raw).cast<String, Object?>(),
-    );
+    final resolved = block._carded(block._resolve(raw).cast<String, Object?>());
     scope.card.feedback(TouchFeedback.tap);
     unawaited(block._dispatch(resolved, entity: scope.entityId));
     return true;
@@ -535,6 +538,7 @@ class _TemplateCardViewState extends State<TemplateCardView> {
       plugin: widget.plugin,
       locals: widget.locals,
       onAction: widget.onAction,
+      iconFlash: card?.ruled?.iconFlash,
     );
     _lastScope = s;
     final root = widget.template;
@@ -640,6 +644,7 @@ class _Scope implements TemplateScope, TemplateFailures {
     this.plugin,
     Map<String, Object?>? locals,
     this.onAction,
+    this.iconFlash,
   }) : locals = locals ?? const {};
 
   final BuildContext context;
@@ -656,6 +661,7 @@ class _Scope implements TemplateScope, TemplateFailures {
   final Map<String, Object?> locals;
   final Future<bool> Function(Map<String, Object?> action, {String? entity})?
   onAction;
+  final FlashSpec? iconFlash;
 
   final entities = <String>{};
   bool seconds = false;
@@ -700,6 +706,20 @@ class _Scope implements TemplateScope, TemplateFailures {
   _Scope? _parent;
   _Scope get _root => _parent?._root ?? this;
 
+  static final _dateFormats = <(String, String?), DateFormat>{};
+
+  static DateFormat _cachedDateFormat(String pattern, String? locale) {
+    final key = (pattern, locale);
+    if (_dateFormats[key] case final cached?) return cached;
+    if (_dateFormats.length > 64) _dateFormats.clear();
+    return _dateFormats[key] = DateFormat(pattern, locale);
+  }
+
+  final _entityMaps = <String, Map<String, Object?>>{};
+  Map<String, Object?>? _skinMap;
+  Map<String, Object?>? _sizeMap;
+  Map<String, Object?>? _userMap;
+
   EntityState? _state(String? id) {
     if (id == null || id.isEmpty || !id.contains('.')) return null;
     _root.entities.add(id);
@@ -708,7 +728,7 @@ class _Scope implements TemplateScope, TemplateFailures {
 
   Map<String, Object?>? _entityMap(EntityState? st) => st == null
       ? null
-      : {
+      : (_root._entityMaps[st.entityId] ??= {
           'id': st.entityId,
           'state': st.state,
           'attributes': st.attributes,
@@ -719,7 +739,7 @@ class _Scope implements TemplateScope, TemplateFailures {
           'unavailable': st.unavailable,
           'text': stateText(card, st),
           'last_changed': st.lastChanged?.toIso8601String(),
-        };
+        });
 
   Color _skin(String key) {
     final t = card.theme;
@@ -748,7 +768,7 @@ class _Scope implements TemplateScope, TemplateFailures {
       case 'config':
         return config;
       case 'skin':
-        return {
+        return _root._skinMap ??= {
           for (final k in const [
             'text',
             'muted',
@@ -764,19 +784,21 @@ class _Scope implements TemplateScope, TemplateFailures {
           'dark': card.theme.dark,
         };
       case 'size':
-        final m = card.metrics;
-        return {
-          'title': m.title,
-          'name': m.name,
-          'state': m.state,
-          'disc': m.disc,
-          'inset': m.inset,
-          'pad': m.pad,
-          'gap': m.gap,
-          'radius': m.radius,
-          'row': m.rowHeight,
-          'feature': m.featureHeight,
-        };
+        return _root._sizeMap ??= () {
+          final m = card.metrics;
+          return <String, Object?>{
+            'title': m.title,
+            'name': m.name,
+            'state': m.state,
+            'disc': m.disc,
+            'inset': m.inset,
+            'pad': m.pad,
+            'gap': m.gap,
+            'radius': m.radius,
+            'row': m.rowHeight,
+            'feature': m.featureHeight,
+          };
+        }();
       case 'now':
         _root.minutes = true;
         return _NowMap(this);
@@ -823,35 +845,37 @@ class _Scope implements TemplateScope, TemplateFailures {
         return todo == null ? const [] : pluginTodoLists(todo.all);
       case 'user':
         _root.user = true;
-        final u = card.manager.users;
-        if (u == null) {
-          return const {
-            'id': 'guest',
-            'name': 'Guest',
-            'isGuest': true,
-            'is_guest': true,
-            'color': '',
-            'personEntity': '',
-            'person_entity': '',
-            'role': 'guest',
+        return _root._userMap ??= () {
+          final u = card.manager.users;
+          if (u == null) {
+            return const <String, Object?>{
+              'id': 'guest',
+              'name': 'Guest',
+              'isGuest': true,
+              'is_guest': true,
+              'color': '',
+              'personEntity': '',
+              'person_entity': '',
+              'role': 'guest',
+            };
+          }
+          final active = u.activeUser;
+          final role = u.activeRole;
+          return <String, Object?>{
+            'id': active.id,
+            'name': active.name,
+            'isGuest': active.isGuest,
+            'is_guest': active.isGuest,
+            'color': active.color,
+            'personEntity': active.personEntity,
+            'person_entity': active.personEntity,
+            'role': role.id,
+            'roleName': role.name,
+            'role_name': role.name,
+            'isAdmin': role.permissions.admin,
+            'is_admin': role.permissions.admin,
           };
-        }
-        final active = u.activeUser;
-        final role = u.activeRole;
-        return {
-          'id': active.id,
-          'name': active.name,
-          'isGuest': active.isGuest,
-          'is_guest': active.isGuest,
-          'color': active.color,
-          'personEntity': active.personEntity,
-          'person_entity': active.personEntity,
-          'role': role.id,
-          'roleName': role.name,
-          'role_name': role.name,
-          'isAdmin': role.permissions.admin,
-          'is_admin': role.permissions.admin,
-        };
+        }();
     }
     return null;
   }
@@ -898,25 +922,33 @@ class _Scope implements TemplateScope, TemplateFailures {
         final t = _time(a.isEmpty ? null : a[0]);
         final pattern = a.length > 1 ? toText(a[1]) : 'yMMMd';
         if (t == null) return '';
-        return DateFormat(pattern, _locale()).format(t);
+        return _cachedDateFormat(pattern, _locale()).format(t);
       case 'time':
         final t = _time(a.isEmpty ? null : a[0]);
         if (t == null) return '';
         final h24 = MediaQuery.alwaysUse24HourFormatOf(context);
-        return DateFormat(h24 ? 'HH:mm' : 'h:mm a', _locale()).format(t);
+        return _cachedDateFormat(h24 ? 'HH:mm' : 'h:mm a', _locale()).format(t);
       case 'ago':
         final t = _time(a.isEmpty ? null : a[0]);
         if (t != null) _root.agos.add(t);
         return t == null ? '' : changedAgo(context, t);
-      case 'minutes_until' || 'hours_until' || 'days_until':
+      case 'minutes_until' ||
+          'hours_until' ||
+          'days_until' ||
+          'minutes_since' ||
+          'hours_since' ||
+          'days_since':
         final t = _time(a.isEmpty ? null : a[0]);
         if (t == null) return null;
         _root.minutes = true;
-        final d = t.difference(DateTime.now());
+        final now = DateTime.now();
         return switch (fn) {
-          'minutes_until' => d.inMinutes,
-          'hours_until' => d.inHours,
-          _ => calendarDaysBetween(DateTime.now(), t),
+          'minutes_until' => t.difference(now).inMinutes,
+          'hours_until' => t.difference(now).inHours,
+          'days_until' => calendarDaysBetween(now, t),
+          'minutes_since' => now.difference(t).inMinutes,
+          'hours_since' => now.difference(t).inHours,
+          _ => calendarDaysBetween(t, now),
         };
     }
     return basicTemplateFunction(fn, a);
@@ -967,7 +999,9 @@ class _Scope implements TemplateScope, TemplateFailures {
       'color': own ?? t.domainColor(st),
       'active': entityIsActive(st),
       'unavailable': st?.unavailable ?? false,
-      'state': st == null ? '' : stateText(card, st),
+      'state': st == null
+          ? ''
+          : stateText(card, st, content: config['state_content']),
       'level': level?.clamp(0.0, 1.0),
     };
   }
@@ -977,7 +1011,7 @@ class _Scope implements TemplateScope, TemplateFailures {
   DateTime? _time(Object? v) {
     if (v is DateTime) return v;
     if (v is Map && v['iso'] is String) {
-      return DateTime.tryParse(v['iso'] as String);
+      return DateTime.tryParse(v['iso'] as String)?.toLocal();
     }
     if (v is num) {
       return DateTime.fromMillisecondsSinceEpoch(
@@ -1201,7 +1235,7 @@ class _Block {
 
   Object? v(Map block, String key) {
     final cache = _parsed[block] ??= {};
-    return (cache[key] ??= TemplateValue(block[key])).of(s);
+    return (cache[key] ??= TemplateValue.cached(block[key])).of(s);
   }
 
   double? n(Map block, String key) => toNum(v(block, key))?.toDouble();
@@ -1210,25 +1244,39 @@ class _Block {
     return x == null ? null : toText(x);
   }
 
-  Color? c(Map block, String key) {
-    final x = v(block, key);
+  Color? colorOf(Object? x) {
     if (x is Color) return x;
     if (x is String && x.startsWith('skin.')) return s._skin(x.substring(5));
     return s.card.theme.namedColor(x) ?? parseSkinColor(x);
   }
 
-  Alignment? align(Object? x) => switch (x) {
-    'top-left' => Alignment.topLeft,
-    'top' => Alignment.topCenter,
-    'top-right' => Alignment.topRight,
-    'left' => Alignment.centerLeft,
-    'center' => Alignment.center,
-    'right' => Alignment.centerRight,
-    'bottom-left' => Alignment.bottomLeft,
-    'bottom' => Alignment.bottomCenter,
-    'bottom-right' => Alignment.bottomRight,
-    _ => null,
-  };
+  Color? c(Map block, String key) => colorOf(v(block, key));
+
+  Alignment? align(Object? x) {
+    if (x is List && x.length == 2) {
+      final dx = toNum(
+        x[0] is String ? TemplateValue.cached(x[0]).of(s) : x[0],
+      )?.toDouble();
+      final dy = toNum(
+        x[1] is String ? TemplateValue.cached(x[1]).of(s) : x[1],
+      )?.toDouble();
+      if (dx != null && dy != null && dx.isFinite && dy.isFinite) {
+        return Alignment(dx, dy);
+      }
+    }
+    return switch (x) {
+      'top-left' => Alignment.topLeft,
+      'top' => Alignment.topCenter,
+      'top-right' => Alignment.topRight,
+      'left' => Alignment.centerLeft,
+      'center' => Alignment.center,
+      'right' => Alignment.centerRight,
+      'bottom-left' => Alignment.bottomLeft,
+      'bottom' => Alignment.bottomCenter,
+      'bottom-right' => Alignment.bottomRight,
+      _ => null,
+    };
+  }
 
   EdgeInsets? insets(Object? x) {
     if (x is num) return EdgeInsets.all(x.toDouble());
@@ -1314,8 +1362,10 @@ class _Block {
             );
     }
     final spin = block['spin'];
-    if (spin is Map && truthy(TemplateValue(spin['while'] ?? true).of(s))) {
-      final speed = toNum(TemplateValue(spin['speed'] ?? 90).of(s)) ?? 90;
+    if (spin is Map &&
+        truthy(TemplateValue.cached(spin['while'] ?? true).of(s))) {
+      final speed =
+          toNum(TemplateValue.cached(spin['speed'] ?? 90).of(s)) ?? 90;
       w = _Spin(degreesPerSecond: speed.toDouble(), child: w);
     }
     w = _actions(block, w);
@@ -1343,6 +1393,18 @@ class _Block {
               : null,
         );
       }
+      // What a popup is given is worked out at the tap, not on each draw.
+      if (a['let'] is Map && opensPopup(a, s)) {
+        return () {
+          s.card.feedback(TouchFeedback.tap);
+          unawaited(
+            _dispatch(
+              _carded(_resolve(a).cast<String, Object?>()),
+              entity: entity,
+            ),
+          );
+        };
+      }
       final resolved = _carded(_resolve(a).cast<String, Object?>());
       final override = s._root.onAction;
       if (override != null) {
@@ -1352,11 +1414,7 @@ class _Block {
           unawaited(_dispatch(resolved, entity: entity));
         };
       }
-      return runCardAction(
-        s.card,
-        resolved,
-        entity,
-      );
+      return runCardAction(s.card, resolved, entity);
     }
 
     final tap = gesture('tap'), hold = gesture('hold');
@@ -1389,35 +1447,28 @@ class _Block {
     }());
   }
 
-  Future<bool> _dispatch(
-    Map<String, Object?> action, {
-    String? entity,
-  }) async {
+  Future<bool> _dispatch(Map<String, Object?> action, {String? entity}) async {
     final override = s._root.onAction;
     if (override != null && await override(action, entity: entity)) {
       return true;
     }
-    return s.card.manager.runAction(action, entity: entity);
+    return s.card.run(action, entity: entity);
   }
 
   /// [action] with the card's settings when it is `popup`, which opens the
-  /// popup the card's plugin brings for it.
+  /// popup the card's plugin brings for it. Its `let` is copied, so the
+  /// popup keeps what was tapped whatever the card shows next.
   Map<String, Object?> _carded(Map<String, Object?> action) =>
-      action['action'] == 'popup' ? {...action, 'card': s.config} : action;
+      action['action'] == 'popup'
+      ? {
+          ...action,
+          'card': s.config,
+          if (action['let'] case final Map let) 'let': plainTemplateValue(let),
+        }
+      : action;
 
-  /// An action with its expressions worked out, such as a target
-  /// temperature of `=entity.attributes.temperature + 0.5`.
-  Map _resolve(Map a) => {
-    for (final e in a.entries)
-      e.key: e.value is Map
-          ? _resolve(e.value as Map)
-          : e.value is List
-          ? [
-              for (final x in e.value as List)
-                x is Map ? _resolve(x) : TemplateValue(x).of(s),
-            ]
-          : TemplateValue(e.value).of(s),
-  };
+  /// An action with its expressions worked out: [resolveTemplateAction].
+  Map _resolve(Map a) => resolveTemplateAction(a, s);
 
   Widget _box(Map b) {
     final fill = v(b, 'fill');
@@ -1478,23 +1529,63 @@ class _Block {
   }
 
   Gradient? _gradient(Map g) {
-    final colors = [
-      for (final x in (g['colors'] as List? ?? const []))
-        ?(x is Color ? x : _color(TemplateValue(x).of(s))),
-    ];
+    Object? at(String k) => TemplateValue.cached(g[k]).of(s);
+    final rawColors = at('colors');
+    if (rawColors is! List) return null;
+    final rawStops = at('stops');
+    var stopsValid = rawStops is List && rawStops.length == rawColors.length;
+    final colors = <Color>[];
+    final stops = <double>[];
+    for (var i = 0; i < rawColors.length; i++) {
+      final item = rawColors[i];
+      final parsed = colorOf(
+        item is String ? TemplateValue.cached(item).of(s) : item,
+      );
+      if (parsed == null) continue;
+      colors.add(parsed);
+      if (stopsValid) {
+        final rawStop = (rawStops as List)[i];
+        final sv = toNum(
+          rawStop is String ? TemplateValue.cached(rawStop).of(s) : rawStop,
+        )?.toDouble();
+        if (sv != null && sv.isFinite) {
+          stops.add(sv.clamp(0.0, 1.0));
+        } else {
+          stopsValid = false;
+        }
+      }
+    }
     if (colors.length < 2) return null;
-    Alignment at(Object? x, Alignment d) => align(x) ?? d;
-    return g['type'] == 'radial'
-        ? RadialGradient(
-            center: at(g['center'], Alignment.center),
-            radius: toNum(g['radius'])?.toDouble() ?? .5,
-            colors: colors,
-          )
-        : LinearGradient(
-            begin: at(g['begin'], Alignment.topCenter),
-            end: at(g['end'], Alignment.bottomCenter),
-            colors: colors,
-          );
+    final effectiveStops = stopsValid && stops.length == colors.length
+        ? stops
+        : null;
+    Alignment where(String k, Alignment d) => align(at(k)) ?? d;
+    double? numAt(String k) {
+      final x = toNum(at(k))?.toDouble();
+      return x != null && x.isFinite ? x : null;
+    }
+
+    return switch (at('type')) {
+      'radial' => RadialGradient(
+        center: where('center', Alignment.center),
+        radius: math.max(0.0, numAt('radius') ?? .5),
+        colors: colors,
+        stops: effectiveStops,
+      ),
+      'sweep' => SweepGradient(
+        center: where('center', Alignment.center),
+        startAngle: (numAt('startAngle') ?? 0) * math.pi / 180,
+        endAngle: (numAt('endAngle') ?? 360) * math.pi / 180,
+        colors: colors,
+        stops: effectiveStops,
+      ),
+      _ => LinearGradient(
+        begin: where('begin', Alignment.topCenter),
+        end: where('end', Alignment.bottomCenter),
+        colors: colors,
+        stops: effectiveStops,
+      ),
+    };
   }
 
   Widget _flex(Map b) {
@@ -1682,10 +1773,7 @@ class _Block {
           }
         }
         rows.add(
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: rowCells,
-          ),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: rowCells),
         );
       }
       Widget out = Column(
@@ -1764,7 +1852,7 @@ class _Block {
       color: c(b, 'color') ?? s.card.theme.text,
       height: n(b, 'line_height'),
       letterSpacing: n(b, 'spacing'),
-      fontFamily: s.card.theme.fontFamily,
+      fontFamily: cardFontFamily(v(b, 'font')) ?? s.card.theme.fontFamily,
       shadows: s.card.theme.textShadows,
     );
     final textAlign = switch (v(b, 'align')) {
@@ -1784,7 +1872,7 @@ class _Block {
       ];
       if (names.isNotEmpty) {
         final more = b.containsKey('more')
-            ? (_parsed[b] ??= {})['more'] ??= TemplateValue(b['more'])
+            ? (_parsed[b] ??= {})['more'] ??= TemplateValue.cached(b['more'])
             : null;
         return _FitList(
           names: names,
@@ -1819,12 +1907,19 @@ class _Block {
     return text(t(b, 'text') ?? '');
   }
 
-  Widget _icon(Map b) => MdiIcon(
-    name: t(b, 'icon') ?? 'mdi:help-circle-outline',
-    size: n(b, 'size') ?? s.card.metrics.disc * .6,
-    color: c(b, 'color') ?? s.card.theme.text,
-    fallback: Icons.circle_outlined,
-  );
+  Widget _icon(Map b) {
+    final glyph = MdiIcon(
+      name: t(b, 'icon') ?? 'mdi:help-circle-outline',
+      size: n(b, 'size') ?? s.card.metrics.disc * .6,
+      color: c(b, 'color') ?? s.card.theme.text,
+      fallback: Icons.circle_outlined,
+    );
+    final flash = s.iconFlash;
+    if (flash == null || !'${b['icon'] ?? ''}'.contains('card.icon')) {
+      return glyph;
+    }
+    return FlashSlot(spec: flash, preview: s.card.preview, child: glyph);
+  }
 
   Widget _image(Map b) {
     final src = t(b, 'src') ?? '';
@@ -2049,9 +2144,7 @@ class _Block {
       fontFamily: s.card.theme.fontFamily,
       run: (action) {
         s.card.feedback(TouchFeedback.tap);
-        unawaited(
-          _dispatch(_carded(action), entity: s.entityId),
-        );
+        unawaited(_dispatch(_carded(action), entity: s.entityId));
       },
       ask: _ask,
     ),
@@ -2288,24 +2381,35 @@ class _Spin extends StatefulWidget {
   State<_Spin> createState() => _SpinState();
 }
 
-class _SpinState extends State<_Spin> with SingleTickerProviderStateMixin {
+class _SpinState extends State<_Spin>
+    with SingleTickerProviderStateMixin, ViewportSightMixin {
   late final AnimationController _turn = AnimationController(
     vsync: this,
     duration: _period,
-  )..repeat();
+  );
 
   Duration get _period => Duration(
     milliseconds: (360000 / widget.degreesPerSecond.abs().clamp(1, 3600))
         .round(),
   );
 
+  void _syncSpin() {
+    if (cardInSight) {
+      if (!_turn.isAnimating) _turn.repeat();
+    } else if (_turn.isAnimating) {
+      _turn.stop();
+    }
+  }
+
+  @override
+  void onSightChanged() => _syncSpin();
+
   @override
   void didUpdateWidget(_Spin old) {
     super.didUpdateWidget(old);
     if (old.degreesPerSecond != widget.degreesPerSecond) {
-      _turn
-        ..duration = _period
-        ..repeat();
+      _turn.duration = _period;
+      if (cardInSight) _turn.repeat();
     }
   }
 
@@ -2316,9 +2420,11 @@ class _SpinState extends State<_Spin> with SingleTickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) => RotationTransition(
-    turns: widget.degreesPerSecond < 0 ? ReverseAnimation(_turn) : _turn,
-    child: widget.child,
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: RotationTransition(
+      turns: widget.degreesPerSecond < 0 ? ReverseAnimation(_turn) : _turn,
+      child: RepaintBoundary(child: widget.child),
+    ),
   );
 }
 

@@ -176,6 +176,10 @@ class PluginPackageTest {
         rejects { PluginManifest(withItems { it.put("row", JSONObject().put("title", "missing")) }) }
         rejects { PluginManifest(withItems { it.put("row", JSONObject().put("icon", "label")) }) }
         rejects { PluginManifest(withItems { it.put("row", JSONObject().put("title", "entries")) }) }
+        // A nested list can be on the second line, alone or as one of its keys.
+        PluginManifest(withItems { it.put("row", JSONObject().put("subtitle", "entries")) })
+        PluginManifest(withItems { it.put("row", JSONObject().put("subtitle", org.json.JSONArray(listOf("entries", "page")))) })
+        rejects { PluginManifest(withItems { it.put("row", JSONObject().put("subtitle", org.json.JSONArray(listOf("entries", "missing")))) }) }
         rejects { PluginManifest(withItems { it.put("default", org.json.JSONArray("""[{"label":""}]""")) }) }
         // Conditions name a field declared earlier, by a supported test.
         rejects { PluginManifest(field(1, { it.put("visibleWhen", JSONObject().put("key", "page").put("equals", "x")) })) }
@@ -290,7 +294,7 @@ class PluginPackageTest {
     }
 
     @Test fun firstPublicSdkSupportsAllExplicitCapabilities() {
-        for (capability in listOf("overlay", "native", "entities", "host.read", "host.control", "shizuku")) {
+        for (capability in listOf("overlay", "native", "entities", "host.read", "host.control", "shizuku", "visualizer", "playback.audio")) {
             assertTrue(capability in PluginManifest(manifest().put("capabilities", org.json.JSONArray(listOf(capability)))).capabilities)
         }
         for (version in listOf(0, 2, 3, 4)) {
@@ -437,6 +441,10 @@ class PluginPackageTest {
         rejects { PluginManifest(carded(org.json.JSONArray().put(card("fan", setting("a", "select"))))) }
         rejects { PluginManifest(carded(org.json.JSONArray().put(card("fan", setting("a", "text").put("min", 1))))) }
         rejects { PluginManifest(carded(org.json.JSONArray().put(card("fan", setting("a", "switch").put("default", "yes"))))) }
+        // A setting names the group it is in, by its title.
+        PluginManifest(carded(org.json.JSONArray().put(card("fan", setting("a", "text").put("group", "Data source"), setting("b", "text")))))
+        for (bad in listOf<Any>("", " ", "x".repeat(41), 3, JSONObject()))
+            rejects { PluginManifest(carded(org.json.JSONArray().put(card("fan", setting("a", "text").put("group", bad))))) }
         // A list setting keeps rows on the card, with the fields of a plugin's own list setting.
         fun doors() = setting("doors", "list").put("addTitle", "Add door").put("maxItems", 24)
             .put("row", JSONObject().put("title", "label").put("subtitle", org.json.JSONArray(listOf("contact", "lock"))))
@@ -588,6 +596,14 @@ class PluginPackageTest {
         assertFalse(PluginManifest(caps("microphone")).needsScreen)
         rejects { PluginManifest(caps("microphone").apply { remove("entryClass"); remove("commands") }) }
     }
+    @Test fun voiceSpeakStandsOnItsOwnAndVoiceProfileIsValidEvent() {
+        fun caps(vararg names: String) = manifest().put("capabilities", org.json.JSONArray(names.toList()))
+        assertEquals(setOf("voice.speak"), PluginManifest(caps("voice.speak")).capabilities)
+        assertEquals(setOf("host.read", "voice.speak"), PluginManifest(caps("host.read", "voice.speak")).capabilities)
+        assertFalse(PluginManifest(caps("voice.speak")).needsScreen)
+        rejects { PluginManifest(caps("voice.speak").apply { remove("entryClass"); remove("commands") }) }
+        for (event in listOf("voice.profile", "voice.speech", "update.state")) assertTrue(PluginHostPolicy.validEvent(event))
+    }
     @Test fun aVoiceSkinNamesItsPictureUnderAssets() {
         fun skin(thumbnail: Any?) = manifest()
             .put("capabilities", org.json.JSONArray(listOf("overlay", "host.read", "voice.skin")))
@@ -635,6 +651,8 @@ class PluginPackageTest {
         fun caps(vararg names: String) = manifest().put("capabilities", org.json.JSONArray(names.toList()))
         assertTrue(PluginManifest(caps("overlay")).needsScreen)
         assertTrue(PluginManifest(caps("screensaver", "entities")).needsScreen)
+        assertTrue(PluginManifest(caps("overlay.system")).needsScreen)
+        assertFalse(PluginManifest(caps("overlay.system").put("headless", true)).needsScreen)
         assertFalse(PluginManifest(caps("entities", "ha")).needsScreen)
         assertFalse(PluginManifest(caps("overlay").put("headless", true)).needsScreen)
         assertTrue(PluginManifest(caps("overlay").put("headless", false)).needsScreen)
@@ -916,6 +934,30 @@ class PluginPackageTest {
         rejects { PluginLightState.validate(state + ("red" to Double.NaN), listOf("Pulse")) }
         rejects { PluginLightState.validate(state + ("effect" to "Missing"), listOf("Pulse")) }
         rejects { PluginLightState.validate(state + ("other" to 1), listOf("Pulse")) }
+    }
+    @Test fun fleetMergedKeepsLocalValuesAndDefaultsForOmittedSettings() {
+        val spec = PluginManifest(manifest().put("settings", org.json.JSONArray("""[
+          {"key":"token","title":"Token","type":"secret","default":""},
+          {"key":"lists","title":"Lists","description":"Shared lists","type":"string","default":"todo.home"},
+          {"key":"scale","title":"Card scale","group":"Layout","type":"number","min":50,"max":200,"default":100},
+          {"key":"align","title":"Align","group":"Settings","type":"select","options":["left","right"],"default":"left"}
+        ]""")))
+        assertEquals(listOf(
+            mapOf("key" to "lists", "title" to "Lists", "description" to "Shared lists"),
+            mapOf("key" to "scale", "title" to "Card scale", "group" to "Layout"),
+            mapOf("key" to "align", "title" to "Align"),
+        ), spec.fleetSettings())
+        // A follower without a local edit yet falls back to the manifest defaults for omitted settings.
+        val fresh = spec.fleetMerged(JSONObject(), JSONObject().put("lists", "todo.kitchen"))
+        assertEquals(mapOf<String, Any>("token" to "", "lists" to "todo.kitchen", "scale" to 100, "align" to "left"), fresh)
+        // A local edit to an excluded setting or unshared secret survives leader syncs and plugin updates.
+        val saved = JSONObject().put("token", "local-secret").put("lists", "todo.old").put("scale", 80).put("align", "removed").put("obsolete", true)
+        val merged = spec.fleetMerged(saved, JSONObject().put("lists", "todo.shared"))
+        assertEquals(mapOf<String, Any>("token" to "local-secret", "lists" to "todo.shared", "scale" to 80, "align" to "left"), merged)
+        // Bringing a setting back into the profile overwrites the local value with the leader's.
+        val resynced = spec.fleetMerged(JSONObject(merged), JSONObject().put("lists", "todo.shared").put("scale", 125))
+        assertEquals(125, resynced["scale"])
+        rejects { spec.fleetMerged(saved, JSONObject().put("unknown", 1)) }
     }
     @Test fun digestMatchesKnownVector() {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", PluginPackage.sha256("abc".toByteArray()))

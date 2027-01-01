@@ -221,33 +221,61 @@ void main() {
   };
 
   group('the skin', () {
-    testWidgets('it keeps white for the cards with controls', (tester) async {
-      await pump(tester, {'type': 'tile', 'entity': 'light.sofa'});
+    testWidgets('every card and the navigation bar have one color', (
+      tester,
+    ) async {
+      for (final brightness in Brightness.values) {
+        final colors = <Color?>{};
+        for (final card in <Map<String, Object?>>[
+          {'type': 'tile', 'entity': 'light.sofa'},
+          {'type': 'button', 'entity': 'light.sofa'},
+          {'type': 'light', 'entity': 'light.sofa'},
+          {
+            'type': 'entities',
+            'entities': ['light.sofa'],
+          },
+          {'type': 'clock'},
+          {
+            'type': 'navigation',
+            'items': [
+              {'name': 'Home', 'icon': 'mdi:home'},
+            ],
+          },
+        ]) {
+          await pump(tester, card, brightness: brightness);
+          final looks = tester
+              .widgetList<DecoratedBox>(
+                find.descendant(
+                  of: find.byType(DashboardCardView),
+                  matching: find.byType(DecoratedBox),
+                ),
+              )
+              .map((d) => d.decoration)
+              .whereType<BoxDecoration>()
+              .where((d) => d.color == theme.forCards.card);
+          expect(looks, isNotEmpty, reason: '${card['type']}');
+          expect(looks.first.border, isNull, reason: '${card['type']}');
+          expect(looks.first.boxShadow, isNull, reason: '${card['type']}');
+          colors.add(looks.first.color);
+        }
+        expect(colors, hasLength(1));
+      }
       expect(theme.id, 'linen');
       expect(theme.fontFamily, 'Montserrat');
-      expect(theme.card, const Color(0xFFFFFFFF));
-      for (final type in ['tile', 'button', 'sensor', 'statistic', 'pill']) {
-        final flat = theme.forCardType(type);
-        expect(flat.card, isNot(theme.card), reason: type);
-        expect(flat.lifted, isTrue, reason: type);
-        expect(flat.controls.lifted, isTrue, reason: type);
-      }
-      for (final type in ['light', 'cover', 'thermostat', 'entities']) {
-        expect(theme.forCardType(type), theme, reason: type);
-      }
+      expect(theme.forCards.controls.lifted, isTrue);
       // A card in a stack or a popup of its own color keeps that color.
       final sheet = theme.onSheet(const Color(0xFF33557A));
-      expect(sheet.forCardType('tile').card, sheet.card);
-      // Another skin's cards are all the same.
+      expect(sheet.forCards.card, sheet.card);
+      // Another skin's cards are as the skin has them.
       final other = DashboardTheme.of(context);
-      expect(other.forCardType('tile'), same(other));
+      expect(other.forCards, same(other));
     });
 
     testWidgets('its controls are neutral and its icons colored', (
       tester,
     ) async {
       await pump(tester, {'type': 'tile', 'entity': 'light.sofa'});
-      const amber = Color(0xFFB8852E), blue = Color(0xFF587397);
+      const amber = Color(0xFFBE821D), blue = Color(0xFF4F73A3);
       final ctl = theme.controls;
       expect(ctl.onFill(amber), ctl.onFill(blue));
       expect(ctl.sliderFill(amber), ctl.sliderFill(blue));
@@ -257,6 +285,52 @@ void main() {
         theme.domainColor(manager.entities['light.sofa']),
       );
     });
+
+    testWidgets(
+      'a Mini media player has its levels in shades of the card by day',
+      (tester) async {
+        manager.entities.applyCompressed({
+          'a': {
+            'media_player.den': e('playing', {
+              'friendly_name': 'Den speaker',
+              'supported_features': 16437,
+              'media_title': 'Teardrop',
+              'media_duration': 330,
+              'media_position': 60,
+              'volume_level': .3,
+            }),
+          },
+        });
+        await pump(tester, {
+          'type': 'mini-media-player',
+          'entity': 'media_player.den',
+        }, width: 360);
+        final t = theme.forCards;
+        final track = Color.lerp(t.card, t.text, .1)!;
+        expect(track.computeLuminance(), lessThan(t.card.computeLuminance()));
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is CustomPaint &&
+                '${w.painter.runtimeType}' == '_ProgressBar',
+          ),
+          paints
+            ..rect(color: track)
+            ..rect(color: Color.lerp(t.card, t.text, .4)),
+        );
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is CustomPaint &&
+                '${w.painter.runtimeType}' == '_VolumePainter',
+          ),
+          paints
+            ..rrect(color: t.box)
+            ..rrect(color: Color.lerp(t.card, t.text, .4))
+            ..circle(color: Color.lerp(t.card, t.text, .6)),
+        );
+      },
+    );
 
     testWidgets('text reads on every surface', (tester) async {
       for (final brightness in Brightness.values) {
@@ -269,12 +343,7 @@ void main() {
           return x > y ? x / y : y / x;
         }
 
-        for (final t in [
-          theme,
-          theme.bare,
-          theme.forCardType('tile'),
-          theme.forCardType('navigation'),
-        ]) {
+        for (final t in [theme, theme.bare, theme.forCards]) {
           expect(contrast(t.text, t.card), greaterThan(4.5));
           expect(contrast(t.muted, t.card), greaterThan(4.5));
           expect(contrast(t.text, t.box), greaterThan(4.5));
@@ -440,7 +509,7 @@ void main() {
             (w) =>
                 w is DecoratedBox &&
                 w.decoration is BoxDecoration &&
-                (w.decoration as BoxDecoration).color == theme.card,
+                (w.decoration as BoxDecoration).color == theme.forCards.card,
           ),
         )
         .evaluate()
@@ -560,7 +629,9 @@ void main() {
           final side = shown ? 0.0 : view.scope.metrics.inset;
           expect(at.left - card.left, side, reason: skin);
           expect(card.right - at.right, side, reason: skin);
-          expect(at.bottom, card.bottom, reason: skin);
+          // On Notebook it lies on the ink around the card.
+          final ink = shown && skin == 'notebook' ? SketchBoxPainter.inset : 0;
+          expect(card.bottom - at.bottom, ink, reason: skin);
           // No corners cut its ends.
           expect(
             find.ancestor(of: bar, matching: find.byType(ClipRRect)),
@@ -644,8 +715,15 @@ void main() {
           }
           expect(tester.takeException(), isNull, reason: '$skin $type');
         }
-        // A raised card keeps its controls flat.
+        // The same with its background. On a color of its own they are flat.
         await pump(tester, card, skin: 'linen', width: 360);
+        expect(shadows, findsWidgets, reason: type);
+        await pump(
+          tester,
+          {...card, 'background_color': 'red'},
+          skin: 'linen',
+          width: 360,
+        );
         expect(shadows, findsNothing, reason: type);
       }
     });
@@ -1081,7 +1159,7 @@ void main() {
           .lines[1]
           .color;
       await pump(tester, card, skin: 'linen', width: 420);
-      expect(second(), const Color(0xFFA75050));
+      expect(second(), const Color(0xFFB64444));
       await pump(tester, card, skin: 'default', width: 420);
       expect(second(), const Color(0xFF3498DB));
     });
@@ -1399,6 +1477,214 @@ void main() {
         'hide_weather': true,
       }, width: 420);
       expect(find.byType(WeatherScene), findsNothing);
+    });
+
+    group('in motion', () {
+      /// [condition] at [time] in motion, on for as long as [on].
+      Widget scene(
+        String? condition,
+        SkyTime time, {
+        bool on = true,
+        bool reduced = false,
+        double width = 420,
+        bool dark = false,
+      }) => MediaQuery(
+        data: MediaQueryData(disableAnimations: reduced),
+        child: TickerMode(
+          enabled: on,
+          child: Center(
+            child: SizedBox(
+              width: width,
+              height: 140,
+              child: WeatherScene(
+                condition: condition,
+                time: time,
+                dark: dark,
+                animate: true,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      Future<int> drawn(WidgetTester tester) async =>
+          (await tester.runAsync(() async {
+            final image =
+                await (tester.renderObject(find.byType(RepaintBoundary).last)
+                        as RenderRepaintBoundary)
+                    .toImage();
+            final data = await image.toByteData();
+            image.dispose();
+            return Object.hashAll(data!.buffer.asUint8List());
+          }))!;
+
+      Future<void> run(WidgetTester tester, double seconds) async {
+        for (var i = 0; i < seconds * 10; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      testWidgets('every condition moves at every time', (tester) async {
+        for (final time in SkyTime.values) {
+          for (final condition in [...weatherMoodConditions, null]) {
+            await tester.pumpWidget(
+              scene(condition, time, dark: time.index.isOdd),
+            );
+            final first = await drawn(tester);
+            await run(tester, 3);
+            expect(tester.takeException(), isNull);
+            expect(await drawn(tester), isNot(first), reason: '$condition');
+          }
+        }
+        // On a narrow card and a wide one too.
+        for (final width in [90.0, 1200.0]) {
+          for (final condition in weatherMoodConditions) {
+            await tester.pumpWidget(
+              scene(condition, SkyTime.night, width: width),
+            );
+            await run(tester, .5);
+            expect(tester.takeException(), isNull);
+          }
+        }
+        expect(weatherScenesMoving, 1);
+        await tester.pumpWidget(const SizedBox());
+        expect(weatherScenesMoving, 0);
+      });
+
+      testWidgets('it stops off screen and goes on from there', (tester) async {
+        await tester.pumpWidget(scene('rainy', SkyTime.day));
+        await run(tester, 1);
+        await tester.pumpWidget(scene('rainy', SkyTime.day, on: false));
+        expect(weatherScenesMoving, 0);
+        final stopped = await drawn(tester);
+        // Nothing is left that would wake the app.
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        await run(tester, 2);
+        expect(await drawn(tester), stopped);
+        await tester.pumpWidget(scene('rainy', SkyTime.day));
+        expect(weatherScenesMoving, 1);
+        await run(tester, .5);
+        expect(await drawn(tester), isNot(stopped));
+        await tester.pumpWidget(const SizedBox());
+      });
+
+      testWidgets('it stops while it is scrolled out of view', (tester) async {
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+        Widget view(double above) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: SingleChildScrollView(
+            controller: scroll,
+            child: Column(
+              children: [
+                SizedBox(height: above),
+                scene('rainy', SkyTime.day),
+                const SizedBox(height: 3000),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpWidget(view(0));
+        await run(tester, 1);
+        expect(weatherScenesMoving, 1);
+        // Partly in view it goes on.
+        scroll.jumpTo(100);
+        await run(tester, 1);
+        expect(weatherScenesMoving, 1);
+        scroll.jumpTo(400);
+        await run(tester, 1);
+        expect(weatherScenesMoving, 0);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        // Scrolling elsewhere does not leave it running.
+        scroll.jumpTo(900);
+        await run(tester, 1);
+        expect(weatherScenesMoving, 0);
+        scroll.jumpTo(60);
+        await run(tester, 1);
+        expect(weatherScenesMoving, 1);
+        // Out of view and back by a change of the cards above it.
+        await tester.pumpWidget(view(2000));
+        await run(tester, 1);
+        expect(weatherScenesMoving, 0);
+        await tester.pumpWidget(view(0));
+        await run(tester, 1);
+        expect(weatherScenesMoving, 1);
+        await tester.pumpWidget(const SizedBox());
+        expect(weatherScenesMoving, 0);
+      });
+
+      testWidgets('it holds still while animations are off', (tester) async {
+        await tester.pumpWidget(scene('snowy', SkyTime.day, reduced: true));
+        final still = await drawn(tester);
+        expect(weatherScenesMoving, 0);
+        await run(tester, 1);
+        expect(await drawn(tester), still);
+      });
+
+      test('no more pictures than the motion needs or the GPU can take', () {
+        // Clouds 15 times a second, rain 20 and the sun 10, on any screen.
+        expect(weatherSceneRefreshes('cloudy', 60, 8), 4);
+        expect(weatherSceneRefreshes('cloudy', 120, 8), 8);
+        expect(weatherSceneRefreshes('pouring', 60, 11), 3);
+        expect(weatherSceneRefreshes('sunny', 60, 11), 6);
+        // Where the screen takes 30 ms to draw, a scene leaves half free.
+        expect(weatherSceneRefreshes('pouring', 60, 30), 4);
+        expect(weatherSceneRefreshes('cloudy', 60, 30), 4);
+        expect(weatherSceneRefreshes('something-new', 60, 0), 6);
+      });
+
+      testWidgets('it is a setting of the card, on at first, in every skin', (
+        tester,
+      ) async {
+        final card = {'type': 'clock-weather', 'entity': 'weather.home'};
+        await pump(tester, card, width: 420);
+        expect(rows(card).keys, isNot(contains('weather_scene_animation')));
+        final moving = {...card, 'weather_scene': true};
+        final row = rows(moving)['weather_scene_animation']!;
+        expect(row.value, true);
+        final still = row.apply!(false);
+        expect(still['weather_scene_animation'], false);
+        expect(rows(still)['weather_scene_animation']!.apply!(true), moving);
+        await pump(tester, still, width: 420, laidOut: true);
+        expect(weatherScenesMoving, 0);
+        for (final skin in _skins) {
+          for (final brightness in Brightness.values) {
+            await pump(
+              tester,
+              moving,
+              width: 420,
+              skin: skin,
+              brightness: brightness,
+              laidOut: true,
+            );
+            await run(tester, .5);
+            expect(tester.takeException(), isNull, reason: skin);
+            expect(weatherScenesMoving, 1, reason: skin);
+          }
+        }
+        // The weather changes under it.
+        for (final condition in ['pouring', 'snowy', 'windy', 'sunny']) {
+          change('weather.home', condition);
+          await run(tester, .3);
+          expect(tester.takeException(), isNull);
+          expect(weatherScenesMoving, 1);
+        }
+        // Default and Linen cards clip the sky inside its own boundary
+        // instead of wrapping the whole card in a composited ClipRRect.
+        for (final skin in ['default', 'linen']) {
+          await pump(tester, moving, width: 420, skin: skin, laidOut: true);
+          expect(
+            find.descendant(
+              of: find.byType(DashboardCardView),
+              matching: find.byType(ClipRRect),
+            ),
+            findsNothing,
+            reason: skin,
+          );
+        }
+        await tester.pumpWidget(const SizedBox());
+        expect(weatherScenesMoving, 0);
+      });
     });
   });
 }

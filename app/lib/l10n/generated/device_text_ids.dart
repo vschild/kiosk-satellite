@@ -241,6 +241,12 @@ const deviceTextMessageIds = <String, String>{
   "Needed by motion detection.": "deviceMotionIdle",
   "This device has no settings screen for it. Grant it over adb: adb shell dumpsys deviceidle whitelist +me.jxl.kiosk_satellite": "deviceBatteryAdb",
   "This device has no settings screen for it. Grant it over adb: adb shell appops set me.jxl.kiosk_satellite SYSTEM_ALERT_WINDOW allow": "deviceOverlayAdb",
+  "This device has no settings screen for it. Grant it over adb: adb shell appops set me.jxl.kiosk_satellite WRITE_SETTINGS allow": "deviceWriteSettingsAdb",
+  "This device has no settings screen for it. Grant it over adb: adb shell appops set me.jxl.kiosk_satellite MANAGE_EXTERNAL_STORAGE allow": "deviceAllFilesAdb",
+  "This device has no settings screen for it. Grant it over adb: adb shell appops set me.jxl.kiosk_satellite GET_USAGE_STATS allow": "deviceUsageAccessAdb",
+  "This device has no settings screen for it. Grant it over adb: adb shell cmd notification allow_listener me.jxl.kiosk_satellite/.MediaSessionListener": "deviceNotificationAccessAdb",
+  "This device has no settings screen for it. Grant it over adb: adb shell dpm set-active-admin me.jxl.kiosk_satellite/.KioskAdminReceiver": "deviceAdminAdb",
+  "This device has no settings screen for it. Grant it over adb: adb shell settings put secure enabled_accessibility_services me.jxl.kiosk_satellite/me.jxl.kiosk_satellite.KioskAccessibilityService": "deviceUiGuardAdb",
   "Bluetooth proxy": "deviceReasonBluetooth",
   "Keeps Bluetooth scanning running while the app is not on screen.": "deviceReasonBluetoothHelp",
   "Location sensors": "deviceReasonLocation",
@@ -411,6 +417,7 @@ const deviceTextMessageIds = <String, String>{
   "The device buttons reach gestures and Voice Satellite.": "deviceHardwareButtonsHeld",
   "The device buttons do nothing until the button service is switched on.": "deviceHardwareButtonsMissing",
   "This device has no screen. Grant it over adb: adb shell pm grant me.jxl.kiosk_satellite android.permission.RECORD_AUDIO": "deviceHeadlessAdbMicrophone",
+  "This device has no screen. Grant access over adb with this command, then start Shizuku again.": "deviceHeadlessAdbShizuku",
   "This device has no screen. Grant it over adb: adb shell pm grant me.jxl.kiosk_satellite android.permission.POST_NOTIFICATIONS": "deviceHeadlessAdbNotifications",
   "This device has no screen. Grant it over adb: adb shell pm grant me.jxl.kiosk_satellite android.permission.ACCESS_FINE_LOCATION": "deviceHeadlessAdbLocation",
   "This device has no screen. Grant it over adb: adb shell pm grant me.jxl.kiosk_satellite android.permission.BLUETOOTH_SCAN, then the same for BLUETOOTH_CONNECT": "deviceHeadlessAdbBluetooth",
@@ -448,5 +455,10 @@ const deviceTextMessageIds = <String, String>{
   "The screensaver cannot start during a voice request, a call, a camera view or media playback.": "deviceScreensaverHeld",
   "Another app is in front of Kiosk Satellite.": "deviceScreensaverOtherApp",
   "Hold mode is on. Turn it off to start the screensaver.": "deviceScreensaverHoldMode",
-  "Lockdown Mode is on and its Allow screensaver setting is off.": "deviceScreensaverLockdown"
+  "Lockdown Mode is on and its Allow screensaver setting is off.": "deviceScreensaverLockdown",
+  "iBeacon": "deviceReasonIBeacon",
+  "Keeps Bluetooth LE iBeacon broadcasts running while the app is not on screen.": "deviceReasonIBeaconHelp",
+  "Allows Bluetooth LE iBeacon broadcasts.": "deviceIBeaconHeld",
+  "iBeacon is switched on and cannot broadcast.": "deviceIBeaconMissing",
+  "Needed by iBeacon to broadcast.": "deviceIBeaconIdle"
 };

@@ -181,7 +181,8 @@ class _MusicLibraryScreenState extends State<MusicLibraryScreen>
               e.key == defs.libraryNavigation.key ||
               e.key == defs.libraryTextScale.key ||
               e.key == defs.librarySourcePicker.key ||
-              e.key == defs.librarySpeakerPill.key)) {
+              e.key == defs.librarySpeakerPill.key ||
+              e.key == defs.libraryVolume.key)) {
         setState(() {});
       }
       if (mounted && e.key == defs.libraryHidden.key) {
@@ -209,12 +210,30 @@ class _MusicLibraryScreenState extends State<MusicLibraryScreen>
     _stack.clear();
     _queueOpen = false;
     final query = opening.query;
-    if (query != null && source.hasSearch) {
-      _query.text = query;
-      _searched = query;
-      _searchKind = null;
-      _place = _Place('search');
-      return;
+    if (query != null) {
+      if (source.hasSearch) {
+        _query.text = query;
+        _searched = query;
+        _searchKind = null;
+        _place = _Place('search');
+        return;
+      }
+      if (source is HaLibrarySource) {
+        unawaited(
+          source.ready.then((_) {
+            if (!mounted || !identical(source, _source) || !source.hasSearch) {
+              return;
+            }
+            setState(() {
+              _query.text = query;
+              _searched = query;
+              _searchKind = null;
+              _place = _Place('search');
+            });
+          }),
+        );
+        return;
+      }
     }
     final category = source.categories
         .where((c) => c.key == opening.category)
@@ -350,7 +369,10 @@ class _MusicLibraryScreenState extends State<MusicLibraryScreen>
           _stack.clear();
           _futures.clear();
           _roots = _loadRoots(source);
-          if (_place.nav == 'node') _place = _Place('browse');
+          if (_place.nav == 'node' ||
+              (_place.nav == 'search' && !source.hasSearch)) {
+            _place = _Place('browse');
+          }
         });
       }),
     );
@@ -392,7 +414,12 @@ class _MusicLibraryScreenState extends State<MusicLibraryScreen>
     setState(() {
       _futures.clear();
       _categories = _loadCategories(source);
-      if (source is HaLibrarySource) _roots = _loadRoots(source);
+      if (source is HaLibrarySource) {
+        _roots = _loadRoots(source);
+        if (_place.nav == 'search' && !source.hasSearch) {
+          _place = _Place('browse');
+        }
+      }
       final shown = source.shownCategories;
       final category = _place.category;
       if (category != null && !shown.any((c) => c.key == category.key)) {
@@ -4325,7 +4352,10 @@ class _MiniPlayerState extends State<_MiniPlayer> {
           color: widget.queueOpen ? on : off,
           size: 22,
         ),
-      if (now != null && c.sendspin.volumeAvailable && level != null) ...[
+      if (now != null &&
+          c.settings.get(defs.libraryVolume) &&
+          c.sendspin.volumeAvailable &&
+          level != null) ...[
         button(
           muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
           muted ? s.mediaUnmute : s.mediaMute,

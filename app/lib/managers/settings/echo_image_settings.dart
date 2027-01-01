@@ -16,20 +16,21 @@ import 'settings_manager.dart';
 /// The images always record from the raw microphone in the automatic
 /// format, so Capture mode and Capture format are hidden
 /// from both settings UIs and kept on Raw microphone and Automatic. Echo
-/// cancellation and Noise suppression are hidden too and kept on and off:
-/// Amazon's own echo canceller is out of the raw path, and the suppressor
-/// changes what the wake word hears. A value stored before, imported or
+/// cancellation is hidden too and kept on because Amazon's own echo
+/// canceller is out of the raw path. A value stored before, imported or
 /// pushed by Fleet goes back, at boot and on any later change, the same way
 /// HeadlessSettings (headless_settings.dart) pins its values.
 ///
-/// The raw microphone also comes in quieter than Amazon's processing used
-/// to deliver it, so each device has a base gain under Microphone gain
-/// ([micGainBaseDb]): 24 dB on both Echo Show 8 generations and 20 dB on
-/// both Echo Show 5 generations, the make-up gain of their old paths, 5 dB
-/// on the Echo Dot (2nd gen) and 27 dB on the Echo Dot (3rd gen), whose
-/// microphones read room noise 27 dB lower than the 2nd gen's (-72
-/// against -45 dBFS). The slider stays the user's and moves from there, so
-/// its 0 dB is the device's right level. An Echo whose speaker needs it also
+/// The raw microphone differs from Amazon's old processed level on each
+/// model, so each device has a base gain under Microphone gain
+/// ([micGainBaseDb]): 16 dB on both Echo Show 8 generations, 12 dB on
+/// both Echo Show 5 generations and 2 dB on the Echo (2nd gen), placing
+/// quiet room noise around -54 dBFS so normal speech lands around -24 dBFS
+/// with headroom for loud speech over music. The Echo Dots sit above the
+/// values matched to that level: the 2nd gen at 3 dB by 6 dB, the 3rd gen
+/// at 24 dB by 5 dB and the 5th gen at 22 dB by 3 dB.
+/// The slider stays the user's and moves from there, so its 0 dB is the
+/// device's right level. An Echo whose speaker needs it also
 /// starts with an equalizer of its own and the volumes that go with it
 /// ([equalizerPresets]), set once and the user's from then on. A gain set for the old path would add on top, so
 /// the first start with the base gain puts the slider back to 0 dB once
@@ -41,8 +42,9 @@ import 'settings_manager.dart';
 /// updater, so the base gain goes by the device's codename: `crown` is the
 /// 1st generation Echo Show 8 and `athena` the 2nd generation one, `cronos`
 /// the 2nd generation Echo Show 5 and `checkers` the 1st generation one.
-/// The Echo Dots share the `biscuit` updater: `biscuit` is the 2nd
-/// generation Echo Dot and `donut` the 3rd generation one.
+/// The Echo Dots and the Echo share the `biscuit` updater: `biscuit` is the
+/// 2nd generation Echo Dot, `donut` the 3rd generation one, `cannoli` the
+/// 5th generation one and `radar` the 2nd generation Echo.
 class EchoImageSettings {
   EchoImageSettings(
     this._settings,
@@ -74,19 +76,20 @@ class EchoImageSettings {
           defs.micCaptureMode: 'mic',
           defs.micCaptureFormat: 'auto',
           defs.micSoftwareEchoCancellation: true,
-          defs.micNoiseSuppression: false,
         },
         _ => const {},
       };
 
   /// The base gain of each Echo by codename.
   static const baseGainDb = {
-    'crown': 24,
-    'athena': 24,
-    'cronos': 20,
-    'checkers': 20,
-    'biscuit': 5,
-    'donut': 27,
+    'crown': 16,
+    'athena': 16,
+    'cronos': 12,
+    'checkers': 12,
+    'biscuit': 3,
+    'donut': 24,
+    'radar': 2,
+    'cannoli': 22,
   };
 
   /// The equalizer each Echo starts with, by codename, set by ear over our
@@ -98,7 +101,8 @@ class EchoImageSettings {
   /// carries the media and intercom volumes it was set at, so a Dot that
   /// gets the equalizer on an update moves to those levels with it. The
   /// Echo Dot (3rd gen)'s preset was set by ear on the device, at the same
-  /// volumes.
+  /// volumes. The Echo (2nd gen) has none on purpose: its equalizer starts
+  /// off with every band at 0 dB.
   static const equalizerPresets =
       <String, Map<defs.SettingDef<Object>, Object>>{
         'biscuit': {

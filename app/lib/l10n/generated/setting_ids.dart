@@ -752,6 +752,10 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingScreensaverImmichAlbumTitle",
     "description": "settingScreensaverImmichAlbumDescription",
   },
+  "screensaver.immich_shared_albums": {
+    "title": "settingScreensaverImmichSharedAlbumsTitle",
+    "description": "settingScreensaverImmichSharedAlbumsDescription",
+  },
   "screensaver.immich_photos_only": {
     "title": "settingScreensaverImmichPhotosOnlyTitle",
     "description": "settingScreensaverImmichPhotosOnlyDescription",
@@ -1412,6 +1416,10 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingSendspinFullscreenControlsTitle",
     "description": "settingSendspinFullscreenControlsDescription",
   },
+  "sendspin.fullscreen_volume": {
+    "title": "settingSendspinFullscreenVolumeTitle",
+    "description": "settingSendspinFullscreenVolumeDescription",
+  },
   "sendspin.fullscreen_text_scale": {
     "title": "settingSendspinFullscreenTextScaleTitle",
     "description": "settingSendspinFullscreenTextScaleDescription",
@@ -1472,9 +1480,45 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingSendspinLyricsFallbackTitle",
     "description": "settingSendspinLyricsFallbackDescription",
   },
+  "sendspin.lyrics_hide_radio": {
+    "title": "settingSendspinLyricsHideRadioTitle",
+    "description": "settingSendspinLyricsHideRadioDescription",
+  },
   "sendspin.lyrics_offset": {
     "title": "settingSendspinLyricsOffsetTitle",
     "description": "settingSendspinLyricsOffsetDescription",
+  },
+  "sendspin.visualizer": {
+    "title": "settingSendspinVisualizerTitle",
+    "description": "settingSendspinVisualizerDescription",
+  },
+  "sendspin.visualizer_style": {
+    "title": "settingSendspinVisualizerStyleTitle",
+    "description": "settingSendspinVisualizerStyleDescription",
+  },
+  "sendspin.visualizer_colors": {
+    "title": "settingSendspinVisualizerColorsTitle",
+    "description": "settingSendspinVisualizerColorsDescription",
+  },
+  "sendspin.visualizer_color": {
+    "title": "settingSendspinVisualizerColorTitle",
+    "description": "settingSendspinVisualizerColorDescription",
+  },
+  "sendspin.visualizer_intensity": {
+    "title": "settingSendspinVisualizerIntensityTitle",
+    "description": "settingSendspinVisualizerIntensityDescription",
+  },
+  "sendspin.visualizer_show_art": {
+    "title": "settingSendspinVisualizerShowArtTitle",
+    "description": "settingSendspinVisualizerShowArtDescription",
+  },
+  "sendspin.visualizer_button": {
+    "title": "settingSendspinVisualizerButtonTitle",
+    "description": "settingSendspinVisualizerButtonDescription",
+  },
+  "sendspin.visualizer_microphone": {
+    "title": "settingSendspinVisualizerMicrophoneTitle",
+    "description": "settingSendspinVisualizerMicrophoneDescription",
   },
   "dlna.enabled": {
     "title": "settingDlnaEnabledTitle",
@@ -1503,6 +1547,14 @@ const settingMessageIds = <String, Map<String, String>>{
   "intercom.answer_mode": {
     "title": "settingIntercomAnswerModeTitle",
     "description": "settingIntercomAnswerModeDescription",
+  },
+  "intercom.auto_answer_for": {
+    "title": "settingIntercomAutoAnswerForTitle",
+    "description": "settingIntercomAutoAnswerForDescription",
+  },
+  "intercom.always_ring_for": {
+    "title": "settingIntercomAlwaysRingForTitle",
+    "description": "settingIntercomAlwaysRingForDescription",
   },
   "intercom.auto_answer_camera": {
     "title": "settingIntercomAutoAnswerCameraTitle",
@@ -2152,6 +2204,10 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingVoiceMuteTimersTitle",
     "description": "settingVoiceMuteTimersDescription",
   },
+  "timers.alarm_stream": {
+    "title": "settingTimersAlarmStreamTitle",
+    "description": "settingTimersAlarmStreamDescription",
+  },
   "timers.silence_after": {
     "title": "settingTimersSilenceAfterTitle",
     "description": "settingTimersSilenceAfterDescription",
@@ -2304,6 +2360,10 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingVoiceRealtimeMcpTokenTitle",
     "description": "settingVoiceRealtimeMcpTokenDescription",
   },
+  "voice.realtime_camera": {
+    "title": "settingVoiceRealtimeCameraTitle",
+    "description": "settingVoiceRealtimeCameraDescription",
+  },
   "voice.overlay_mode": {
     "title": "settingVoiceOverlayModeTitle",
     "description": "settingVoiceOverlayModeDescription",
@@ -2327,6 +2387,10 @@ const settingMessageIds = <String, Map<String, String>>{
   "voice.realtime_openai_voice": {
     "title": "settingVoiceRealtimeVoiceTitle",
     "description": "settingVoiceRealtimeVoiceDescription",
+  },
+  "voice.realtime_openai_semantic_vad": {
+    "title": "settingVoiceRealtimeOpenAiSemanticVadTitle",
+    "description": "settingVoiceRealtimeOpenAiSemanticVadDescription",
   },
   "voice.realtime_xai_api_key": {
     "title": "settingVoiceRealtimeApiKeyTitle",
@@ -2844,6 +2908,14 @@ const settingMessageIds = <String, Map<String, String>>{
     "title": "settingSendspinSpeakerPillTitle",
     "description": "settingLibrarySpeakerPillDescription",
   },
+  "library.volume": {
+    "title": "settingSendspinFullscreenVolumeTitle",
+    "description": "settingLibraryVolumeDescription",
+  },
+  "library.hidden_speakers": {
+    "title": "settingLibraryHiddenSpeakersTitle",
+    "description": "settingLibraryHiddenSpeakersDescription",
+  },
   "library.hidden": {
     "title": "settingLibraryHiddenTitle",
     "description": "settingLibraryHiddenDescription",
@@ -2875,6 +2947,10 @@ const settingMessageIds = <String, Map<String, String>>{
   "nav.compass_two_finger": {
     "title": "settingNavCompassTwoFingerTitle",
     "description": "settingNavCompassTwoFingerDescription",
+  },
+  "nav.compass_loop": {
+    "title": "settingNavCompassLoopTitle",
+    "description": "settingNavCompassLoopDescription",
   },
   "nav.compass_animation": {
     "title": "settingNavCompassAnimationTitle",
@@ -2970,7 +3046,7 @@ const settingMessageIds = <String, Map<String, String>>{
   },
   "ground_control.enabled": {
     "title": "settingGroundControlEnabledTitle",
-    "description": "settingGroundControlEnabledDescriptionVisionMatch",
+    "description": "settingGroundControlEnabledDescriptionFleet",
   },
   "ground_control.address": {
     "title": "settingGroundControlAddressTitle",
@@ -3231,5 +3307,53 @@ const settingMessageIds = <String, Map<String, String>>{
   "users.voice_switch_pin": {
     "title": "settingUsersVoiceSwitchPinTitle",
     "description": "settingUsersVoiceSwitchPinDescription",
+  },
+  "ground_control.fleet_enabled": {
+    "title": "settingGroundControlFleetEnabledTitle",
+    "description": "settingGroundControlFleetEnabledDescription",
+  },
+  "ground_control.fleet_sync": {
+    "title": "settingGroundControlFleetSyncTitle",
+    "description": "settingGroundControlFleetSyncDescription",
+  },
+  "ground_control.fleet_backups": {
+    "title": "settingGroundControlFleetBackupsTitle",
+    "description": "settingGroundControlFleetBackupsDescription",
+  },
+  "remote.prefer_vpn": {
+    "title": "settingRemotePreferVpnTitle",
+    "description": "settingRemotePreferVpnDescription",
+  },
+  "ibeacon.enabled": {
+    "title": "settingIbeaconEnabledTitle",
+    "description": "settingIbeaconEnabledDescription",
+  },
+  "ibeacon.uuid": {
+    "title": "settingIbeaconUuidTitle",
+    "description": "settingIbeaconUuidDescription",
+  },
+  "ibeacon.major": {
+    "title": "settingIbeaconMajorTitle",
+    "description": "settingIbeaconMajorDescription",
+  },
+  "ibeacon.minor": {
+    "title": "settingIbeaconMinorTitle",
+    "description": "settingIbeaconMinorDescription",
+  },
+  "ibeacon.interval": {
+    "title": "settingIbeaconIntervalTitle",
+    "description": "settingIbeaconIntervalDescription",
+  },
+  "ibeacon.tx_power": {
+    "title": "settingIbeaconTxPowerTitle",
+    "description": "settingIbeaconTxPowerDescription",
+  },
+  "ibeacon.measured_power": {
+    "title": "settingIbeaconMeasuredPowerTitle",
+    "description": "settingIbeaconMeasuredPowerDescription",
+  },
+  "battery_saver.bluetooth_beacon": {
+    "title": "settingBatterySaverBluetoothBeaconTitle",
+    "description": "settingBatterySaverBluetoothBeaconDescription",
   },
 };

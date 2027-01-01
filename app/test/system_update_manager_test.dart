@@ -19,6 +19,9 @@ void main() {
   late CommandRegistry commands;
   late SystemUpdateManager manager;
   late Map<String, Object?> rom;
+  Map<String, Object?>? romConfig;
+  String? lastCustomUrl;
+  var rebootCalled = false;
   late List<String> calls;
   late List<Uri> fetched;
   // What SystemUpdateBridge.kt read from the ROM's properties.
@@ -63,6 +66,9 @@ void main() {
       'checked': 0,
     };
     updater = null;
+    romConfig = null;
+    lastCustomUrl = null;
+    rebootCalled = false;
     var checkingReads = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
@@ -70,6 +76,8 @@ void main() {
           switch (call.method) {
             case 'updater':
               return updater;
+            case 'config':
+              return romConfig;
             case 'status':
               if (rom['state'] == 'checking' && ++checkingReads >= 2) {
                 rom
@@ -87,6 +95,14 @@ void main() {
               if (rom['available'] != true) return false;
               rom['state'] = 'downloading';
               rom['progress'] = 0;
+              return true;
+            case 'completeReboot':
+              rebootCalled = true;
+              return true;
+            case 'setCustomUrl':
+              final args = call.arguments as Map?;
+              lastCustomUrl = args?['url'] as String?;
+              rom['customUrl'] = lastCustomUrl ?? '';
               return true;
           }
           return null;
@@ -127,7 +143,7 @@ void main() {
           final data = status.data! as Map;
           expect(data['supported'], isTrue);
           expect(data['currentVersion'], '2026.10.4');
-          expect(data['title'], 'LineageOS for the Echo Show');
+          expect(data['title'], 'LineageOS 18.1 Kiosk Satellite Edition');
           expect(
             data['repository'],
             'https://github.com/jxlarrea/lineageos-echo-kiosk-satellite',
@@ -170,7 +186,8 @@ void main() {
         'lastError': '',
         'checkError': '',
         'checked': 0,
-        'title': 'LineageOS for the Echo Dot',
+        'title':
+            'LineageOS 18.1 Kiosk Satellite Edition for Echo Dot (2nd gen)',
         'repository':
             'https://github.com/jxlarrea/lineageos-echo-kiosk-satellite',
         'manualVersion': null,
@@ -297,6 +314,62 @@ void main() {
         ], successor),
         isNull,
       );
+    });
+  });
+
+  group('on a third-party custom ROM updater', () {
+    setUp(() {
+      updater = 'rom';
+      romConfig = {
+        'id': 'rom',
+        'name': 'LineageOS 20 for Smart Displays',
+        'device': 'Lenovo ThinkSmart View',
+        'repository': 'https://github.com/example/thinksmart-rom',
+        'rebootMode': 'seamless',
+        'supportsCustomUrl': true,
+      };
+    });
+
+    test('exposes ROM title, repository, rebootMode and custom URL support', () async {
+      await manager.init();
+      final status = await commands.execute('getSystemUpdateStatus', const {});
+      final data = status.data! as Map;
+      expect(data['supported'], isTrue);
+      expect(
+        data['title'],
+        'LineageOS 20 for Smart Displays (Lenovo ThinkSmart View)',
+      );
+      expect(data['repository'], 'https://github.com/example/thinksmart-rom');
+      expect(data['rebootMode'], 'seamless');
+      expect(data['supportsCustomUrl'], isTrue);
+
+      final setUrl = await commands.execute('setSystemUpdateCustomUrl', {
+        'url': '  https://ota.lan/releases.json  ',
+      });
+      expect(setUrl.ok, isTrue);
+      expect(lastCustomUrl, 'https://ota.lan/releases.json');
+      expect(manager.status.value?.customUrl, 'https://ota.lan/releases.json');
+      await manager.dispose();
+    });
+
+    test('completes reboot only when seamless update reaches reboot_required', () async {
+      await manager.init();
+      final early = await commands.execute(
+        'completeSystemUpdateReboot',
+        const {},
+      );
+      expect(early.ok, isFalse);
+      expect(early.error, 'no pending update reboot');
+      expect(rebootCalled, isFalse);
+
+      rom['state'] = 'reboot_required';
+      final ok = await commands.execute(
+        'completeSystemUpdateReboot',
+        const {},
+      );
+      expect(ok.ok, isTrue);
+      expect(rebootCalled, isTrue);
+      await manager.dispose();
     });
   });
 }

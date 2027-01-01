@@ -8,6 +8,7 @@ import { watchUpdates } from './live.js';
 import { subpageEntry } from './tabs.js';
 import { localizationCredits, localizationLanguageNames } from './localization_credits.js';
 import { copyBox, hintRow, messageBox, modalShell, showToast } from './widgets.js';
+import { brightnessPercent } from './adaptive_curve.js';
 
 // The helper group belongs only on devices without native silent installation.
 export function renderUpdateHelper(root, initialStatus) {
@@ -129,6 +130,7 @@ export const UPDATE_DOCS_URL =
 export function renderUpdateSourceDocs(panel) {
   if (!panel) return;
   renderUploadInstall(panel);
+  renderRomUpdateUrl(panel);
   const card = document.createElement('div');
   card.className = 'card';
   const docs = readOnlyRow(deviceText('Custom repository guide'),
@@ -158,8 +160,10 @@ export function renderUpdateSourceDocs(panel) {
    the Updates page, above the custom repository guide. An upload already
    waiting on the device (an earlier session, or a leader that pushed it)
    gets an Install row first, and an install in flight is ridden the
-   moment the page renders. */
+   moment the page renders. Left out on a device without the storage for
+   one (uploaded_apk_support.dart). */
 function renderUploadInstall(panel) {
+  if (state.device?.takesUploadedApk === false) return;
   const card = document.createElement('div');
   card.className = 'card';
   const pick = readOnlyRow(deviceText('Install from file'),
@@ -196,6 +200,38 @@ function renderUploadInstall(panel) {
     row.appendChild(inst);
     card.insertBefore(row, pick);
     if (r.data.installing) rideUploadedInstall(inst, idle);
+  }).catch(() => {});
+}
+
+function renderRomUpdateUrl(panel) {
+  cmd('getSystemUpdateStatus').then((r) => {
+    const sys = r?.data;
+    if (!sys?.supported || !sys.supportsCustomUrl || !panel.isConnected) return;
+    const card = document.createElement('div');
+    card.className = 'card';
+    const cur = sys.customUrl || '';
+    const row = readOnlyRow(t('deviceRomUpdateUrlTitle'),
+      cur || t('deviceRomUpdateUrlHelp'), '');
+    row.querySelector('span').remove();
+    const btn = document.createElement('button');
+    btn.className = 'btn-ghost';
+    btn.textContent = t('commonEdit');
+    btn.onclick = async () => {
+      const next = window.prompt(t('deviceRomUpdateUrlTitle'), sys.customUrl || '');
+      if (next === null) return;
+      btn.disabled = true;
+      const out = await cmd('setSystemUpdateCustomUrl', { url: next.trim() }).catch(() => null);
+      btn.disabled = false;
+      if (!out?.ok) {
+        await messageBox({ title: () => t('deviceRomUpdateUrlTitle'), message: () => out?.error || deviceText('The device did not answer.') });
+        return;
+      }
+      sys.customUrl = next.trim();
+      row.querySelector('.desc').textContent = sys.customUrl || t('deviceRomUpdateUrlHelp');
+    };
+    row.appendChild(btn);
+    card.appendChild(row);
+    panel.appendChild(card);
   }).catch(() => {});
 }
 
@@ -375,7 +411,7 @@ export async function loadDeviceInfo() {
     [deviceText('Battery temperature'), info?.batteryTemp == null ? '-'
       : `${info.batteryTemp.toFixed(1)}°C`],
     [deviceText('Screen brightness'), info?.brightness == null ? '-'
-      : `${Math.round(info.brightness * 100)}% (${Math.round(info.brightness * 255)}/255)`],
+      : `${brightnessPercent(info.brightness)}% (${Math.round(info.brightness * 255)}/255)`],
     [deviceText('Screen status'), yn(screenOn)],
     // The logical size first, as native dashboards and their editor give
     // it, then the panel's pixels and scale.
@@ -761,8 +797,26 @@ export async function rideSystemUpdate(el, onSettled) {
 export function attachSystemUpdateInstall(btn, getStatus, onSettled) {
   btn.onclick = () => {
     const sys = getStatus();
+    if (sys?.state === 'reboot_required') {
+      btn.disabled = true;
+      cmd('completeSystemUpdateReboot').then((res) => {
+        if (!res?.ok) {
+          btn.disabled = false;
+          messageBox({title: () => deviceText('Updates'), message: () => t('aboutDownloadFailed', {error: deviceOperationError(res?.error || supportText('device unreachable'))})});
+        } else {
+          setAboutLabel(btn, 'aboutSystemInstalling');
+          onSettled?.();
+        }
+      }).catch(() => { btn.disabled = false; });
+      return;
+    }
     if (!sys?.availableVersion) return;
-    releaseNotesModal(sys.availableVersion, sys.availableNotes, 'aboutSystemRestartHelp', async () => {
+    const helpKey = sys.rebootMode === 'single'
+      ? 'aboutSystemRestartSingleHelp'
+      : sys.rebootMode === 'seamless'
+        ? 'aboutSystemRestartSeamlessHelp'
+        : 'aboutSystemRestartHelp';
+    releaseNotesModal(sys.availableVersion, sys.availableNotes, helpKey, async () => {
       btn.disabled = true;
       const res = await cmd('installSystemUpdate').catch(() => null);
       if (!res?.ok) {
@@ -853,55 +907,102 @@ export async function loadAboutInfo() {
     return a;
   };
 
-  // The system image, above the app it runs: its release, the same tap
-  // to check for a newer one, and the update itself. A newer image that
-  // installs by hand gets its guide instead.
-  if (sys) {
-    const sysVersion = document.createElement('a');
-    sysVersion.textContent = or(sys.currentVersion);
-    sysVersion.href = '#';
-    setAboutLabel(sysVersion, 'aboutCheckNow', {}, 'title');
-    sysVersion.addEventListener('click', async (e) => {
-      e.preventDefault();
-      setAboutLabel(sysVersion, 'aboutChecking', {}, 'textContent');
-      const res = (await cmd('checkSystemUpdateNow').catch(() => null))?.data;
-      refreshUpdateBadge();
-      await loadAboutInfo();
-      if (!res?.reachable) {
-        alert(supportText("Update check failed. Can the device reach GitHub?"));
-      } else if (!res.availableVersion) {
-        messageBox({ title: deviceText('Updates'), message: supportText("You are on the latest version.") });
-      }
-    });
-    const failed = sys.lastError && !systemUpdateBusy(sys) ? document.createElement('div') : null;
-    if (failed) setAboutLabel(failed, 'aboutDownloadFailed', {error: sys.lastError});
-    let updateRow;
-    if (systemUpdateBusy(sys)) {
-      const progress = document.createElement('span');
-      rideSystemUpdate(progress, () => { refreshUpdateBadge(); loadAboutInfo(); });
-      updateRow = ['Updates', progress];
-    } else if (sys.availableVersion) {
-      const btn = document.createElement('button');
-      btn.className = 'btn-ghost';
-      setAboutLabel(btn, 'deviceInstallVersion', { version: sys.availableVersion });
-      attachSystemUpdateInstall(btn, () => sys, () => { refreshUpdateBadge(); loadAboutInfo(); });
-      updateRow = ['Update available', btn, failed];
-    } else if (sys.manualVersion) {
-      const guide = link('', sys.manualUrl);
-      setAboutLabel(guide, 'deviceOpenGuide');
-      const help = document.createElement('div');
-      setAboutLabel(help, 'aboutSystemManualHelp', {version: sys.manualVersion});
-      updateRow = [{id: 'aboutSystemManual'}, guide, help];
-    } else {
-      updateRow = ['Updates', aboutStatus('drawerUpdateCurrent'), failed];
+  // The system image, above the app it runs: its release, optional ROM
+  // metadata, tap to check for a newer release when OTA is supported, and
+  // the update itself. A ROM without OTA still renders its metadata rows.
+  const rom = info?.rom || null;
+  if (sys || rom) {
+    const sysRows = [];
+    const romName = rom?.name || sys?.title;
+    if (romName) {
+      sysRows.push([{id: 'aboutSystemRom'}, romName]);
     }
-    const image = link(sys.repository.replace('https://github.com/', ''), sys.repository);
-    image.insertAdjacentHTML('afterbegin', githubMark);
-    card({id: 'aboutSystem'}, [
-      [{id: 'aboutSystemVersion'}, sysVersion],
-      updateRow,
-      ['Source code', image],
-    ]);
+    if (rom?.device) {
+      sysRows.push([{id: 'deviceModel'}, rom.device]);
+    }
+    const verText = sys?.currentVersion || rom?.version;
+    if (sys) {
+      const sysVersion = document.createElement('a');
+      sysVersion.textContent = or(verText);
+      sysVersion.href = '#';
+      setAboutLabel(sysVersion, 'aboutCheckNow', {}, 'title');
+      sysVersion.addEventListener('click', async (e) => {
+        e.preventDefault();
+        setAboutLabel(sysVersion, 'aboutChecking', {}, 'textContent');
+        const res = (await cmd('checkSystemUpdateNow').catch(() => null))?.data;
+        refreshUpdateBadge();
+        await loadAboutInfo();
+        if (!res?.reachable) {
+          alert(supportText("Update check failed. Can the device reach GitHub?"));
+        } else if (!res.availableVersion) {
+          messageBox({ title: deviceText('Updates'), message: supportText("You are on the latest version.") });
+        }
+      });
+      sysRows.push([{id: 'aboutSystemVersion'}, sysVersion]);
+    } else if (verText) {
+      sysRows.push([{id: 'aboutSystemVersion'}, verText]);
+    }
+    if (rom?.buildDate) {
+      sysRows.push([{id: 'aboutSystemBuildDate'}, rom.buildDate]);
+    }
+    if (sys) {
+      const failed = sys.lastError && !systemUpdateBusy(sys) ? document.createElement('div') : null;
+      if (failed) setAboutLabel(failed, 'aboutDownloadFailed', {error: sys.lastError});
+      let updateRow;
+      if (systemUpdateBusy(sys)) {
+        const progress = document.createElement('span');
+        rideSystemUpdate(progress, () => { refreshUpdateBadge(); loadAboutInfo(); });
+        updateRow = ['Updates', progress];
+      } else if (sys.state === 'reboot_required') {
+        const btn = document.createElement('button');
+        btn.className = 'btn-ghost';
+        setAboutLabel(btn, 'aboutSystemRestartNow');
+        attachSystemUpdateInstall(btn, () => sys, () => { refreshUpdateBadge(); loadAboutInfo(); });
+        updateRow = ['Update available', btn, failed];
+      } else if (sys.availableVersion) {
+        const btn = document.createElement('button');
+        btn.className = 'btn-ghost';
+        setAboutLabel(btn, 'deviceInstallVersion', { version: sys.availableVersion });
+        attachSystemUpdateInstall(btn, () => sys, () => { refreshUpdateBadge(); loadAboutInfo(); });
+        updateRow = ['Update available', btn, failed];
+      } else if (sys.manualVersion) {
+        const guide = link('', sys.manualUrl);
+        setAboutLabel(guide, 'deviceOpenGuide');
+        const help = document.createElement('div');
+        setAboutLabel(help, 'aboutSystemManualHelp', {version: sys.manualVersion});
+        updateRow = [{id: 'aboutSystemManual'}, guide, help];
+      } else {
+        updateRow = ['Updates', aboutStatus('drawerUpdateCurrent'), failed];
+      }
+      sysRows.push(updateRow);
+    }
+    if (rom?.maintainer) {
+      sysRows.push(['Author', rom.maintainerUrl ? link(rom.maintainer, rom.maintainerUrl) : rom.maintainer]);
+    }
+    if (rom?.website) {
+      sysRows.push(['Website', link(rom.website.replace(/^https?:\/\//, ''), rom.website)]);
+    }
+    if (rom?.guideUrl) {
+      const guideLink = link('', rom.guideUrl);
+      setAboutLabel(guideLink, 'deviceOpenGuide');
+      sysRows.push([{id: 'aboutSystemGuide'}, guideLink]);
+    }
+    const repoUrl = rom?.repository || sys?.repository;
+    if (repoUrl) {
+      const isGithub = repoUrl.startsWith('https://github.com/');
+      const image = link(
+        isGithub ? repoUrl.replace('https://github.com/', '') : repoUrl.replace(/^https?:\/\//, ''),
+        repoUrl,
+      );
+      if (isGithub) image.insertAdjacentHTML('afterbegin', githubMark);
+      sysRows.push(['Source code', image]);
+    }
+    if (rom?.license) {
+      sysRows.push(['License', rom.license]);
+    }
+    if (sysRows.length) {
+      card({id: 'aboutSystem'}, sysRows);
+    }
   }
 
   // Which build this is decides where its logs go: a release build reports
@@ -985,7 +1086,7 @@ export async function loadAboutInfo() {
 
   const p = document.createElement('p');
   p.style.cssText = 'color:var(--muted); font-size:.85rem; margin:4px 4px 0; line-height:1.5;';
-  setAboutLabel(p, 'aboutLicenseSummary');
+  setAboutLabel(p, 'aboutLicenseTerms');
   const credits = document.createElement('div');
   credits.className = 'card';
   const entry = subpageEntry('about', 'Localization Credits');
@@ -1044,7 +1145,7 @@ export async function refreshUpdateBadge() {
   const title = document.querySelector('button[data-tab="about"] .nav-title');
   if (!title) return;
   title.querySelector('.nav-dot')?.remove();
-  if (upd?.availableVersion || sys?.availableVersion) {
+  if (upd?.availableVersion || sys?.availableVersion || sys?.state === 'reboot_required') {
     const dot = document.createElement('span');
     dot.className = 'nav-dot';
     title.appendChild(dot);

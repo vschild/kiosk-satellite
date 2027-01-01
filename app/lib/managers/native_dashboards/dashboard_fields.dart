@@ -16,9 +16,11 @@ library;
 
 import '../settings/definitions.dart'
     show fontFamilyOptions, isPluginDashboardSkin, nativeDashboardsTheme;
+import 'dashboard_conditions.dart' show maxFlashPeriodMs, minFlashPeriodMs;
 import 'dashboard_editing.dart' show cardEntityDomains, cardNeedsEntity;
 import 'dashboard_energy.dart';
 import 'dashboard_gradient.dart';
+import 'dashboard_kiosks.dart' show kioskEntitiesKey, kioskOthersKey;
 import 'dashboard_model.dart';
 import 'dashboard_popup.dart';
 import 'dashboard_users.dart' show profileSwitcherLayouts;
@@ -37,7 +39,8 @@ import 'plugin_cards.dart';
 /// read as: `entity`, `color`, `icon`, `time`, `service`, `path` (a view
 /// of the dashboard, a popup's `#hash` or a link), `media` (a screen
 /// condition's query), `size` (a percent such as `70%`) or `height` (a
-/// percent, `content` or `full`).
+/// percent, `content` or `full`). An object can have a [format] too:
+/// `kiosk_entities` holds entities by setting and then by kiosk.
 class Field {
   const Field(
     this.kinds, {
@@ -180,6 +183,7 @@ const actionFields = <String, Field>{
       'kiosk-action',
       'player',
       'more-info',
+      'history',
       'popup',
       'navigate',
       'fullscreen',
@@ -243,6 +247,13 @@ const _colorRules = Field(
       'color': _color,
       'background_color': _color,
       'icon': _icon,
+      'flash': Field('s', values: ['pulse', 'blink']),
+      'flash_speed': Field(
+        'is',
+        values: ['slow', 'normal', 'fast'],
+        min: minFlashPeriodMs,
+        max: maxFlashPeriodMs,
+      ),
     },
   ),
 );
@@ -255,6 +266,10 @@ const _gridOptions = Field(
   },
 );
 
+/// The entities picked per kiosk beside the ones they replace, by the
+/// setting's key and then by the kiosk's fleet id.
+const _kioskEntities = Field('m', format: 'kiosk_entities');
+
 /// One entity of a card's list: its ID alone, or an object that names it.
 Field _rows([Map<String, Field> more = const {}]) => Field(
   'l',
@@ -264,6 +279,7 @@ Field _rows([Map<String, Field> more = const {}]) => Field(
     needs: const ['entity'],
     shape: {
       'entity': _entity,
+      kioskEntitiesKey: _kioskEntities,
       'name': _text,
       'icon': _icon,
       'color': _color,
@@ -355,7 +371,6 @@ const dashboardFields = <String, Field>{
   'docks': Field('l'),
   'idle_return': Field(
     'm',
-    needs: ['view'],
     shape: {
       'view': _text,
       'seconds': Field('n', min: idleReturnLeast, max: idleReturnMost),
@@ -454,6 +469,7 @@ const dockFields = <String, Field>{
 /// or its own `icon` there.
 const commonCardFields = <String, Field>{
   'type': _text,
+  kioskEntitiesKey: _kioskEntities,
   'id': _text,
   'name': _text,
   'icon': _icon,
@@ -465,6 +481,8 @@ const commonCardFields = <String, Field>{
   'color_rules': _colorRules,
   'grid_options': _gridOptions,
   'text_scale': _ownScale,
+  // The seconds the card's lights take to change.
+  'transition': Field('n', min: 0, max: lightTransitionMost),
   'tab_name': _text,
   'tab_icon': _icon,
 };
@@ -499,6 +517,7 @@ const _subButtons = Field(
   items: Field(
     'm',
     shape: {
+      kioskEntitiesKey: _kioskEntities,
       'entity': _entity,
       'name': _text,
       'icon': _icon,
@@ -522,6 +541,14 @@ const _templateRefresh = Field(
 );
 const _ends = Field('s', values: ['start', 'center', 'end']);
 const _clockFormat = Field('sn', values: ['12', '24'], numbersToo: true);
+
+/// A Digital clock card's `time_format`, which can be its own `time_pattern`
+/// too.
+const _digitalClockFormat = Field(
+  'sn',
+  values: ['12', '24', 'custom'],
+  numbersToo: true,
+);
 
 /// The buttons a vacuum shows, of the commands it supports.
 const _vacuumCommands = Field(
@@ -652,6 +679,11 @@ final Map<String, Map<String, Field>> cardFields = {
     'show_icon': _flag,
     'show_name': _flag,
     'show_state': _flag,
+    // What a light's state shows, by the names a Tile's takes (#2118).
+    'state_content': Field(
+      's',
+      values: ['brightness', 'state', 'color_temp_kelvin'],
+    ),
     'icon_scale': _ownIconScale,
     ..._tapAndHold,
   },
@@ -728,6 +760,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'entity': _entity,
     'show_name': _flag,
     'show_state': _flag,
+    'show_last_updated': _flag,
     'fit_mode': _fits,
     'aspect_ratio': _textOrNumber,
     ..._tapAndHold,
@@ -776,6 +809,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'toggle_color': _color,
     'show_name': _flag,
     'show_power': _flag,
+    'show_slider': _flag,
     'show_color_temp_control': _flag,
     'show_color_control': _flag,
     'scenes': _rows(),
@@ -841,6 +875,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'stacked': _flag,
     'labels_side': const Field('s', values: ['left', 'right']),
     'legend_position': const Field('s', values: ['row', 'state']),
+    'state_position': const Field('s', values: ['row', 'name']),
     'hours_to_show': const Field('n', min: 0.1, max: maxHistoryHours),
     'points_per_hour': const Field('n', min: 0.001, max: 3600),
     // A point or bar for each hour or day instead of `points_per_hour`.
@@ -862,6 +897,9 @@ final Map<String, Map<String, Field>> cardFields = {
     ),
     'font_size': const Field('n', min: 50, max: 200),
     'align_state': const Field('s', values: ['left', 'center', 'right']),
+    'name_size': const Field('n', min: 50, max: 200),
+    'align_name': const Field('s', values: ['top', 'bottom']),
+    'compact_header': _flag,
     'smoothing': _flag,
     'height': const Field('n', min: 24, max: 400),
     // The value scale's ends: a number, or `~` and one for a soft end.
@@ -897,14 +935,24 @@ final Map<String, Map<String, Field>> cardFields = {
     'show_seconds': _flag,
     'show_current': _flag,
     'weather_scene': _flag,
+    'weather_scene_animation': _flag,
     ..._tapAndHold,
   },
   'clock': const {
     'title': _textOrNumber,
     'clock_size': Field('s', values: ['small', 'medium', 'large']),
-    'time_format': _clockFormat,
+    'time_format': _digitalClockFormat,
+    // Letters such as `H:mm`, for a `time_format` of `custom` (#2116).
+    'time_pattern': _text,
+    'hide_am_pm': _flag,
     'show_seconds': _flag,
     'show_date': _flag,
+    'date_format': Field(
+      's',
+      values: ['full', 'short', 'numeric', 'numeric_year', 'custom'],
+    ),
+    // Letters such as `EEE, d MMM`, for a `date_format` of `custom`.
+    'date_pattern': _text,
     'alignment': _ends,
     // The Clock screensaver's Font Family and Font weight values (#2055).
     'font': Field('s', values: ['default', ...fontFamilyOptions]),
@@ -997,28 +1045,33 @@ final Map<String, Map<String, Field>> cardFields = {
     'show_dots': _flag,
     'dots_position': Field('s', values: ['below', 'heading']),
     'loop': _flag,
+    'scroll': _flag,
     'icon_scale': _ownIconScale,
   },
   'tabs': const {
     'cards': Field('l'),
     'default_tab': Field('i', min: 0),
     'alignment': _ends,
+    'scroll': _flag,
     'icon_scale': _ownIconScale,
   },
   'grid': const {
     'cards': Field('l'),
     'columns': Field('i', min: 1, max: 6),
     'square': _flag,
+    'scroll': _flag,
     'icon_scale': _ownIconScale,
   },
   'vertical-stack': const {
     'cards': Field('l'),
     'frame': _flag,
+    'scroll': _flag,
     'icon_scale': _ownIconScale,
   },
   'horizontal-stack': const {
     'cards': Field('l'),
     'frame': _flag,
+    'scroll': _flag,
     'icon_scale': _ownIconScale,
   },
   'navigation': const {
@@ -1040,10 +1093,14 @@ final Map<String, Map<String, Field>> cardFields = {
   },
   'mini-media-player': const {
     'entity': _entity,
+    'layout': Field('s', values: ['cover', 'poster']),
     'artwork': Field('s', values: ['cover']),
+    'show_controls': _flag,
     'show_volume': _flag,
     'show_library': _flag,
+    'show_source': _flag,
     'show_power': _flag,
+    ..._tapAndHold,
   },
   'timers': const {
     'title': _textOrNumber,
@@ -1105,6 +1162,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'grid': Field(
       'm',
       shape: {
+        kioskEntitiesKey: _kioskEntities,
         'entity': _entity,
         'return_entity': _entity,
         'invert': _flag,
@@ -1121,6 +1179,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'solar': Field(
       'm',
       shape: {
+        kioskEntitiesKey: _kioskEntities,
         'entity': _entity,
         'name': _textOrNumber,
         'icon': _icon,
@@ -1131,6 +1190,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'battery': Field(
       'm',
       shape: {
+        kioskEntitiesKey: _kioskEntities,
         'entity': _entity,
         'charging_entity': _entity,
         'level_entity': _entity,
@@ -1145,6 +1205,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'home': Field(
       'm',
       shape: {
+        kioskEntitiesKey: _kioskEntities,
         'entity': _entity,
         'name': _textOrNumber,
         'icon': _icon,
@@ -1155,6 +1216,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'low_carbon': Field(
       'm',
       shape: {
+        kioskEntitiesKey: _kioskEntities,
         'entity': _entity,
         'invert': _flag,
         'name': _textOrNumber,
@@ -1165,6 +1227,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'gas': Field(
       'm',
       shape: {
+        kioskEntitiesKey: _kioskEntities,
         'entity': _entity,
         'name': _textOrNumber,
         'icon': _icon,
@@ -1175,6 +1238,7 @@ final Map<String, Map<String, Field>> cardFields = {
     'water': Field(
       'm',
       shape: {
+        kioskEntitiesKey: _kioskEntities,
         'entity': _entity,
         'name': _textOrNumber,
         'icon': _icon,
@@ -1188,10 +1252,12 @@ final Map<String, Map<String, Field>> cardFields = {
         'm',
         needs: ['entity'],
         shape: {
+          kioskEntitiesKey: _kioskEntities,
           'entity': _entity,
           'name': _textOrNumber,
           'icon': _icon,
           'color': _color,
+          'hide_below': Field('n', min: 0, max: energyHideBelowMost),
           'hide_at_zero': _flag,
           'detail': _entity,
         },
@@ -1898,10 +1964,33 @@ class _Checker {
       }
       if (field.ref == 'condition') _condition(object, at, where);
       if (field.ref == 'action') _action(object, at, where);
+      if (field.format == 'kiosk_entities') _kioskPicks(object, at, where);
     }
     if (value is List && field.items != null) {
       for (final (i, item) in value.indexed) {
         _value(item, field.items!, codePointer(at, i), key, where, entry: true);
+      }
+    }
+  }
+
+  /// Each kiosk's entity for a setting, and `others: false` for kiosks
+  /// that show nothing. An empty one is the choice that stands for none.
+  void _kioskPicks(Map<String, Object?> all, String at, String where) {
+    for (final MapEntry(key: setting, value: picks) in all.entries) {
+      final here = codePointer(at, setting);
+      if (picks is! Map) {
+        _value(picks, const Field('m'), here, setting, where);
+        continue;
+      }
+      for (final MapEntry(key: kiosk, value: entity) in picks.entries) {
+        if (entity == '') continue;
+        _value(
+          entity,
+          kiosk == kioskOthersKey ? _flag : _entity,
+          codePointer(here, '$kiosk'),
+          '$kiosk',
+          '$where.$setting',
+        );
       }
     }
   }

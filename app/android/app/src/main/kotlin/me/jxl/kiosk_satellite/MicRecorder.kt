@@ -97,9 +97,40 @@ class MicRecorder(context: Context, messenger: BinaryMessenger) : EventChannel.S
          * there. Negative values attenuate, for microphones that run too hot.
          */
         internal fun gainFactor(db: Double, baseDb: Double = 0.0): Double {
-            val total = db.coerceIn(-24.0, 36.0) + baseDb.coerceIn(0.0, 48.0)
+            val total = db.coerceIn(-24.0, 36.0) + baseDb.coerceIn(-24.0, 48.0)
             if (total == 0.0) return 1.0
             return Math.pow(10.0, total / 20.0)
+        }
+
+        private const val SOFT_KNEE = 16384.0
+        private const val SOFT_HEADROOM = 14500.0
+
+        /**
+         * Multiply 16-bit little-endian samples in place with a soft-knee peak
+         * limiter above -6 dBFS when boosting. Normal speech stays linear,
+         * while loud or close speech over music compresses smoothly toward
+         * -0.5 dBFS instead of hard-clipping into a flat top or wrapping sign.
+         */
+        internal fun amplifyPcm16(buf: ByteArray, length: Int, gain: Double) {
+            var i = 0
+            val end = length - 1
+            val boost = gain > 1.0
+            while (i < end) {
+                val sample = ((buf[i + 1].toInt() shl 8) or (buf[i].toInt() and 0xFF)).toShort()
+                val raw = sample * gain
+                val absRaw = kotlin.math.abs(raw)
+                var scaled = if (boost && absRaw > SOFT_KNEE) {
+                    val limited = SOFT_KNEE + SOFT_HEADROOM * kotlin.math.tanh((absRaw - SOFT_KNEE) / SOFT_HEADROOM)
+                    (if (raw < 0.0) -limited else limited).toInt()
+                } else {
+                    raw.toInt()
+                }
+                if (scaled > Short.MAX_VALUE.toInt()) scaled = Short.MAX_VALUE.toInt()
+                if (scaled < Short.MIN_VALUE.toInt()) scaled = Short.MIN_VALUE.toInt()
+                buf[i] = (scaled and 0xFF).toByte()
+                buf[i + 1] = ((scaled shr 8) and 0xFF).toByte()
+                i += 2
+            }
         }
 
         /** The input types a channel pick applies to. */
@@ -299,7 +330,7 @@ class MicRecorder(context: Context, messenger: BinaryMessenger) : EventChannel.S
         val selector = args?.get("device") as? String
         inputSelector = selector
         val fixed = fixedCapture(
-            SystemUpdater.current != null,
+            SystemUpdater.current != null || RomProfile.current.hardware.fixedMicCapture == true,
             AudioRouting.resolve(selector, source = true)?.type,
             appContext.getSystemService(AudioManager::class.java)
                 .getDevices(AudioManager.GET_DEVICES_INPUTS).map { it.type },
@@ -386,12 +417,15 @@ class MicRecorder(context: Context, messenger: BinaryMessenger) : EventChannel.S
         // platform thread must not retain an unlimited history of audio.
         val frames = PcmDelivery(
             CHUNK_BYTES * 4, mainHandler::post, mainHandler::removeCallbacks,
-        ) { sink.success(it) }
+        ) { pcm, wakePcm ->
+            if (wakePcm != null) sink.success(listOf(pcm, wakePcm)) else sink.success(pcm)
+        }
         delivery = frames
         recording = true
         opened.startRecording()
         val channelIdx = wantChannel - 1
         worker = thread(name = "vsww-mic") {
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) }
             var cur = opened
             // A fixed capture's one rung starts out gating: silence never
             // walks from it and only reopens it in place.
@@ -430,6 +464,11 @@ class MicRecorder(context: Context, messenger: BinaryMessenger) : EventChannel.S
             // pairing it with what the speaker played then (SoftwareEcho).
             var capturedFrames = 0L
             val captureClock = CaptureClock()
+            var recordBufferNs = runCatching {
+                cur.bufferSizeInFrames * 1_000_000_000L / shape.rateHz
+            }.getOrDefault(0L)
+            var lastReadDoneNs = 0L
+            var overflowed = false
 
             // The walk's verdicts also go to the app log, the one people
             // send: logcat alone left a deaf capture looking healthy there.
@@ -483,6 +522,11 @@ class MicRecorder(context: Context, messenger: BinaryMessenger) : EventChannel.S
                 announcedAudio = false
                 capturedFrames = 0
                 captureClock.reset()
+                recordBufferNs = runCatching {
+                    next.bufferSizeInFrames * 1_000_000_000L / shape.rateHz
+                }.getOrDefault(0L)
+                lastReadDoneNs = 0L
+                overflowed = false
                 buf = ByteArray(shape.chunkBytes)
             }
 
@@ -562,8 +606,13 @@ class MicRecorder(context: Context, messenger: BinaryMessenger) : EventChannel.S
 
             while (frames.isOpen) {
                 val readStartNs = System.nanoTime()
+                if (lastReadDoneNs != 0L && recordBufferNs > 0L && readStartNs - lastReadDoneNs >= recordBufferNs) {
+                    overflowed = true
+                }
                 readSince.set(readStartNs)
                 val read = cur.read(buf, 0, buf.size)
+                val readDoneNs = System.nanoTime()
+                lastReadDoneNs = readDoneNs
                 val stalled = readSince.getAndSet(0L) == STALLED
                 if (!frames.isOpen) break
                 if (stalled) {
@@ -592,10 +641,14 @@ class MicRecorder(context: Context, messenger: BinaryMessenger) : EventChannel.S
                 }
                 errorRun = 0
                 capturedFrames += read / (2 * shape.channels)
+                val blocked = readDoneNs - readStartNs >= RATE_BLOCKED_READ_NS
+                if (overflowed && blocked) {
+                    overflowed = false
+                    captureClock.reset()
+                }
                 if (windowNs == 0L) {
                     reads++
-                    val blocked = System.nanoTime() - readStartNs >= RATE_BLOCKED_READ_NS
-                    if (blocked || reads >= RATE_WINDOW_AFTER_READS) windowNs = System.nanoTime()
+                    if (blocked || reads >= RATE_WINDOW_AFTER_READS) windowNs = readDoneNs
                 } else {
                     framesRead += read / (2 * shape.channels)
                 }
@@ -687,23 +740,35 @@ class MicRecorder(context: Context, messenger: BinaryMessenger) : EventChannel.S
                     else -> buf.copyOf(read)
                 }
                 if (chunk.isEmpty()) continue
-                // A realtime conversation cancelling its own voice in
-                // software: everything downstream hears the cleaned audio.
+                // Ahead of the cleaning below, which takes music for noise.
+                me.jxl.kiosk_satellite.visualizer.PlaybackAudio.offerMicrophone(chunk)
+                val tap = rtspAudioTap
+                var humanOut: ByteArray? = null
+                // When KS-AEC runs in dual-tap mode, chunk receives the phoneme-preserving
+                // wake-word tap (Head 2) while humanOut receives the studio-clean human voice
+                // tap (Head 1) for Assist STT, Voice Match, pre-roll, RTSP and plugins.
                 if (SoftwareEcho.enabled || SoftwareEcho.noiseSuppression) {
-                    SoftwareEcho.process(
+                    val humanScratch = ByteArray(chunk.size)
+                    val split = SoftwareEcho.process(
                         chunk,
                         captureClock.heard(capturedFrames, shape.rateHz, System.nanoTime()),
+                        humanScratch,
                     )
+                    if (split) humanOut = humanScratch
                 } else {
                     MicLevels.measure(chunk)
                 }
                 // Boost cleaned speech after cancellation. Boosting the speaker
                 // echo first can clip it and make nearby speech disappear.
-                if (gain != 1.0) amplify(chunk, chunk.size, gain)
+                if (gain != 1.0) {
+                    amplify(chunk, chunk.size, gain)
+                    if (humanOut != null) amplify(humanOut, humanOut.size, gain)
+                }
                 val startNs = System.nanoTime() - chunk.size * 1_000_000_000L / 32000
-                rtspAudioTap?.invoke(chunk, startNs / 1000)
-                me.jxl.kiosk_satellite.plugins.PluginMicrophoneFrames.offer(chunk, startNs)
-                frames.offer(chunk)
+                val clean = humanOut ?: chunk
+                tap?.invoke(clean, startNs / 1000)
+                me.jxl.kiosk_satellite.plugins.PluginMicrophoneFrames.offer(clean, startNs)
+                frames.offer(clean, if (humanOut != null) chunk else null)
             }
         }
     }
@@ -754,7 +819,7 @@ class MicRecorder(context: Context, messenger: BinaryMessenger) : EventChannel.S
             AudioRecord.Builder()
                 .setAudioSource(shape.source)
                 .setAudioFormat(format)
-                .setBufferSizeInBytes(max(minBuf, chunk * 4))
+                .setBufferSizeInBytes(max(minBuf, chunk * 8))
                 .build()
         } catch (e: SecurityException) {
             throw e
@@ -821,25 +886,8 @@ class MicRecorder(context: Context, messenger: BinaryMessenger) : EventChannel.S
         return true
     }
 
-    /**
-     * Multiply 16-bit little-endian samples in place, saturating at full
-     * scale. Clipping rather than wrapping matters: a wrapped sample flips
-     * sign and reads to a wake word model as an impulse, which is worse than
-     * the flat top clipping gives.
-     */
-    private fun amplify(buf: ByteArray, length: Int, gain: Double) {
-        var i = 0
-        val end = length - 1
-        while (i < end) {
-            val sample = ((buf[i + 1].toInt() shl 8) or (buf[i].toInt() and 0xFF)).toShort()
-            var scaled = (sample * gain).toInt()
-            if (scaled > Short.MAX_VALUE.toInt()) scaled = Short.MAX_VALUE.toInt()
-            if (scaled < Short.MIN_VALUE.toInt()) scaled = Short.MIN_VALUE.toInt()
-            buf[i] = (scaled and 0xFF).toByte()
-            buf[i + 1] = ((scaled shr 8) and 0xFF).toByte()
-            i += 2
-        }
-    }
+    private fun amplify(buf: ByteArray, length: Int, gain: Double) =
+        amplifyPcm16(buf, length, gain)
 
     private fun gainDbOf(factor: Double): Double =
         if (factor == 1.0) 0.0 else 20.0 * Math.log10(factor)

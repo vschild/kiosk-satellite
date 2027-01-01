@@ -23,6 +23,32 @@ The tester's **Play last 10 seconds** button plays back exactly what the wake wo
 
 To review activations after they happen, turn on **Enable wake word diagnostics** on **Settings > Voice Satellite > Wake word diagnostics**. The kiosk then keeps its last 10 wake word activations and, separately, its last 10 near misses: moments when the score reached 75% of the threshold and fell back without triggering. Each entry shows its score, the threshold it had to clear, the peak and average level of the audio and a 3 second clip you can play on the device or in the remote admin. An activation clip tells you whether a trigger came from you or from the TV. A near miss clip lets you hear why a wake word you said did not register. A clip marked **Clipped** reached full scale, so lower the gain. Turning diagnostics off deletes the recordings.
 
+### Submitting recordings to improve KS-Wake
+
+KS-Wake is still being tuned and recordings from real rooms help the most. Next to each activation and near miss, on the device and in Remote Admin, is a button that submits the recording to the author of Kiosk Satellite. It works for KS-Wake wake words and its stop word. Submit activations that should not have happened and wake words that were missed. Nothing is ever sent without pressing it.
+
+The first time, a dialog explains how recordings are used and asks you to accept:
+
+- Recordings are used to improve wake words. They help validate the models and some are also used to train improved versions of existing models.
+- All wake word models remain the property of the author of Kiosk Satellite, including models improved with your recordings.
+- A recording holds everything the microphone heard, including voices. Listen to it first and only submit it if everyone you can hear agrees.
+
+A submission is anonymous. This is everything it holds:
+
+| What | Details |
+|---|---|
+| **Recording** | The 3 second clip, as the wake word engine heard it, and the day it was made. |
+| **Detection** | The wake word, whether it was an activation or a near miss, its scores and thresholds, where the word sits in the clip, the sensitivity settings and whether the stop word was active. |
+| **Model** | The ID and checksums of the wake word model and whether it is a custom one. |
+| **Audio** | The echo cancellation method in use and why it was picked, noise suppression, gain, capture mode and format, microphone channel, the type of microphone such as built-in or USB, the media volume and whether the kiosk was playing sound. |
+| **Device** | Manufacturer, model, Android version, CPU architecture, memory size, the Kiosk Satellite Edition image if it runs one and the system language. |
+| **App** | The app's version and language. |
+| **Random ID** | Made on the first submission and used for nothing else. It shows which recordings came from the same kiosk. A kiosk set up from another one's configuration gets its own. |
+
+Your country and region are looked up from your IP address because they help with accents. The address itself is not stored. Your name, the kiosk's name, your accounts, your network and your Home Assistant are never part of a submission.
+
+Submissions are sent over HTTPS to `submissions.kiosksatellite.com`, which sits behind Cloudflare. They are separate from [Kiosk Satellite Analytics](analytics.md), which never includes audio.
+
 The **Microphone level** row at the bottom of Microphone settings shows the same level without the tester. It opens the microphone itself when no wake word engine is running, so it also works before Voice Satellite has started. A bar that never moves means no audio reaches the app and the app log says why.
 
 ## Capture Mode
@@ -35,23 +61,23 @@ The kiosk also falls back on its own: when every format on the picked mode reads
 
 ## Echo Cancellation
 
-On by default. It removes the kiosk's own sounds from the microphone with GTCRN, a small echo cancelling neural network from [LocalVQE](https://github.com/localai-org/LocalVQE), so the wake word hears you over music and a realtime assistant does not hear its own answers and interrupt itself. On older 32-bit devices whose processor cannot run it, WebRTC's echo canceller takes its place. The app log shows which one runs each time the microphone opens.
+On by default. It removes the kiosk's own playback from the microphone with KS-AEC, a dual-head hybrid adaptive DSP and INT8 neural echo canceller, so wake word detection works over music and realtime conversations do not trigger on the assistant's own answers. KS-AEC runs natively at 10 ms frames across 64-bit and 32-bit Android processors with NEON support. If a processor lacks NEON or cannot keep up in real time, WebRTC's echo canceller (AEC3) takes its place. The app log shows which canceller runs each time the microphone opens.
 
-It covers everything the kiosk plays itself: chimes, timers, text to speech, the realtime assistant's voice, intercom calls, alarms, the Sendspin player and audio sent over DLNA. Every feature that listens gets the cleaned microphone, so the wake word, Assist, realtime conversations, the intercom and the RTSP stream all benefit. Sound from web pages and the sound of DLNA videos are not covered. The canceller only runs while something plays and for a moment after, so an idle microphone passes through untouched. With GTCRN on, every feature that listens gets the microphone 30 ms later, whether or not something plays.
+It covers everything the kiosk plays itself: chimes, timers, text to speech, the realtime assistant's voice, intercom calls, alarms, the Sendspin player and audio sent over DLNA. Every listening feature receives the cleaned microphone, with a phoneme-preserving tap feeding wake word detection, adaptive volume room-noise metering and acoustic clap detection while a clean human-ear voice tap feeds Assist, Voice Match, realtime conversations, intercom calls, plugins and the RTSP stream. Sound from web pages and the audio of DLNA videos are not covered. Wake word audio only passes through the canceller while audio plays and for a short tail afterward, so an idle wake word microphone passes through untouched. With KS-AEC active, capture frames arrive 30 ms later whether or not audio plays.
 
-The kiosk does not use Android's own echo canceller, noise suppressor or gain control. Android's canceller only worked on the phone call capture path, which some custom ROMs deliver 20 dB quieter than the microphone source, and on most devices it let the assistant hear itself anyway. Devices that process the microphone in their own firmware, such as the Meta Portal, keep doing so, and the kiosk's canceller takes care of what their hardware canceller leaves.
+The kiosk does not use Android's own echo canceller, noise suppressor or gain control. Android's canceller only worked on the phone call capture path, which some custom ROMs deliver 20 dB quieter than the microphone source, and on most devices it let the assistant trigger on its own output. Devices that process the microphone in their own firmware, such as the Meta Portal, keep doing so and KS-AEC cleans what their hardware canceller leaves behind without clipping speech.
 
-Turn it off only if a microphone with its own canceller sounds worse with a second one over it. The wake word then hears the kiosk's own sounds.
+Turn it off only if a microphone with its own canceller sounds worse with a second one over it. Wake word detection will then receive the kiosk's raw speaker output.
 
 ### Echo Cancellation Method
 
-Picks the canceller: **Automatic (default)**, **GTCRN** or **AEC3**, WebRTC's echo canceller. Automatic runs GTCRN and measures how much of the kiosk's own sound it leaves while the kiosk plays. GTCRN cannot follow an echo that a device's own adaptive canceller has already processed, so if too much is left, the kiosk switches to AEC3 between two sounds. Once the test settles, the setting shows the result as **GTCRN (detected)** or **AEC3 (detected)** and keeps it. The test takes about 30 seconds of sound the kiosk plays, over one or more answers, chimes or songs. Talking over an answer does not count against GTCRN.
+Picks the canceller: **Automatic (default)**, **KS-AEC** or **AEC3**, WebRTC's echo canceller. Automatic runs KS-AEC and measures how much of the kiosk's own sound remains while audio plays. If an adaptive canceller inside a vendor audio driver alters the echo in a way that leaves too much residual behind, the kiosk switches to AEC3 between two sounds. Once the test settles, the setting shows the result as **KS-AEC (detected)** or **AEC3 (detected)** and keeps it. The test takes about 30 seconds of playback across one or more answers, chimes or songs. Speaking over an answer does not count against KS-AEC.
 
-Pick **Automatic** to run the test again. A system update runs it again on its own, since it can change how the device delivers the microphone. Pick **GTCRN** or **AEC3** to skip the test.
+Pick **Automatic** to run the test again. A system update runs it again automatically, since a firmware update can change how the device delivers microphone audio. Pick **KS-AEC** or **AEC3** to skip the test.
 
 ## Noise Suppression
 
-Off by default. It runs WebRTC's noise suppressor over the microphone, on any capture source, and takes out the steady hiss of a cheap microphone or a high gain setting. Turn it on when the other kiosk hears hiss from this one on intercom calls, or when the wake word tester shows a level that never rests. It changes what the wake word hears, so test the wake word after turning it on.
+Off by default, including on the Kiosk Satellite Edition Echo Show and Echo Dot images, because modern speech recognition and speaker verification models perform best on un-denoised microphone audio. Leave it off for best voice command recognition accuracy unless steady microphone hiss or mains hum is noticeable in intercom calls or RTSP camera audio streams. With it on and KS-AEC active, steady microphone hiss and 50/60 Hz mains hum are reduced on the voice tap (with late room reverberation tails damped on intercom calls and camera streams while dereverberation is omitted on voice recognition turns and voice cleanup is bypassed during voiceprint enrollment). When AEC3 runs instead or when **Echo cancellation** is off, WebRTC's noise suppressor is applied to that same voice tap on demand. In both cases the wake word tap stays untouched, so wake word detection, adaptive volume room-noise metering and acoustic clap detection do not change and an idle kiosk spends no extra CPU on denoising.
 
 ## Microphone Gain
 
@@ -71,7 +97,7 @@ Capture therefore walks a short ladder of formats: 16 kHz mono, then 48 kHz ster
 
 Silence alone proves little, since some microphones hand over exact zeros whenever the room is quiet. A format that has delivered audio is trusted and is only questioned after thirty seconds of silence. When every format on the ladder reads silence, capture returns to the one that delivered audio earlier, or to the first one when none did, and waits a minute before trying the ladder again, doubling that wait up to ten minutes. A microphone that really stopped is retried within minutes, while one that is merely quiet is not reopened every two seconds. Some audio HALs gate a quiet room to exact zeros, such as the Rockchip HAL on many PoE wall panels. If a run of zeros ends with audio on its own, the format is gating rather than dead, so silence never moves capture off it again until the app restarts. After ten minutes of silence it is only reopened on the same format and source.
 
-The built-in microphone on the Echo Show and Echo Dot images has no ladder. It always records 16 kHz mono from the microphone source. The privacy button feeds that source zeros, and the voice recognition and call sources go through Amazon's audio processing, which on the Echo Show 8 (2nd gen) also silences all playback. Silence there only reopens the same format after ten minutes. A USB or Bluetooth microphone on these images walks the ladder like on any other device.
+The built-in microphone on the Echo Show, Echo Dot and Echo (2nd gen) images has no ladder. It always records 16 kHz mono from the microphone source. On the Echo Dot and Echo (2nd gen) images that stream combines all of the device's microphones and follows the voice around the device (see [Echo Dot (2nd gen)](echo-dot.md#microphones), [Echo Dot (3rd gen)](echo-dot-3rd-gen.md#microphones), [Echo Dot (5th gen)](echo-dot-5th-gen.md#microphones) and [Echo (2nd gen)](echo-2nd-gen.md#microphones)). The privacy button feeds that source zeros, and the voice recognition and call sources go through Amazon's audio processing, which on the Echo Show 8 (2nd gen) also silences all playback. Silence there only reopens the same format after ten minutes. A USB or Bluetooth microphone on these images walks the ladder like on any other device.
 
 * **Automatic** (Default): Starts at 16 kHz mono. Most devices never leave it.
 * **48 kHz stereo**: Starts at 48 kHz stereo, the sound card's own format, and keeps 16 kHz mono as the last resort. Pick this when the microphone works in other apps but the wake word tester shows nothing, or a level that never becomes a detection.
