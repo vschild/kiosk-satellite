@@ -28,14 +28,14 @@ The only update-related permission that requires manual user intervention is **I
 | Camera | Powers camera motion detection, image snapshots, and dashboard pages requesting camera access. |
 | Notifications | Displays the ongoing status notification for the Kiosk Satellite Service. This is a runtime prompt on Android 13 and newer; older versions allow it automatically. The background service functions fine without it, but its status notification will remain hidden. |
 | Unrestricted battery | Essential for every installation (voice enabled or not). It prevents Android from killing Home Assistant and ESPHome background connections when the screen is off. |
-| Display over other apps | Allows the app to pull itself back to the foreground following a crash, an update, or a wake word trigger while another app is open. It also powers the full screen Lockdown shield, allows the App Launcher's **Return automatically** feature to monitor touches in secondary apps, shows the App Launcher's return button over them, and serves as a fallback for **Screen on** if the hardware ignores standard wake locks. |
+| Display over other apps | Allows the app to pull itself back to the foreground following a crash, an update, or a wake word trigger while another app is open. It also powers the full screen Lockdown shield, allows the App Launcher's **Return automatically** feature to monitor touches in secondary apps, shows the App Launcher's return button over them, lets plugins that declare it show overlays over other apps, and serves as a fallback for **Screen on** if the hardware ignores standard wake locks. |
 | Modify system settings | Allows the app to adjust the panel's actual hardware brightness rather than simply dimming the application window. |
 | All files access | Grants access to the root directory in the built-in File Manager. Without it, the File Manager is restricted to the app's own internal storage folder. This applies to Android 11 and newer; older versions rely on standard storage permissions. |
 | Usage access | Enables the ESPHome **Foreground app** sensor to identify whichever application is currently visible on screen. Without it, the sensor will only report Kiosk Satellite while it is in front. |
 | Notification access | Lets the Media Player's **Local Media Session** follow other apps playing on the device and lets the App Launcher's **Wait during media and calls** hold the return while another app plays video or music. Android only lists other apps' media sessions to an app with this grant. Kiosk Satellite reads no notifications with it. See [Media Player](sendspin.md#local-media-session). |
 | Device admin | Enables true **Screen off** functionality, powering down the display panel rather than simply rendering a black overlay. |
 | Location | Required for ESPHome [location sensors](esphome.md#gps-sensor) (off by default), dashboard pages requesting location with **Enable geolocation access** on under Settings > Web Browsing (off by default), and Bluetooth scanning across all Android versions (as required by the OS). |
-| Nearby devices | Controls the Bluetooth scan and connect operations for the [Bluetooth proxy](esphome.md). This is a runtime prompt on Android 12 and newer. On older versions, it is granted at installation, though Android still requires Location permissions and active location services to return scan results. |
+| Nearby devices | Controls Bluetooth scanning, device connections and [iBeacon](esphome.md#ibeacon) advertising (`BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT` and `BLUETOOTH_ADVERTISE`), including plugins that access `BluetoothLeAdvertiser` on Android 12 and newer. This is a runtime prompt on Android 12 and newer. On older versions, it is granted at installation, though Android still requires Location permissions and active location services to return scan results. |
 | System UI guard | An optional accessibility service that forcibly closes the notification shade and recent apps screen while kiosk protections are active. See [Kiosk and Lockdown](kiosk.md#required-system-permissions). |
 | Media library | Grants read access to local folders selected for the Local Media screensaver. |
 | Log access | Specifically for hardware with native person sensors (such as Meta Portals). It reads system logs for the Person Sensor and the screensaver's Person Detection feature. This can only be granted via `adb` and takes effect after an app restart. See [Meta Portal](portal.md). |
@@ -54,9 +54,10 @@ adb shell pm grant me.jxl.kiosk_satellite android.permission.ACCESS_FINE_LOCATIO
 Because notification and media library permissions vary by Android version, run the commands that correspond to your device version. You can safely ignore any errors from mismatched commands:
 
 ```
-# Android 12 and newer (Bluetooth proxy scan/connect permissions)
+# Android 12 and newer (Bluetooth proxy and iBeacon permissions)
 adb shell pm grant me.jxl.kiosk_satellite android.permission.BLUETOOTH_SCAN
 adb shell pm grant me.jxl.kiosk_satellite android.permission.BLUETOOTH_CONNECT
+adb shell pm grant me.jxl.kiosk_satellite android.permission.BLUETOOTH_ADVERTISE
 
 # Android 13 and newer
 adb shell pm grant me.jxl.kiosk_satellite android.permission.POST_NOTIFICATIONS

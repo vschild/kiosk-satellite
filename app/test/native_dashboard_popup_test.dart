@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kiosk_satellite/core/command_registry.dart';
 import 'package:kiosk_satellite/core/event_bus.dart';
+import 'package:kiosk_satellite/core/events.dart';
 import 'package:kiosk_satellite/core/logging.dart';
 import 'package:kiosk_satellite/managers/native_dashboards/dashboard_fields.dart';
 import 'package:kiosk_satellite/managers/native_dashboards/dashboard_model.dart';
@@ -74,7 +75,12 @@ class _FakeSocket extends DashboardHaSocket {
     Map<String, Object?> data = const {},
     Map<String, Object?>? target,
   }) async {
-    calls.add('$domain.$service ${target?['entity_id'] ?? ''}'.trim());
+    calls.add(
+      [
+        '$domain.$service ${target?['entity_id'] ?? ''}'.trim(),
+        if (data.isNotEmpty) '$data',
+      ].join(' '),
+    );
     return true;
   }
 }
@@ -1074,7 +1080,21 @@ void main() {
       // Each runs its own tap: an entity's toggles it.
       await tester.tap(find.text('Desk lamp'));
       await tester.pump();
-      expect(socket.calls, ['homeassistant.toggle light.l0']);
+      expect(socket.calls, ['light.toggle light.l0 {transition: 2}']);
+      await closed(tester);
+
+      // The popup's own transition is the one its header's lights take.
+      socket.calls.clear();
+      await show(tester, tablet, const {
+        'entity': 'light.hall',
+        'transition': 4,
+        'sub_button': [
+          {'entity': 'light.l0', 'name': 'Desk lamp', 'show_name': true},
+        ],
+      });
+      await tester.tap(find.text('Desk lamp'));
+      await tester.pump();
+      expect(socket.calls, ['light.toggle light.l0 {transition: 4}']);
       await closed(tester);
 
       // With no subtitle the line is the entity's state, as before.
@@ -1490,6 +1510,86 @@ void main() {
         manager.close();
         expect(manager.popup.value, isNull);
         await tester.pumpAndSettle();
+      });
+
+      Future<void> go(String path) =>
+          manager.runAction({'action': 'navigate', 'navigation_path': path});
+
+      testWidgets('a card opens one of another dashboard, which closes with '
+          'the view under it (#2267)', (tester) async {
+        await withDoor(tester);
+        await go('ks://dashboard/door#entrance');
+        await tester.pumpAndSettle();
+        expect(find.text('Go to yard'), findsOneWidget);
+        expect(manager.current.value!.path, 'pop');
+        expect(manager.dashboardOnScreen!.path, 'door');
+        manager.viewPath.value = 'elsewhere';
+        expect(manager.popup.value, isNull);
+        expect(manager.dashboardOnScreen!.path, 'pop');
+
+        // One Home Assistant opens afterwards belongs to no view again.
+        expect(manager.openPopupLink('door#entrance'), isNull);
+        manager.viewPath.value = 'main';
+        expect(manager.popup.value, isNotNull);
+        manager.closePopup();
+        await tester.pumpAndSettle();
+        manager.close();
+      });
+
+      testWidgets('a card\'s link that opens nothing says why (#2267)', (
+        tester,
+      ) async {
+        await withDoor(tester);
+        final said = <String>[];
+        final sub = manager.bus.on<GestureActionCompleted>().listen(
+          (e) => said.add('${e.ok} ${e.action['path']}: ${e.error}'),
+        );
+        await go('ks://dashboard/gone#entrance');
+        await go('ks://dashboard/door#gone');
+        await tester.pump();
+        expect(manager.popup.value, isNull);
+        expect(said, [
+          'false gone#entrance: no dashboard gone',
+          'false door#gone: no popup #gone on door',
+        ]);
+        await tester.runAsync(sub.cancel);
+        manager.close();
+      });
+
+      testWidgets('the role decides which dashboards a card reaches (#2267)', (
+        tester,
+      ) async {
+        await withDoor(tester);
+        final said = <String?>[];
+        final sub = manager.bus.on<GestureActionCompleted>().listen(
+          (e) => said.add(e.error),
+        );
+        manager.allowsDashboard = (path) => path != 'door';
+        await go('ks://dashboard/door#entrance');
+        expect(manager.popup.value, isNull);
+        await go('ks://dashboard/door');
+        await go('ks://dashboard/door/yard');
+        expect(manager.current.value!.path, 'pop');
+        // A view of a popup's own dashboard is another dashboard too.
+        expect(manager.openPopupLink('door#entrance'), isNull);
+        await go('yard');
+        expect(manager.current.value!.path, 'pop');
+        expect(manager.popup.value, isNotNull);
+        manager.closePopup();
+        await tester.pump();
+        expect(said, List.filled(4, 'Not allowed for the active role'));
+
+        // The dashboard on screen is never another one.
+        manager.allowsDashboard = (_) => false;
+        await go('ks://dashboard/pop#lights');
+        expect(manager.popup.value, isNotNull);
+        manager.closePopup();
+        manager.allowsDashboard = null;
+        await go('ks://dashboard/door/yard');
+        expect(manager.current.value!.path, 'door');
+        await tester.runAsync(sub.cancel);
+        await tester.pumpAndSettle();
+        manager.close();
       });
 
       testWidgets('asked for again it starts its auto close over', (

@@ -119,6 +119,7 @@ class NavigationCard extends StatelessWidget {
     final width = MediaQuery.sizeOf(context).width;
     return CardShell(
       scope: scope,
+      clip: false,
       child: ListenableBuilder(
         listenable: viewPath ?? const AlwaysStoppedAnimation(0),
         builder: (context, _) {
@@ -205,7 +206,7 @@ class NavigationCard extends StatelessWidget {
                       onTap: b.path.isEmpty
                           ? null
                           : scope.tapped(
-                              () => scope.manager.runAction({
+                              () => scope.run({
                                 'action': 'navigate',
                                 'navigation_path': b.path,
                               }),

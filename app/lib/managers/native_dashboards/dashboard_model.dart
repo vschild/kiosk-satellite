@@ -10,6 +10,7 @@ library;
 
 import 'dashboard_conditions.dart';
 import 'dashboard_energy.dart';
+import 'dashboard_kiosks.dart';
 import 'dashboard_popup.dart' show popupPositions;
 import 'plugin_cards.dart';
 
@@ -152,8 +153,9 @@ class NativeDashboard {
   NativeDashboard._(this.raw, this.views, this.docks);
 
   /// Parses a stored or submitted dashboard. Throws [FormatException] with
-  /// a short reason when the document cannot be drawn.
-  factory NativeDashboard.fromJson(Map<String, Object?> json) {
+  /// a short reason when the document cannot be drawn. Its cards show the
+  /// entities picked for [kiosk], this kiosk unless another is named.
+  factory NativeDashboard.fromJson(Map<String, Object?> json, {String? kiosk}) {
     final schema = json['schema'];
     if (schema is! int || schema < 1) {
       throw const FormatException('schema missing');
@@ -178,7 +180,9 @@ class NativeDashboard {
     final views = <DashboardView>[];
     for (final (i, v) in rawViews.indexed) {
       if (v is! Map) throw FormatException('view $i is not an object');
-      views.add(DashboardView.fromJson(v.cast<String, Object?>(), i));
+      views.add(
+        DashboardView.fromJson(v.cast<String, Object?>(), i, kiosk: kiosk),
+      );
     }
     final paths = views.map((v) => v.path).toSet();
     if (paths.length != views.length) {
@@ -188,7 +192,9 @@ class NativeDashboard {
     if (json['docks'] case final List list) {
       for (final (i, d) in list.indexed) {
         if (d is Map) {
-          docks.add(DashboardDock.fromJson(d.cast<String, Object?>(), i));
+          docks.add(
+            DashboardDock.fromJson(d.cast<String, Object?>(), i, kiosk: kiosk),
+          );
         }
       }
     }
@@ -253,15 +259,19 @@ class NativeDashboard {
   DashboardView view(String? path) =>
       views.firstWhere((v) => v.path == path, orElse: () => views.first);
 
-  /// The view the dashboard goes back to when no one uses it and after how
-  /// many seconds, from its `idle_return` (`view` and `seconds`). Null
-  /// when it has none or the view it names is not one of its views, and
-  /// the dashboard then stays on the view it is on.
-  ({String view, int seconds})? get idleReturn {
+  /// The view the dashboard goes back to when no one uses it (`null` for the
+  /// view this kiosk opened the dashboard on) and after how many seconds, from
+  /// its `idle_return` (`view` and `seconds`). Null when `idle_return` is off
+  /// or explicitly names a view that is not one of its views, in which case
+  /// the dashboard stays on the view it is on.
+  ({String? view, int seconds})? get idleReturn {
     final raw = this.raw['idle_return'];
     if (raw is! Map) return null;
+    final hasView = raw.containsKey('view') && raw['view'] != null;
     final view = _string(raw['view']);
-    if (view == null || !views.any((v) => v.path == view)) return null;
+    if (hasView && (view == null || !views.any((v) => v.path == view))) {
+      return null;
+    }
     final seconds = raw['seconds'];
     return (
       view: view,
@@ -398,6 +408,39 @@ Object graphBoundValue(double value, {required bool soft}) {
   return soft ? '~$n' : n;
 }
 
+/// The seconds a light takes to reach what a native dashboard sets, on a
+/// card with no `transition` of its own (#2123), and the most a card may
+/// ask for, which is Home Assistant's own limit.
+const lightTransitionDefault = 2;
+const lightTransitionMost = 6553;
+
+/// The most seconds the Transition row of a card's settings takes, as
+/// Home Assistant's own field does.
+const lightTransitionRowMost = 300;
+
+/// The services of a light that take a `transition`.
+const lightTransitionServices = {'turn_on', 'turn_off', 'toggle'};
+
+/// The seconds a card's lights take to change, from its `transition`
+/// ([value]), or null for a card that has none of its own.
+num? lightTransitionOf(Object? value) =>
+    value is num && value.isFinite && value >= 0
+    ? (value > lightTransitionMost ? lightTransitionMost : value)
+    : null;
+
+/// [data] of a call to a light with the seconds the light takes to change:
+/// [transition], the card's own, else [lightTransitionDefault]. Data that
+/// names its own keeps it. A transition of 0 adds none, so the light
+/// changes as it does by itself.
+Map<String, Object?> withLightTransition(
+  Map<String, Object?> data,
+  num? transition,
+) {
+  if (data.containsKey('transition')) return data;
+  final seconds = transition ?? lightTransitionDefault;
+  return seconds > 0 ? {...data, 'transition': seconds} : data;
+}
+
 /// The least and the most seconds a Markdown or Template card's own
 /// `refresh_interval` can be. Home Assistant renders a template that
 /// reads the time once a minute by itself.
@@ -417,7 +460,11 @@ int templateRefreshSeconds(Map config) {
 class DashboardView {
   DashboardView._(this.raw, this.path, this.sections, this.header, this.footer);
 
-  factory DashboardView.fromJson(Map<String, Object?> json, int index) {
+  factory DashboardView.fromJson(
+    Map<String, Object?> json,
+    int index, {
+    String? kiosk,
+  }) {
     final path = _string(json['path']) ?? '$index';
     if (!dashboardPathPattern.hasMatch(path)) {
       throw FormatException(
@@ -432,7 +479,11 @@ class DashboardView {
           throw FormatException('section $i of view $path is not an object');
         }
         sections.add(
-          DashboardSection.fromJson(s.cast<String, Object?>(), '$path/$i'),
+          DashboardSection.fromJson(
+            s.cast<String, Object?>(),
+            '$path/$i',
+            kiosk: kiosk,
+          ),
         );
       }
     }
@@ -440,6 +491,7 @@ class DashboardView {
         ? DashboardSection.fromJson(
             (json[key] as Map).cast<String, Object?>(),
             '$path/$key',
+            kiosk: kiosk,
           )
         : null;
     return DashboardView._(
@@ -561,13 +613,21 @@ const dockEdges = ['left', 'right', 'top', 'bottom'];
 class DashboardDock {
   DashboardDock._(this.raw, this.id, this.cards);
 
-  factory DashboardDock.fromJson(Map<String, Object?> json, int index) {
+  factory DashboardDock.fromJson(
+    Map<String, Object?> json,
+    int index, {
+    String? kiosk,
+  }) {
     final id = _string(json['id']) ?? 'dock$index';
     final cards = <DashboardCard>[
       if (json['cards'] case final List list)
         for (final (i, c) in list.indexed)
           if (c is Map)
-            DashboardCard.fromJson(c.cast<String, Object?>(), '$id/$i'),
+            DashboardCard.fromJson(
+              c.cast<String, Object?>(),
+              '$id/$i',
+              kiosk: kiosk,
+            ),
     ];
     return DashboardDock._(json, id, List.unmodifiable(cards));
   }
@@ -633,15 +693,20 @@ class DashboardSection {
 
   factory DashboardSection.fromJson(
     Map<String, Object?> json,
-    String fallbackId,
-  ) {
+    String fallbackId, {
+    String? kiosk,
+  }) {
     final cards = <DashboardCard>[];
     final rawCards = json['cards'];
     if (rawCards is List) {
       for (final (i, c) in rawCards.indexed) {
         if (c is Map) {
           cards.add(
-            DashboardCard.fromJson(c.cast<String, Object?>(), '$fallbackId/$i'),
+            DashboardCard.fromJson(
+              c.cast<String, Object?>(),
+              '$fallbackId/$i',
+              kiosk: kiosk,
+            ),
           );
         }
       }
@@ -683,18 +748,23 @@ class DashboardCard {
     this.config,
     this.id, {
     this.ruled,
+    this.baseBackground,
     this.dotsOf,
     this.dotsInHeading = false,
   });
 
   factory DashboardCard.fromJson(
     Map<String, Object?> json,
-    String fallbackId,
-  ) => DashboardCard._(
-    Map.unmodifiable(json),
+    String fallbackId, {
+    String? kiosk,
+  }) => DashboardCard._(
+    Map.unmodifiable(cardForKiosk(json, kiosk)),
     _string(json['id']) ?? fallbackId,
   );
 
+  /// The card's settings as this kiosk draws them: an entity picked per
+  /// kiosk is this kiosk's ([cardForKiosk]). The stored ones, with every
+  /// kiosk's picks, are in the document alone.
   final Map<String, Object?> config;
   final String id;
 
@@ -702,6 +772,10 @@ class DashboardCard {
   /// were checked: [withRuled] made this card. Null on a card as it is
   /// stored.
   final RuledColors? ruled;
+
+  /// The card's own `background_color` before [withRuled] applied a ruled
+  /// one, so a flashing background knows what surface lies beneath it.
+  final Object? baseBackground;
 
   /// On a heading, the Swipe card whose page dots stand at its right end.
   /// Set by [linkPageDots], null on a card as it is stored.
@@ -729,7 +803,7 @@ class DashboardCard {
   /// another card they are about its own entity and color the card.
   bool get rulesColorRows => rowRuledCardTypes.contains(type);
 
-  /// This card with its color rules checked: wearing [colors] as its
+  /// This card with its color rules checked: applying [colors] as its
   /// `color`, `background_color` and `icon` where they give one. A card
   /// whose rules color its rows keeps its own.
   DashboardCard withRuled(RuledColors colors) => DashboardCard._(
@@ -743,6 +817,7 @@ class DashboardCard {
           }),
     id,
     ruled: colors,
+    baseBackground: ruled != null ? baseBackground : config['background_color'],
     dotsOf: dotsOf,
     dotsInHeading: dotsInHeading,
   );
@@ -795,6 +870,12 @@ class DashboardCard {
   /// A stack drawn as one card, its cards inside one frame with no gaps
   /// between them.
   bool get framed => isStack && config['frame'] == true;
+
+  /// Whether the card's cards scroll inside it where they are taller than
+  /// it, from its `scroll`. Only with a height of its own: a card as tall
+  /// as its cards has nothing to scroll, and a popup scrolls on its own.
+  bool get scrolls =>
+      holds && !isPopup && config['scroll'] == true && !autoHeight;
 
   /// Whether a Grid card's cells are as tall as they are wide, from its
   /// `square`. Only `true` makes them so. Home Assistant's own grid card
@@ -988,7 +1069,15 @@ class DashboardCard {
     // A light's card across the section, sized to its rows, and a
     // thermostat's ring with a row under it for each feature, such as its
     // HVAC modes.
-    'light' => (12, 4),
+    'light' => (
+      12,
+      config['show_slider'] != false
+          ? 4
+          : switch (config['scenes']) {
+              final List list when list.isNotEmpty => 2,
+              _ => 1,
+            },
+    ),
     // A compact one is a row with its features under it.
     'thermostat' => (
       12,
@@ -1332,6 +1421,30 @@ List<DashboardCard> linkPageDots(List<DashboardCard> cards) {
 /// The card types whose color rules color each entity of their list.
 const rowRuledCardTypes = {'entities', 'glance', 'badges'};
 
+/// The cards whose color rules can give an icon: the ones that draw their
+/// entity's icon, and the ones that draw one for each entity of a list.
+const ruledIconCardTypes = {
+  'tile',
+  'button',
+  'cover',
+  'fan',
+  'vacuum',
+  'pill',
+  'light',
+  'statistic',
+  'thermostat',
+  'mini-graph',
+  ...rowRuledCardTypes,
+};
+
+/// Whether [card] draws an icon its color rules can give. A Thermostat
+/// card draws one in its compact layout alone: its dial has none.
+bool cardDrawsRuledIcon(Map<String, Object?> card) =>
+    switch (card['type'] ?? 'tile') {
+      'thermostat' => card['layout'] == 'compact',
+      final type => ruledIconCardTypes.contains(type),
+    };
+
 /// The card types that hold cards of their own under `cards`.
 const holderCardTypes = {
   'vertical-stack',
@@ -1361,10 +1474,11 @@ bool fitsInside(String holder, String type) => switch (holder) {
 
 /// What a tap on a card runs when it sets no `tap_action`: `toggle`, `run`
 /// (a script or scene), `press` (a button), `more-info`, `calendar` (the
-/// Calendar view), `todo` (the To-do view), `fullscreen` (a Camera card's camera over the whole
-/// screen), or null for nothing. Light and Thermostat cards open more info, as their controls
-/// are on the card. The cards run it and the editor names it, so the two
-/// never part.
+/// Calendar view), `todo` (the To-do view), `now-playing` (the Now Playing
+/// view), `fullscreen` (a Camera card's camera over the whole screen), or
+/// null for nothing. Light and Thermostat cards open more info, as their
+/// controls are on the card. The cards run it and the editor names it, so
+/// the two never part.
 String? defaultTapKind(String type, String? entity) {
   // A badge opens its entity's more info, as in Home Assistant.
   if (type == 'badges') return 'more-info';
@@ -1372,6 +1486,11 @@ String? defaultTapKind(String type, String? entity) {
   if (type == 'calendar') return 'calendar';
   // A To-do card opens the To-do view.
   if (type == 'todo') return 'todo';
+  // A Mini media player opens Now Playing for the kiosk's own player. With
+  // a Home Assistant media player it opens its more info, as below.
+  if (type == 'mini-media-player' && (entity == null || entity.isEmpty)) {
+    return 'now-playing';
+  }
   // A Camera card opens its camera full screen, a kiosk camera too.
   if (type == 'picture-entity') return 'fullscreen';
   // An Energy flow card opens more info for the sensor of what is tapped.

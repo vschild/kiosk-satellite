@@ -48,6 +48,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
         tools:targetApi="s"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"
+        tools:targetApi="s"/>
     <uses-permission android:name="android.permission.BLUETOOTH"
         android:maxSdkVersion="30"/>
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"
@@ -409,6 +411,20 @@
         </intent>
         <intent>
             <action android:name="android.settings.DREAM_SETTINGS"/>
+        </intent>
+        <!-- Custom ROM integration services (me.jxl.kiosk.rom), so standalone
+             privileged ROM helper packages remain visible on Android 11+. -->
+        <intent>
+            <action android:name="me.jxl.kiosk.rom.IRomUpdateService"/>
+        </intent>
+        <intent>
+            <action android:name="me.jxl.kiosk.rom.IRomLedService"/>
+        </intent>
+        <intent>
+            <action android:name="me.jxl.kiosk.rom.IRomButtonService"/>
+        </intent>
+        <intent>
+            <action android:name="me.jxl.kiosk.rom.IRomPermissionService"/>
         </intent>
     </queries>
 </manifest>

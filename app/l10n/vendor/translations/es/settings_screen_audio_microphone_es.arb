@@ -19,13 +19,13 @@
   "settingMicSoftwareEchoCancellationTitle": "Cancelación de eco",
   "settingMicSoftwareEchoCancellationDescription": "Elimina del micrófono los sonidos del propio kiosko para que ni la palabra de activación ni el asistente los oigan. Déjala activada salvo que un micrófono que cancela su propio eco suene peor con ella.",
   "settingMicNoiseSuppressionTitle": "Supresión de ruido",
-  "settingMicNoiseSuppressionDescription": "Quita el siseo del micrófono. Cambia lo que oye la palabra de activación, así que actívala para un micrófono que sisea.",
+  "settingMicNoiseSuppressionDescription": "Reduce el siseo continuo del micrófono y el zumbido eléctrico en llamadas, transmisiones y comandos de voz sin cambiar la detección de la palabra de activación. Déjala desactivada para obtener la mejor precisión en el reconocimiento de voz, salvo que el siseo del micrófono se note en llamadas de intercomunicador o transmisiones de cámara.",
   "settingMicCaptureModeTitle": "Modo de captura",
   "settingMicCaptureModeDescription": "Elige Comunicación de voz si el micrófono se queda en silencio aquí o deja de funcionar después de que el kiosco reproduce un sonido. Algunos dispositivos solo graban bien por su ruta de audio de llamadas.",
   "screenAudioCaptureRawMicrophone": "Micrófono sin procesar (predeterminado)",
   "screenAudioCaptureVoiceCommunication": "Comunicación de voz",
   "settingMicEchoCancellationMethodTitle": "Método de cancelación de eco",
-  "settingMicEchoCancellationMethodDescription": "Automático prueba GTCRN mientras el kiosko reproduce sonidos y cambia a AEC3 si deja demasiado eco. Elige Automático para repetir la prueba.",
-  "screenAudioEchoMethodGtcrnDetected": "GTCRN (detectado)",
+  "settingMicEchoCancellationMethodDescription": "Automático prueba KS-AEC mientras el kiosko reproduce sonidos y cambia a AEC3 si deja demasiado eco. Elige Automático para repetir la prueba.",
+  "screenAudioEchoMethodGtcrnDetected": "KS-AEC (detectado)",
   "screenAudioEchoMethodAec3Detected": "AEC3 (detectado)"
 }

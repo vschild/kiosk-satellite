@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -24,6 +25,7 @@ import 'camera_card.dart';
 import 'card_picture.dart';
 import 'clock_card.dart';
 import 'cover_card.dart';
+import 'dashboard_flash.dart';
 import 'dashboard_layout.dart';
 import 'dashboard_theme.dart';
 import 'entity_readings.dart';
@@ -33,6 +35,7 @@ import 'map_card.dart';
 import 'holder_cards.dart';
 import 'popup_card.dart';
 import 'popup_geometry.dart';
+import 'scrolling_cards.dart';
 import 'separator_card.dart';
 import 'vacuum_card.dart';
 import 'fan_card.dart';
@@ -53,6 +56,16 @@ import 'tile_features.dart';
 import 'timers_card.dart';
 import 'wood_material.dart';
 
+export 'dashboard_flash.dart';
+
+/// Resolved background flash parameters carried by [CardScope] to [CardShell].
+typedef CardBackgroundFlash = ({
+  FlashSpec spec,
+  Color color,
+  DashboardTheme alertTheme,
+  bool samePolarity,
+});
+
 /// What a card needs from around it.
 class CardScope {
   const CardScope(
@@ -63,18 +76,39 @@ class CardScope {
     this.dashboard,
     this.viewPath,
     this.verticalDock,
+    this.transition,
+    this.backgroundFlash,
   });
   final NativeDashboardManager manager;
   final DashboardTheme theme;
   final DashboardMetrics metrics;
 
+  /// Active background flash layer for this card's own [CardShell], or null
+  /// when the card's background is steady.
+  final CardBackgroundFlash? backgroundFlash;
+
   /// Whether the dock this card stands in runs down a side (`true`) or
   /// along the top or bottom (`false`). Null outside a dock.
   final bool? verticalDock;
 
+  /// The seconds a light takes to change from this card: its `transition`,
+  /// else that of the card that holds it. Null for the usual
+  /// [lightTransitionDefault].
+  final num? transition;
+
+  /// Runs [action] as [NativeDashboardManager.runAction] does, for this
+  /// card: a light it toggles or calls fades over the card's
+  /// [transition], and so do the controls of the more info it opens.
+  Future<bool> run(Map<String, Object?> action, {String? entity}) =>
+      manager.runAction(action, entity: entity, transition: transition);
+
   /// This scope with [theme] in place of its own, as for a card of its own
   /// background color.
-  CardScope withTheme(DashboardTheme theme) => CardScope(
+  CardScope withTheme(
+    DashboardTheme theme, {
+    CardBackgroundFlash? backgroundFlash,
+    bool keepFlash = true,
+  }) => CardScope(
     manager,
     theme,
     metrics,
@@ -82,7 +116,25 @@ class CardScope {
     dashboard: dashboard,
     viewPath: viewPath,
     verticalDock: verticalDock,
+    transition: transition,
+    backgroundFlash:
+        backgroundFlash ?? (keepFlash ? this.backgroundFlash : null),
   );
+
+  /// This scope without an inherited [backgroundFlash], so child cards inside
+  /// a stack, swipe or tabs holder never inherit their parent's flash.
+  CardScope withoutBackgroundFlash() => backgroundFlash == null
+      ? this
+      : CardScope(
+          manager,
+          theme,
+          metrics,
+          preview: preview,
+          dashboard: dashboard,
+          viewPath: viewPath,
+          verticalDock: verticalDock,
+          transition: transition,
+        );
 
   /// The dashboard the cards are on, and its view on screen, for the
   /// Navigation card.
@@ -129,11 +181,13 @@ class CardScope {
     color: theme.text,
   );
 
-  /// This scope for [card]: with the card's own Text scale when it has
-  /// one, which the cards it holds then take too.
+  /// This scope for [card]: with the card's own Text scale and its own
+  /// `transition` when it has them, which the cards it holds then take
+  /// too.
   CardScope forCard(DashboardCard card) {
     final own = metrics.forCard(card);
-    return identical(own, metrics)
+    final fade = lightTransitionOf(card.config['transition']) ?? transition;
+    return identical(own, metrics) && fade == transition
         ? this
         : CardScope(
             manager,
@@ -143,6 +197,7 @@ class CardScope {
             dashboard: dashboard,
             viewPath: viewPath,
             verticalDock: verticalDock,
+            transition: fade,
           );
   }
 
@@ -161,6 +216,7 @@ class CardScope {
             dashboard: dashboard,
             viewPath: viewPath,
             verticalDock: verticalDock,
+            transition: transition,
           );
   }
 
@@ -178,6 +234,7 @@ class CardScope {
             dashboard: dashboard,
             viewPath: viewPath,
             verticalDock: verticalDock,
+            transition: transition,
           );
   }
 
@@ -195,6 +252,7 @@ class CardScope {
         dashboard: dashboard,
         viewPath: viewPath,
         verticalDock: next,
+        transition: transition,
       );
     }
     final own = metrics.withSpacing(cards: dock.cardSpacing);
@@ -208,6 +266,7 @@ class CardScope {
             dashboard: dashboard,
             viewPath: viewPath,
             verticalDock: next,
+            transition: transition,
           );
   }
 
@@ -222,6 +281,7 @@ class CardScope {
           dashboard: dashboard,
           viewPath: viewPath,
           verticalDock: vertical,
+          transition: transition,
         );
 
   /// This scope with square cards, for a flat dock.
@@ -233,6 +293,7 @@ class CardScope {
     dashboard: dashboard,
     viewPath: viewPath,
     verticalDock: verticalDock,
+    transition: transition,
   );
 
   /// This scope on [dashboard], showing the view at [viewPath].
@@ -245,6 +306,7 @@ class CardScope {
         dashboard: dashboard,
         viewPath: viewPath,
         verticalDock: verticalDock,
+        transition: transition,
       );
 
   /// Drawn offscreen for the remote admin's editor: a still picture, no
@@ -360,6 +422,8 @@ bool _sameCardScope(CardScope a, CardScope b) =>
     (identical(a.manager, b.manager) &&
         a.preview == b.preview &&
         a.verticalDock == b.verticalDock &&
+        a.transition == b.transition &&
+        a.backgroundFlash == b.backgroundFlash &&
         identical(a.viewPath, b.viewPath) &&
         a.theme == b.theme &&
         a.metrics == b.metrics &&
@@ -369,6 +433,7 @@ bool _sameCard(DashboardCard a, DashboardCard b) =>
     identical(a, b) ||
     (a.id == b.id &&
         a.ruled == b.ruled &&
+        a.baseBackground == b.baseBackground &&
         a.dotsInHeading == b.dotsInHeading &&
         _sameDotsOf(a.dotsOf, b.dotsOf) &&
         _jsonEquals(a.config, b.config));
@@ -438,7 +503,7 @@ class _DashboardCardViewState extends State<DashboardCardView> {
     _precisions = m.precisions.value;
     DashboardCardView.debugSubtreeBuilds++;
     // A card of its own Text scale draws its words at it.
-    final scope = widget.scope.forCard(card);
+    final scope = widget.scope.forCard(card).withoutBackgroundFlash();
     // Its color rules pick its colors first, as what they read changes.
     if (card.ruled == null && card.colorRules.isNotEmpty) {
       return _built = _ColorRuled(card: card, scope: scope);
@@ -446,22 +511,63 @@ class _DashboardCardViewState extends State<DashboardCardView> {
     // Inside a stack drawn as one card, the stack's card is behind it.
     final framed = context.getInheritedWidgetOfExactType<_InFrame>() != null;
     final bare = card.bare && !framed;
-    // A card of its own background color draws on a theme made for it, and
-    // one with no background on the page's.
-    final color = bare
-        ? null
-        : scope.theme.namedColor(card.config['background_color']);
-    final theme = bare
-        ? scope.theme.bare
-        : color != null
-        ? scope.theme.onCard(color)
-        : framed
-        ? scope.theme
-        : scope.theme.forCardType(card.type);
-    Widget view = _byType(
-      card,
-      identical(theme, scope.theme) ? scope : scope.withTheme(theme),
-    );
+    final bgSpec = scope.preview || bare ? null : card.ruled?.backgroundFlash;
+    Widget view;
+    if (bgSpec != null) {
+      final baseColor = scope.theme.namedColor(card.baseBackground);
+      final baseTheme = baseColor != null
+          ? scope.theme.onCard(baseColor)
+          : framed
+          ? scope.theme
+          : scope.theme.forCards;
+      final alertColor =
+          scope.theme.namedColor(card.ruled?.background) ??
+          baseColor ??
+          scope.theme.primary;
+      final alertTheme = scope.theme.onCard(alertColor);
+      final samePolarity =
+          baseTheme.dark == alertTheme.dark || scope.theme.glass;
+      if (bgSpec.style == FlashStyle.blink && !samePolarity) {
+        view = FlashBlinkStepBuilder(
+          periodMs: bgSpec.periodMs,
+          preview: scope.preview,
+          builder: (context, on) => _byType(
+            card,
+            scope.withTheme(on ? alertTheme : baseTheme, keepFlash: false),
+          ),
+        );
+      } else {
+        view = _byType(
+          card,
+          scope.withTheme(
+            baseTheme.overFlashingCard(),
+            backgroundFlash: (
+              spec: bgSpec,
+              color: alertColor,
+              alertTheme: alertTheme,
+              samePolarity: samePolarity,
+            ),
+          ),
+        );
+      }
+    } else {
+      // A card of its own background color draws on a theme made for it, and
+      // one with no background on the page's.
+      final color = bare
+          ? null
+          : scope.theme.namedColor(card.config['background_color']);
+      final theme = bare
+          ? scope.theme.bare
+          : color != null
+          ? scope.theme.onCard(color)
+          : framed
+          ? scope.theme
+          : scope.theme.forCards;
+      view = _byType(
+        card,
+        identical(theme, scope.theme) ? scope : scope.withTheme(theme),
+      );
+    }
     if (bare) view = _InFrame(corners: true, child: view);
     // The page dots of the Swipe card under it, whatever draws the heading.
     if (card.dotsOf case final swipe?) {
@@ -513,6 +619,11 @@ class _DashboardCardViewState extends State<DashboardCardView> {
           asset: plugin.asset,
           config: plugin.withDefaults(card.config),
           plugin: pluginOf(card.type),
+          // What the action that opened the popup gave it.
+          locals: switch (card.config[pluginPopupLetKey]) {
+            final Map<String, Object?> let when popup != null => let,
+            _ => null,
+          },
         );
       }
     }
@@ -584,42 +695,96 @@ class _ColorRuled extends StatefulWidget {
 }
 
 class _ColorRuledState extends State<_ColorRuled> {
-  late Listenable _changes = widget.scope.manager.colorRuleChanges(widget.card);
+  Listenable? _changes;
+  double _width = 0;
 
   /// The card wearing the colors it was last given, kept while they stay
   /// the same so what it holds is not made again.
   DashboardCard? _worn;
+  List<RuledColors>? _rowRuled;
+
+  List<RuledColors> _evalRows(VisibilityInputs inputs) => [
+    for (final row in widget.card.entityRows)
+      ruledColors(widget.card.colorRules, row['entity'] as String?, inputs),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _bind();
+  }
 
   @override
   void didUpdateWidget(_ColorRuled old) {
     super.didUpdateWidget(old);
     if (!identical(old.card, widget.card) ||
         !identical(old.scope.manager, widget.scope.manager)) {
-      _changes = widget.scope.manager.colorRuleChanges(widget.card);
+      _unbind();
       _worn = null;
+      _rowRuled = null;
+      _bind();
     }
+  }
+
+  @override
+  void dispose() {
+    _unbind();
+    super.dispose();
+  }
+
+  void _bind() {
+    _changes = widget.scope.manager.colorRuleChanges(widget.card)
+      ..addListener(_onChanged);
+  }
+
+  void _unbind() {
+    _changes?.removeListener(_onChanged);
+    _changes = null;
+  }
+
+  void _onChanged() {
+    if (!mounted) return;
+    final card = widget.card;
+    final inputs = widget.scope.manager.visibilityInputs(_width);
+    if (card.rulesColorRows) {
+      final nextRows = _evalRows(inputs);
+      if (listEquals(_rowRuled, nextRows)) return;
+      setState(() {
+        _rowRuled = nextRows;
+        _worn = card.withRuled(unruled);
+      });
+      return;
+    }
+    final next = ruledColors(
+      card.colorRules,
+      card.entity,
+      inputs,
+      hasIcon: cardDrawsRuledIcon(card.config),
+    );
+    if (_worn?.ruled == next) return;
+    setState(() => _worn = card.withRuled(next));
   }
 
   @override
   Widget build(BuildContext context) {
     final card = widget.card, scope = widget.scope;
-    final width = MediaQuery.sizeOf(context).width;
-    return ListenableBuilder(
-      listenable: _changes,
-      builder: (context, _) {
-        final colors = card.rulesColorRows
-            ? unruled
-            : ruledColors(
-                card.colorRules,
-                card.entity,
-                scope.manager.visibilityInputs(width),
-              );
-        final worn = _worn?.ruled == colors
-            ? _worn!
-            : _worn = card.withRuled(colors);
-        return DashboardCardView(card: worn, scope: scope);
-      },
+    _width = MediaQuery.sizeOf(context).width;
+    final inputs = scope.manager.visibilityInputs(_width);
+    if (card.rulesColorRows) {
+      _rowRuled ??= _evalRows(inputs);
+      final worn = _worn ??= card.withRuled(unruled);
+      return DashboardCardView(card: worn, scope: scope);
+    }
+    final colors = ruledColors(
+      card.colorRules,
+      card.entity,
+      inputs,
+      hasIcon: cardDrawsRuledIcon(card.config),
     );
+    final worn = _worn?.ruled == colors
+        ? _worn!
+        : _worn = card.withRuled(colors);
+    return DashboardCardView(card: worn, scope: scope);
   }
 }
 
@@ -645,10 +810,18 @@ class CardShell extends StatelessWidget {
   final bool on;
   final bool unavailable;
 
-  /// Whether to clip [child] to the card's rounded corners. Cards whose
+  /// Whether to clip [child] to the card's shape, as [CardClip] does. Cards whose
   /// content stays inside their inset and use local ink shapes skip this so
   /// child repaint boundaries do not push a composited clip layer each frame.
   final bool clip;
+
+  static Widget _withFlashLayer(Widget child, Widget flashLayer) => Stack(
+    fit: StackFit.passthrough,
+    children: [
+      Positioned.fill(child: IgnorePointer(child: flashLayer)),
+      child,
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -664,6 +837,8 @@ class CardShell extends StatelessWidget {
             )
           : child;
     }
+    final bgFlash = scope.backgroundFlash;
+    final radius = scope.metrics.radius;
     // A plugin skin draws the card in its own material.
     final material = scope.theme.skin?.material;
     if (material != null) {
@@ -671,25 +846,60 @@ class CardShell extends StatelessWidget {
       return SkinCardShell(
         skin: scope.theme.id,
         material: material,
-        radius: scope.metrics.radius,
+        radius: radius,
         on: on,
         unavailable: unavailable,
         blur: !scope.manager.smallDevice,
         smooth: !scope.manager.smallDevice,
         fill: scope.theme.ownFill,
-        child: child,
+        child: bgFlash == null
+            ? child
+            : _withFlashLayer(
+                child,
+                FlashSlot(
+                  spec: bgFlash.spec,
+                  preview: scope.preview,
+                  pulseFloor: 0,
+                  blinkOff: 0,
+                  child: ColoredBox(
+                    color: bgFlash.color.withValues(
+                      alpha:
+                          bgFlash.color.a * (bgFlash.samePolarity ? .55 : .36),
+                    ),
+                  ),
+                ),
+              ),
       );
     }
     // Glass cards bend and frost what lies behind them. Where they cannot,
     // they are the tinted card below.
     if (scope.theme.glass) {
+      final borderRadius = BorderRadius.circular(radius);
       return GlassBody(
-        radius: BorderRadius.circular(scope.metrics.radius),
+        radius: borderRadius,
         tint: scope.theme.card,
-        fallback: scope.theme.cardDecoration(scope.metrics.radius),
+        fallback: scope.theme.cardDecoration(radius),
         child: GlassFrame(
-          radius: BorderRadius.circular(scope.metrics.radius),
-          child: child,
+          radius: borderRadius,
+          child: bgFlash == null
+              ? child
+              : _withFlashLayer(
+                  child,
+                  ClipRRect(
+                    borderRadius: borderRadius,
+                    child: FlashSlot(
+                      spec: bgFlash.spec,
+                      preview: scope.preview,
+                      pulseFloor: 0,
+                      blinkOff: 0,
+                      child: ColoredBox(
+                        color: bgFlash.color.withValues(
+                          alpha: bgFlash.color.a * .46,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
         ),
       );
     }
@@ -698,36 +908,123 @@ class CardShell extends StatelessWidget {
     if (scope.theme.wood) {
       return WoodBody(
         dark: !scope.theme.daylight,
-        radius: BorderRadius.circular(scope.metrics.radius),
+        radius: BorderRadius.circular(radius),
         stain: scope.theme.ownFill,
-        child: child,
+        child: bgFlash == null
+            ? child
+            : _withFlashLayer(
+                child,
+                FlashSlot(
+                  spec: bgFlash.spec,
+                  preview: scope.preview,
+                  pulseFloor: 0,
+                  blinkOff: 0,
+                  child: ColoredBox(
+                    color: bgFlash.color.withValues(
+                      alpha:
+                          bgFlash.color.a *
+                          (bgFlash.samePolarity ? WoodBody.stainStrength : .38),
+                    ),
+                  ),
+                ),
+              ),
       );
     }
-    final box = DecoratedBox(
-      decoration: scope.theme.cardDecoration(scope.metrics.radius),
-      child: clip
-          ? ClipRRect(
-              borderRadius: BorderRadius.circular(scope.metrics.radius),
-              child: child,
-            )
-          : child,
-    );
+    final inner = clip ? CardClip(scope: scope, child: child) : child;
     // Notebook cards are drawn by hand in ink over the page, and a card's
     // own color is marker inside the ink.
     final t = scope.theme;
-    return t.sketch
-        ? CustomPaint(
-            painter: t.card.a == 0
-                ? null
-                : SketchFillPainter(
-                    color: t.card,
-                    paperIsLight: t.background.computeLuminance() > .4,
+    if (t.sketch) {
+      final paperIsLight = t.background.computeLuminance() > .4;
+      return CustomPaint(
+        painter: t.card.a == 0
+            ? null
+            : SketchFillPainter(color: t.card, paperIsLight: paperIsLight),
+        foregroundPainter: SketchBoxPainter(color: t.cardBorder),
+        child: bgFlash == null
+            ? inner
+            : _withFlashLayer(
+                inner,
+                FlashSlot(
+                  spec: bgFlash.spec,
+                  preview: scope.preview,
+                  pulseFloor: 0,
+                  blinkOff: 0,
+                  child: CustomPaint(
+                    painter: SketchFillPainter(
+                      color: bgFlash.samePolarity
+                          ? bgFlash.color
+                          : bgFlash.color.withValues(
+                              alpha: bgFlash.color.a * .58,
+                            ),
+                      paperIsLight: paperIsLight,
+                    ),
                   ),
-            foregroundPainter: SketchBoxPainter(color: t.cardBorder),
-            child: box,
-          )
-        : box;
+                ),
+              ),
+      );
+    }
+    return DecoratedBox(
+      decoration: t.cardDecoration(radius),
+      child: bgFlash == null
+          ? inner
+          : _withFlashLayer(
+              inner,
+              FlashSlot(
+                spec: bgFlash.spec,
+                preview: scope.preview,
+                pulseFloor: 0,
+                blinkOff: 0,
+                child: DecoratedBox(
+                  decoration: bgFlash.samePolarity
+                      ? bgFlash.alertTheme.cardDecoration(radius)
+                      : BoxDecoration(
+                          color: bgFlash.color.withValues(
+                            alpha: bgFlash.color.a * .36,
+                          ),
+                          borderRadius: BorderRadius.circular(radius),
+                          border: Border.all(
+                            color: bgFlash.color.withValues(
+                              alpha: bgFlash.color.a * .85,
+                            ),
+                            width: 1.5,
+                          ),
+                        ),
+                ),
+              ),
+            ),
+    );
   }
+}
+
+/// Clips [child], as large as its card, to the card's shape: its rounded
+/// corners, or on Notebook the inside of its ink outline, which is square.
+/// A card with no ink of its own keeps the rounded corners there too.
+class CardClip extends StatelessWidget {
+  const CardClip({super.key, required this.scope, required this.child});
+
+  final CardScope scope;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final inked =
+        scope.theme.sketch &&
+        context.getInheritedWidgetOfExactType<_InFrame>() == null;
+    return inked
+        ? ClipPath(clipper: const SketchBoxClipper(), child: child)
+        : ClipRRect(
+            borderRadius: BorderRadius.circular(scope.metrics.radius),
+            child: child,
+          );
+  }
+}
+
+/// Whether a card rounds its own corners rather than standing inside a
+/// framed stack whose outer card already clips it.
+bool cardRoundsOwnCorners(BuildContext context) {
+  final frame = context.getInheritedWidgetOfExactType<_InFrame>();
+  return frame == null || frame.corners;
 }
 
 /// Marks the cards of a stack drawn as one card: each leaves out the card
@@ -746,7 +1043,8 @@ class _InFrame extends InheritedWidget {
 /// Home Assistant's vertical-stack and horizontal-stack: its cards one
 /// under the other or side by side, where [stackLayout] puts them. With
 /// `frame`, they stand inside one card with no gaps, as the popular
-/// stack-in-card draws them. The editor shows every card of it, a
+/// stack-in-card draws them. With a height of its own and `scroll`, cards
+/// that do not fit scroll inside it. The editor shows every card of it, a
 /// dashboard only those whose visibility conditions are met.
 class StackCard extends StatelessWidget {
   const StackCard({super.key, required this.card, required this.scope});
@@ -763,26 +1061,39 @@ class StackCard extends StatelessWidget {
   );
 
   Widget _build(BoxConstraints box, bool Function(Object? visibility)? shows) {
-    final laid = stackLayout(card, box.maxWidth, scope.metrics, shows: shows);
-    final body = Stack(
-      children: [
-        for (final (c, at) in laid.cards)
-          Positioned.fromRect(
-            rect: at,
-            // Inside one card a heading lines up with the cards'
-            // words, not with the frame's edge: its own room at its
-            // sides makes up the rest of the cards' padding.
-            child: card.framed && c.type == 'heading'
-                ? Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: scope.metrics.pad - _headingSide,
-                    ),
-                    child: DashboardCardView(card: c, scope: scope),
-                  )
-                : DashboardCardView(card: c, scope: scope),
-          ),
-      ],
-    );
+    ({double height, Widget child}) cards() {
+      final laid = stackLayout(card, box.maxWidth, scope.metrics, shows: shows);
+      return (
+        height: laid.height,
+        child: Stack(
+          children: [
+            for (final (c, at) in laid.cards)
+              Positioned.fromRect(
+                rect: at,
+                // Inside one card a heading lines up with the cards'
+                // words, not with the frame's edge: its own room at its
+                // sides makes up the rest of the cards' padding.
+                child: card.framed && c.type == 'heading'
+                    ? Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: scope.metrics.pad - _headingSide,
+                        ),
+                        child: DashboardCardView(card: c, scope: scope),
+                      )
+                    : DashboardCardView(card: c, scope: scope),
+              ),
+          ],
+        ),
+      );
+    }
+
+    final body = card.scrolls
+        ? ScrollingCards(
+            place: card.id,
+            sides: card.framed ? 0 : scope.metrics.sectionGap,
+            builder: cards,
+          )
+        : cards().child;
     if (!card.framed) return body;
     return CardShell(
       scope: scope,
@@ -872,7 +1183,7 @@ void pickSelectOption(CardScope scope, EntityState s, String option) {
   if (option == s.state) return;
   scope.feedback(TouchFeedback.tap);
   unawaited(
-    scope.manager.runAction({
+    scope.run({
       'action': 'perform-action',
       'perform_action': '${s.domain}.select_option',
       'target': {'entity_id': s.entityId},
@@ -900,8 +1211,11 @@ class EditIcon extends StatelessWidget {
 }
 
 /// The words under a card's name: the state in Home Assistant's words, with
-/// a light's brightness or a cover's position when it has one.
-String stateText(CardScope scope, EntityState? s) {
+/// a light's brightness or a cover's position when it has one. A Tile's or a
+/// Button's `state_content` picks what a light that is on shows (#2118):
+/// `state` for On or `color_temp_kelvin`, which is the brightness while the
+/// light shows a color.
+String stateText(CardScope scope, EntityState? s, {Object? content}) {
   if (s == null) return '';
   // A text shows as it is, never as a word of Home Assistant's: "radio_bob"
   // stays that. A password shows as dots, and as many for any.
@@ -914,13 +1228,19 @@ String stateText(CardScope scope, EntityState? s) {
   final word = scope.manager.stateWord(
     s.domain,
     s.state,
-    deviceClass: s.attributes['device_class'] as String?,
+    deviceClass: s.deviceClass,
   );
   final unit = s.attributes['unit_of_measurement'];
-  if (s.domain == 'light' &&
-      s.state == 'on' &&
-      s.attributes['brightness'] is num) {
-    return '${((s.attributes['brightness'] as num) / 2.55).round()}%';
+  if (s.domain == 'light' && s.state == 'on' && content != 'state') {
+    final kelvin = s.attributes['color_temp_kelvin'];
+    if (content == 'color_temp_kelvin' &&
+        s.attributes['color_mode'] == 'color_temp' &&
+        kelvin is num) {
+      return '${kelvin.round()} K';
+    }
+    if (s.attributes['brightness'] case final num b) {
+      return '${(b / 2.55).round()}%';
+    }
   }
   // A fan's speed while it runs, as Home Assistant's tile shows it.
   if (s.domain == 'fan' && s.state == 'on' && fanHasSpeed(s)) {
@@ -932,7 +1252,8 @@ String stateText(CardScope scope, EntityState? s) {
       s.state == 'open') {
     return '$word, ${s.attributes['current_position']}%';
   }
-  if (unit is String && unit.isNotEmpty) {
+  // Home Assistant keeps the unit of a sensor that is unavailable.
+  if (unit is String && unit.isNotEmpty && !s.unavailable) {
     return '${stateNumber(scope, s)} $unit';
   }
   return word;
@@ -993,6 +1314,8 @@ Map<String, Object?>? tapAction(DashboardCard card, String? entity) {
       'action': 'navigate',
       'navigation_path': todoCardLink(card.config),
     },
+    // The Now Playing view of the kiosk's own player.
+    'now-playing' => const {'action': 'player', 'command': 'now_playing'},
     // Its plugin's popup, with the card's settings. The card drawn in
     // that popup has none to open.
     'popup' =>
@@ -1023,7 +1346,7 @@ VoidCallback? runCardAction(
   if (action == null || action['action'] == 'none') return null;
   return () {
     scope.feedback(TouchFeedback.tap);
-    unawaited(scope.manager.runAction(action, entity: id));
+    unawaited(scope.run(action, entity: id));
   };
 }
 
@@ -1048,6 +1371,7 @@ class CardDisc extends StatelessWidget {
     required this.color,
     required this.active,
     this.size,
+    this.flash,
   });
   final CardScope scope;
   final String icon;
@@ -1057,21 +1381,25 @@ class CardDisc extends StatelessWidget {
   /// Its width and height, the usual disc's by default.
   final double? size;
 
+  /// Optional flash effect applied to this disc.
+  final FlashSpec? flash;
+
   @override
   Widget build(BuildContext context) {
     final d = size ?? scope.metrics.disc;
     final t = scope.theme, ctl = t.controls;
-    // Linen's is a rounded square, raised on a flat tile and flat on a
-    // raised card, with a light tint of the color when lit.
+    Widget built;
+    // Linen's is a rounded square, raised on a card in the skin's color and
+    // flat on one of its own color, with a light tint of the color when lit.
     if (t.linen) {
-      return Container(
+      built = Container(
         width: d,
         height: d,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: active ? t.soft(color) : t.box,
           borderRadius: BorderRadius.circular(d * linenChipRound),
-          boxShadow: t.lifted ? t.linenShadow(small: true) : null,
+          boxShadow: t.lifted ? t.linenShadow : null,
         ),
         child: MdiIcon(
           name: icon,
@@ -1080,42 +1408,55 @@ class CardDisc extends StatelessWidget {
           fallback: Icons.circle_outlined,
         ),
       );
+    } else {
+      final discFill = t.sketch
+          ? (active ? ctl.onFill(color) : null)
+          : active
+          ? t.soft(color)
+          : t.inactive != null
+          ? t.soft(t.inactive!)
+          : t.box;
+      built = Container(
+        width: d,
+        height: d,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          // Notebook discs are an ink circle, highlighted when lit. Glass discs
+          // wear a subtle vertical top sheen and crisp specular ring.
+          color: t.glass ? null : discFill,
+          gradient: t.glass && discFill != null
+              ? LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color.alphaBlend(const Color(0x1EFFFFFF), discFill),
+                    discFill,
+                  ],
+                )
+              : null,
+          border: t.glass
+              ? Border.all(
+                  color: Colors.white.withValues(alpha: active ? .44 : .30),
+                  width: 1.05,
+                )
+              : t.sketch
+              ? Border.all(color: ctl.rim ?? t.text, width: ctl.rimWidth)
+              : null,
+        ),
+        child: MdiIcon(
+          name: icon,
+          size: d * .6,
+          color: t.glass || t.sketch
+              ? t.text
+              : active
+              ? color
+              : t.inactive ?? t.muted,
+          fallback: Icons.circle_outlined,
+        ),
+      );
     }
-    return Container(
-      width: d,
-      height: d,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        // Notebook discs are an ink circle, highlighted when lit.
-        color: t.sketch
-            ? (active ? ctl.onFill(color) : null)
-            : active
-            ? t.soft(color)
-            : t.inactive != null
-            ? t.soft(t.inactive!)
-            : t.box,
-        // Glass discs wear a white rim, brighter when lit, as the chips do.
-        border: t.glass
-            ? Border.all(
-                color: Colors.white.withValues(alpha: active ? .40 : .26),
-                width: 1.2,
-              )
-            : t.sketch
-            ? Border.all(color: ctl.rim ?? t.text, width: ctl.rimWidth)
-            : null,
-      ),
-      child: MdiIcon(
-        name: icon,
-        size: d * .6,
-        color: t.glass || t.sketch
-            ? t.text
-            : active
-            ? color
-            : t.inactive ?? t.muted,
-        fallback: Icons.circle_outlined,
-      ),
-    );
+    return FlashSlot(spec: flash, preview: scope.preview, child: built);
   }
 }
 
@@ -1429,12 +1770,13 @@ class _TileCard extends StatelessWidget {
     // features_position: inline, the others left out as it does.
     final inline = card.featuresInline && features.isNotEmpty;
     // What shows under the name, as Home Assistant's tile `hide_state`
-    // and `state_content`: the state, when it last changed, or nothing.
+    // and `state_content`: the state, when it last changed, or nothing. For
+    // a light it can name what its state shows too.
     // A Text input field has the text already.
     final state =
         runs || card.config['hide_state'] == true || card.showsTextField
         ? ''
-        : stateText(scope, s);
+        : stateText(scope, s, content: card.config['state_content']);
     final readings = card.config['state_content'] == 'entities';
     final Widget? info =
         (runs && !readings) || card.config['hide_state'] == true
@@ -1486,7 +1828,7 @@ class _TileCard extends StatelessWidget {
         active: active || card.holdsColor,
         size: size,
       );
-      return picture == null
+      final shown = picture == null
           ? icon
           : EntityPicture(
               scope: scope,
@@ -1494,6 +1836,11 @@ class _TileCard extends StatelessWidget {
               size: size,
               fallback: icon,
             );
+      return FlashSlot(
+        spec: card.ruled?.iconFlash,
+        preview: scope.preview,
+        child: shown,
+      );
     }
 
     // The card's own Icon scale: the disc at it, and never past the room
@@ -1755,7 +2102,8 @@ class _TileCard extends StatelessWidget {
         'select-options' => ModeDropdown(
           scope: scope,
           modes: selectOptions(s),
-          current: s?.state,
+          // Empty while none is picked, as Home Assistant's is.
+          current: s?.pickedOption,
           label: (o) => o,
           title: null,
           featureIcon: 'mdi:format-list-bulleted',
@@ -1816,7 +2164,7 @@ class BrightnessFeature extends StatelessWidget {
       if (id == null) return;
       final pct = (fraction * 100).round().clamp(0, 100);
       unawaited(
-        scope.manager.runAction({
+        scope.run({
           'action': 'perform-action',
           'perform_action': pct == 0 ? 'light.turn_off' : 'light.turn_on',
           'target': {'entity_id': id},
@@ -1851,7 +2199,7 @@ class FanSpeedFeature extends StatelessWidget {
   void _set(int percentage) {
     final s = state;
     if (s == null) return;
-    unawaited(scope.manager.runAction(fanSpeedAction(s, percentage)));
+    unawaited(scope.run(fanSpeedAction(s, percentage)));
   }
 
   @override
@@ -1921,6 +2269,7 @@ class FeatureSlider extends StatefulWidget {
     this.gradient,
     this.unset = false,
     this.enabled = true,
+    this.showValue = false,
     this.describe,
   });
   final CardScope scope;
@@ -1945,6 +2294,10 @@ class FeatureSlider extends StatefulWidget {
 
   /// Whether a drag or a tap sets the bar.
   final bool enabled;
+
+  /// Whether the value stands at the end of the bar in every skin. Linen
+  /// always writes it there.
+  final bool showValue;
 
   @override
   State<FeatureSlider> createState() => _FeatureSliderState();
@@ -2018,6 +2371,10 @@ class _FeatureSliderState extends State<FeatureSlider> {
     widget.onSet(fraction);
   }
 
+  static Color _inkOn(Color fill) => fill.computeLuminance() > .3
+      ? const Color(0xDE000000)
+      : const Color(0xFFFFFFFF);
+
   /// The bar clipped to its corners, over a shadow where the skin lifts
   /// its controls.
   Widget _raised(BorderRadius corners, Widget bar) => LiftedControl(
@@ -2033,11 +2390,18 @@ class _FeatureSliderState extends State<FeatureSlider> {
     final gradient = widget.gradient;
     // A value not known shows once a finger gives the bar one.
     final shown = _dragging != null || _held.held || !widget.unset;
-    // A drag on the slider moves it, never a Compass swipe.
-    return CompassClaimTouches(
-      child: LayoutBuilder(
+    // How much of the bar's end its value takes with the handle clear of it.
+    final valueRoom = 12 + widget.scope.metrics.state * 2.3;
+    // A drag on the slider moves it, never a Compass swipe. Isolated in its
+    // own repaint boundary so dragging only repaints the slider bar.
+    return RepaintBoundary(
+      child: CompassClaimTouches(
+        child: LayoutBuilder(
         builder: (context, box) {
           double at(Offset p) => (p.dx / box.maxWidth).clamp(0, 1).toDouble();
+          // Past there the value stands on the fill, before the handle.
+          final rest = box.maxWidth * (1 - value);
+          final onFill = widget.showValue && rest < valueRoom;
           return Semantics(
             slider: true,
             value: widget.describe?.call(value) ?? '${(value * 100).round()}%',
@@ -2121,12 +2485,12 @@ class _FeatureSliderState extends State<FeatureSlider> {
                       ),
                     // Linen writes the value at the end of a bar with room
                     // for it.
-                    if (t.linen &&
+                    if ((t.linen || widget.showValue) &&
                         gradient == null &&
                         shown &&
                         box.maxWidth >= 84)
                       Positioned(
-                        right: 12,
+                        right: onFill ? math.max(10, rest + 10) + 6 : 12,
                         top: 0,
                         bottom: 0,
                         child: ExcludeSemantics(
@@ -2138,7 +2502,18 @@ class _FeatureSliderState extends State<FeatureSlider> {
                               style: TextStyle(
                                 fontSize: widget.scope.metrics.state,
                                 fontWeight: FontWeight.w600,
-                                color: t.muted,
+                                color: t.linen
+                                    ? t.muted
+                                    : onFill
+                                    ? _inkOn(
+                                        Color.alphaBlend(
+                                          ctl.sliderFill(widget.color),
+                                          (t.dialog ?? t.card).withValues(
+                                            alpha: 1,
+                                          ),
+                                        ),
+                                      )
+                                    : t.text,
                               ),
                             ),
                           ),
@@ -2150,6 +2525,7 @@ class _FeatureSliderState extends State<FeatureSlider> {
             ),
           );
         },
+      ),
       ),
     );
   }
@@ -2176,21 +2552,21 @@ class _CoverFeature extends StatelessWidget {
     final ctl = scope.theme.controls;
     // As tall as the feature row: the corners follow its height.
     final size = Size.square(scope.metrics.featureHeight);
+    final shape = ctl.shape(size);
     Widget button(String icon, String service, String label) => Expanded(
       child: LiftedControl(
         theme: scope.theme,
         corners: ctl.corners(size),
         child: Material(
           color: ctl.fill,
-
-          shape: ctl.shape(size),
-          clipBehavior: Clip.antiAlias,
+          shape: shape,
           child: InkWell(
+            customBorder: shape,
             onTap: entity == null
                 ? null
                 : scope.tapped(
                     () => unawaited(
-                      scope.manager.runAction({
+                      scope.run({
                         'action': 'perform-action',
                         'perform_action': 'cover.$service',
                         'target': {'entity_id': entity},
@@ -2283,7 +2659,8 @@ class _ButtonCard extends StatelessWidget {
     final m = scope.metrics, t = scope.theme;
     final color = t.namedColor(card.config['color']) ?? t.domainColor(s);
     // Home Assistant's button `show_icon`, `show_name` and
-    // `show_state`, and a Mushroom template card's `layout`.
+    // `show_state`, and a Mushroom template card's `layout`. A light's state
+    // takes a Tile's `state_content`.
     final square = card.squareTile;
     final horizontal = card.config['layout'] == 'horizontal' || square;
     // Linen's icon beside a name stands in a chip, as a tile's does.
@@ -2296,20 +2673,24 @@ class _ButtonCard extends StatelessWidget {
         card.icon ??
         s?.icon ??
         domainIcon(s, fallbackDomain: card.entity?.split('.').first);
-    Widget iconAt(double size) => chip
-        ? CardDisc(
-            scope: scope,
-            icon: iconName,
-            color: color,
-            active: true,
-            size: size,
-          )
-        : MdiIcon(
-            name: iconName,
-            size: size,
-            color: color,
-            fallback: Icons.touch_app_outlined,
-          );
+    Widget iconAt(double size) => FlashSlot(
+      spec: card.ruled?.iconFlash,
+      preview: scope.preview,
+      child: chip
+          ? CardDisc(
+              scope: scope,
+              icon: iconName,
+              color: color,
+              active: true,
+              size: size,
+            )
+          : MdiIcon(
+              name: iconName,
+              size: size,
+              color: color,
+              fallback: Icons.touch_app_outlined,
+            ),
+    );
     final iconSize = chip ? m.disc * m.iconScale : buttonIconSize(m);
     final nameWidget = card.config['show_name'] == false
         ? null
@@ -2322,7 +2703,7 @@ class _ButtonCard extends StatelessWidget {
           );
     final stateWidget = card.config['show_state'] == true && s != null
         ? Text(
-            stateText(scope, s),
+            stateText(scope, s, content: card.config['state_content']),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: scope.secondaryText,
@@ -2558,14 +2939,18 @@ class _SensorCard extends StatelessWidget {
                   TextSpan(
                     children: [
                       TextSpan(
-                        text: s == null ? '' : stateNumber(scope, s),
+                        text: s == null
+                            ? ''
+                            : s.unavailable
+                            ? stateText(scope, s)
+                            : stateNumber(scope, s),
                         style: TextStyle(
                           fontSize: m.title * 1.3,
                           fontWeight: FontWeight.w500,
                           color: t.text,
                         ),
                       ),
-                      if (unit is String)
+                      if (unit is String && !(s?.unavailable ?? true))
                         TextSpan(text: ' $unit', style: scope.secondaryText),
                     ],
                   ),
@@ -2620,6 +3005,7 @@ class _EntitiesCard extends StatelessWidget {
         scaled ? FittedBox(fit: BoxFit.scaleDown, child: icon) : icon;
     return CardShell(
       scope: scope,
+      clip: false,
       child: Padding(
         padding: EdgeInsets.symmetric(
           horizontal: m.pad,
@@ -2669,12 +3055,39 @@ class _EntitiesCard extends StatelessWidget {
                                     ruled.icon == null &&
                                     entityPictureOf(s) != null)
                                   fit(
-                                    EntityPicture(
-                                      scope: scope,
-                                      picture: entityPictureOf(s)!,
-                                      size: _entityPicture * m.iconScale,
-                                      fallback: MdiIcon(
-                                        name: s?.icon ?? domainIcon(s),
+                                    FlashSlot(
+                                      spec: ruled.iconFlash,
+                                      preview: scope.preview,
+                                      child: EntityPicture(
+                                        scope: scope,
+                                        picture: entityPictureOf(s)!,
+                                        size: _entityPicture * m.iconScale,
+                                        fallback: MdiIcon(
+                                          name: s?.icon ?? domainIcon(s),
+                                          size: _entityIcon * m.iconScale,
+                                          color: rowIconColor(
+                                            t,
+                                            card.config,
+                                            row,
+                                            s,
+                                            ruled: ruled.color,
+                                          ),
+                                          fallback: Icons.circle_outlined,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  fit(
+                                    FlashSlot(
+                                      spec: ruled.iconFlash,
+                                      preview: scope.preview,
+                                      child: MdiIcon(
+                                        name:
+                                            ruled.icon ??
+                                            textOf(row['icon']) ??
+                                            s?.icon ??
+                                            domainIcon(s),
                                         size: _entityIcon * m.iconScale,
                                         color: rowIconColor(
                                           t,
@@ -2685,25 +3098,6 @@ class _EntitiesCard extends StatelessWidget {
                                         ),
                                         fallback: Icons.circle_outlined,
                                       ),
-                                    ),
-                                  )
-                                else
-                                  fit(
-                                    MdiIcon(
-                                      name:
-                                          ruled.icon ??
-                                          textOf(row['icon']) ??
-                                          s?.icon ??
-                                          domainIcon(s),
-                                      size: _entityIcon * m.iconScale,
-                                      color: rowIconColor(
-                                        t,
-                                        card.config,
-                                        row,
-                                        s,
-                                        ruled: ruled.color,
-                                      ),
-                                      fallback: Icons.circle_outlined,
                                     ),
                                   ),
                                 SizedBox(width: m.inset),
@@ -2735,7 +3129,7 @@ class _EntitiesCard extends StatelessWidget {
                               : (_) {
                                   scope.feedback(TouchFeedback.tap);
                                   unawaited(
-                                    scope.manager.runAction(const {
+                                    scope.run(const {
                                       'action': 'toggle',
                                     }, entity: s.entityId),
                                   );
@@ -2795,6 +3189,7 @@ class _RowSelect extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = scope.theme;
     final options = selectOptions(state);
+    final option = state.pickedOption;
     return InkWell(
       borderRadius: BorderRadius.circular(8),
       onTap: state.unavailable
@@ -2804,7 +3199,7 @@ class _RowSelect extends StatelessWidget {
                 context,
                 scope,
                 options: options,
-                current: state.state,
+                current: option,
               );
               if (picked != null) pickSelectOption(scope, state, picked);
             },
@@ -2815,10 +3210,13 @@ class _RowSelect extends StatelessWidget {
           children: [
             Flexible(
               child: Text(
-                state.state,
+                // With none picked, Home Assistant's word for the state.
+                option ?? stateText(scope, state),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: scope.secondaryText.copyWith(color: t.text),
+                style: scope.secondaryText.copyWith(
+                  color: option == null ? t.muted : t.text,
+                ),
               ),
             ),
             Icon(Icons.arrow_drop_down, color: t.muted),
@@ -3064,12 +3462,22 @@ class _SwitchPainter extends CustomPainter {
     final rest = t.glass
         ? Colors.white
         : (t.dark ? const Color(0xFFBDBDBD) : const Color(0xFFFAFAFA));
+    final shadowCenter = knob.translate(0, 1);
     canvas.drawCircle(
-      knob.translate(0, 1),
-      10,
+      shadowCenter,
+      12.4,
       Paint()
-        ..color = Colors.black.withValues(alpha: .28)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.6),
+        ..shader = ui.Gradient.radial(
+          shadowCenter,
+          12.4,
+          const [
+            Color(0x47000000),
+            Color(0x3D000000),
+            Color(0x18000000),
+            Color(0x00000000),
+          ],
+          const [0, .68, .86, 1],
+        ),
     );
     canvas.drawCircle(
       knob,
@@ -3161,13 +3569,30 @@ class _CheckboxPainter extends CustomPainter {
   void _tick(Canvas canvas, Rect r, Color color, {double over = 0}) {
     if (at <= 0) return;
     final w = r.width;
-    final path = Path()
-      ..moveTo(r.left + w * .24, r.top + w * .53)
-      ..lineTo(r.left + w * .43, r.top + w * .72)
-      ..lineTo(r.left + w * (.78 + over), r.top + w * (.30 - over * 1.2));
-    final metric = path.computeMetrics().first;
+    final p0 = Offset(r.left + w * .24, r.top + w * .53);
+    final p1 = Offset(r.left + w * .43, r.top + w * .72);
+    final p2 = Offset(r.left + w * (.78 + over), r.top + w * (.30 - over * 1.2));
+    final path = Path()..moveTo(p0.dx, p0.dy);
+    if (at >= 1) {
+      path
+        ..lineTo(p1.dx, p1.dy)
+        ..lineTo(p2.dx, p2.dy);
+    } else {
+      final d1 = (p1 - p0).distance;
+      final d2 = (p2 - p1).distance;
+      final reach = (d1 + d2) * at;
+      if (reach <= d1) {
+        final end = Offset.lerp(p0, p1, d1 > 0 ? reach / d1 : 0)!;
+        path.lineTo(end.dx, end.dy);
+      } else {
+        final end = Offset.lerp(p1, p2, d2 > 0 ? (reach - d1) / d2 : 0)!;
+        path
+          ..lineTo(p1.dx, p1.dy)
+          ..lineTo(end.dx, end.dy);
+      }
+    }
     canvas.drawPath(
-      metric.extractPath(0, metric.length * at),
+      path,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = math.max(1.6, w * .12)
@@ -3270,6 +3695,15 @@ class _CheckboxPainter extends CustomPainter {
 /// Notebook and a card elsewhere, as the more info dialog is. The one
 /// [current] is checked. Resolves to the option picked, or null when the
 /// list is dismissed.
+///
+/// The list is a page over the whole kiosk, so it would stay when the
+/// dashboard under it closes. It goes, with no option picked, when the
+/// manager says what it was opened over changed or is covered
+/// ([NativeDashboardManager.closeOptionList]), and when the widget of
+/// [context] is gone, as its card is once a condition hides it.
+///
+/// The list lines up with the left edge of the widget, or with its right
+/// edge with [alignRight], for a button at the right end of a card.
 Future<String?> showSkinMenu(
   BuildContext context,
   CardScope scope, {
@@ -3277,10 +3711,11 @@ Future<String?> showSkinMenu(
   String? current,
   String Function(String option)? label,
   String? Function(String option)? icon,
+  bool alignRight = false,
 }) {
   final box = context.findRenderObject() as RenderBox?;
-  final navigator = Navigator.of(context);
-  final overlay = navigator.overlay?.context.findRenderObject() as RenderBox?;
+  final overlay =
+      Navigator.of(context).overlay?.context.findRenderObject() as RenderBox?;
   if (box == null || overlay == null || options.isEmpty) {
     return Future.value();
   }
@@ -3288,25 +3723,59 @@ Future<String?> showSkinMenu(
     box.localToGlobal(Offset.zero, ancestor: overlay),
     box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay),
   );
-  return navigator.push<String>(
-    PageRouteBuilder<String>(
-      opaque: false,
-      barrierDismissible: true,
-      barrierColor: Colors.transparent,
-      transitionDuration: const Duration(milliseconds: 120),
-      reverseTransitionDuration: const Duration(milliseconds: 90),
-      pageBuilder: (context, _, _) => _SkinMenu(
-        scope: scope,
-        anchor: anchor,
-        options: options,
-        current: current,
-        label: label ?? (o) => o,
-        icon: icon,
-      ),
-      transitionsBuilder: (context, animation, _, child) =>
-          FadeTransition(opacity: animation, child: child),
+  return showOverDashboard<String>(
+    context,
+    scope.manager,
+    (_) => _SkinMenu(
+      scope: scope,
+      anchor: anchor,
+      options: options,
+      current: current,
+      label: label ?? (o) => o,
+      icon: icon,
+      alignRight: alignRight,
     ),
   );
+}
+
+/// Shows what [builder] draws over the dashboard for the widget of
+/// [context], such as its list of options, until a tap outside it. It goes
+/// with that widget and whenever the dashboard is covered or changes.
+Future<T?> showOverDashboard<T>(
+  BuildContext context,
+  NativeDashboardManager manager,
+  WidgetBuilder builder, {
+  Color barrierColor = Colors.transparent,
+}) {
+  final navigator = Navigator.of(context);
+  final route = PageRouteBuilder<T>(
+    opaque: false,
+    barrierDismissible: true,
+    barrierColor: barrierColor,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    transitionDuration: const Duration(milliseconds: 120),
+    reverseTransitionDuration: const Duration(milliseconds: 90),
+    pageBuilder: (context, _, _) => builder(context),
+    transitionsBuilder: (context, animation, _, child) =>
+        FadeTransition(opacity: animation, child: child),
+  );
+  void close() {
+    if (!route.isActive || !navigator.mounted) return;
+    navigator.removeRoute(route);
+  }
+
+  // After each frame the kiosk draws: a list has nothing to stand beside
+  // once the widget that opened it is gone.
+  void watch(Duration _) {
+    if (!route.isActive) return;
+    if (!context.mounted) return close();
+    WidgetsBinding.instance.addPostFrameCallback(watch);
+  }
+
+  final picked = navigator.push<T>(route);
+  manager.optionListOpened(close);
+  WidgetsBinding.instance.addPostFrameCallback(watch);
+  return picked.whenComplete(() => manager.optionListClosed(close));
 }
 
 class _SkinMenu extends StatelessWidget {
@@ -3317,6 +3786,7 @@ class _SkinMenu extends StatelessWidget {
     required this.current,
     required this.label,
     required this.icon,
+    required this.alignRight,
   });
 
   final CardScope scope;
@@ -3325,6 +3795,7 @@ class _SkinMenu extends StatelessWidget {
   final String? current;
   final String Function(String option) label;
   final String? Function(String option)? icon;
+  final bool alignRight;
 
   static const _row = 48.0;
 
@@ -3356,7 +3827,10 @@ class _SkinMenu extends StatelessWidget {
       math.max(anchor.width, 200.0),
       math.min(360.0, screen.width - 16),
     );
-    final left = anchor.left.clamp(8.0, screen.width - width - 8);
+    final left = (alignRight ? anchor.right - width : anchor.left).clamp(
+      8.0,
+      screen.width - width - 8,
+    );
     // Under the anchor when it fits, else over it when it fits there.
     // On a short screen such as an Echo Show 5 where neither side alone can
     // hold a menu, let it overlap the anchor so the whole list still fits.

@@ -15,9 +15,11 @@ import '../../core/logging.dart';
 import '../device/ip_addresses.dart';
 import '../intercom/intercom_sensors.dart';
 import '../kiosk/kiosk_link.dart';
+import '../navigation/compass_layout.dart';
 import 'dashboard_views.dart';
 import '../home_assistant/custom_pages.dart';
 import 'interaction_stamp.dart';
+import '../screen/brightness_levels.dart' show brightnessPercent;
 import '../sendspin/music_assistant_api.dart';
 import '../settings/definitions.dart' as defs;
 import '../sendspin/sendspin_manager.dart' show SendspinManager;
@@ -125,8 +127,10 @@ class EspEntitySurface {
   final List<StreamSubscription<Object?>> _subs = [];
   _RotationWatch? _rotationWatch;
   String? _lastOrientation;
+  String? _lastGroundControl;
   Timer? _poll;
   Timer? _motionOff;
+  Timer? _networkNudge;
 
   /// Coalesces the ACL broadcast flurry one connection makes into a single
   /// read of the link count.
@@ -163,6 +167,18 @@ class EspEntitySurface {
   /// stored on every device.
   static const _dashboardViewsKey = 'mqtt_dashboard_views';
   bool _deviceCameraPresent = false;
+
+  /// The Camera facing options in the catalog, empty without the select.
+  Set<String> _listedFacings = const {};
+
+  /// Whether the catalog is missing entities for the cameras there are now
+  /// (issue #2140). A camera that went keeps its entities: Home Assistant
+  /// drops what it knows about an entity that leaves the list, and a USB
+  /// camera is often only plugged in somewhere else.
+  bool missesCamera(List<String> facings) =>
+      facings.isNotEmpty &&
+      (!_deviceCameraPresent ||
+          (facings.length > 1 && !_listedFacings.containsAll(facings)));
   bool _screensaverActive = false;
 
   /// Whether the Now Playing view is on screen, mirrored from the
@@ -302,6 +318,8 @@ class EspEntitySurface {
           'mdi:view-split-vertical',
           defs.sendspinFullscreenSplit,
         ),
+        // Now Playing's music visualizer, listed with its switch too.
+        'visualizer': ('Visualizer', 'mdi:waveform', defs.sendspinVisualizer),
         'hold_mode': ('Hold mode', 'mdi:pause-circle-outline', defs.haHoldMode),
         // Rotation alone, unlike Hold mode: the screensaver and screen off
         // still run while it is off (issue #1247).
@@ -389,9 +407,9 @@ class EspEntitySurface {
           'mdi:clock-digital',
           defs.screensaverClockStyle,
         ),
-        // Front/back camera pick (issue #296): catalog-gated below on the
-        // device actually having both facings, like the camera switches
-        // are gated on the hardware existing at all.
+        // The camera pick (issue #296): catalog-gated below on the device
+        // actually having more than one, like the camera switches are
+        // gated on the hardware existing at all.
         'camera_device': (
           'Camera facing',
           'mdi:camera-flip-outline',
@@ -458,7 +476,7 @@ class EspEntitySurface {
       def: defs.screensaverScreenOffMinutes,
       fraction: false,
       min: 0,
-      max: 60,
+      max: 120,
       step: 1,
       unit: 'min',
       deviceClass: 'duration',
@@ -613,9 +631,7 @@ class EspEntitySurface {
     final facingList = facings.ok && facings.data is List
         ? [for (final f in facings.data as List) '$f']
         : const <String>[];
-    final bothFacings =
-        facingList.isEmpty ||
-        (facingList.contains('front') && facingList.contains('back'));
+    final facingChoice = facingList.length != 1;
     final stats = await commands.execute('getStats', const {});
     final cpuTempPresent =
         stats.ok && stats.data is Map && (stats.data as Map)['temp'] != null;
@@ -669,6 +685,9 @@ class EspEntitySurface {
     // (issue #339). Off, the camera answers a "Camera off" frame and the
     // motion sensor reads unknown.
     _deviceCameraPresent = cameraPresent;
+    _listedFacings = cameraPresent && facingChoice
+        ? _settings.optionsFor(defs.cameraDevice).toSet()
+        : const {};
     // The Restart device button exists only where a restart can land
     // (issue #528): device owner, or a granted Shizuku connection. Asked at
     // build like the hardware probes; the manager restarts the server when
@@ -714,6 +733,7 @@ class EspEntitySurface {
       String deviceClass = '',
       String unit = '',
       int stateClass = 0,
+      int accuracyDecimals = 0,
       String type = 'sensor',
     }) => {
       'type': type,
@@ -723,6 +743,7 @@ class EspEntitySurface {
       'deviceClass': deviceClass,
       'unit': unit,
       'stateClass': stateClass,
+      'accuracyDecimals': accuracyDecimals,
       'category': 2,
     };
 
@@ -1229,7 +1250,8 @@ class EspEntitySurface {
                     e.key != 'screensaver_face')) &&
             (proximityPresent || e.key != 'screensaver_proximity') &&
             (e.key != 'flashlight' || _flashlightListed) &&
-            (e.key != 'now_playing_alongside_screensaver' ||
+            ((e.key != 'now_playing_alongside_screensaver' &&
+                    e.key != 'visualizer') ||
                 nowPlayingListed) &&
             (e.key != 'vs_mute_timers' || _timersNative) &&
             (!e.key.startsWith('vs_') || _voiceNative))
@@ -1266,7 +1288,7 @@ class EspEntitySurface {
         },
       ],
       for (final e in _settingSelects.entries)
-        if ((e.key != 'camera_device' || (cameraPresent && bothFacings)) &&
+        if ((e.key != 'camera_device' || (cameraPresent && facingChoice)) &&
             (e.key != 'intercom_answer_mode' || intercomOn) &&
             (e.key != 'led_idle_effect' || _ledsListed) &&
             (!e.key.startsWith('vs_') || _voiceNative))
@@ -1277,7 +1299,9 @@ class EspEntitySurface {
             'icon': e.value.$2,
             'options': [
               for (final option in _settings.optionsFor(e.value.$3))
-                e.value.$3.optionLabels?[option] ?? option,
+                _settings.optionLabel(e.value.$3, option) ??
+                    e.value.$3.optionLabels?[option] ??
+                    option,
             ],
             'category': 1,
           },
@@ -1443,6 +1467,8 @@ class EspEntitySurface {
         icon: 'mdi:brightness-percent',
         unit: '%',
         stateClass: 1,
+        // A panel can sit at 0.4% (issue #2274), which is not off.
+        accuracyDecimals: 1,
       ),
       // Portrait or landscape, pushed as the device turns (issue #1832), so
       // a rotation is a state trigger rather than a poll of /api/health.
@@ -1475,6 +1501,16 @@ class EspEntitySurface {
         'App version',
         icon: 'mdi:tag-outline',
         type: 'text_sensor',
+      ),
+      // Wi-Fi RSSI in dBm, from the same link read /api/health reports
+      // (issue #2217). Reads unknown on Ethernet, while offline or when
+      // Android reports no valid RSSI.
+      diagnostic(
+        'wifi_signal',
+        'Wi-Fi signal',
+        deviceClass: 'signal_strength',
+        unit: 'dBm',
+        stateClass: 1,
       ),
       diagnostic(
         'ipv4_address',
@@ -1541,6 +1577,16 @@ class EspEntitySurface {
         icon: 'mdi:remote-desktop',
         type: 'text_sensor',
       ),
+      // The live Ground Control connection status, matching the status row on
+      // Settings > Ground Control (issue #2218). Listed only while Enable
+      // Ground Control is on.
+      if (_settings.get(defs.groundControlEnabled))
+        diagnostic(
+          'ground_control',
+          'Ground Control',
+          icon: 'mdi:server-network',
+          type: 'text_sensor',
+        ),
     ];
     final pluginEntities = await commands.execute(
       'getPluginEntities',
@@ -1583,6 +1629,7 @@ class EspEntitySurface {
     'screensaver_active',
     'now_playing',
     'now_playing_alongside_screensaver',
+    'visualizer',
     'postpone_screensaver',
     'screensaver_next_slide',
     'screensaver_previous_slide',
@@ -2330,9 +2377,11 @@ class EspEntitySurface {
     // round. Deferred a moment so DHCP has settled by the time we look.
     _subs.add(
       bus.on<NetworkStateChanged>().listen((_) {
-        Timer(const Duration(seconds: 3), () {
+        _networkNudge?.cancel();
+        _networkNudge = Timer(const Duration(seconds: 3), () {
           _sendIpAddresses();
           _sendAdminUrl();
+          _sendWifiSignal();
         });
       }),
     );
@@ -2352,7 +2401,7 @@ class EspEntitySurface {
     _subs.add(
       bus.on<BrightnessChanged>().listen((e) {
         _sendScreen();
-        _send('panel_brightness', (e.panel.clamp(0.0, 1.0) * 100).round());
+        _send('panel_brightness', brightnessPercent(e.panel.clamp(0.0, 1.0)));
       }),
     );
     _subs.add(bus.on<VolumeChanged>().listen((_) => _sendVolume()));
@@ -2535,8 +2584,14 @@ class EspEntitySurface {
     _subs.add(
       bus.on<IntercomStateChanged>().listen((e) => _sendIntercom(e.status)),
     );
+    _subs.add(
+      bus.on<RemoteStatusChanged>().listen((e) {
+        if (e.topic == 'ground-control') unawaited(_sendGroundControl());
+      }),
+    );
     _subs.add(bus.on<SettingChanged>().listen(_onSettingChanged));
     _lastOrientation = null;
+    _lastGroundControl = null;
     _rotationWatch = _RotationWatch(_sendOrientation);
     WidgetsBinding.instance.addObserver(_rotationWatch!);
     _poll = Timer.periodic(_pollInterval, (_) => _refresh());
@@ -2583,6 +2638,9 @@ class EspEntitySurface {
     _cameraOffTimer?.cancel();
     _cameraOffTimer = null;
     _motionOff = null;
+    _lastGroundControl = null;
+    _networkNudge?.cancel();
+    _networkNudge = null;
     _btNudge?.cancel();
     _btNudge = null;
     _viewsNudge?.cancel();
@@ -2654,7 +2712,10 @@ class EspEntitySurface {
       final text = '$value';
       String? stored;
       for (final option in _settings.optionsFor(def)) {
-        if (option == text || def.optionLabels?[option] == text) {
+        final label = _settings.optionLabel(def, option);
+        if (option == text ||
+            label == text ||
+            def.optionLabels?[option] == text) {
           stored = option;
           break;
         }
@@ -3008,8 +3069,8 @@ class EspEntitySurface {
     if (e.key == defs.cameraEnabled.key || e.key == defs.motionSensor.key) {
       _sendMotionState();
     }
-    if (e.key == defs.startUrl.key) {
-      _sendDefaultDashboard();
+    if (e.key == defs.startUrl.key || e.key == defs.navCompassLayout.key) {
+      unawaited(_sendDefaultDashboard());
       return;
     }
     if (e.key == defs.haCustomPages.key) {
@@ -3038,7 +3099,12 @@ class EspEntitySurface {
       final def = entry.value.$3;
       if (def.key == e.key) {
         final stored = '${e.value}';
-        _send(entry.key, def.optionLabels?[stored] ?? stored);
+        _send(
+          entry.key,
+          _settings.optionLabel(def, stored) ??
+              def.optionLabels?[stored] ??
+              stored,
+        );
         return;
       }
     }
@@ -3047,7 +3113,7 @@ class EspEntitySurface {
         final raw = (e.value as num?) ?? 0;
         _send(
           entry.key,
-          (entry.value.fraction ? raw.toDouble() * 100 : raw).round(),
+          entry.value.fraction ? brightnessPercent(raw) : raw.round(),
         );
         return;
       }
@@ -3058,6 +3124,10 @@ class EspEntitySurface {
     if (e.key == defs.remoteEnabled.key ||
         e.key == defs.remotePort.key ||
         e.key == defs.remoteTls.key) {
+      _sendAdminUrl();
+    }
+    if (e.key == defs.remotePreferVpn.key) {
+      _sendIpAddresses();
       _sendAdminUrl();
     }
   }
@@ -3170,13 +3240,18 @@ class EspEntitySurface {
     for (final entry in _settingSelects.entries) {
       final def = entry.value.$3;
       final stored = _settings.get(def);
-      await _send(entry.key, def.optionLabels?[stored] ?? stored);
+      await _send(
+        entry.key,
+        _settings.optionLabel(def, stored) ??
+            def.optionLabels?[stored] ??
+            stored,
+      );
     }
     for (final entry in _settingNumbers.entries) {
       final raw = _settings.get(entry.value.def);
       await _send(
         entry.key,
-        (entry.value.fraction ? raw.toDouble() * 100 : raw).round(),
+        entry.value.fraction ? brightnessPercent(raw) : raw.round(),
       );
     }
     await _send(
@@ -3322,7 +3397,7 @@ class EspEntitySurface {
     });
     final level = (panel.data as num?)?.toDouble();
     if (level == null) return;
-    await _send('panel_brightness', (level.clamp(0.0, 1.0) * 100).round());
+    await _send('panel_brightness', brightnessPercent(level.clamp(0.0, 1.0)));
   }
 
   Future<void> _sendScreen() async {
@@ -3561,6 +3636,51 @@ class EspEntitySurface {
     );
   }
 
+  /// The Wi-Fi link's RSSI in dBm, matching link.rssi in /api/health
+  /// (issue #2217). Sends null on Ethernet, while offline or when Android
+  /// cannot report a valid reading (-126 to -1), so Home Assistant clears
+  /// the sensor to unknown instead of showing 0 dBm or a stale value.
+  Future<void> _sendWifiSignal() async {
+    final link = await commands.execute('getNetworkLink', const {});
+    if (!link.ok) return;
+    final data = link.data;
+    final rssi = data is Map && data['type'] == 'wifi' ? data['rssi'] : null;
+    final valid = rssi is num && rssi >= -126 && rssi <= -1
+        ? rssi.toInt()
+        : null;
+    await _send('wifi_signal', valid);
+  }
+
+  /// The status word shown on Settings > Ground Control for a status code
+  /// from GroundControlManager.
+  static String groundControlStatusLabel(String? status) => switch (status) {
+    'connected' => 'Connected',
+    'connecting' => 'Connecting',
+    'unreachable' => 'Not reachable',
+    'waiting_ha' => 'Waiting for Home Assistant',
+    'refused' => 'Sign-in refused',
+    'pending' => 'Waiting for approval',
+    'declined' => 'Declined',
+    'unsigned' => 'Not accepted',
+    _ => 'Searching',
+  };
+
+  /// The kiosk's live Ground Control connection status (issue #2218).
+  Future<void> _sendGroundControl() async {
+    if (!_settings.get(defs.groundControlEnabled) ||
+        _isExcluded('ground_control')) {
+      return;
+    }
+    final gc = await commands.execute('groundControlStatus', const {});
+    if (!gc.ok || gc.data is! Map) return;
+    final data = gc.data as Map;
+    if (data['enabled'] == false || data['status'] == 'off') return;
+    final label = groundControlStatusLabel(data['status'] as String?);
+    if (label == _lastGroundControl) return;
+    _lastGroundControl = label;
+    await _send('ground_control', label);
+  }
+
   /// The address sensors, summarized down to the routable address leading the IPv6 one and the scope
   /// suffix coming off. The per-interface line is what stands in for the
   /// attributes this protocol cannot carry (issue #213).
@@ -3676,6 +3796,7 @@ class EspEntitySurface {
       }
       return false;
     }
+
     final all = <({String id, String name})>[
       for (final u in decodedUsers)
         if (allowed.isEmpty || allowed.contains(u.id) || isAdmin(u.roleId))
@@ -3854,34 +3975,85 @@ class EspEntitySurface {
     return const [];
   }
 
-  /// The Default dashboard select's state: the option the start URL points
-  /// at, a bare dashboard URL reading as its first view like the view
+  String _effectiveDefaultDashboardUrl() {
+    final base = _haBaseUrl();
+    final layout = CompassLayout.decode(
+      _settings.get(defs.navCompassLayout),
+    );
+    for (final slot in layout.slots) {
+      final view = layout.viewAt(slot);
+      if (view == null) continue;
+      if (view.isNative) return 'ks://dashboard/${view.path}';
+      if (view.isDashboard) {
+        if (view.path.isEmpty) return _settings.get(defs.startUrl);
+        if (isExternalCustomPagePath(view.path)) {
+          return viewPathUrl('', view.path);
+        }
+        return base.isNotEmpty
+            ? viewPathUrl(base, view.path)
+            : _settings.get(defs.startUrl);
+      }
+    }
+    return _settings.get(defs.startUrl);
+  }
+
+  /// The Default dashboard select's state: the option the home dashboard
+  /// points at, a bare dashboard URL reading as its first view like the view
   /// select does. Nothing is sent for a start URL outside the list (a
   /// page on another host), which leaves the select on unknown rather
   /// than claiming a dashboard the kiosk does not open.
   Future<void> _sendDefaultDashboard() async {
     final match = matchDashboardView(
-      _settings.get(defs.startUrl),
+      _effectiveDefaultDashboardUrl(),
       _dashboardViews,
     );
     if (match != null) await _send('default_dashboard', match);
   }
 
-  /// Writes the start URL for a view path, and only that: the page stays
-  /// where it is, and the new default is what the next restart, crash
-  /// recovery or Go to dashboard press lands on. The Dashboard view select
-  /// is the one that moves the page. The Home Assistant base URL is the
-  /// origin, since the device's picker stores that origin too, whatever
-  /// host the page itself is served from.
+  /// Writes the start URL for a view path (and updates an explicit Compass
+  /// center dashboard when one is stored): the page stays where it is and
+  /// the new default is what the next restart, crash recovery or Go to
+  /// dashboard press lands on. The Dashboard view select is the one that
+  /// moves the page.
   Future<void> _setDefaultDashboard(String path) async {
     if (!_dashboardViews.contains(path)) {
       log.warn('esphome', 'default_dashboard: unknown option $path');
       return;
     }
     final base = _haBaseUrl();
-    if (base.isEmpty) {
+    if (base.isEmpty && !path.startsWith('ks:')) {
       log.warn('esphome', 'default_dashboard: no Home Assistant URL');
       return;
+    }
+    final rawLayout = _settings.get(defs.navCompassLayout).trim();
+    if (rawLayout.isNotEmpty) {
+      final layout = CompassLayout.decode(rawLayout);
+      final center = layout.center;
+      if (center.isNative || (center.isDashboard && center.path.isNotEmpty)) {
+        final link = kioskLinkAction(path);
+        final nativeTarget = link?['type'] == 'native_dashboard'
+            ? [
+                '${link!['path']}',
+                if (link['view'] is String && '${link['view']}'.isNotEmpty)
+                  '${link['view']}',
+              ].join('/')
+            : null;
+        final nextCenter = nativeTarget != null
+            ? CompassView('native_dashboard', path: nativeTarget)
+            : CompassView('dashboard', path: path);
+        final next = CompassLayout(
+          center: nextCenter,
+          up: [for (final v in layout.up) if (v != nextCenter) v],
+          right: [for (final v in layout.right) if (v != nextCenter) v],
+          down: [for (final v in layout.down) if (v != nextCenter) v],
+          left: [for (final v in layout.left) if (v != nextCenter) v],
+        );
+        await _settings.setFromJson(
+          defs.navCompassLayout.key,
+          next.encode(),
+          source: 'esphome',
+        );
+      }
     }
     await _settings.set(
       defs.startUrl,
@@ -4042,6 +4214,8 @@ class EspEntitySurface {
     lux ??= int.tryParse(_settings.internal('esphome_last_lux'));
     if (lux != null) _lux.offer(lux.round());
     await _sendIpAddresses();
+    await _sendWifiSignal();
+    await _sendGroundControl();
     // A start with no address yet skips the admin URL, and nothing else
     // would send it once one turns up (issue #1251).
     await _sendAdminUrl();

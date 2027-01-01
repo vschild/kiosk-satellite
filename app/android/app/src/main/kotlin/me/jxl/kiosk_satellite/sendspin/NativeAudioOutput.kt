@@ -15,8 +15,10 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.locks.ReentrantLock
 import me.jxl.kiosk_satellite.Equalizer
 import me.jxl.kiosk_satellite.TrackTap
+import me.jxl.kiosk_satellite.visualizer.PlaybackAudio
 
 /**
  * AudioTrack output for the native SendSpin engine.
@@ -45,20 +47,36 @@ class NativeAudioOutput {
         // Short gain ramp on every (re)start so a flush never pops.
         private const val SOFT_START_MS = 35L
 
-        /** How much the equalizer works on at a time, 85 ms at 48 kHz. */
-        private const val EQUALIZER_SLICE_FRAMES = 4096
+        /** How much the equalizer works on at a time, 32 ms at 48 kHz. */
+        private const val EQUALIZER_SLICE_FRAMES = 1536
 
         private val getLatencyMethod = runCatching {
             AudioTrack::class.java.getMethod("getLatency")
         }.getOrNull()
     }
 
-    private val lock = Any()
+    private val lock = ReentrantLock()
+
+    @Volatile private var publishedFrames = 0L
+    @Volatile private var publishedAtNs = 0L
+    @Volatile private var publishedAdvancing = false
+
+    private inline fun <T> withLock(block: () -> T): T {
+        lock.lock()
+        try {
+            return block()
+        } finally {
+            lock.unlock()
+        }
+    }
 
     @Volatile private var track: AudioTrack? = null
 
     /** What the track plays, for the software echo canceller. */
     @Volatile private var tap: TrackTap? = null
+
+    /** The same sound for the visualizer and plugins. */
+    @Volatile private var playback: PlaybackAudio.Tap? = null
 
     /**
      * The speaker equalizer, run on what [write] sends ahead of the tap,
@@ -76,6 +94,8 @@ class NativeAudioOutput {
         get() = channels * (bitDepth / 8)
 
     private val framesWritten = AtomicLong(0)
+    @Volatile private var lastWriteNs = 0L
+    private val trackDrain = TrackBufferDrain()
     private var lastReportedFrames = 0L
     private var lastFeedbackNs = 0L
 
@@ -93,7 +113,7 @@ class NativeAudioOutput {
     /** The device the track plays to, 0 until Android reports one. */
     private var routedDeviceId = 0
     private val routingListener = AudioRouting.OnRoutingChangedListener { router ->
-        synchronized(lock) {
+        withLock {
             val t = track
             if (t != null && router === t) updateRouteLocked(t)
         }
@@ -104,6 +124,9 @@ class NativeAudioOutput {
     @Volatile private var softStartBeganMs = 0L
 
     val isStarted: Boolean get() = started
+    val isClockSettled: Boolean
+        get() = started &&
+            (presentationClock.source == "timestamp" || !presentationClock.canPollTimestamp)
 
     fun matchesFormat(sampleRate: Int, channels: Int, bitDepth: Int): Boolean =
         started &&
@@ -115,40 +138,19 @@ class NativeAudioOutput {
      * Unreported written frames still accounted to the active track before a
      * mid-stream format switch flushes and recreates it.
      */
-    fun takeUnreportedFrames(): Long = synchronized(lock) {
-        if (!started) return@synchronized 0L
+    fun takeUnreportedFrames(): Long = withLock {
+        if (!started) return@withLock 0L
         val remaining = (framesWritten.get() - lastReportedFrames).coerceAtLeast(0L)
         lastReportedFrames += remaining
         remaining
     }
 
     fun start(sampleRate: Int, channels: Int, bitDepth: Int): Boolean {
-        synchronized(lock) {
-            val existing = track
-            if (existing != null &&
-                this.sampleRate == sampleRate &&
-                this.channels == channels &&
-                this.bitDepth == bitDepth &&
-                existing.state == AudioTrack.STATE_INITIALIZED
-            ) {
-                try {
-                    existing.pause()
-                    existing.flush()
-                    sinkLatencyUs = measureSinkLatencyUs(
-                        existing, existing.bufferSizeInFrames * bytesPerFrame, bytesPerFrame,
-                    )
-                    resetProgressLocked()
-                    beginSoftStartLocked(existing)
-                    existing.play()
-                    updateRouteLocked(existing)
-                    tap?.flushed()
-                    started = true
-                    Log.i(TAG, "AudioTrack reused for new stream")
-                    return true
-                } catch (e: Exception) {
-                    Log.w(TAG, "AudioTrack reuse failed, recreating", e)
-                }
-            }
+        withLock {
+            // Always create a fresh AudioTrack for a new stream: Android resets
+            // playbackHeadPosition to 0 on AudioTrack.flush() while keeping
+            // AudioTimestamp.framePosition cumulative (or ahead of the flushed head on
+            // Samsung HALs), which desynchronized PresentationClock and EchoReference.
             releaseLocked()
 
             val encoding = when (bitDepth) {
@@ -209,9 +211,12 @@ class NativeAudioOutput {
             this.bitDepth = bitDepth
             routedDeviceId = 0
             presentationClock.bluetooth = false
-            sinkLatencyUs = measureSinkLatencyUs(
+            val measuredSinkUs = measureSinkLatencyUs(
                 newTrack, newTrack.bufferSizeInFrames * frameBytes, frameBytes,
             )
+            sinkLatencyUs = me.jxl.kiosk_satellite.TrackClock.measuredByRate[sampleRate]
+                ?: me.jxl.kiosk_satellite.TrackClock.measuredByRate.values.firstOrNull()
+                ?: measuredSinkUs
             resetProgressLocked()
             beginSoftStartLocked(newTrack)
             newTrack.play()
@@ -224,6 +229,7 @@ class NativeAudioOutput {
             tap = TrackTap(newTrack, sampleRate, channels, bitDepth / 8, clock = ::presentedFrames).also {
                 it.gain = mediaGain * duckGain
             }
+            playback = PlaybackAudio.open(sampleRate, channels, bitDepth / 8, ::presentedFrames)
             equalizer = Equalizer.Stream(sampleRate, channels)
             started = true
             Log.i(
@@ -296,23 +302,38 @@ class NativeAudioOutput {
                 break
             }
             if (n == 0) {
-                if (SystemClock.elapsedRealtime() >= deadline) break
+                val now = SystemClock.elapsedRealtime()
+                if (now >= deadline) break
+                // Once the gain ramp is done, any bytes already accepted in this
+                // call brought the 250 ms AudioTrack buffer to capacity. Return
+                // immediately so the native sync task advances without 2 ms spin
+                // sleeps or redundant staging copies.
+                if (softStartBeganMs == 0L && buffer.position() > startPos) break
                 zeroWrites++
+                val paceMs = (halBufferUs / 3000L).coerceIn(4L, 16L)
+                val waitMs = minOf(deadline - now, if (zeroWrites == 1) 4L else paceMs)
+                if (waitMs <= 0L) break
                 try {
-                    Thread.sleep(if (zeroWrites > 4) 4 else 2)
+                    Thread.sleep(waitMs)
                 } catch (_: InterruptedException) {
                     break
                 }
                 continue
             }
             zeroWrites = 0
-            framesWritten.addAndGet((n / frameBytes).toLong())
+            val firstFrame = framesWritten.getAndAdd((n / frameBytes).toLong())
+            lastWriteNs = System.nanoTime()
             // The caller's buffer moves with what the track took.
             if (pending != null) buffer.position(buffer.position() + n)
             tap?.let { tap ->
                 val written = (pending ?: buffer).duplicate()
                 written.position((pending ?: buffer).position() - n)
                 tap.wrote(written, n)
+            }
+            playback?.let { playback ->
+                val written = (pending ?: buffer).duplicate()
+                written.position((pending ?: buffer).position() - n)
+                playback.wrote(written, n, firstFrame)
             }
         }
         // Part of a slice is still waiting and the caller will send it
@@ -359,7 +380,7 @@ class NativeAudioOutput {
     }
 
     fun takePresentedFramesDelta(out: LongArray): Boolean {
-        synchronized(lock) {
+        withLock {
             if (!started) return false
             val sampledAtNs = System.nanoTime()
             val sampledAtUs = NativeSendspin.nativeMonotonicTimeUs()
@@ -383,7 +404,7 @@ class NativeAudioOutput {
      * engine fills in until the first chunk's server timestamp.
      */
     fun markAudioStart() {
-        synchronized(lock) { audioStartFrame = framesWritten.get() }
+        withLock { audioStartFrame = framesWritten.get() }
     }
 
     /** True once, when playback reaches the music [markAudioStart] marked. */
@@ -391,10 +412,27 @@ class NativeAudioOutput {
 
     /** Written-but-unpresented depth in ms, for diagnostics. */
     fun outputQueueMs(): Long {
-        synchronized(lock) {
+        withLock {
             if (!started || sampleRate <= 0) return 0
             val queued = (framesWritten.get() - presentedFramesLocked()).coerceAtLeast(0)
             return queued * 1000 / sampleRate
+        }
+    }
+
+    /** Unmixed audio in the AudioTrack buffer in ms, excluding downstream HAL sink latency. */
+    fun trackQueueMs(nowNs: Long = System.nanoTime()): Long {
+        withLock {
+            if (!started || sampleRate <= 0) return 0L
+            val t = track ?: return 0L
+            if (t.state != AudioTrack.STATE_INITIALIZED) return 0L
+            return trackDrain.remainingMs(
+                written = framesWritten.get(),
+                rawHead32 = t.playbackHeadPosition.toLong(),
+                sampleRate = sampleRate,
+                halBufferUs = halBufferUs,
+                lastWriteNs = lastWriteNs,
+                nowNs = nowNs,
+            )
         }
     }
 
@@ -409,11 +447,11 @@ class NativeAudioOutput {
     }
 
     /** Estimated delay from the smoothed head to Android's presentation reference. */
-    fun sinkLatencyMs(): Long = synchronized(lock) { presentationClock.latencyUs / 1000 }
+    fun sinkLatencyMs(): Long = withLock { presentationClock.latencyUs / 1000 }
 
     /** Raw driver reports alongside the selected clock, for sync investigations. */
-    fun timingDiagnostics(): Map<String, Any?> = synchronized(lock) {
-        val t = track ?: return@synchronized emptyMap()
+    fun timingDiagnostics(): Map<String, Any?> = withLock {
+        val t = track ?: return@withLock emptyMap()
         val timestamp = AudioTimestamp()
         val valid = runCatching { t.getTimestamp(timestamp) }.getOrDefault(false)
         val nowNs = System.nanoTime()
@@ -447,70 +485,191 @@ class NativeAudioOutput {
         applyGain()
     }
 
-    /** Pause and flush but keep the track for reuse across streams. */
+    /** Stop and release the track so the next stream starts with clean 0-based AudioTimestamps. */
     fun pause() {
-        synchronized(lock) {
-            started = false
-            val t = track ?: return
-            try {
-                tap?.stopping()
-                t.pause()
-                t.flush()
-                tap?.flushed()
-                resetProgressLocked()
-            } catch (e: Exception) {
-                Log.w(TAG, "AudioTrack pause failed, releasing", e)
-                releaseLocked()
-            }
+        withLock {
+            releaseLocked()
+            resetProgressLocked()
         }
     }
 
     fun release() {
-        synchronized(lock) {
-            started = false
+        withLock {
             releaseLocked()
         }
     }
 
     // ------------------------------------------------------------------
 
-    /** Frames presented since the stream (re)started, for the echo canceller. */
-    private fun presentedFrames(): Long = synchronized(lock) { presentedFramesLocked() }
+    /**
+     * Frames presented since the stream (re)started, for the echo canceller.
+     * Never blocks the microphone capture thread when [start], [pause] or
+     * [release] is waiting inside AudioFlinger Binder calls.
+     */
+    private fun presentedFrames(): Long {
+        if (!started && !lock.isHeldByCurrentThread) return 0L
+        if (lock.tryLock()) {
+            try {
+                return echoPresentedFramesLocked()
+            } finally {
+                lock.unlock()
+            }
+        }
+        if (!started || !publishedAdvancing) return 0L
+        val baseNs = publishedAtNs
+        val baseFrames = publishedFrames
+        val rate = sampleRate
+        if (baseNs == 0L || rate <= 0) return baseFrames.coerceAtLeast(0L)
+        val elapsedNs = (System.nanoTime() - baseNs).coerceIn(0L, 500_000_000L)
+        return (baseFrames + elapsedNs * rate / 1_000_000_000L)
+            .coerceIn(0L, framesWritten.get())
+    }
+
+    private fun warmingUpEchoFramesLocked(t: AudioTrack, written: Long): Long {
+        if (written <= 0L ||
+            presentationClock.source != "warming_up" ||
+            presentationClock.bluetooth ||
+            sampleRate <= 0
+        ) {
+            return 0L
+        }
+        val knownSinkUs = me.jxl.kiosk_satellite.TrackClock.measuredByRate[sampleRate]
+            ?: me.jxl.kiosk_satellite.TrackClock.measuredByRate.values.firstOrNull()
+            ?: return 0L
+        val raw = t.playbackHeadPosition.toLong() and 0xFFFF_FFFFL
+        val diff = ((written and 0xFFFF_FFFFL) - raw) and 0xFFFF_FFFFL
+        val unmixed = if (diff > 0x8000_0000L) 0L else diff.coerceAtMost(written)
+        val mixed = written - unmixed
+        val sinkFrames = knownSinkUs * sampleRate / 1_000_000L
+        return (mixed - sinkFrames).coerceIn(0L, written)
+    }
+
+    private fun echoPresentedFramesLocked(nowNs: Long = System.nanoTime()): Long {
+        val presented = presentedFramesLocked(nowNs)
+        if (presented > 0L) return presented
+        val t = track ?: return 0L
+        if (t.state != AudioTrack.STATE_INITIALIZED) return 0L
+        return warmingUpEchoFramesLocked(t, framesWritten.get())
+    }
 
     private var lastTimestampPollNs = 0L
+    private var lastUnderruns = 0
+    private var recoveringUnderrun = false
+    private var underrunReleasedPastHead = false
+    private var underrunHeadFrames = 0L
+
+    private fun calibratedSinkLatencyUs(): Long {
+        if (!presentationClock.bluetooth) {
+            me.jxl.kiosk_satellite.TrackClock.measuredByRate[sampleRate]?.let { return it }
+            me.jxl.kiosk_satellite.TrackClock.measuredByRate.values.firstOrNull()?.let { return it }
+        }
+        return presentationClock.latencyUs.takeIf { it >= 25_000L } ?: sinkLatencyUs
+    }
 
     private fun presentedFramesLocked(nowNs: Long = System.nanoTime()): Long {
         val t = track ?: return 0
         if (t.state != AudioTrack.STATE_INITIALIZED) return 0
         val written = framesWritten.get()
+        val currentUnderruns = underrunCount()
+        val underrunChanged = currentUnderruns != lastUnderruns
         // Once AudioTimestamp has locked, extrapolate along its presentation
         // line between 40 ms (25 Hz) Binder samples instead of polling
         // audioserver twice on every feedback tick.
-        val fastPath = presentationClock.source == "timestamp" &&
+        val fastPath = !underrunChanged &&
+            !recoveringUnderrun &&
+            presentationClock.source == "timestamp" &&
             lastTimestampPollNs != 0L &&
             nowNs - lastTimestampPollNs < 40_000_000L
         if (fastPath) {
-            return presentationClock.position(nowNs, 0L, written, sampleRate, null, null)
+            val fast = presentationClock.position(nowNs, 0L, written, sampleRate, null, null)
+            publishedFrames = fast
+            publishedAtNs = nowNs
+            publishedAdvancing = started
+            return fast
         }
+        val rawHead = t.playbackHeadPosition.toLong() and 0xFFFF_FFFFL
         val head = headClock.position(
-            t.playbackHeadPosition.toLong(), nowNs, written, sampleRate,
+            rawHead, nowNs, written, sampleRate,
             halBufferUs * sampleRate / 1_000_000,
         )
-        val valid = presentationClock.canPollTimestamp &&
-            runCatching { t.getTimestamp(audioTimestamp) }.getOrDefault(false)
-        lastTimestampPollNs = nowNs
         val previousSource = presentationClock.source
         val previousMoves = presentationClock.moves
+        if (underrunChanged) {
+            lastUnderruns = currentUnderruns
+            recoveringUnderrun = true
+            underrunReleasedPastHead = false
+            underrunHeadFrames = rawHead
+            presentationClock.rerouted(nowNs, calibratedSinkLatencyUs())
+        } else if (recoveringUnderrun) {
+            if (presentationClock.source == "timestamp") {
+                recoveringUnderrun = false
+            } else if (rawHead > underrunHeadFrames && !underrunReleasedPastHead) {
+                underrunReleasedPastHead = true
+                presentationClock.rerouted(nowNs, calibratedSinkLatencyUs())
+            }
+        }
+        val rawTsValid = presentationClock.canPollTimestamp &&
+            (!recoveringUnderrun || underrunReleasedPastHead) &&
+            runCatching { t.getTimestamp(audioTimestamp) }.getOrDefault(false)
+        val valid = if (!rawTsValid) {
+            false
+        } else if (presentationClock.bluetooth || sampleRate <= 0) {
+            true
+        } else {
+            val projected = audioTimestamp.framePosition +
+                (nowNs - audioTimestamp.nanoTime) * sampleRate / 1_000_000_000L
+            val rawSinkUs = if (projected in 0L..rawHead) {
+                (rawHead - projected) * 1_000_000L / sampleRate
+            } else {
+                -1L
+            }
+            val knownUs = me.jxl.kiosk_satellite.TrackClock.measuredByRate[sampleRate]
+                ?: me.jxl.kiosk_satellite.TrackClock.measuredByRate.values.firstOrNull()
+            val minSinkUs = if (knownUs != null && knownUs > 0L) {
+                (knownUs - 40_000L).coerceAtLeast(15_000L)
+            } else {
+                20_000L
+            }
+            val maxSinkUs = if (knownUs != null && knownUs > 0L) {
+                knownUs + 45_000L
+            } else {
+                250_000L
+            }
+            rawSinkUs in minSinkUs..maxSinkUs
+        }
+        lastTimestampPollNs = nowNs
+        val useRawCalibrationHead = presentationClock.source != "playback_head" ||
+            (presentationClock.canPollTimestamp &&
+                (presentationClock.fallbackReason == "timestamp_unavailable" ||
+                    presentationClock.fallbackReason == "route_changed") &&
+                rawHead < 2L * sampleRate)
+        val headForClock = if (useRawCalibrationHead) {
+            maxOf(head, rawHead)
+        } else {
+            head
+        }
         val presented = presentationClock.position(
-            nowNs, head, written, sampleRate,
+            nowNs, headForClock, written, sampleRate,
             if (valid) audioTimestamp.framePosition else null,
             if (valid) audioTimestamp.nanoTime else null,
         )
+        if (presentationClock.source == "timestamp" &&
+            !presentationClock.bluetooth &&
+            sampleRate > 0 &&
+            presented in (sampleRate / 10L)..0x7FFF_0000L &&
+            rawHead >= presented
+        ) {
+            val rawSinkUs = (rawHead - presented) * 1_000_000L / sampleRate
+            me.jxl.kiosk_satellite.TrackClock.recordHardwareLatency(sampleRate, rawSinkUs)
+        }
+        if (presentationClock.source == "timestamp") {
+            recoveringUnderrun = false
+        }
         if (presentationClock.moves != previousMoves) {
             Log.i(
                 TAG,
                 "Playback clock moved ${presentationClock.lastMoveUs / 1000}ms " +
-                    "after ${presentationClock.outliers} outliers, underruns=${underrunCount()}",
+                    "after ${presentationClock.outliers} outliers, underruns=$currentUnderruns",
             )
         }
         if (presentationClock.source != previousSource) {
@@ -519,19 +678,36 @@ class NativeAudioOutput {
                 "Playback clock=${presentationClock.source} " +
                     "sinkLatency=${presentationClock.latencyUs / 1000}ms " +
                     "reason=${presentationClock.fallbackReason ?: "validated"} " +
-                    "outliers=${presentationClock.outliers} underruns=${underrunCount()}",
+                    "outliers=${presentationClock.outliers} underruns=$currentUnderruns",
             )
         }
+        val echoWarming = if (presented == 0L) warmingUpEchoFramesLocked(t, written) else 0L
+        publishedFrames = if (presented > 0L) presented else echoWarming
+        publishedAtNs = nowNs
+        publishedAdvancing = started && (
+            presentationClock.source == "timestamp" ||
+                presentationClock.source == "playback_head" ||
+                echoWarming > 0L
+            )
         return presented
     }
 
     private fun resetProgressLocked() {
         framesWritten.set(0)
+        lastWriteNs = 0L
+        trackDrain.reset()
         headClock.reset()
         presentationClock.reset(System.nanoTime(), sinkLatencyUs)
         lastReportedFrames = 0
         lastFeedbackNs = 0
         lastTimestampPollNs = 0
+        lastUnderruns = 0
+        recoveringUnderrun = false
+        underrunReleasedPastHead = false
+        underrunHeadFrames = 0L
+        publishedFrames = 0
+        publishedAtNs = 0
+        publishedAdvancing = false
         audioStartFrame = -1
         audioStarted.set(false)
     }
@@ -568,7 +744,13 @@ class NativeAudioOutput {
             device.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
             device.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
         // The first report for a track only names where it started.
-        if (!known) return
+        if (!known) {
+            if (presentationClock.bluetooth) {
+                sinkLatencyUs = measureSinkLatencyUs(t, t.bufferSizeInFrames * bytesPerFrame, bytesPerFrame)
+                presentationClock.reset(System.nanoTime(), sinkLatencyUs)
+            }
+            return
+        }
         sinkLatencyUs = measureSinkLatencyUs(t, t.bufferSizeInFrames * bytesPerFrame, bytesPerFrame)
         presentationClock.rerouted(System.nanoTime(), sinkLatencyUs)
         Log.i(
@@ -604,23 +786,71 @@ class NativeAudioOutput {
     }
 
     private fun markDead(t: AudioTrack) {
-        synchronized(lock) {
+        withLock {
             if (track === t) {
-                started = false
                 releaseLocked()
             }
         }
     }
 
     private fun releaseLocked() {
+        // Close the echo tap before clearing track or started so keepPlaying()
+        // captures the exact in-flight HAL sink tail between speaker and mixer.
+        val activeTap = tap
+        tap = null
+        activeTap?.close()
+        playback?.close()
+        playback = null
+        started = false
+        publishedFrames = 0
+        publishedAtNs = 0
+        publishedAdvancing = false
         val t = track ?: return
         track = null
         runCatching { t.removeOnRoutingChangedListener(routingListener) }
-        tap?.close()
-        tap = null
         runCatching { t.pause() }
         runCatching { t.flush() }
         runCatching { t.stop() }
         runCatching { t.release() }
+    }
+}
+
+/**
+ * Tracks unmixed frames still sitting in an AudioTrack ring buffer ahead of
+ * AudioFlinger's mixer, independent of downstream HAL sink latency.
+ */
+internal class TrackBufferDrain {
+    private var observedHead32 = -1L
+    private var headMovedNs = 0L
+
+    fun reset() {
+        observedHead32 = -1L
+        headMovedNs = 0L
+    }
+
+    fun remainingMs(
+        written: Long,
+        rawHead32: Long,
+        sampleRate: Int,
+        halBufferUs: Long,
+        lastWriteNs: Long,
+        nowNs: Long,
+    ): Long {
+        if (written <= 0L || sampleRate <= 0) return 0L
+        val head32 = rawHead32 and 0xFFFF_FFFFL
+        val diff = ((written and 0xFFFF_FFFFL) - head32) and 0xFFFF_FFFFL
+        val unmixedFrames = if (diff > 0x8000_0000L) 0L else diff.coerceAtMost(written)
+        val remainingMs = unmixedFrames * 1000L / sampleRate
+        if (remainingMs <= 0L) return 0L
+        if (head32 != observedHead32) {
+            observedHead32 = head32
+            headMovedNs = nowNs
+        }
+        val activeSinceNs = maxOf(headMovedNs, lastWriteNs)
+        val stallLimitNs = maxOf(halBufferUs * 1_000L + 40_000_000L, 120_000_000L)
+        if (activeSinceNs != 0L && nowNs - activeSinceNs >= stallLimitNs) {
+            return 0L
+        }
+        return remainingMs
     }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' show Random;
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -128,6 +129,11 @@ class SoundManager extends Manager {
       ((settings?.get(voiceChimeVolumes[kind]!) ?? 100) / 100)
           .clamp(0, 1)
           .toDouble();
+
+  /// Whether the [kind] chime ignores the master volume: the timer sound
+  /// with its switch on (issue #2157).
+  bool _onAlarmStream(String? kind) =>
+      kind == 'alert' && (settings?.get(timersAlarmStream) ?? false);
 
   Future<Map<String, double>> _refreshVoiceChimes() async {
     final generation = ++_refreshGeneration;
@@ -271,6 +277,7 @@ class SoundManager extends Manager {
               'id': 'voice-preview',
               'source': source,
               'volume': _chimeVolume(kind),
+              if (_onAlarmStream(kind)) 'alarm': true,
             });
             return ok == true
                 ? const CommandResult.ok()
@@ -308,6 +315,10 @@ class SoundManager extends Manager {
             'stream':
                 'play while downloading, for sources still being generated '
                 '(TTS); cache is ignored (default false)',
+            'alarmStream':
+                'true plays it on the alarm stream, where neither the master '
+                'nor the assistant volume changes how loud it is (default '
+                'false)',
           },
           handler: (p) async {
             final url = p['url'] as String?;
@@ -340,6 +351,8 @@ class SoundManager extends Manager {
               'volume':
                   ((p['volume'] as num?)?.toDouble() ?? 1.0) *
                   (chime == null ? 1.0 : _chimeVolume(chime)),
+              if (p['alarmStream'] == true || _onAlarmStream(chime))
+                'alarm': true,
             });
             if (ok != true) {
               _ephemeral.remove(id);
@@ -372,6 +385,7 @@ class SoundManager extends Manager {
               'id': id,
               'source': source,
               'volume': _chimeVolume(kind),
+              if (_onAlarmStream(kind)) 'alarm': true,
             });
             if (ok != true) {
               return const CommandResult.fail('native playback failed');
@@ -438,7 +452,8 @@ class SoundManager extends Manager {
           name: 'soundDuration',
           description:
               'How long the sound at a URL plays, in seconds: fetched here '
-              'and measured.',
+              'and measured. Also how long its server took to send the first '
+              'of its audio (audioAfterMs).',
           params: const {
             'url': 'absolute URL of the audio',
             'timeoutMs': 'the longest to wait for it (default 60000)',
@@ -453,15 +468,25 @@ class SoundManager extends Manager {
               milliseconds: (p['timeoutMs'] as num?)?.toInt() ?? 60000,
             );
             String? file;
+            final asked = Stopwatch()..start();
+            var audioAfter = 0;
             try {
-              file = await _fetch(url, cache: false, timeout: timeout);
+              file = await _fetch(
+                url,
+                cache: false,
+                timeout: timeout,
+                onAudio: () => audioAfter = asked.elapsedMilliseconds,
+              );
               final seconds = await _channel.invokeMethod<num>('duration', {
                 'source': file,
               });
               if (seconds == null || !seconds.isFinite || seconds <= 0) {
                 return const CommandResult.fail('no duration');
               }
-              return CommandResult.ok({'seconds': seconds.toDouble()});
+              return CommandResult.ok({
+                'seconds': seconds.toDouble(),
+                'audioAfterMs': audioAfter,
+              });
             } catch (e) {
               return CommandResult.fail('$e');
             } finally {
@@ -485,6 +510,7 @@ class SoundManager extends Manager {
               'id': id,
               'source': source,
               'volume': _chimeVolume('alert'),
+              if (_onAlarmStream('alert')) 'alarm': true,
             });
             return ok == true
                 ? CommandResult.ok({'id': id})
@@ -683,21 +709,53 @@ class SoundManager extends Manager {
     String url, {
     required bool cache,
     Duration timeout = const Duration(seconds: 15),
+    void Function()? onAudio,
   }) async {
     final hit = cache ? _cached[url] : null;
     if (hit != null && File(hit).existsSync()) return hit;
-    final response = await http.get(Uri.parse(url)).timeout(timeout);
-    if (response.statusCode != 200) {
-      throw HttpException('HTTP ${response.statusCode}', uri: Uri.parse(url));
+    final client = http.Client();
+    final Uint8List bytes;
+    try {
+      bytes = await _download(client, Uri.parse(url), onAudio).timeout(timeout);
+    } finally {
+      client.close();
     }
     final dir = await getTemporaryDirectory();
     final file = File(
       '${dir.path}/ks_sound_${url.hashCode.toRadixString(16)}'
       '${cache ? '' : '_${++_nextId}'}',
     );
-    await file.writeAsBytes(response.bodyBytes, flush: true);
+    await file.writeAsBytes(bytes, flush: true);
     if (cache) _cached[url] = file.path;
     return file.path;
+  }
+
+  /// The most a sound's file has in front of its audio. A WAV that is still
+  /// being made can get its header sent long before any of its audio.
+  static const _headerBytes = 1024;
+
+  /// The sound at [uri]. [onAudio] is called once, when the first of its
+  /// audio is here.
+  Future<Uint8List> _download(
+    http.Client client,
+    Uri uri,
+    void Function()? onAudio,
+  ) async {
+    final response = await client.send(http.Request('GET', uri));
+    if (response.statusCode != 200) {
+      throw HttpException('HTTP ${response.statusCode}', uri: uri);
+    }
+    final bytes = BytesBuilder(copy: false);
+    var heard = false;
+    await for (final chunk in response.stream) {
+      bytes.add(chunk);
+      if (!heard && bytes.length > _headerBytes) {
+        heard = true;
+        onAudio?.call();
+      }
+    }
+    if (!heard) onAudio?.call();
+    return bytes.takeBytes();
   }
 
   /// The port speakers fetch the voice chimes from, fixed so a firewall

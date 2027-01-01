@@ -54,6 +54,9 @@ function allPermissionSpecs(on, value, headless) {
   const companion = !headless && on('voice.enabled') && on('voice.companion_mode');
   const listening = on('wake_word.enabled') && on('voice.enabled') && !companion;
   const background = listening && on('wake_word.background');
+  const proxyOn = on('btproxy.enabled') && (on('esphome.enabled') || value('esphome.enabled') === undefined);
+  const beaconOn = on('ibeacon.enabled');
+  const beaconOnly = beaconOn && !proxyOn;
   return [
     { key: 'microphone', name: 'Microphone', ask: 'microphone',
       needed: listening,
@@ -68,24 +71,38 @@ function allPermissionSpecs(on, value, headless) {
       held: 'Allows the process to run in the background without being paused or killed.',
       missing: 'Android may pause the app when the screen is off, dropping the Home Assistant connection and the ESPHome entities with it.',
       idle: '' },
-    { key: 'camera', name: 'Camera', ask: 'camera',
+    { key: 'camera', name: 'Camera', ask: 'camera', feature: 'hasCamera',
       needed: on('camera.enabled'),
       held: 'Motion detection and snapshots can use the camera.',
       missing: 'The camera is switched on and cannot be opened.',
       idle: 'Needed by motion detection, camera snapshots and pages that ask for the camera.' },
-    { key: 'bluetooth', name: 'Nearby devices',
-      ask: ['bluetoothScan', 'bluetoothConnect'],
-      needed: on('btproxy.enabled'),
-      held: 'The Bluetooth proxy can scan for nearby devices.',
+    { key: 'bluetooth', name: 'Nearby devices', feature: 'hasBluetooth',
+      ask: beaconOnly
+        ? ['bluetoothAdvertise']
+        : ['bluetoothScan', 'bluetoothConnect', 'bluetoothAdvertise'],
+      needed: proxyOn || beaconOn,
+      granted: (all) => beaconOnly
+        ? all.bluetoothAdvertise
+        : (proxyOn && beaconOn && all.bluetoothAdvertise !== undefined)
+          ? (all.bluetooth === true && all.bluetoothAdvertise === true
+            ? true
+            : (all.bluetooth === false || all.bluetoothAdvertise === false ? false : undefined))
+          : all.bluetooth,
+      held: beaconOnly
+        ? 'Allows Bluetooth LE iBeacon broadcasts.'
+        : 'The Bluetooth proxy can scan for nearby devices.',
       // A function of the full payload: name the actual blocker, the
-      // pair, the location grant, or the system-wide location switch
-      // (issues #240, #246; location gates Bluetooth scanning on every
-      // Android version). Same wording as the ESPHome tab's card.
-      missing: (all) => all.bluetoothPair === false
-        ? 'The Bluetooth proxy is switched on and cannot scan.'
-        : all.location === false
-          ? 'Bluetooth scanning needs the Location permission.'
-          : 'Location is off in the device settings, so Bluetooth scanning finds nothing.',
+      // pair, the advertise grant, the location grant, or the system-wide
+      // location switch (issues #240, #246).
+      missing: (all) => beaconOnly
+        ? 'iBeacon is switched on and cannot broadcast.'
+        : all.bluetoothPair === false
+          ? 'The Bluetooth proxy is switched on and cannot scan.'
+          : (beaconOn && all.bluetoothAdvertise === false)
+            ? 'iBeacon is switched on and cannot broadcast.'
+            : all.location === false
+              ? 'Bluetooth scanning needs the Location permission.'
+              : 'Location is off in the device settings, so Bluetooth scanning finds nothing.',
       idle: 'Needed by the Bluetooth proxy to scan for devices.' },
     { key: 'notification', name: 'Notifications', ask: 'notifications',
       // The service's notification is part of every install's deal.
@@ -101,26 +118,31 @@ function allPermissionSpecs(on, value, headless) {
       missing: 'Without this the app cannot reopen itself after a crash, an update or a wake word heard behind another app.',
       idle: 'Lets the app bring itself back to the front, and the lockdown shield cover the whole screen.' },
     { key: 'writeSettings', name: 'Modify system settings', ask: 'writeSettings',
+      requestable: 'writeSettingsRequestable', adb: "This device has no settings screen for it. Grant it over adb: adb shell appops set me.jxl.kiosk_satellite WRITE_SETTINGS allow",
       needed: on('screen.set_brightness_on_launch') || on('screensaver.brightness_enabled'),
       held: "Brightness changes set the panel's real brightness.",
       missing: 'Brightness only dims the app window, so the panel and Home Assistant never see the change.',
       idle: "Needed to set the panel's real brightness rather than dimming the app window." },
     { key: 'uiGuard', name: 'System UI guard', guard: true,
+      requestable: 'uiGuardRequestable', adb: "This device has no settings screen for it. Grant it over adb: adb shell settings put secure enabled_accessibility_services me.jxl.kiosk_satellite/me.jxl.kiosk_satellite.KioskAccessibilityService",
       needed: on('kiosk.enabled') && on('kiosk.disable_status_bar'),
       held: 'The notification shade and recents close on their own while the screen is protected.',
       missing: 'The notification shade and recents stay reachable. Enable Kiosk Satellite under Accessibility.',
       idle: 'Closes the notification shade and recents while kiosk mode protects the screen.' },
     { key: 'deviceAdmin', name: 'Device admin', ask: 'deviceAdmin',
+      requestable: 'deviceAdminRequestable', adb: "This device has no settings screen for it. Grant it over adb: adb shell dpm set-active-admin me.jxl.kiosk_satellite/.KioskAdminReceiver",
       needed: false,
       held: 'Allows the app to turn the screen off.',
       missing: '',
       idle: 'Lets Screen off power the panel down instead of only blacking it out.' },
     { key: 'allFiles', name: 'All files access', ask: 'allFiles',
+      requestable: 'allFilesRequestable', adb: "This device has no settings screen for it. Grant it over adb: adb shell appops set me.jxl.kiosk_satellite MANAGE_EXTERNAL_STORAGE allow",
       needed: false,
       held: 'The File Manager can browse the shared storage.',
       missing: '',
       idle: 'Lets the File Manager browse the shared storage instead of only the app folder.' },
     { key: 'usageAccess', name: 'Usage access', ask: 'usageAccess',
+      requestable: 'usageAccessRequestable', adb: "This device has no settings screen for it. Grant it over adb: adb shell appops set me.jxl.kiosk_satellite GET_USAGE_STATS allow",
       needed: false,
       held: 'The Foreground app sensor can name whichever app is on screen.',
       missing: '',
@@ -128,6 +150,7 @@ function allPermissionSpecs(on, value, headless) {
     // The Local Media Session player reads other apps' sessions through
     // it, so it counts as missing only while it is picked.
     { key: 'notificationAccess', name: 'Notification access', ask: 'notificationAccess',
+      requestable: 'notificationAccessRequestable', adb: "This device has no settings screen for it. Grant it over adb: adb shell cmd notification allow_listener me.jxl.kiosk_satellite/.MediaSessionListener",
       needed: !value('sendspin.player_source') && value('sendspin.player') === 'session:*',
       held: 'Now Playing can follow the apps playing on this device.',
       missing: 'Without this Android lists no media sessions, so Now Playing cannot follow the apps playing on this device.',

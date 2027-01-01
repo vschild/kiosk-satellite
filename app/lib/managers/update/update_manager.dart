@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:device_info_plus/device_info_plus.dart';
@@ -16,6 +17,7 @@ import '../../core/events.dart';
 import '../../core/manager.dart';
 import 'release_apk.dart';
 import 'update_http_client.dart';
+import 'uploaded_apk_support.dart';
 
 /// A newer release on GitHub, ready to fetch.
 class UpdateInfo {
@@ -252,7 +254,8 @@ class UpdateManager extends Manager {
   @visibleForTesting
   Duration stallTimeout = const Duration(seconds: 60);
 
-  late final String _currentVersion;
+  String _currentVersion = '';
+  String get currentVersion => _currentVersion;
   late final String _packageName;
 
   /// The running build's versionCode, what an uploaded APK is measured
@@ -270,6 +273,15 @@ class UpdateManager extends Manager {
   /// start while the other runs.
   bool _installing = false;
   bool get installing => _installing;
+
+  /// Whether this device has the storage for an uploaded APK
+  /// (uploaded_apk_support.dart). Read at init. Tests set it.
+  bool takesUploads = true;
+
+  /// Whether the updates folder is in RAM, as on the 5th generation Echo
+  /// Dot (see StagedUpdate.kt). An APK there takes about 100 MB of memory,
+  /// so it never outlives its install attempt. Read at init.
+  bool _stagesInMemory = false;
 
   /// Read once at init, not through the getDeviceInfo command: that command
   /// gathers CPU load, whose sampler pays a 500ms paired read whenever it is
@@ -348,7 +360,9 @@ class UpdateManager extends Manager {
       final android = await DeviceInfoPlugin().androidInfo;
       _sdkInt = android.version.sdkInt;
       supportedAbis = android.supportedAbis;
+      takesUploads = takesUploadedApk(android.device);
     }
+    _stagesInMemory = await _readStagesInMemory();
     await _sweepInstalledApks();
     // The installer's asynchronous outcomes. Success never arrives: Android
     // kills the process as it swaps the code, and the relaunch receiver
@@ -446,6 +460,7 @@ class UpdateManager extends Manager {
             'lastError': _lastError,
             'canRelaunch': await canRelaunch(),
             'uploaded': _uploaded?.toJson(),
+            'takesUploadedApk': takesUploads,
             'installing': _installing,
             // Only worth asking Android while there is something to install.
             if (available.value != null) 'silent': await _installsSilently(),
@@ -968,6 +983,9 @@ class UpdateManager extends Manager {
         available.value = fresh;
         info = fresh;
       }
+      if (_stagesInMemory && !useShizukuUpdates) {
+        return await _downloadInMemoryAndInstall(client, info);
+      }
       // The updates/ folder is what the manifest's FileProvider maps. One
       // file per release asset, anything else swept first, so the cache never
       // accumulates old APKs and a leftover from an earlier release can
@@ -1009,69 +1027,15 @@ class UpdateManager extends Manager {
         if (res.statusCode != 200) {
           return _fail('Download failed (HTTP ${res.statusCode}).');
         }
-        final sink = file.openWrite();
-        final total = res.contentLength ?? 0;
-        var got = 0;
-        try {
-          // A listen()ed subscription rather than await-for: cancelling
-          // must unblock even a stalled transfer, whose await-for would
-          // sit inside the loop until a chunk that never comes.
-          final done = Completer<void>();
-          var flushed = 0;
-          late final StreamSubscription<List<int>> sub;
-          sub = res.stream
-              .timeout(
-                stallTimeout,
-                onTimeout: (s) => s.addError(
-                  'The download stalled: no data arrived for '
-                  '${stallTimeout.inSeconds} seconds.',
-                ),
-              )
-              .listen(
-                (chunk) {
-                  sink.add(chunk);
-                  got += chunk.length;
-                  // sink.add only queues; when flash writes lag the
-                  // network the queue is unbounded heap. Pause the
-                  // transfer every few MB until the file has caught up —
-                  // on a 1GB tablet the alternative is GC churn.
-                  if (got - flushed > 4 * 1024 * 1024) {
-                    flushed = got;
-                    sub.pause();
-                    unawaited(sink.flush().whenComplete(sub.resume));
-                  }
-                  if (total > 0) {
-                    final frac = got / total;
-                    if ((frac * 100).floor() >
-                        ((progress.value ?? 0) * 100).floor()) {
-                      progress.value = frac;
-                    }
-                  }
-                },
-                onDone: () {
-                  if (!done.isCompleted) done.complete();
-                },
-                onError: (Object e) {
-                  if (!done.isCompleted) done.completeError(e);
-                },
-                cancelOnError: true,
-              );
-          _abort = () {
-            unawaited(sub.cancel());
-            if (!done.isCompleted) done.complete();
-          };
-          try {
-            await done.future;
-          } finally {
-            _abort = null;
-            await sub.cancel();
-          }
-        } finally {
-          await sink.close();
-        }
+        final got = await _writeResponseToFile(
+          res,
+          file,
+          res.contentLength ?? 0,
+        );
         if (_cancelRequested) {
           log.info(name, 'download cancelled');
           if (await file.exists()) await file.delete();
+          await _resumeKioskIfPaused();
           _lastOutcome = 'cancelled';
           return null;
         }
@@ -1088,6 +1052,7 @@ class UpdateManager extends Manager {
       // connection error; that is the cancel doing its job, not a failure.
       if (_cancelRequested) {
         log.info(name, 'download cancelled');
+        await _resumeKioskIfPaused();
         _lastOutcome = 'cancelled';
         return null;
       }
@@ -1098,8 +1063,258 @@ class UpdateManager extends Manager {
       _downloadClient = null;
       _abort = null;
       client.close();
+      await _clearMemoryStaging();
       progress.value = null;
     }
+  }
+
+  /// Downloads and installs when cache/updates is mounted in tmpfs (such as
+  /// on 512 MB NAND devices). Streaming straight into a PackageInstaller
+  /// session keeps the ~100 MB APK out of tmpfs and zram while the session
+  /// writes /data/app/vmdl*.tmp and abandons any stale session before a
+  /// single byte is downloaded.
+  Future<String?> _downloadInMemoryAndInstall(
+    http.Client client,
+    UpdateInfo info,
+  ) async {
+    await _clearMemoryStaging();
+    final res = await client.send(
+      http.Request('GET', Uri.parse(info.apkUrl)),
+    );
+    if (res.statusCode != 200) {
+      await res.stream.listen((_) {}).cancel();
+      return _fail('Download failed (HTTP ${res.statusCode}).');
+    }
+    final total = res.contentLength ?? info.apkSize ?? 0;
+    if (await _needsConfirmation() || await _stepsAsideForInstall()) {
+      _kioskPaused = (await commands.execute(
+        'pauseKioskForInstall',
+        const {},
+      )).ok;
+    }
+    final sessionId = await _installer.invokeMethod<int>(
+      'openInstallSession',
+      {if (total > 0) 'size': total},
+    );
+    if (sessionId == null) {
+      // The ADB update helper takes a file path. Abandon any leftover
+      // PackageInstaller session before writing into tmpfs so session
+      // teardown in system_server cannot delete the fresh download.
+      await _abandonEarlierSessions();
+      final dir = await _updatesDir();
+      final assetKey = sha256
+          .convert(utf8.encode(info.apkUrl))
+          .toString()
+          .substring(0, 12);
+      final file = File(
+        '${dir.path}/kiosk-satellite-update-${info.version}-$assetKey.apk',
+      );
+      final got = await _writeResponseToFile(res, file, total);
+      if (_cancelRequested) {
+        log.info(name, 'download cancelled');
+        if (await file.exists()) await file.delete();
+        await _resumeKioskIfPaused();
+        _lastOutcome = 'cancelled';
+        return null;
+      }
+      log.info(
+        name,
+        'downloaded v${info.version} (${(got / 1048576).toStringAsFixed(1)} '
+        'MB), handing to the installer',
+      );
+      await _installFile(file, useShizukuUpdates: false);
+      return null;
+    }
+
+    _apkPath = null;
+    const flushBytes = 256 * 1024;
+    final buffer = BytesBuilder(copy: false);
+    var got = 0;
+    var committed = false;
+    try {
+      if (!await canRelaunch()) {
+        log.warn(
+          name,
+          'the "Display over other apps" permission is missing: the update '
+          'will install but the app cannot reopen itself afterwards',
+        );
+      }
+      final done = Completer<void>();
+      Future<void> pendingWrite = Future.value();
+      late final StreamSubscription<List<int>> sub;
+      Future<void> flushBuffer() async {
+        if (buffer.isEmpty || _cancelRequested) return;
+        final bytes = Uint8List.fromList(buffer.takeBytes());
+        await _installer.invokeMethod<void>('writeInstallSession', {
+          'sessionId': sessionId,
+          'bytes': bytes,
+        });
+      }
+
+      sub = res.stream
+          .timeout(
+            stallTimeout,
+            onTimeout: (s) => s.addError(
+              'The download stalled: no data arrived for '
+              '${stallTimeout.inSeconds} seconds.',
+            ),
+          )
+          .listen(
+            (chunk) {
+              buffer.add(chunk);
+              got += chunk.length;
+              if (total > 0) {
+                final frac = got / total;
+                if ((frac * 100).floor() >
+                    ((progress.value ?? 0) * 100).floor()) {
+                  progress.value = frac;
+                }
+              }
+              if (buffer.length >= flushBytes) {
+                sub.pause();
+                pendingWrite = flushBuffer().then(
+                  (_) => sub.resume(),
+                  onError: (Object e, StackTrace st) {
+                    if (!done.isCompleted) done.completeError(e, st);
+                  },
+                );
+              }
+            },
+            onDone: () {
+              pendingWrite
+                  .then((_) => flushBuffer())
+                  .then(
+                    (_) {
+                      if (!done.isCompleted) done.complete();
+                    },
+                    onError: (Object e, StackTrace st) {
+                      if (!done.isCompleted) done.completeError(e, st);
+                    },
+                  );
+            },
+            onError: (Object e, StackTrace st) {
+              if (!done.isCompleted) done.completeError(e, st);
+            },
+            cancelOnError: true,
+          );
+      _abort = () {
+        unawaited(sub.cancel());
+        if (!done.isCompleted) done.complete();
+      };
+      try {
+        await done.future;
+      } finally {
+        _abort = null;
+        await sub.cancel();
+      }
+      await pendingWrite;
+      if (_cancelRequested) {
+        log.info(name, 'download cancelled');
+        await _resumeKioskIfPaused();
+        _lastOutcome = 'cancelled';
+        return null;
+      }
+      if (res.contentLength != null &&
+          res.contentLength! > 0 &&
+          got != res.contentLength!) {
+        throw StateError(
+          'The download ended early: ${_mb(got)} of '
+          '${_mb(res.contentLength!)} MB arrived.',
+        );
+      }
+      log.info(
+        name,
+        'downloaded v${info.version} (${(got / 1048576).toStringAsFixed(1)} '
+        'MB), committing install session',
+      );
+      final mode = await _installer.invokeMethod<String>(
+        'commitInstallSession',
+        {'sessionId': sessionId},
+      );
+      committed = true;
+      _lastOutcome ??= mode == 'silent' ? 'silent' : 'confirm';
+      log.info(
+        name,
+        mode == 'silent'
+            ? 'installing silently. The app restarts when done'
+            : 'waiting for the install to be confirmed on the device screen',
+      );
+      return null;
+    } finally {
+      if (!committed) {
+        try {
+          await _installer.invokeMethod<void>('abortInstallSession', {
+            'sessionId': sessionId,
+          });
+        } catch (_) {}
+      }
+    }
+  }
+
+  Future<int> _writeResponseToFile(
+    http.StreamedResponse res,
+    File file,
+    int total,
+  ) async {
+    final sink = file.openWrite();
+    var got = 0;
+    try {
+      final done = Completer<void>();
+      var flushed = 0;
+      late final StreamSubscription<List<int>> sub;
+      sub = res.stream
+          .timeout(
+            stallTimeout,
+            onTimeout: (s) => s.addError(
+              'The download stalled: no data arrived for '
+              '${stallTimeout.inSeconds} seconds.',
+            ),
+          )
+          .listen(
+            (chunk) {
+              sink.add(chunk);
+              got += chunk.length;
+              if (got - flushed > 4 * 1024 * 1024) {
+                flushed = got;
+                sub.pause();
+                unawaited(sink.flush().whenComplete(sub.resume));
+              }
+              if (total > 0) {
+                final frac = got / total;
+                if ((frac * 100).floor() >
+                    ((progress.value ?? 0) * 100).floor()) {
+                  progress.value = frac;
+                }
+              }
+            },
+            onDone: () {
+              if (!done.isCompleted) done.complete();
+            },
+            onError: (Object e) {
+              if (!done.isCompleted) done.completeError(e);
+            },
+            cancelOnError: true,
+          );
+      _abort = () {
+        unawaited(sub.cancel());
+        if (!done.isCompleted) done.complete();
+      };
+      try {
+        await done.future;
+      } finally {
+        _abort = null;
+        await sub.cancel();
+      }
+    } finally {
+      await sink.close();
+    }
+    return got;
+  }
+
+  Future<void> _abandonEarlierSessions() async {
+    try {
+      await _installer.invokeMethod<void>('abandonEarlierSessions');
+    } catch (_) {}
   }
 
   /// The updates/ folder of the app cache: what the manifest's FileProvider
@@ -1117,7 +1332,7 @@ class UpdateManager extends Manager {
   /// update (issue #1359). At startup an APK that is not newer than the
   /// running version has been installed or never will be, and a half
   /// upload belongs to a request that is gone. A newer download stays: a
-  /// declined install reuses it (issue #170).
+  /// declined install reuses it (issue #170), except in RAM.
   Future<void> _sweepInstalledApks() async {
     try {
       final dir = Directory('${(await getTemporaryDirectory()).path}/updates');
@@ -1125,12 +1340,40 @@ class UpdateManager extends Manager {
       final named = RegExp(r'^kiosk-satellite-update-(.+)-[^-]+\.apk$');
       await for (final file in dir.list()) {
         final version = named.firstMatch(file.uri.pathSegments.last)?[1];
-        if (version != null && _isNewer(version, _currentVersion)) continue;
+        if (!_stagesInMemory &&
+            version != null &&
+            _isNewer(version, _currentVersion)) {
+          continue;
+        }
         await file.delete(recursive: true);
         log.info(name, 'deleted ${file.uri.pathSegments.last} from the cache');
       }
     } catch (e) {
       log.warn(name, 'could not clean the update cache: $e');
+    }
+  }
+
+  Future<bool> _readStagesInMemory() async {
+    try {
+      return await _installer.invokeMethod<bool>('stagesInMemory') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Empties an updates folder that is in RAM once an attempt is over,
+  /// however it ended. The installer already deletes the APK before it
+  /// commits, so this is for a download or an install that stopped earlier.
+  Future<void> _clearMemoryStaging() async {
+    if (!_stagesInMemory) return;
+    _uploaded = null;
+    try {
+      await for (final file in (await _updatesDir()).list()) {
+        await file.delete(recursive: true);
+        log.info(name, 'deleted ${file.uri.pathSegments.last} from memory');
+      }
+    } catch (e) {
+      log.warn(name, 'could not empty the update folder: $e');
     }
   }
 
@@ -1140,14 +1383,20 @@ class UpdateManager extends Manager {
 
   /// Streams an uploaded APK into the updates folder and inspects it
   /// (issue #566). Throws a [StateError] with the reason when the file is
-  /// refused: too big for the free space, cut short, not an APK, another
-  /// app's package, or an older build than the one running. The accepted
-  /// file waits for [installUploaded]; a new upload replaces it. Returns
+  /// refused: a device without the storage for one, too big for the free
+  /// space, cut short, not an APK, another app's package, or an older
+  /// build than the one running. The accepted file waits for [installUploaded]; a new upload replaces it. Returns
   /// what was accepted, as getUpdateStatus reports it.
   Future<Map<String, Object?>> receiveUpload(
     Stream<List<int>> body, {
     int? length,
   }) async {
+    if (!takesUploads) {
+      throw StateError(
+        'This device does not have the storage for an uploaded APK. Update '
+        'it from GitHub or a custom repository.',
+      );
+    }
     if (progress.value != null) {
       throw StateError('A download is running. Wait for it to finish.');
     }
@@ -1275,6 +1524,7 @@ class UpdateManager extends Manager {
       await _resumeKioskIfPaused();
       return _fail('Install failed: $e');
     } finally {
+      await _clearMemoryStaging();
       _installing = false;
       bus.publish(const UpdateStateChanged());
     }

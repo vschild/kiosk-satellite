@@ -128,6 +128,9 @@ export const SEARCH_EXTRAS = [
   { tab: 'esphome', title: 'Required system permissions', sub: 'Bluetooth Proxy',
     desc: 'The Nearby devices grant the Bluetooth proxy needs to scan.',
     heading: 'Required system permissions' },
+  { tab: 'esphome', title: 'Required system permissions', sub: 'iBeacon',
+    desc: 'The Nearby devices grant iBeacon needs to broadcast.',
+    heading: 'Required system permissions' },
   { tab: 'device', title: 'Service status', sub: 'Kiosk Satellite Service',
     desc: 'Whether the Kiosk Satellite Service is running and what it is keeping alive.',
     heading: 'Status' },
@@ -157,6 +160,8 @@ export const SEARCH_EXTRAS = [
     desc: 'The word that starts a voice command.' },
   { tab: 'voicesatellite', title: 'Wake word 2', sub: 'Wake Word',
     desc: 'A second wake word, answered by Assistant 2.' },
+  { tab: 'voicesatellite', title: 'Stop word', sub: 'Wake Word',
+    desc: 'Say it on its own, without the wake word, to cut off an answer, a timer alert or an announcement. Needs Stop word interruption on.' },
   { tab: 'voicesatellite', title: 'Required system permissions',
     desc: 'Microphone and the other grants wake word detection needs.',
     heading: 'Required system permissions' },
@@ -248,6 +253,8 @@ export function searchSettingsIndex(query) {
       if (e.tab === 'voicesatellite' && e.heading) e.heading = settingsPageText(e.tab, e.heading);
     }
     if (e.onlyWith && !shown(e.onlyWith)) return;
+    // The row goes with the uploads (renderUploadInstall in device.js).
+    if (e.anchor === 'x:update_upload' && state.device?.takesUploadedApk === false) return;
     const title = e.title.toLowerCase();
     const hay = `${title} ${e.desc.toLowerCase()} ${(e.englishAlias || '').toLowerCase()}`;
     if (!terms.every((t) => hay.includes(t))) return;

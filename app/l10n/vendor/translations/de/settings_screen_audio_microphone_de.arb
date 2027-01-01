@@ -19,13 +19,13 @@
   "settingMicSoftwareEchoCancellationTitle": "Echounterdrückung",
   "settingMicSoftwareEchoCancellationDescription": "Entfernt die eigenen Töne des Kiosks aus dem Mikrofon, damit weder das Aktivierungswort noch der Assistent sie hören. Lass sie eingeschaltet, es sei denn, ein Mikrofon mit eigener Echounterdrückung klingt damit schlechter.",
   "settingMicNoiseSuppressionTitle": "Rauschunterdrückung",
-  "settingMicNoiseSuppressionDescription": "Entfernt das Rauschen aus dem Mikrofon. Sie verändert, was das Aktivierungswort hört, also schalte sie bei einem rauschenden Mikrofon ein.",
+  "settingMicNoiseSuppressionDescription": "Verringert gleichmäßiges Mikrofonrauschen und Netzbrummen in Anrufen, Streams und Sprachbefehlen, ohne die Aktivierungsworterkennung zu verändern. Lass sie für die beste Spracherkennungsgenauigkeit ausgeschaltet, sofern das Mikrofonrauschen bei Gegensprechanrufen oder Kamerastreams nicht stört.",
   "settingMicCaptureModeTitle": "Aufnahmemodus",
   "settingMicCaptureModeDescription": "Wähle Sprachkommunikation, wenn das Mikrofon hier stumm bleibt oder verstummt, nachdem der Kiosk einen Ton abgespielt hat. Manche Geräte nehmen nur über ihren Anruf-Audiopfad richtig auf.",
   "screenAudioCaptureRawMicrophone": "Rohes Mikrofon (Standard)",
   "screenAudioCaptureVoiceCommunication": "Sprachkommunikation",
   "settingMicEchoCancellationMethodTitle": "Methode der Echounterdrückung",
-  "settingMicEchoCancellationMethodDescription": "Automatisch testet GTCRN, während der Kiosk Töne abspielt, und wechselt zu AEC3, wenn zu viel Echo übrig bleibt. Wähle Automatisch, um erneut zu testen.",
-  "screenAudioEchoMethodGtcrnDetected": "GTCRN (erkannt)",
+  "settingMicEchoCancellationMethodDescription": "Automatisch testet KS-AEC, während der Kiosk Töne abspielt, und wechselt zu AEC3, wenn zu viel Echo übrig bleibt. Wähle Automatisch, um erneut zu testen.",
+  "screenAudioEchoMethodGtcrnDetected": "KS-AEC (erkannt)",
   "screenAudioEchoMethodAec3Detected": "AEC3 (erkannt)"
 }

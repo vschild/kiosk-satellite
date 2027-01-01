@@ -22,18 +22,23 @@ Map<String, Object?> _queue({
   String? title = 'After Midnight',
   double elapsed = 12.5,
   double? measuredAt,
+  double? correctedElapsed,
+  double? playbackSpeed,
+  int duration = 188,
 }) => {
   'queue_id': 'q1',
   'state': state,
   'elapsed_time': elapsed,
   'elapsed_time_last_updated': ?measuredAt,
+  'corrected_elapsed_time': ?correctedElapsed,
+  'playback_speed': ?playbackSpeed,
   'current_item': {
     'name': 'Phoenix - After Midnight',
-    'duration': 188,
+    'duration': duration,
     if (title != null)
       'media_item': {
         'name': title,
-        'duration': 188,
+        'duration': duration,
         'artists': [
           {'name': 'Phoenix'},
           {'name': 'Clairo'},
@@ -466,6 +471,7 @@ void main() {
       expect(snap['title'], 'Teardrop');
       expect(snap['playing'], isTrue);
       expect(snap['durationMs'], 0);
+      expect(snap['mediaType'], 'radio');
       // A track played the same way keeps its duration.
       remote.handleEvent('player_updated', 'p1', {
         'player_id': 'p1',
@@ -495,23 +501,75 @@ void main() {
       expect(emitted.last!['positionMs'], 42000);
     });
 
-    test('the arrival time is the extrapolation base, not the stamp', () {
-      // The dict's elapsed time is live when serialized; its stamp marks
-      // the player's last report, which can be far back. Basing on the
-      // stamp counted that gap twice.
-      final measuredAt = DateTime.now().millisecondsSinceEpoch / 1000.0 - 20;
-      remote.publishQueue(_queue(measuredAt: measuredAt));
-      final receivedAt = emitted.single!['receivedAt'] as int;
+    test('advances an un-refreshed queue anchor across polls (issue #2155)', () {
+      // A playing queue whose elapsed_time stays anchored to playback start
+      // must keep advancing on every 5-second poll instead of resetting to 0.
+      final nowSec = DateTime.now().millisecondsSinceEpoch / 1000.0;
+      remote.publishQueue(
+        _queue(
+          elapsed: 0,
+          measuredAt: nowSec - 531,
+          duration: 3527,
+        ),
+      );
+      final snap = emitted.single!;
+      expect(snap['positionMs'] as int, inInclusiveRange(530500, 532500));
       expect(
-        (DateTime.now().millisecondsSinceEpoch - receivedAt).abs(),
+        (DateTime.now().millisecondsSinceEpoch - (snap['receivedAt'] as int))
+            .abs(),
         lessThan(5000),
       );
-      expect(emitted.single!.containsKey('positionAtMs'), isFalse);
+      expect(snap.containsKey('positionAtMs'), isFalse);
+      expect(snap.containsKey('playbackSpeed'), isFalse);
+      // An older anchor is extrapolated for remote display, not marked as a
+      // fresh server measurement for local Sendspin rebasing.
+      expect(snap['timeFresh'], isFalse);
     });
 
-    test('a wildly skewed stamp changes nothing either', () {
-      remote.publishQueue(_queue(measuredAt: 1000.0));
-      final receivedAt = emitted.single!['receivedAt'] as int;
+    test('scales queue anchor extrapolation by playback_speed', () {
+      final nowSec = DateTime.now().millisecondsSinceEpoch / 1000.0;
+      remote.publishQueue(
+        _queue(
+          elapsed: 10,
+          measuredAt: nowSec - 20,
+          playbackSpeed: 1.5,
+          duration: 3600,
+        ),
+      );
+      expect(emitted.single!['positionMs'] as int, inInclusiveRange(39500, 41500));
+    });
+
+    test('marks a freshly updated queue stamp as timeFresh', () {
+      final nowSec = DateTime.now().millisecondsSinceEpoch / 1000.0;
+      remote.publishQueue(_queue(elapsed: 40, measuredAt: nowSec - 0.5));
+      final snap = emitted.single!;
+      expect(snap['positionMs'] as int, inInclusiveRange(40300, 41500));
+      expect(snap['timeFresh'], isTrue);
+    });
+
+    test('does not extrapolate a paused queue or a pre-corrected value', () {
+      final nowSec = DateTime.now().millisecondsSinceEpoch / 1000.0;
+      remote.publishQueue(
+        _queue(state: 'paused', elapsed: 12.5, measuredAt: nowSec - 60),
+      );
+      expect(emitted.last!['positionMs'], 12500);
+
+      remote.publishQueue(
+        _queue(
+          elapsed: 0,
+          measuredAt: nowSec - 60,
+          correctedElapsed: 72.0,
+        ),
+      );
+      expect(emitted.last!['positionMs'], 72000);
+    });
+
+    test('a wildly skewed stamp falls back to elapsed_time without pinning', () {
+      remote.publishQueue(_queue(elapsed: 12.5, measuredAt: 1000.0));
+      final snap = emitted.single!;
+      expect(snap['positionMs'], 12500);
+      expect(snap['timeFresh'], isFalse);
+      final receivedAt = snap['receivedAt'] as int;
       expect(
         (DateTime.now().millisecondsSinceEpoch - receivedAt).abs(),
         lessThan(5000),
@@ -697,6 +755,62 @@ void main() {
         expect(sendspin.lyricsAvailable, isFalse);
         expect(sendspin.lyrics.value, isEmpty);
         expect(_FakeLrclib.asks, 0);
+      });
+
+      Map<String, Object?> station(String title) => {
+        'title': title,
+        'artist': 'A',
+        'mediaType': 'radio',
+        'positionMs': 1500000,
+        'playing': true,
+      };
+
+      test('a radio station shows none and looks none up', () async {
+        await play('found');
+        expect(sendspin.lyrics.value, isNotEmpty);
+        fake!.onSnapshot(station('On air'));
+        await pumpEventQueue();
+        expect(sendspin.lyricsAvailable, isFalse);
+        expect(sendspin.lyrics.value, isEmpty);
+        expect(sendspin.lyricsPending.value, isFalse);
+        expect(_FakeLrclib.asks, 1);
+        // A track after the station has its lyrics again.
+        fake!.onSnapshot({'title': 'Next', 'artist': 'A', 'playing': true});
+        await pumpEventQueue();
+        expect(sendspin.lyricsAvailable, isTrue);
+        expect(sendspin.lyrics.value, isNotEmpty);
+        expect(sendspin.radioSongSince, isNull);
+      });
+
+      test('a station interrupting a lookup does not leave it out', () async {
+        await play('found', prefs: {'sendspin.lyrics': true});
+        fake!.onSnapshot({'title': 'Late', 'artist': 'A', 'playing': true});
+        expect(sendspin.lyricsPending.value, isTrue);
+        fake!.onSnapshot(station('On air'));
+        await pumpEventQueue();
+        expect(sendspin.lyricsPending.value, isFalse);
+        expect(sendspin.lyrics.value, isEmpty);
+      });
+
+      test('with the radio switch off a song starts at its title', () async {
+        await play('found', prefs: {'sendspin.lyrics_hide_radio': false});
+        final before = DateTime.now().millisecondsSinceEpoch;
+        fake!.onSnapshot(station('First'));
+        await pumpEventQueue();
+        expect(sendspin.lyricsAvailable, isTrue);
+        expect(sendspin.lyrics.value, isNotEmpty);
+        final first = sendspin.radioSongSince!;
+        expect(first, greaterThanOrEqualTo(before));
+        // A progress update of the same song keeps its start.
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        fake!.onSnapshot({...station('First'), 'positionMs': 1505000});
+        expect(sendspin.radioSongSince, first);
+        fake!.onSnapshot(station('Second'));
+        expect(sendspin.radioSongSince, greaterThan(first));
+        // Switched on, they go at once.
+        await settings.set(defs.sendspinLyricsHideRadio, true);
+        await pumpEventQueue();
+        expect(sendspin.lyrics.value, isEmpty);
       });
     });
 

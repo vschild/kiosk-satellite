@@ -33,6 +33,7 @@ import 'session_player.dart';
 import 'sonos_client.dart';
 import 'sonos_player.dart';
 import 'svg_artwork.dart';
+import 'visualizer_manager.dart' show MusicOrigin;
 import 'volume_ducker.dart';
 
 /// The device as a synchronized Sendspin audio player.
@@ -384,6 +385,25 @@ class SendspinManager extends Manager {
   /// The track the lyrics in [lyrics] belong to, so a reply that arrives
   /// after the song has already changed can be discarded.
   String _lyricsKey = '';
+
+  /// Whether the local player's queue is on a radio station. Kept through a
+  /// title change the queue has not caught up with and through a gap in the
+  /// watcher's connection, so lyrics do not flash up in between.
+  bool _localRadio = false;
+
+  /// When the song on screen came up, in epoch milliseconds.
+  int _trackSince = 0;
+
+  /// Whether a radio station plays. Only a source that says so counts: the
+  /// local player needs the Music Assistant connection for it.
+  bool get _onRadio => _remote == null
+      ? _localRadio
+      : nowPlaying.value?['mediaType'] == 'radio';
+
+  /// When the station's current song came up, null off the radio. A station
+  /// reports the time since it was tuned in, so this is the closest there
+  /// is to a position in the song (discussion #2277).
+  int? get radioSongSince => _onRadio ? _trackSince : null;
 
   /// Builds the Music Assistant client. Swapped in tests; production always
   /// hands back a real one.
@@ -848,6 +868,7 @@ class SendspinManager extends Manager {
             leaderName: playerChipName,
             members: group.members,
             leaderVolume: group.leaderVolume,
+            leaderIsGroup: group.leaderIsGroup,
           );
   }
 
@@ -906,6 +927,7 @@ class SendspinManager extends Manager {
   /// connection and its own switch on.
   bool get lyricsAvailable {
     if (!_settings.get(defs.sendspinLyricsEnabled)) return false;
+    if (_onRadio && _settings.get(defs.sendspinLyricsHideRadio)) return false;
     // Music Assistant as the source needs its connection; LRCLIB needs
     // nothing beyond the track's name.
     if (_settings.get(defs.sendspinLyricsSource) == 'ma' && !_maConfigured) {
@@ -923,8 +945,8 @@ class SendspinManager extends Manager {
       ((_followedTrack?['supportedCommands'] as List?)?.contains('volume') ??
           false);
 
-  /// A followed player's track: the one on show, or the one it only holds
-  /// while nothing has played yet.
+  /// The player's track: the one on show, or the one it only holds while
+  /// nothing plays. It carries the group volume.
   Map<String, Object?>? get _followedTrack => nowPlaying.value ?? queued.value;
 
   /// Whether the shown player plays out of this device, so its volume is
@@ -936,6 +958,16 @@ class SendspinManager extends Manager {
       _remote is AirPlayPlayer ||
       _remote is PluginRemotePlayer;
 
+  /// Where the shown player's sound is made: by a player of this kiosk, by
+  /// a plugin's player, which may use the kiosk's audio output or not, or
+  /// somewhere the kiosk cannot measure it, such as another speaker or
+  /// another app.
+  MusicOrigin get musicOrigin => switch (_remote) {
+    null || AirPlayPlayer() => MusicOrigin.kiosk,
+    PluginRemotePlayer() => MusicOrigin.plugin,
+    _ => MusicOrigin.elsewhere,
+  };
+
   /// The Music Assistant connection the group volume goes through, with
   /// the player's own switch on: the queue watcher, which follows this
   /// device's player there, or the follower of a Music Assistant player.
@@ -946,18 +978,13 @@ class SendspinManager extends Manager {
     _ => null,
   };
 
-  /// The track that carries the group volume: the one on show, or for a
-  /// followed player the one it only holds.
-  Map<String, Object?>? get _groupTrack =>
-      _remote == null ? nowPlaying.value : _followedTrack;
-
   /// Whether the view's volume slider and mute act on the whole group
   /// the shown player plays in: the local player (issue #867) or a
   /// followed Music Assistant player, grouped in Music Assistant, with
   /// its switch on. A speaker other speakers were joined to stays a plain
   /// player there, so its own volume and mute would reach it alone.
   bool get groupVolumeActive =>
-      _groupPlayer != null && _groupTrack?['groupVolume'] is num;
+      _groupPlayer != null && _followedTrack?['groupVolume'] is num;
 
   /// The volume the view's slider shows, 0 to 100: the media volume
   /// setting locally, the followed player's last report otherwise, or
@@ -966,7 +993,7 @@ class SendspinManager extends Manager {
   int? get volumeLevel =>
       _volumeTarget ??
       (groupVolumeActive
-          ? (_groupTrack!['groupVolume'] as num).toInt()
+          ? (_followedTrack!['groupVolume'] as num).toInt()
           : _localMaster
           ? (_status['volume'] as num?)?.toInt()
           : _deviceVolume
@@ -1077,6 +1104,7 @@ class SendspinManager extends Manager {
     if (!_settings.get(defs.sendspinLyrics) || !lyricsAvailable) {
       if (lyrics.value.isNotEmpty) lyrics.value = const [];
       _lyricsKey = '';
+      lyricsPending.value = false;
       return;
     }
     // The local player's track lives in the merged status; a followed
@@ -1163,6 +1191,7 @@ class SendspinManager extends Manager {
         // The group this device plays in, whatever the track.
         'groupVolume': queue?['groupVolume'],
         'groupMuted': queue?['groupMuted'],
+        'groupOthers': queue?['groupOthers'],
       };
     }
     final wasPlaying = nowPlaying.value?['playing'] == true;
@@ -1299,6 +1328,7 @@ class SendspinManager extends Manager {
               'supportedCommands': _offered(queuedCommands),
             'groupVolume': _localQueueSnapshot?['groupVolume'],
             'groupMuted': _localQueueSnapshot?['groupMuted'],
+            'groupOthers': _localQueueSnapshot?['groupOthers'],
             'playing': _playing,
           }
         : null;
@@ -1424,11 +1454,14 @@ class SendspinManager extends Manager {
           }
           // A paused queue has no more progress polls. Keep its corrected
           // position until playback resumes or a different item arrives.
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
           final engineTime =
               _maPositionAt == 0 ||
-              (_playing &&
-                  DateTime.now().millisecondsSinceEpoch - _maPositionAt >
-                      20000);
+              (_playing && nowMs - _maPositionAt > 20000);
+          final posOnly =
+              !track &&
+              map.containsKey('positionMs') &&
+              map.keys.every((k) => k == 'positionMs');
           _status = {
             ..._status,
             for (final e in map.entries)
@@ -1440,9 +1473,26 @@ class SendspinManager extends Manager {
                 e.key: e.value,
             if (map.containsKey('artworkUrl') && _sessionArtShown != null)
               'artworkUrl': _sessionArtShown,
-            if (engineTime || map.containsKey('title'))
-              'receivedAt': DateTime.now().millisecondsSinceEpoch,
+            if (engineTime || map.containsKey('title')) 'receivedAt': nowMs,
           };
+          // Steady-state 5 s engine position ticks that agree with the live
+          // wall-clock extrapolation already shown on screen do not need to
+          // re-broadcast a cloned nowPlaying snapshot to every UI and remote
+          // listener.
+          if (posOnly && _remote == null && _playing && nowPlaying.value != null) {
+            if (!engineTime) return null;
+            final shown = nowPlaying.value!;
+            final shownPos = (shown['positionMs'] as num?)?.toInt();
+            final shownAt = (shown['receivedAt'] as num?)?.toInt();
+            final incomingPos = (_status['positionMs'] as num?)?.toInt();
+            if (shown['playing'] == true &&
+                incomingPos != null &&
+                shownPos != null &&
+                shownAt != null &&
+                (incomingPos - (shownPos + (nowMs - shownAt))).abs() < 400) {
+              return null;
+            }
+          }
         case 'artworkChanged':
           _onArtworkChanged((map['seq'] as num?)?.toInt() ?? 0);
         case 'volumeChanged':
@@ -1636,9 +1686,10 @@ class SendspinManager extends Manager {
       if (e.key == defs.sendspinLyrics.key) {
         unawaited(_refreshLyrics());
       }
-      // The Lyrics page: the master switch, the source or the fallback
-      // changing re-asks for the playing track from the new place.
+      // The Lyrics page: the master switch, the radio switch, the source or
+      // the fallback changing re-asks for the playing track.
       if (e.key == defs.sendspinLyricsEnabled.key ||
+          e.key == defs.sendspinLyricsHideRadio.key ||
           e.key == defs.sendspinLyricsSource.key ||
           e.key == defs.sendspinLyricsFallback.key) {
         _lyricsKey = '';
@@ -1743,6 +1794,7 @@ class SendspinManager extends Manager {
         'sendspin.fullscreen_return',
         'sendspin.fullscreen_return_view',
         'sendspin.fullscreen_queue',
+        'sendspin.fullscreen_volume',
         'sendspin.fullscreen_double_tap',
         'sendspin.fullscreen_close_button',
         'sendspin.fullscreen_on_play',
@@ -1757,6 +1809,15 @@ class SendspinManager extends Manager {
         // the music it is tuned against.
         'sendspin.lyrics',
         'sendspin.lyrics_offset',
+        // What Now Playing draws, and nothing the player does.
+        'sendspin.visualizer',
+        'sendspin.visualizer_style',
+        'sendspin.visualizer_colors',
+        'sendspin.visualizer_color',
+        'sendspin.visualizer_intensity',
+        'sendspin.visualizer_show_art',
+        'sendspin.visualizer_button',
+        'sendspin.visualizer_microphone',
         // Menu entries the kiosk drawer draws, and nothing the player does.
         'sendspin.ma_shortcut',
         'sendspin.ma_auto_close',
@@ -1784,6 +1845,7 @@ class SendspinManager extends Manager {
         'sendspin.lyrics_enabled',
         'sendspin.lyrics_source',
         'sendspin.lyrics_fallback_ma',
+        'sendspin.lyrics_hide_radio',
         'sendspin.player_active',
         'sendspin.kept_for',
         'sendspin.local_player_name',
@@ -2180,7 +2242,8 @@ class SendspinManager extends Manager {
             'The players the Now Playing surfaces can follow, grouped by '
             'source: Music Assistant players, Home Assistant media players, '
             'Sonos rooms. Returns id, name, group and availability per '
-            'player and a note per group that could not be listed. With '
+            'player and a note per group that could not be listed. A player '
+            'hidden in Music Assistant has hidden true. With '
             'source set, only that group. With speakers true, the Home '
             'Assistant group keeps Music Assistant\'s own entities, for '
             'pickers that play sounds on a player. With rooms true, the '
@@ -2876,7 +2939,10 @@ class SendspinManager extends Manager {
   /// has no business in the list: "This device" already is that choice,
   /// and picking it remotely would take offline the very player being
   /// followed. Music Assistant knows it by the Sendspin client id, bare or
-  /// behind a universal player: [MusicAssistantApi.standsFor].
+  /// behind a universal player: [MusicAssistantApi.standsFor]. The players
+  /// Music Assistant hides stay in, marked: voice requests, moves and
+  /// automations name their player out of this list, so each picker leaves
+  /// them out itself (issue #2184).
   Future<List<Map<String, Object?>>> _maPlayers() async {
     final result = await _api().call('players/all');
     if (!result.ok) throw StateError(result.error ?? 'no answer');
@@ -2898,6 +2964,7 @@ class SendspinManager extends Manager {
             'name': '${p['display_name'] ?? p['name'] ?? p['player_id']}',
             'group': 'ma',
             'available': p['available'] == true,
+            if (MusicAssistantApi.isHidden(p)) 'hidden': true,
           },
         )
         .toList()
@@ -3231,10 +3298,14 @@ class SendspinManager extends Manager {
       }
       if (track['state'] == 'playing') return;
       _localQueueSnapshot = track;
+      _localRadio = track['mediaType'] == 'radio';
       _status = {
         ..._status,
         for (final e in track.entries)
-          if (e.key != 'state' && e.key != 'positionAtMs') e.key: e.value,
+          if (e.key != 'state' &&
+              e.key != 'positionAtMs' &&
+              e.key != 'playbackSpeed')
+            e.key: e.value,
         'receivedAt': DateTime.now().millisecondsSinceEpoch,
       };
       _uiPlaying = false;
@@ -3526,6 +3597,7 @@ class SendspinManager extends Manager {
     _watcher = null;
     _watchSig = '';
     _localQueueSnapshot = null;
+    _localRadio = false;
     _syncClearedDrop();
     _syncWithheld();
     if (old != null) unawaited(old.stop());
@@ -3569,6 +3641,7 @@ class SendspinManager extends Manager {
       'mediaUri',
       'groupVolume',
       'groupMuted',
+      'groupOthers',
     ]) {
       if (previous[key] != next[key]) return true;
     }
@@ -3585,12 +3658,25 @@ class SendspinManager extends Manager {
     return false;
   }
 
+  /// Keeps the group of a track that only waits as Music Assistant last
+  /// told it: speakers join and leave with nothing playing too.
+  void _syncQueuedGroup() {
+    final track = queued.value;
+    if (_remote != null || track == null) return;
+    const keys = ['groupVolume', 'groupMuted', 'groupOthers'];
+    final queue = _localQueueSnapshot;
+    if (keys.every((k) => track[k] == queue?[k])) return;
+    queued.value = {...track, for (final k in keys) k: queue?[k]};
+  }
+
   /// A queue snapshot supplies chapter metadata and playback position.
   /// Shuffle and repeat follow the queue too. An edit refreshes the panel.
   void _onWatchSnapshot(Map<String, Object?>? snapshot) {
     if (_watcher == null) return;
     final previous = _localQueueSnapshot;
     _localQueueSnapshot = snapshot;
+    final wasRadio = _localRadio;
+    if (snapshot != null) _localRadio = snapshot['mediaType'] == 'radio';
     final beforeWithheld = _withheld;
     _syncWithheld();
     if (_remote == null &&
@@ -3599,6 +3685,10 @@ class SendspinManager extends Manager {
         _watchFieldsChanged(previous, snapshot)) {
       _setNowPlaying(nowPlaying.value);
     }
+    if (_remote == null && wasRadio != _localRadio) {
+      unawaited(_refreshLyrics());
+    }
+    _syncQueuedGroup();
     _syncClearedDrop();
     if (snapshot == null) return;
     _rebaseFromQueue(snapshot);
@@ -3713,16 +3803,24 @@ class SendspinManager extends Manager {
   /// server sends no time events for a queue of its own accord and the
   /// queue's live elapsed time is what keeps the bar and the lyrics on
   /// the audio either way.
+  int _queuePollSeconds = 0;
+
   void _syncQueuePoll() {
     final remote = _remote;
     final want = remote == null
         ? _watcher != null && _playing
         : remote is MaRemotePlayer && nowPlaying.value?['playing'] == true;
-    if (want == (_queuePoll != null)) return;
+    final periodSeconds = remote == null ? 15 : 5;
+    if (want && _queuePoll != null && _queuePollSeconds == periodSeconds) {
+      return;
+    }
+    if (!want && _queuePoll == null) return;
     _queuePoll?.cancel();
     _queuePoll = null;
+    _queuePollSeconds = 0;
     if (!want) return;
-    _queuePoll = Timer.periodic(const Duration(seconds: 5), (_) {
+    _queuePollSeconds = periodSeconds;
+    _queuePoll = Timer.periodic(Duration(seconds: periodSeconds), (_) {
       final target = _remote ?? _watcher;
       if (target is MaRemotePlayer) {
         unawaited(target.pollQueue());
@@ -3786,6 +3884,7 @@ class SendspinManager extends Manager {
         : '${now['artist'] ?? ''}|${now['title'] ?? ''}';
     if (key == _trackKey) return;
     _trackKey = key;
+    _trackSince = DateTime.now().millisecondsSinceEpoch;
     if (now == null) {
       favorite.value = null;
       _favoriteItem = null;
@@ -4264,7 +4363,7 @@ class SendspinManager extends Manager {
   /// acts on the group, the followed player's own or the local stand-in.
   bool get muted {
     if (groupVolumeActive) {
-      final track = _groupTrack;
+      final track = _followedTrack;
       // Music Assistant reports no group mute while only some speakers
       // are muted: a followed speaker's own stands in.
       final own = _remote == null ? null : track?['muted'];

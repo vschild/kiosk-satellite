@@ -242,7 +242,8 @@
   },
   "camera.device": {
     "front": "cameraFront",
-    "back": "cameraBack"
+    "back": "cameraBack",
+    "external": "cameraExternal"
   },
   "camera.rotation": {
     "0": "cameraRotationAutomatic",
@@ -271,6 +272,10 @@
     "vertical": "mediaLayoutVertical",
     "horizontal": "mediaLayoutHorizontal",
     "art_only": "mediaLayoutArtOnly"
+  },
+  "sendspin.visualizer_colors": {
+    "album": "mediaVisualizerColorsAlbum",
+    "custom": "mediaVisualizerColorsCustom"
   },
   "sendspin.fullscreen_photo_fill": {
     "default": "mediaDefaultFill",
@@ -750,5 +755,16 @@
   "users.voice_switch": {
     "off": "usersVisionSwitchOff",
     "auto": "usersVisionSwitchAuto"
+  },
+  "ibeacon.interval": {
+    "100ms": "esphomeOption100msFast",
+    "250ms": "esphomeOption250msBalanced",
+    "1000ms": "esphomeOption1000msLowPower"
+  },
+  "ibeacon.tx_power": {
+    "high": "esphomeOptionTxHigh",
+    "medium": "esphomeOptionTxMedium",
+    "low": "esphomeOptionTxLow",
+    "ultra_low": "esphomeOptionTxUltraLow"
   }
 }

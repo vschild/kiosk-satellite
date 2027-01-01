@@ -632,6 +632,8 @@
   .row { display: flex; align-items: center; gap: 12px; padding: 13px 0;
     border-bottom: 1px solid var(--divider); }
   .row:last-child { border-bottom: none; }
+  /* The wake word rows sit in a block of their own inside the card. */
+  .vs-ha-selects:not(:last-child) > .row:last-child { border-bottom: 1px solid var(--divider); }
   /* Last on screen too: the rows after it hide while the kiosk is a
      companion screen. */
   .row:has(~ .companion-hidden):not(:has(~ :not(.companion-hidden))) { border-bottom: none; }
@@ -960,6 +962,12 @@
   .copy-box.person-grant-command .copy-value { white-space: normal;
     overflow: visible; text-overflow: clip; word-break: break-all;
     text-align: left; }
+  /* The Shizuku grant command of a device without a screen, under its text. */
+  .copy-box.shizuku-grant-command { display: flex; order: 9; height: auto;
+    min-height: 44px; margin-top: 10px; padding-top: 8px;
+    padding-bottom: 8px; width: 100%; max-width: none; }
+  .copy-box.shizuku-grant-command .copy-value { white-space: normal;
+    overflow-wrap: anywhere; }
   .copy-box .copy-disc { width: 36px; height: 36px; }
   .copy-box .copy-disc.done { color: var(--primary); }
   .copy-box:not(:disabled):hover .copy-disc { background: var(--surface);
@@ -1142,6 +1150,15 @@
     /* Reserve the scrollbar's track up front so row controls (radios,
        checkboxes) never sit under it when the list scrolls. */
     scrollbar-gutter: stable; padding-right: 14px; }
+  /* The terms of submitting a wake word recording (wake_activations.js). */
+  .submit-terms { display: flex; flex-direction: column; gap: 16px; font-size: 14px; line-height: 1.45; }
+  .submit-terms p { margin: 0; color: var(--muted); }
+  .submit-terms .consent { color: var(--text); }
+  .submit-terms section { display: flex; gap: 14px; }
+  .submit-terms section svg { width: 22px; height: 22px; flex: none; color: var(--primary); }
+  .submit-terms h4 { margin: 0 0 2px; font-size: 14.5px; font-weight: 600; }
+  .icon-btn.submitted:disabled { opacity: 1; color: var(--primary); }
+  #wakeActivations > .hint-row { padding: 0 20px 20px; }
   .modal-foot { flex: none; display: flex; justify-content: flex-end;
     align-items: center; gap: 10px; padding-top: 16px; }
   .modal-foot button { min-width: 96px; width: auto; }
@@ -1635,6 +1652,16 @@
 .plugin-setup-status { white-space: pre-line; }
 .plugin-setup-status[hidden] { display: none; }
 .plugin-setup-status.error { color: var(--error); }
+.plugin-setup-link { display: flex; flex-wrap: wrap; align-items: center;
+  gap: 8px; margin-top: 8px; }
+.plugin-setup-link[hidden] { display: none; }
+.plugin-setup-link > .btn-ghost { height: 36px; min-width: 0; max-width: 100%;
+  padding: 0 14px; gap: 6px; font-size: 13.5px; }
+.plugin-setup-link svg { width: 16px; height: 16px; flex: none; display: block; }
+.plugin-setup-copy-icon { display: inline-flex; flex: none; }
+.plugin-setup-link-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.plugin-setup-copy.done { color: var(--primary); border-color: var(--primary); }
+.plugin-setup-open:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 .plugin-setup-row .btn-ghost { flex: none; }
 .plugin-setup-running::before { content: ''; display: inline-block; width: 12px; height: 12px;
   margin-right: 8px; vertical-align: -1px; box-sizing: border-box; border: 2px solid currentColor;
@@ -1642,6 +1669,7 @@
 .plugin-setup-spinning > svg { animation: plugin-spin .8s linear infinite; }
 .plugin-choice { display: flex; align-items: center; gap: 4px; flex: none; }
 @media (max-width: 640px) {
+  .row .info .plugin-setup-link { flex-basis: 100%; min-width: 0; order: 2; }
   .row.dp-field-row .plugin-choice { flex: 1 1 100%; }
   .row.dp-field-row .plugin-choice .dp-field { flex: 1 1 auto; width: auto; min-width: 0; }
 }
@@ -2456,6 +2484,24 @@ select.field.nde-select { width: auto; height: 38px; margin: 0; font-size: 14px;
 .nds-badge-entity { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
 .nds-badge-entity > :first-child { flex: 1; min-width: 0; }
 .nds-row .dp-field, .nds-condition .dp-field { width: 100%; max-width: none; box-sizing: border-box; }
+.nds-per-kiosk { flex: none; height: 44px; margin: -2px 0; padding: 0; display: inline-flex; align-items: center; border: none; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+.nds-per-kiosk > span { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 17px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.nds-per-kiosk:hover > span { border-color: var(--muted); }
+.nds-per-kiosk.on > span { background: var(--secondary-container); border-color: var(--secondary-container); color: var(--on-secondary-container); }
+.nds-kiosks { display: flex; flex-direction: column; gap: 6px; container-type: inline-size; }
+.nds-kiosk { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 8px 6px 12px; box-sizing: border-box; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.nds-kiosk.unset { background: transparent; }
+.nds-kiosk.missing { border-color: var(--error); }
+.nds-kiosk-text { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+.nds-kiosk-text > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nds-kiosk-name { font-size: 12.5px; color: var(--muted); }
+.nds-kiosk-entity { font-size: 15px; font-weight: 500; }
+.nds-kiosk.unset .nds-kiosk-entity { font-weight: 400; color: var(--muted); }
+.nds-kiosk-chev { transform: rotate(-90deg); }
+.nds-kiosk-more { align-self: flex-start; }
+/* A phone's dialog has room for the name alone. */
+@container (max-width: 300px) { .nds-kiosk .ep-field-state { display: none; } }
+.nds-nav-per-kiosk { display: inline-flex; align-items: center; gap: 6px; }
 .nds-icon-btn { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; }
 .nds-icon-btn:disabled { opacity: .35; cursor: default; }
 .nds-seg { align-self: flex-start; max-width: 100%; overflow-x: auto; }

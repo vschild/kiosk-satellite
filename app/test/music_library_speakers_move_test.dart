@@ -41,9 +41,14 @@ class _Api extends MusicAssistantApi {
   }) async {
     switch (command) {
       case 'players/all':
-        return const MusicAssistantResult.success(_players, {});
+        return MusicAssistantResult.success([
+          for (final p in _players)
+            {...p, ...?server.marks['${p['player_id']}']},
+        ], const {});
       case 'player_queues/get_active_queue':
         return const MusicAssistantResult.success({'queue_id': 'upstairs'}, {});
+      case 'players/cmd/volume_set':
+        server.volumes['${args['player_id']}'] = args['volume_level'];
       case 'player_queues/transfer':
         server.sent.add(Map<String, Object?>.from(args));
         return server.refuse == null
@@ -75,8 +80,28 @@ class _Api extends MusicAssistantApi {
 
 class _Server {
   final sent = <Map<String, Object?>>[];
+
+  /// The volumes set, by player.
+  final volumes = <String, Object?>{};
+
+  /// The group the followed player is in, as the source tells it.
+  RemoteGroup group = const RemoteGroup(
+    selfId: 'upstairs',
+    leaderId: 'upstairs',
+    leaderName: 'Upstairs Hallway Display',
+    leaderVolume: 45,
+    members: [
+      GroupMember(id: 'kitchen', name: 'Kitchen', inGroup: true, volume: 30),
+      GroupMember(id: 'patio', name: 'Patio', inGroup: false),
+    ],
+  );
+
+  /// More fields for a player, by its id.
+  final marks = <String, Map<String, Object?>>{};
   String? refuse;
 }
+
+late _Server _server;
 
 class _Remote extends MaRemotePlayer {
   _Remote({
@@ -100,16 +125,7 @@ class _Remote extends MaRemotePlayer {
   Future<void> refresh() async {}
 
   @override
-  Future<RemoteGroup?> fetchGroup() async => const RemoteGroup(
-    selfId: 'upstairs',
-    leaderId: 'upstairs',
-    leaderName: 'Upstairs Hallway Display',
-    leaderVolume: 45,
-    members: [
-      GroupMember(id: 'kitchen', name: 'Kitchen', inGroup: true, volume: 30),
-      GroupMember(id: 'patio', name: 'Patio', inGroup: false),
-    ],
-  );
+  Future<RemoteGroup?> fetchGroup() async => _server.group;
 }
 
 Map<String, Object?> _queue() => {
@@ -152,7 +168,7 @@ void main() {
     });
     messenger.setMockMethodCallHandler(channel, (call) async => null);
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    server = _Server();
+    server = _server = _Server();
     final c = AppContainer();
     _Remote? remote;
     await tester.runAsync(() async {
@@ -296,6 +312,179 @@ void main() {
       await settle(tester);
     });
   }
+
+  group('a slider for every speaker of the group (issue #2269)', () {
+    Finder slider(String label) => find.descendant(
+      of: find.ancestor(of: find.text(label), matching: find.byType(Row)).first,
+      matching: find.byType(Slider),
+    );
+    double level(WidgetTester tester, String label) =>
+        tester.widget<Slider>(slider(label)).value;
+
+    testWidgets('the followed speaker that leads it has one', (tester) async {
+      final c = await container(tester);
+      await open(tester, c, const Size(1280, 800));
+      expect(level(tester, 'Upstairs Hallway Display'), 45);
+      expect(level(tester, 'Kitchen'), 30);
+      await tester.tap(slider('Upstairs Hallway Display'));
+      expect(server.volumes, {'upstairs': 50});
+      // The levels are read again once Music Assistant has them.
+      server.group = const RemoteGroup(
+        selfId: 'upstairs',
+        leaderId: 'upstairs',
+        leaderName: 'Upstairs Hallway Display',
+        leaderVolume: 52,
+        members: [
+          GroupMember(
+            id: 'kitchen',
+            name: 'Kitchen',
+            inGroup: true,
+            volume: 33,
+          ),
+        ],
+      );
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(level(tester, 'Upstairs Hallway Display'), 52);
+      expect(level(tester, 'Kitchen'), 33);
+    });
+
+    testWidgets('so does the leader of a followed speaker', (tester) async {
+      final c = await container(tester);
+      server.group = const RemoteGroup(
+        selfId: 'upstairs',
+        leaderId: 'kitchen',
+        leaderName: 'Kitchen',
+        leaderVolume: 22,
+        members: [
+          GroupMember(
+            id: 'upstairs',
+            name: 'Upstairs Hallway Display',
+            inGroup: true,
+            volume: 40,
+          ),
+        ],
+      );
+      await open(tester, c, const Size(1280, 800));
+      // Two speakers play, so one besides the leader.
+      expect(find.text('Kitchen + 1'), findsOneWidget);
+      expect(level(tester, 'Upstairs Hallway Display'), 40);
+      expect(find.byType(Slider), findsNWidgets(2));
+    });
+
+    testWidgets('a speaker alone has only its own', (tester) async {
+      final c = await container(tester);
+      server.group = const RemoteGroup(
+        selfId: 'upstairs',
+        leaderId: 'upstairs',
+        leaderName: 'Upstairs Hallway Display',
+        leaderVolume: 45,
+        members: [GroupMember(id: 'patio', name: 'Patio', inGroup: false)],
+      );
+      await open(tester, c, const Size(1280, 800));
+      expect(find.text('Upstairs Hallway Display'), findsOneWidget);
+      expect(find.byType(Slider), findsNothing);
+    });
+  });
+
+  for (final (name, size) in [
+    ('a tablet', const Size(1280, 800)),
+    ('an Echo Show 5', const Size(960, 480)),
+    ('a phone', const Size(390, 844)),
+  ]) {
+    testWidgets('Show volume control off takes the sliders out on $name', (
+      tester,
+    ) async {
+      final c = await container(tester);
+      await tester.runAsync(() => c.settings.set(defs.libraryVolume, false));
+      await open(tester, c, size);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(Slider), findsNothing);
+      // The speakers stay, to group and to move to.
+      expect(find.text('Upstairs Hallway Display + 1'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Group'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Move'), findsOneWidget);
+    });
+  }
+
+  group('players hidden in Music Assistant (issue #2184)', () {
+    void hide() => server.marks.addAll({
+      'patio': {'hide_in_ui': true},
+      'garage': {'hidden': true},
+      'upstairs': {'hide_in_ui': true},
+    });
+
+    testWidgets('are listed while Show hidden speakers is on', (tester) async {
+      final c = await container(tester);
+      hide();
+      await open(tester, c, const Size(1280, 800));
+      expect(c.settings.get(defs.libraryHiddenSpeakers), isTrue);
+      expect(find.text('Patio'), findsOneWidget);
+      expect(find.text('Garage'), findsOneWidget);
+    });
+
+    testWidgets('stay out of Other speakers and Move with it off', (
+      tester,
+    ) async {
+      final c = await container(tester);
+      hide();
+      server.marks.remove('garage');
+      server.marks['kitchen'] = {'hide_in_ui': true};
+      await tester.runAsync(
+        () => c.settings.set(defs.libraryHiddenSpeakers, false),
+      );
+      await open(tester, c, const Size(1280, 800));
+      expect(find.text('Patio'), findsNothing);
+      expect(find.text('Garage'), findsOneWidget);
+      // The followed player keeps its card, hidden or not.
+      expect(find.text('Upstairs Hallway Display + 1'), findsOneWidget);
+      // Garage is the only speaker left and cannot play, so there is
+      // nowhere to move to.
+      expect(find.widgetWithText(FilledButton, 'Move'), findsNothing);
+    });
+
+    testWidgets('leave a note when nothing else is left', (tester) async {
+      final c = await container(tester);
+      hide();
+      server.marks['kitchen'] = {'hide_in_ui': true};
+      server.marks['upabc123'] = {'hide_in_ui': true};
+      await tester.runAsync(() async {
+        await c.settings.set(defs.libraryHiddenSpeakers, false);
+        await c.settings.set(defs.sendspinEnabled, false);
+      });
+      await open(tester, c, const Size(1280, 800));
+      expect(tester.takeException(), isNull);
+      expect(find.text('No other speakers.'), findsOneWidget);
+    });
+
+    testWidgets('can still be named by a command', (tester) async {
+      final c = await container(tester);
+      hide();
+      await tester.runAsync(() async {
+        await c.settings.set(defs.libraryHiddenSpeakers, false);
+        final listed = await c.commands.execute('mediaPlayers', const {
+          'source': 'ma',
+        });
+        final rows = ((listed.data as Map)['players'] as List).cast<Map>();
+        expect(
+          {
+            for (final r in rows)
+              if (r['hidden'] == true) r['id'],
+          },
+          {'ma:patio', 'ma:garage', 'ma:upstairs'},
+        );
+        expect(
+          rows.firstWhere((r) => r['id'] == 'ma:kitchen').containsKey('hidden'),
+          isFalse,
+        );
+        final moved = await c.commands.execute('mediaPlayerMove', const {
+          'player': 'Patio',
+        });
+        expect(moved.ok, isTrue, reason: moved.error);
+      });
+      expect(server.sent.single['target_queue_id'], 'patio');
+    });
+  });
 
   testWidgets('a move that fails says why and leaves the list up', (
     tester,

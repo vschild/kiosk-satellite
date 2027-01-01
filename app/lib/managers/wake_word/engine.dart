@@ -50,14 +50,28 @@ typedef EngineFailureCallback =
     void Function(EngineFailure kind, String detail);
 
 /// [pryon] is Amazon's own engine, which only the Echo images ship
-/// (PryonCatalog).
-enum WakeWordEngineType { microWakeWord, openWakeWord, vsWakeWord, pryon }
+/// (PryonCatalog). [ksWake] is Kiosk Satellite's two-stage INT8 engine.
+enum WakeWordEngineType {
+  microWakeWord,
+  openWakeWord,
+  vsWakeWord,
+  pryon,
+  ksWake,
+}
 
 WakeWordEngineType? engineTypeFromWire(String? value) => switch (value) {
   'microWakeWord' || 'mww' => WakeWordEngineType.microWakeWord,
   'openWakeWord' || 'oww' => WakeWordEngineType.openWakeWord,
   'vsWakeWord' || 'vww' => WakeWordEngineType.vsWakeWord,
   'pryon' => WakeWordEngineType.pryon,
+  'KS-Wake' ||
+  'ks_wake' ||
+  'ks-wake' ||
+  'kswake' ||
+  'ksWake' ||
+  'ksWakeWord' ||
+  'kswakeword' ||
+  'ksww' => WakeWordEngineType.ksWake,
   _ => null,
 };
 
@@ -68,6 +82,7 @@ extension WakeWordEngineTypeLabel on WakeWordEngineType {
     WakeWordEngineType.openWakeWord => 'openWakeWord',
     WakeWordEngineType.vsWakeWord => 'vsWakeWord',
     WakeWordEngineType.pryon => 'Amazon',
+    WakeWordEngineType.ksWake => 'KS-Wake',
   };
 }
 
@@ -255,6 +270,7 @@ class WakeWordConfig {
         // An older card sends no scale; leave the manifest gates alone.
         confidenceScale: scale != null && scale > 0 ? scale : 1.0,
         cutoff: (raw['cutoff'] as num?)?.toDouble(),
+        thresholdOffset: (raw['thresholdOffset'] as num?)?.toDouble() ?? 0.0,
       );
     }
     return null;
@@ -370,6 +386,14 @@ abstract class WakeWordEngine {
   /// Up to [length] of the newest audio the engine heard, as 16 kHz mono
   /// PCM16, or null when nothing is being recorded.
   Uint8List? recentAudio(Duration length) => null;
+
+  /// Samples heard since the engine started: where [recentAudio] ends, on
+  /// the clock `wordStartSample` and `wordEndSample` of a detection use.
+  int get heardSamples => 0;
+
+  /// SHA-256 of the model file [id] the engine runs, or null where it
+  /// does not say. Tells two versions of a wake word's model apart.
+  Future<String?> modelSha256(String id) async => null;
 
   /// The [length] of audio up to where the last wake word ended, and a
   /// little past it, as 16 kHz mono PCM16: the wake word itself, which tells

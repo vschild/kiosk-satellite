@@ -119,6 +119,7 @@ export const SUBPAGE_ICONS = {
     + '<path d="M6 21v-2a6 6 0 0 1 12 0v2"/>'
     + '<path d="M3 10a9 9 0 0 1 0 5m18-5a9 9 0 0 1 0 5"/>'),
   'Vision Match': svg('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+  'Fleet Management': svg('<circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="m9.7 10.1-3.1-2.6M14.3 10.1l3.1-2.6M9.7 13.9l-3.1 2.6M14.3 13.9l3.1 2.6"/>'),
   'Proximity Detection': svg('<circle cx="12" cy="12" r="1.5"/>'
     + '<path d="M8.5 8.5a5 5 0 0 0 0 7m7-7a5 5 0 0 1 0 7"/>'
     + '<path d="M5.6 5.6a9 9 0 0 0 0 12.8m12.8-12.8a9 9 0 0 1 0 12.8"/>'),
@@ -142,6 +143,7 @@ export const SUBPAGE_ICONS = {
     + '<rect x="12" y="11" width="7" height="5" rx="1"/>'),
   'Now Playing': svg('<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/>'
     + '<path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>'),
+  'Visualizer': svg('<path d="M4 10v4"/><path d="M8 6v12"/><path d="M12 3v18"/><path d="M16 7v10"/><path d="M20 10v4"/>'),
   'Lyrics': svg('<path d="M4 4h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-9l-5 4v-4H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/>'
     + '<path d="M9 8h6"/><path d="M9 11.5h4"/>'),
   'Music Library': svg('<rect x="3" y="3" width="18" height="18" rx="2"/>'
@@ -152,6 +154,8 @@ export const SUBPAGE_ICONS = {
   'Announcements': svg('<path d="M3 10v4a1 1 0 0 0 1 1h3l8 4V5L7 9H4a1 1 0 0 0-1 1z"/>'
     + '<path d="M18 9.5a3.5 3.5 0 0 1 0 5"/><path d="M7 15v4a1 1 0 0 0 1 1h1"/>'),
   'Bluetooth Proxy': svg('<path d="m6.5 7 11 10-5.5 5V2l5.5 5-11 10"/>'),
+  'iBeacon': svg('<path d="m4.5 7 11 10-5.5 5V2l5.5 5-11 10"/>'
+    + '<path d="M18 9.5a3.5 3.5 0 0 1 0 5"/><path d="M20.5 7a7 7 0 0 1 0 10"/>'),
   'GPS Sensor': svg('<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/>'
     + '<circle cx="12" cy="10" r="2.5"/>'),
   'Advanced settings': svg('<path d="M4 7h10m4 0h2M4 12h2m4 0h10M4 17h8m4 0h4"/>'

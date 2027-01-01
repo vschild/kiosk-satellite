@@ -10,14 +10,17 @@ internal object PluginHostPolicy {
     fun validEvent(event: String) = event in events || entityEvent(event)
     val events = setOf(
         "screensaver.state", "screensaver.countdown", "screensaver.view", "screensaver.appearance",
+        "screensaver.slide",
         "screen.state", "screen.brightness", "screen.ambient",
         "device.power", "device.network", "device.volume", "device.light", "device.key",
         "detection.motion", "detection.face", "detection.proximity",
         "detection.person", "detection.presence", "voice.interaction", "voice.state", "intercom.state",
         "wakeword.state", "wakeword.detected", "stopword.detected", "camera.view", "navigation.view", "browser.state",
         "audio.noise", "voice.text", "voice.level", "voice.overlay", "voice.skin", "voice.appearance",
+        "voice.profile", "voice.speech",
         "sendspin.player", "alarm.state", "timers.state", "vision.match", "vision.arrival", "voice.match",
         "player.state", "player.queue", "dashboard.cards", "cards.settings", "calendars.state", "todo.state", "user.state",
+        "update.state",
     )
 
     /** The key of a Home Assistant subscription event, `ha.subscription.KEY`, or null. */

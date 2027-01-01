@@ -153,9 +153,11 @@ class BarcodeScanner(
         when (call.method) {
             "start" -> {
                 val args = call.arguments as? Map<*, *>
-                val facing = (args?.get("facing") as? String) ?: "front"
+                val camera = (args?.get("camera") as? String)
+                    ?: (args?.get("facing") as? String)
+                    ?: "front"
                 val formatMask = (args?.get("formatMask") as? Number)?.toInt() ?: 0
-                start(facing, formatMask, result)
+                start(camera, formatMask, result)
             }
             "toggleTorch" -> {
                 val cam = camera
@@ -207,6 +209,7 @@ class BarcodeScanner(
 
         val gen = ++sessionGeneration
         val mainExecutor = ContextCompat.getMainExecutor(activity)
+        restartStaleCameraX(activity)
         val future = ProcessCameraProvider.getInstance(activity)
         future.addListener({
             if (disposed || gen != sessionGeneration) {
@@ -222,24 +225,25 @@ class BarcodeScanner(
             }
             provider = camProvider
 
-            val hasFront = runCatching {
-                camProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
-            }.getOrDefault(false)
-            val hasBack = runCatching {
-                camProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)
-            }.getOrDefault(false)
-            val availableFacings = (if (hasFront) 1 else 0) + (if (hasBack) 1 else 0)
-
-            val wantFront = facingName != "back"
-            if ((wantFront && !hasFront) || (!wantFront && !hasBack)) {
+            val listed = cameraFacings(activity)
+            val ordered = listOf("front", "back", "external").flatMap { base ->
+                val matching = listed.filter { parseRequestedCamera(it).facing == base }
+                matching.ifEmpty { listOf(base) }
+            }
+            val available = ordered.filter {
+                runCatching { camProvider.hasCamera(cameraSelectorFor(it)) }.getOrDefault(false)
+            }
+            val requested = parseRequestedCamera(facingName)
+            val chosen = when {
+                requested.key in available -> requested.key
+                requested.cameraId != null && requested.facing in available -> requested.facing
+                else -> null
+            }
+            if (chosen == null) {
                 result.error("unsupported", "Requested camera is unavailable", null)
                 return@addListener
             }
-            val selector = if (wantFront) {
-                CameraSelector.DEFAULT_FRONT_CAMERA
-            } else {
-                CameraSelector.DEFAULT_BACK_CAMERA
-            }
+            val selector = cameraSelectorFor(chosen)
 
             releaseBoundCamera()
 
@@ -352,16 +356,19 @@ class BarcodeScanner(
                 ?: Size(1280, 720)
             val rot = previewUseCase.resolutionInfo?.rotationDegrees
                 ?: bound.cameraInfo.sensorRotationDegrees
+            val chosenFacing = parseRequestedCamera(chosen).facing
             result.success(
                 mapOf(
                     "textureId" to producer.id(),
-                    "facing" to if (wantFront) "front" else "back",
-                    "cameras" to availableFacings,
+                    "facing" to chosenFacing,
+                    "camera" to chosen,
+                    "cameras" to available.size,
+                    "availableCameras" to available,
                     "torch" to initialTorch,
                     "bufferWidth" to res.width.toDouble(),
                     "bufferHeight" to res.height.toDouble(),
                     "rotationDegrees" to rot,
-                    "mirror" to wantFront,
+                    "mirror" to (bound.cameraInfo.lensFacing == CameraSelector.LENS_FACING_FRONT),
                     "handlesCropAndRotation" to producer.handlesCropAndRotation(),
                 )
             )

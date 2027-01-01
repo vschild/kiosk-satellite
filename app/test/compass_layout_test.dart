@@ -195,6 +195,80 @@ void main() {
     });
   });
 
+  group('step with loop', () {
+    final layout = CompassLayout.decode(
+      '{"up":[{"kind":"calendar"}],'
+      '"right":[{"kind":"music_library"},{"kind":"now_playing"}],'
+      '"left":[{"kind":"alarms"},{"kind":"menu"}]}',
+    );
+    const rightEnd = CompassSlot(CompassArm.right, 1);
+    const leftEnd = CompassSlot(CompassArm.left, 1);
+
+    test('the ends of a row lead to each other', () {
+      expect(layout.step(rightEnd, CompassMove.right, loop: true), leftEnd);
+      expect(layout.step(leftEnd, CompassMove.left, loop: true), rightEnd);
+      final column = CompassLayout.decode(
+        '{"up":[{"kind":"calendar"}],"down":[{"kind":"alarms"}]}',
+      );
+      const up = CompassSlot(CompassArm.up);
+      const down = CompassSlot(CompassArm.down);
+      expect(column.step(up, CompassMove.up, loop: true), down);
+      expect(column.step(down, CompassMove.down, loop: true), up);
+    });
+
+    test('moves before the end stay as they are', () {
+      const first = CompassSlot(CompassArm.right, 0);
+      expect(layout.step(first, CompassMove.right, loop: true), rightEnd);
+      expect(
+        layout.step(first, CompassMove.left, loop: true),
+        CompassSlot.center,
+      );
+      expect(layout.step(first, CompassMove.up, loop: true), isNull);
+    });
+
+    test('a row with views on one side stops at both ends', () {
+      const up = CompassSlot(CompassArm.up, 0);
+      expect(layout.step(up, CompassMove.up, loop: true), isNull);
+      expect(
+        layout.step(CompassSlot.center, CompassMove.down, loop: true),
+        isNull,
+      );
+      // The default layout: the Menu does not open from the right too.
+      expect(
+        const CompassLayout().step(
+          CompassSlot.center,
+          CompassMove.right,
+          loop: true,
+        ),
+        isNull,
+      );
+    });
+
+    test('views that cannot show are skipped at both ends', () {
+      bool available(CompassView v) =>
+          v.kind != 'now_playing' && v.kind != 'menu';
+      expect(
+        layout.step(
+          const CompassSlot(CompassArm.right, 0),
+          CompassMove.right,
+          loop: true,
+          available: available,
+        ),
+        const CompassSlot(CompassArm.left, 0),
+      );
+      // With nothing to show opposite, the row ends there.
+      expect(
+        layout.step(
+          rightEnd,
+          CompassMove.right,
+          loop: true,
+          available: (v) => v.kind == 'now_playing',
+        ),
+        isNull,
+      );
+    });
+  });
+
   test('slots map onto the position grid', () {
     expect(CompassSlot.center.grid, (x: 0, y: 0));
     expect(const CompassSlot(CompassArm.up, 1).grid, (x: 0, y: -2));
@@ -272,70 +346,5 @@ void main() {
     expect(identical(whole.withNativesAmong({'kept'}), whole), isTrue);
     const none = CompassLayout();
     expect(identical(none.withNativesAmong(const {}), none), isTrue);
-  });
-
-  test('Set as default replaces a native view, else a dashboard view, '
-      'else takes a free spot', () {
-    const native = CompassView('native_dashboard', path: 'new');
-    CompassLayout layout(Map<String, Object?> json) =>
-        CompassLayout.decode(jsonEncode(json));
-
-    // A native dashboard view gives way, wherever it is.
-    final withNative = layout({
-      'center': {'kind': 'dashboard', 'path': ''},
-      'right': [
-        {'kind': 'calendar'},
-        {'kind': 'native_dashboard', 'path': 'old'},
-      ],
-    }).withDefaultNative('new')!;
-    expect(withNative.right, [const CompassView('calendar'), native]);
-    expect(withNative.center, CompassView.home);
-
-    // Else the Home Assistant dashboard view.
-    final withHa = layout({
-      'center': {'kind': 'calendar'},
-      'down': [
-        {'kind': 'dashboard', 'path': ''},
-      ],
-    }).withDefaultNative('new')!;
-    expect(withHa.down, [native]);
-    expect(withHa.center, const CompassView('calendar'));
-
-    // Else a free spot, the right side first.
-    final free = layout({
-      'center': {'kind': 'calendar'},
-      'right': [
-        {'kind': 'alarms'},
-        {'kind': 'timers'},
-      ],
-    }).withDefaultNative('new')!;
-    expect(free.left, [native]);
-
-    // A layout holding it already stays as it is.
-    expect(withNative.withDefaultNative('new')!.encode(), withNative.encode());
-
-    // A full layout with no dashboard view to replace has no room.
-    expect(
-      layout({
-        'center': {'kind': 'calendar'},
-        'up': [
-          {'kind': 'alarms'},
-          {'kind': 'timers'},
-        ],
-        'right': [
-          {'kind': 'music_library'},
-          {'kind': 'now_playing'},
-        ],
-        'down': [
-          {'kind': 'camera', 'id': 'front'},
-          {'kind': 'intercom'},
-        ],
-        'left': [
-          {'kind': 'menu'},
-          {'kind': 'app_launcher'},
-        ],
-      }).withDefaultNative('new'),
-      isNull,
-    );
   });
 }

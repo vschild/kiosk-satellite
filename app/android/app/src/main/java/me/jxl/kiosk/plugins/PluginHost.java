@@ -32,9 +32,18 @@ public interface PluginHost {
         default void onClosed(String reason) {}
     }
 
-    /** SDK 1, host.read, host.control or screensaver.mode. Asynchronous documented KS commands. */
+    /** SDK 1, playback.audio. Frames from openPlaybackAudio, delivered one at a time on an audio thread of the plugin's own. */
+    interface PlaybackAudioListener {
+        /**
+         * The sound being heard now. A frame that arrives while this call still runs is skipped. Frames stop shortly
+         * after the music does and start again with it.
+         */
+        void onFrame(AudioFrame frame);
+    }
+
+    /** SDK 1, host.read, host.control, screensaver.mode or voice.speak. Asynchronous documented KS commands. */
     default void executeCommand(String command, Map<String, Object> arguments, CommandCallback callback) { throw new UnsupportedOperationException("SDK 1 required"); }
-    /** SDK 1, host.read. Events arrive through onEvent("ks." + event, payload). */
+    /** SDK 1, host.read or voice.speak. Events arrive through onEvent("ks." + event, payload). */
     default void subscribe(String event) { throw new UnsupportedOperationException("SDK 1 required"); }
     /** SDK 1. Stop observing an event. All subscriptions end with the session. */
     default void unsubscribe(String event) { throw new UnsupportedOperationException("SDK 1 required"); }
@@ -115,6 +124,27 @@ public interface PluginHost {
      * not the device owner. Each change is written to the plugin's log.
      */
     default void writeDeviceSetting(String namespace, String key, String value) { throw new UnsupportedOperationException("Device owner access is unavailable"); }
+    /**
+     * SDK 1, playback.audio. Receive the music this device plays as levels, spectrum and beats: its own Sendspin
+     * speaker, AirPlay and plugin players. Options: bands 16 to 256 (default 64), fps 10 to 60 (default 60), waveform
+     * and fft (default false). Nothing is measured while nobody listens, so close it when you no longer need it. A
+     * second call replaces the first.
+     */
+    default void openPlaybackAudio(Map<String, Object> options, PlaybackAudioListener listener) { throw new UnsupportedOperationException("Playback audio is unavailable"); }
+    /** SDK 1, playback.audio. Stop the frames. */
+    default void closePlaybackAudio() { throw new UnsupportedOperationException("Playback audio is unavailable"); }
+    /**
+     * SDK 1, visualizer. Register a music visualizer drawn by an Android view, which the user can pick for Now Playing.
+     * Does not turn it on. The factory runs each time Now Playing shows it. Publishing the same key again replaces it.
+     */
+    default void publishVisualizer(String key, String title, VisualizerSpec spec, VisualizerFactory factory) { throw new UnsupportedOperationException("Visualizers are unavailable"); }
+    /**
+     * SDK 1, visualizer. Register a music visualizer drawn by a page under assets/, for WebGL or canvas. The page gets
+     * window.ksVisualizer and sets its onstage, ontrack, onplaying and onaudio handlers. It has no network access.
+     */
+    default void publishVisualizerAsset(String key, String title, String entry, VisualizerSpec spec) { throw new UnsupportedOperationException("Visualizers are unavailable"); }
+    /** SDK 1, visualizer. Remove a visualizer. Now Playing shows Halo if it was picked. */
+    default void removeVisualizer(String key) { throw new UnsupportedOperationException("Visualizers are unavailable"); }
     /** SDK 1, screensaver. Register self-contained HTML as a stock screensaver mode. Does not activate it. */
     default void publishScreensaver(String key, String title, String html) { throw new UnsupportedOperationException("Screensavers are unavailable"); }
     /** SDK 1, screensaver. Register an HTML path relative to assets/ with scalar JSON data. Assets load on demand. */
@@ -138,6 +168,12 @@ public interface PluginHost {
      * double tap end it, and a double tap moves the alarm to its own screen. Older KS releases throw.
      */
     default void publishScreensaverView(String key, String title, OverlayFactory factory, boolean touch, boolean alarms) { throw new UnsupportedOperationException("Alarm screensavers are unavailable"); }
+    /**
+     * SDK 1, screensaver and host.control. As above, but with closes true KS stops closing the screensaver on a double
+     * tap, during an alarm too. Every touch is the view's, and it closes the screensaver itself with stopScreensaver.
+     * It needs touch true. Motion, a face, the wake word and the back button still close it. Older KS releases throw.
+     */
+    default void publishScreensaverView(String key, String title, OverlayFactory factory, boolean touch, boolean alarms, boolean closes) { throw new UnsupportedOperationException("Screensavers that close themselves are unavailable"); }
     /** SDK 1, screensaver. Remove a renderer. KS retains the session with a black background. */
     default void removeScreensaver(String key) { throw new UnsupportedOperationException("Screensavers are unavailable"); }
     /**
@@ -196,6 +232,21 @@ public interface PluginHost {
     /** SDK 1, overlay. Remove an overlay. Unknown keys are ignored. */
     default void hideOverlay(String key) { throw new UnsupportedOperationException("Native overlays are unavailable"); }
     /**
+     * SDK 1, overlay.system. Show a native overlay over other apps, or replace the one with this key. It needs the
+     * Display over other apps permission and works while KS runs in the background, also when its screen was never
+     * opened. KS hides it while KS itself is in front or Lockdown Mode is on and removes it when the session ends.
+     * Never blocks: KS builds the view later on the main thread through the factory. At most four per plugin.
+     */
+    default void showSystemOverlay(String key, OverlaySpec spec, OverlayFactory factory) { throw new UnsupportedOperationException("System overlays are unavailable"); }
+    /** SDK 1, overlay.system. Remove a system overlay. Unknown keys are ignored. */
+    default void hideSystemOverlay(String key) { throw new UnsupportedOperationException("System overlays are unavailable"); }
+    /**
+     * SDK 1, overlay.system. Whether system overlays can show right now, as {available: boolean, reason: String}. The
+     * reason is "" while they can, else "permission", "foreground", "lockdown" or "no_screen". Changes arrive as
+     * onEvent("system_overlay.state", state).
+     */
+    default Map<String, Object> systemOverlayState() { throw new UnsupportedOperationException("System overlays are unavailable"); }
+    /**
      * SDK 1, overlay. Keep the dashboard clear of a bar: Home Assistant pads its views, dialogs and toasts by these
      * distances from each edge, 0 to 4096 dp, so nothing hides under the bar. All zero clears it, and so does the end
      * of the session. With several plugins, each edge keeps the largest.
@@ -203,6 +254,14 @@ public interface PluginHost {
     default void setContentInsets(int left, int top, int right, int bottom) { throw new UnsupportedOperationException("Content insets are unavailable"); }
     /** True on a device without a screen, where overlays, windows and screensavers are never shown. A plugin that declares "headless": true checks this and skips them. */
     default boolean isHeadless() { return false; }
+    /**
+     * SDK 1. An application Context scoped to this plugin session, on devices with or without a screen, for system
+     * services, broadcast receivers and bound services. File, cache, database and SharedPreferences paths belong to
+     * this plugin. Bound services and registered receivers are released automatically if they remain when the session
+     * ends. Use overlays, views or screensavers for UI, runAction or executeCommand to open apps, device.owner methods
+     * for Android settings and openCamera or openMicrophone for the camera and microphone.
+     */
+    default android.content.Context applicationContext() { throw new UnsupportedOperationException("Application context is unavailable"); }
     /** Show or update this plugin's one floating window. Text is plain text. */
     void showWindow(String title, String message, String buttonLabel);
     void hideWindow();
@@ -237,6 +296,14 @@ public interface PluginHost {
      * so stop its work. A run with nothing reported for 60 seconds fails.
      */
     default boolean setupResult(String run, String state, String message) { throw new UnsupportedOperationException("Setup controls are unavailable"); }
+    /**
+     * SDK 1, setup controls. Report on a run with an optional http or https link, such as a local setup, pairing or
+     * download page. Settings pages offer a link button (labeled linkLabel, up to 40 characters, or "Open link" when
+     * null or blank) and a Copy link button. Pass null or "" for url to clear any link from an earlier step of the
+     * run. URLs must be http or https without credentials, up to 2000 characters. Older Kiosk Satellite releases
+     * throw.
+     */
+    default boolean setupResult(String run, String state, String message, String url, String linkLabel) { throw new UnsupportedOperationException("Setup result links are unavailable"); }
     /**
      * SDK 1. Ask the person who started a run to confirm a step, such as trusting a certificate fingerprint. The
      * answer arrives as onEvent("settings.confirm", {run, accepted}). One question per run at a time. Returns

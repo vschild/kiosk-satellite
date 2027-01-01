@@ -275,8 +275,13 @@ void main() {
     expect(entity.title, 'Entity');
     expect(entity.allowClear, isTrue);
     expect(entity.domains, isNull);
-    // Its name and the two switches come with the entity.
-    for (final id in ['name', 'show_name', 'show_state']) {
+    // Its name and the switches come with the entity.
+    for (final id in [
+      'name',
+      'show_name',
+      'show_state',
+      'show_last_updated',
+    ]) {
       expect(has(plain, id), isFalse, reason: id);
     }
     final picked = entity.apply!('sensor.charger');
@@ -284,6 +289,13 @@ void main() {
     final groups = of(picked);
     expect(row(groups, 'show_name').value, isTrue);
     expect(row(groups, 'show_state').value, isTrue);
+    // The last update is off until asked for (#2199).
+    final updated = row(groups, 'show_last_updated');
+    expect(updated.title, 'Show last updated');
+    expect(updated.value, isFalse);
+    final on = updated.apply!(true);
+    expect(on, {...picked, 'show_last_updated': true});
+    expect(row(of(on), 'show_last_updated').apply!(false), picked);
     // Only off is written.
     final hidden = row(groups, 'show_name').apply!(false);
     expect(hidden['show_name'], isFalse);
@@ -623,6 +635,8 @@ void main() {
       'scenes',
     );
     expect(scenes.rowNames, isFalse);
+    // A select is a chip too, beside the scenes and scripts.
+    expect(scenes.domains, ['scene', 'script', 'select', 'input_select']);
     // What the switch of a row writes.
     const plain = <String, Object?>{'entity': 'light.desk', 'name': 'Desk'};
     expect(showsOwnName(plain), isTrue);
@@ -981,6 +995,21 @@ void main() {
     asks = of(asks, 'confirm_open').apply!(false);
     expect(asks['confirmation'], {'text': 'Open the garage?', 'close': true});
     expect(of(asks, 'confirm_close').apply!(false), buttons);
+
+    // A Light card's Slider is on until it is turned off, and the buttons
+    // that change what it sets go with it.
+    const light = <String, Object?>{'type': 'light', 'entity': 'light.a'};
+    final shown = of(light, 'show_slider');
+    expect((shown.kind, shown.title, shown.value), ('switch', 'Slider', true));
+    for (final id in ['show_color_temp_control', 'show_color_control']) {
+      expect(of(light, id).parent, 'show_slider');
+    }
+    final bare = shown.apply!(false);
+    expect(bare, {...light, 'show_slider': false});
+    expect(ids(bare), contains('show_power'));
+    expect(ids(bare), isNot(contains('show_color_temp_control')));
+    expect(ids(bare), isNot(contains('show_color_control')));
+    expect(of(bare, 'show_slider').apply!(true), light);
 
     // Invert slider shows under the position slider and is kept only on.
     expect(ids(cover), isNot(contains('invert_position')));
@@ -1481,21 +1510,29 @@ void main() {
       'skin',
       'background',
     ]);
-    // On starts with the first view and two minutes.
+    // On starts with the kiosk's default view and two minutes.
     final on = row(off, 'idle_return').applyDoc!(doc(), true);
-    expect(on['idle_return'], {'view': 'home', 'seconds': 120});
+    expect(on['idle_return'], {'seconds': 120});
 
     final groups = of(on);
     expect(row(groups, 'idle_return').value, isTrue);
     final view = row(groups, 'idle_return_view');
     expect(view.kind, 'select');
     expect(view.parent, 'idle_return');
-    expect(view.value, 'home');
+    expect(view.value, '');
     expect(view.options, [
+      ('', 'Default view'),
       ('home', 'HOME'),
       ('lights', 'LIGHTS'),
       ('energy', 'ENERGY'),
     ]);
+    // Another time on Default view omits the view key too.
+    expect(
+      row(groups, 'idle_return_seconds').applyDoc!(on, 180)['idle_return'],
+      {'seconds': 180},
+    );
+    // Removing a view while set to Default view keeps idle_return.
+    expect(removeView(on, 0)!['idle_return'], {'seconds': 120});
     // Another view keeps the time, and another time keeps the view.
     final lights = view.applyDoc!(on, 'lights');
     expect(lights['idle_return'], {'view': 'lights', 'seconds': 120});
@@ -1672,6 +1709,34 @@ void main() {
     );
     expect(row(groups, 'frame').apply!(true)['frame'], true);
     expect(row(groups, 'frame').apply!(false).containsKey('frame'), isFalse);
+    // Scroll is for a card with a height of its own (#2180).
+    bool has(List<SettingGroup> groups, String id) =>
+        groups.expand((g) => g.rows).any((r) => r.id == id);
+    expect(has(groups, 'scroll'), isFalse);
+    for (final type in holderCardTypes) {
+      final fixed = <String, Object?>{
+        'type': type,
+        'cards': <Object?>[],
+        'grid_options': {'columns': 12, 'rows': 4},
+      };
+      final sized = cardSettings(context, fixed, h24: false);
+      expect(has(sized, 'scroll'), type != 'popup', reason: type);
+      if (type == 'popup') continue;
+      final scroll = row(sized, 'scroll');
+      expect(scroll.value, isFalse);
+      expect(scroll.apply!(true)['scroll'], isTrue);
+      expect(scroll.apply!(false).containsKey('scroll'), isFalse);
+    }
+    expect(
+      has(
+        cardSettings(context, {
+          'type': 'tile',
+          'grid_options': {'columns': 12, 'rows': 4},
+        }, h24: false),
+        'scroll',
+      ),
+      isFalse,
+    );
     final cards = row(groups, 'cards');
     expect(cards.options.single.$2, 'Tile · Desk');
     // A card added by its kind alone starts as Add card starts it.
@@ -2976,9 +3041,22 @@ void main() {
         'color': '',
         'background_color': '#00ff00',
         'icon': 'mdi:window-closed',
+        'flash': 'pulse',
+        'flash_speed': 'normal',
         'junk': 1,
       },
-      {'conditions': <Object?>[], 'color': 'red', 'icon': ''},
+      {
+        'conditions': <Object?>[],
+        'color': 'red',
+        'icon': '',
+        'flash': 'blink',
+        'flash_speed': 'fast',
+      },
+      {
+        'color': 'amber',
+        'flash': '',
+        'flash_speed': 'slow',
+      },
       'junk',
     ]);
     expect(stored['color_rules'], [
@@ -2988,14 +3066,16 @@ void main() {
         ],
         'icon': 'mdi:window-closed',
         'background_color': '#00ff00',
+        'flash': 'pulse',
       },
-      {'color': 'red'},
+      {'color': 'red', 'flash': 'blink', 'flash_speed': 'fast'},
+      {'color': 'amber'},
     ]);
     expect(r.apply!(const <Object?>[]).containsKey('color_rules'), isFalse);
     // The browser gets the RGB of a color a rule names.
     final json = rules(stored).toJson();
     expect(json['shown'], 'binary_sensor.window');
-    expect(json['rgbs'], {'red': '244,67,54'});
+    expect(json['rgbs'], {'red': '244,67,54', 'amber': '255,193,7'});
   });
 
   testWidgets('Navigation and vertical Tile and Template offer Fit to content '

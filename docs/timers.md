@@ -8,7 +8,7 @@ Open the view from **Timers** in [Quick Controls](drawer-menu.md), from **Manage
 
 A timer that starts opens the full screen Timers view. It opens again when a timer is close to finishing and when it finishes. The timer that ends first shows large at the top with its name, the time left as hours, minutes and seconds, a bar that runs down and **Pause** and **Cancel** buttons. The other timers are listed with the same time and bar, beside it on a wide and short screen such as an Echo Show 5 and under it everywhere else. With more than three, the list scrolls.
 
-A finished timer takes the top in its alert color with **Time's up** and a **Dismiss** button. The stop word dismisses it too.
+A finished timer takes the top in its alert color with **Time's up** and a **Dismiss** button. The stop word dismisses it too: say "OK stop" with KS-Wake or vsWakeWord or "stop" with the other wake word engines. Say it on its own. If you say the wake word first, the request goes to the voice assistant, which cannot dismiss a finished timer. **Settings > Voice Satellite > Wake Word** shows the word next to **Stop word**. It needs **Stop word interruption** on.
 
 The X closes the view until the next timer starts, nears its end or finishes. The view closes by itself once the last timer is gone.
 
@@ -133,12 +133,27 @@ The rest of the Timers page hides while the switch is off and keeps its settings
 | | Show finished timer pills, Show the name on the alert | Whether a finished timer shows a pill and its name. Without the pill, the stop word still ends the alert. The full screen view always shows a finished timer with its name. |
 | **Shared timers** page | Share timers, Share with, Show shared timers | Run this kiosk's timers on other kiosks too. See [Shared timers](#shared-timers). |
 | **When a timer ends** page | Timer sound, Timer sound volume | The sound that repeats until the timer is dismissed, built in or from the sounds folder. Its volume is set under the assistant volume. |
+| | Ignore master volume | Off by default. Plays the timer sound and the spoken phrase on the Android alarm stream, the way [alarms](alarms.md) ring. See [Timers on a quiet kiosk](#timers-on-a-quiet-kiosk). |
 | | Mute timer alerts, Speak when a timer ends | **Mute timer alerts** shows the alert without the sound. **Speak when a timer ends** says a phrase between the alert sounds. |
 | | Silence after, Dismiss after | **Never** by default, or from 15 seconds to 30 minutes. **Silence after** stops the sound and keeps the finished timer on screen. **Dismiss after** dismisses it as a tap on **Dismiss** does. See [When a timer finishes](#when-a-timer-finishes). |
 | | Text to speech engine, Language, Voice | Shown with **Speak when a timer ends** on. The Home Assistant text to speech entity that speaks the phrase, with its language and voice. With no engine picked, the first one Home Assistant has speaks it. |
 | Voice timers | Manage timers using Voice Satellite | Opens [Setting timers by voice](#setting-timers-by-voice). |
 
 Most rows show only with Voice Satellite enabled on the kiosk. Fleet profiles sync these settings with the **Timers** category. **Share with** and the timer sound stay on each kiosk.
+
+### Timers on a quiet kiosk
+
+The timer sound is a share of the master volume, so a kiosk turned down for quiet music also rings quietly. If timers must be heard there, turn on **Ignore master volume**. **Timer sound volume** then sets how loud the sound and the spoken phrase are. The master volume and the assistant volume have no effect on them, even when the kiosk is muted.
+
+**Timer sound volume** is 100% by default, which is as loud as the kiosk can play. Lower it if that is too much.
+
+Good to know:
+
+- The Android alarm volume is raised to its top while a sound plays and put back when it ends.
+- A timer that ends while an alarm rings plays at the alarm's volume.
+- If **Play sounds on** is set to another speaker, timers play at that speaker's volume.
+- If the selected speaker is a Bluetooth call route, the timer stays under the master volume. So does every timer on Android TV, where one volume covers every sound.
+- If the Voice Satellite integration runs your timers inside a Home Assistant dashboard, the switch covers the timer sound but not the phrase. Native dashboards are not affected.
 
 ## Remote admin
 

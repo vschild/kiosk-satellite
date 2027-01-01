@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kiosk_satellite/core/command_registry.dart';
@@ -596,6 +597,11 @@ void main() {
           ? const CommandResult.fail('Home Assistant not configured')
           : const CommandResult.ok([
               {
+                'url_path': 'ks://dashboard/house',
+                'title': 'House',
+                'native': true,
+              },
+              {
                 'url_path': 'lovelace',
                 'title': 'Overview',
                 'icon': 'mdi:home',
@@ -612,6 +618,11 @@ void main() {
             ]),
     );
     register('haListDashboardViews', (p) async {
+      if (p['url_path'] == 'ks://dashboard/house') {
+        return const CommandResult.ok([
+          {'route': 'kitchen', 'title': 'Kitchen'},
+        ]);
+      }
       if (p['url_path'] == 'dashboard-cams') {
         return const CommandResult.fail('could not read the dashboard');
       }
@@ -625,11 +636,28 @@ void main() {
     final dashboards = await read('getDashboards');
     expect(dashboards['data'], [
       {
+        'urlPath': 'ks://dashboard/house',
+        'title': 'House',
+        'icon': null,
+        'custom': false,
+        'builtIn': false,
+        'native': true,
+        'views': [
+          {
+            'path': 'ks://dashboard/house/kitchen',
+            'title': 'Kitchen',
+            'icon': null,
+            'subview': false,
+          },
+        ],
+      },
+      {
         'urlPath': 'lovelace',
         'title': 'Overview',
         'icon': 'mdi:home',
         'custom': false,
         'builtIn': false,
+        'native': false,
         'views': [
           {
             'path': 'lovelace/home',
@@ -652,6 +680,7 @@ void main() {
         'icon': null,
         'custom': false,
         'builtIn': false,
+        'native': false,
         'views': [],
       },
       // One of Home Assistant's own pages, opened by its bare path.
@@ -661,6 +690,7 @@ void main() {
         'icon': 'mdi:lightning-bolt',
         'custom': false,
         'builtIn': true,
+        'native': false,
         'views': [],
       },
     ]);
@@ -1112,17 +1142,21 @@ void main() {
       expect(result['data'], {
         'enabled': true,
         'state': 'responding',
+        'companion': false,
+        'assistant': null,
         'skinSelected': false,
         'overlay': 'hidden',
       });
       expect(executed, ['voiceStatus']);
       subscribe('voice.state');
-      bus.publish(const VoiceSatelliteStateChanged('listening'));
-      bus.publish(const VoiceSatelliteStateChanged('processing'));
+      bus.publish(const VoiceSatelliteStateChanged('listening', assistant: 1));
+      bus.publish(const VoiceSatelliteStateChanged('processing', assistant: 2));
       await Future<void>.delayed(const Duration(milliseconds: 150));
       expect(sent, hasLength(1));
       expect(sent.single['event'], 'voice.state');
       expect((sent.single['payload'] as Map)['state'], 'processing');
+      expect((sent.single['payload'] as Map)['companion'], false);
+      expect((sent.single['payload'] as Map)['assistant'], 2);
     },
   );
 
@@ -1494,6 +1528,47 @@ void main() {
       api.close(session);
       expect(tints, ['example clear']);
     });
+  });
+
+  test('screensaver.slide reaches the plugin asked for, once per step', () async {
+    api.open({
+      ...session,
+      'capabilities': ['host.read', 'screensaver'],
+    });
+    const other = {'id': 'other', 'session': 'two'};
+    api.open({
+      ...other,
+      'capabilities': ['host.read', 'screensaver'],
+    });
+    final id = session['id'] as String;
+    expect(api.stepScreensaver(id, 1), isFalse);
+    for (final s in [session, other]) {
+      api.subscription({
+        ...s,
+        'event': 'screensaver.slide',
+        'subscribed': true,
+      });
+    }
+    // Quick presses are not merged into one.
+    expect(api.stepScreensaver(id, 1), isTrue);
+    expect(api.stepScreensaver(id, 1), isTrue);
+    expect(api.stepScreensaver(id, -1), isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(sent.map((e) => (e['id'], e['event'])).toSet(), {
+      (id, 'screensaver.slide'),
+    });
+    expect(sent.map((e) => (e['payload'] as Map)['direction']), [
+      'next',
+      'next',
+      'previous',
+    ]);
+    api.subscription({
+      ...session,
+      'event': 'screensaver.slide',
+      'subscribed': false,
+    });
+    expect(api.stepScreensaver(id, 1), isFalse);
+    expect(api.stepScreensaver('missing', 1), isFalse);
   });
 
   group('Home Assistant access', () {
@@ -2143,8 +2218,28 @@ void main() {
   group('Navigation view (issue #1366)', () {
     test('getNavigationView reads the view on screen', () async {
       expect((await read('getNavigationView'))['data'], {
-        'mode': 'classic',
+        'mode': 'compass',
         'view': 'dashboard',
+        'type': 'webview',
+        'id': null,
+        'dialog': null,
+        'nowPlayingLayout': null,
+        'nowPlayingPanel': null,
+        'nowPlayingSide': null,
+        'nowPlayingControls': null,
+      });
+      bus.publish(
+        const NavigationViewChanged(
+          mode: 'compass',
+          view: 'dashboard',
+          type: 'native',
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect((await read('getNavigationView'))['data'], {
+        'mode': 'compass',
+        'view': 'dashboard',
+        'type': 'native',
         'id': null,
         'dialog': null,
         'nowPlayingLayout': null,
@@ -2159,6 +2254,7 @@ void main() {
       expect((await read('getNavigationView'))['data'], {
         'mode': 'compass',
         'view': 'camera',
+        'type': null,
         'id': 'a1',
         'dialog': null,
         'nowPlayingLayout': null,
@@ -2173,16 +2269,18 @@ void main() {
       subscribe('navigation.view');
       bus.publish(
         const NavigationViewChanged(
-          mode: 'classic',
+          mode: 'compass',
           view: 'dashboard',
+          type: 'native',
           dialog: 'popup',
         ),
       );
       await Future<void>.delayed(const Duration(milliseconds: 180));
       expect(sent.single['event'], 'navigation.view');
       expect(sent.single['payload'], {
-        'mode': 'classic',
+        'mode': 'compass',
         'view': 'dashboard',
+        'type': 'native',
         'id': null,
         'dialog': 'popup',
         'nowPlayingLayout': null,
@@ -2213,6 +2311,7 @@ void main() {
       const drawn = {
         'mode': 'compass',
         'view': 'now_playing',
+        'type': null,
         'id': null,
         'dialog': null,
         'nowPlayingLayout': 'vertical',
@@ -2233,6 +2332,7 @@ void main() {
     late SettingsManager settings;
     late ValueNotifier<AssistView> view;
     late ValueNotifier<double> level;
+    String? companionState;
 
     const answering = AssistView(
       phase: AssistPhase.speaking,
@@ -2248,11 +2348,17 @@ void main() {
       await settings.init();
       view = ValueNotifier(AssistView.hidden);
       level = ValueNotifier(0);
+      companionState = null;
       api = PluginHostApi(
         commands,
         bus,
         (event) async => sent.add(event),
-        voice: PluginVoiceFeed(view: view, level: level, settings: settings),
+        voice: PluginVoiceFeed(
+          view: view,
+          level: level,
+          settings: settings,
+          companionState: () => companionState,
+        ),
       );
       api.open({
         ...session,
@@ -2376,6 +2482,8 @@ void main() {
       expect((await read('getVoiceState'))['data'], {
         'enabled': true,
         'state': 'idle',
+        'companion': false,
+        'assistant': null,
         'skinSelected': false,
         'overlay': 'hidden',
       });
@@ -2471,6 +2579,69 @@ void main() {
       expect(sent, isEmpty);
     });
 
+    test('voice.state follows the turn a companion screen shows '
+        '(issue #2112)', () async {
+      // Its own Voice Satellite is off and idle throughout.
+      register(
+        'voiceStatus',
+        (_) async =>
+            const CommandResult.ok({'enabled': false, 'state': 'idle'}),
+      );
+      Future<Map> state() async => (await read('getVoiceState'))['data'] as Map;
+      companionState = 'idle';
+      expect(await state(), {
+        'enabled': false,
+        'state': 'idle',
+        'companion': true,
+        'assistant': null,
+        'skinSelected': false,
+        'overlay': 'hidden',
+      });
+      subscribe('voice.state');
+      subscribe('voice.overlay');
+
+      companionState = 'listening';
+      view.value = const AssistView(phase: AssistPhase.listening);
+      await settle();
+      // The overlay first, as with a turn of the kiosk's own.
+      expect(sent.map((e) => e['event']), ['voice.overlay', 'voice.state']);
+      expect(sent.last['payload'], containsPair('state', 'listening'));
+      expect(sent.last['payload'], containsPair('companion', true));
+      expect(sent.last['payload'], containsPair('assistant', 1));
+      expect(await state(), containsPair('state', 'listening'));
+      expect(await state(), containsPair('assistant', 1));
+      sent.clear();
+
+      // The words change, the state does not: no event.
+      view.value = const AssistView(
+        phase: AssistPhase.listening,
+        command: 'turn on',
+      );
+      await settle();
+      expect(sent, isEmpty);
+
+      for (final (next, phase) in [
+        ('processing', AssistPhase.thinking),
+        ('responding', AssistPhase.speaking),
+      ]) {
+        companionState = next;
+        view.value = AssistView(phase: phase);
+        await settle();
+        expect(sent.single['event'], 'voice.state');
+        expect(sent.single['payload'], containsPair('state', next));
+        sent.clear();
+      }
+
+      // Companion screen mode turned off mid turn: the turn ends here.
+      companionState = null;
+      view.value = AssistView.hidden;
+      await settle();
+      expect(sent.map((e) => e['event']), ['voice.overlay', 'voice.state']);
+      expect(sent.last['payload'], containsPair('state', 'idle'));
+      expect(sent.last['payload'], containsPair('companion', false));
+      expect(await state(), containsPair('companion', false));
+    });
+
     test('a plugin hears when the overlay shows, idle or not', () async {
       register(
         'voiceStatus',
@@ -2492,6 +2663,241 @@ void main() {
       await settle();
       expect((sent.single['payload'] as Map)['overlay'], 'hidden');
     });
+
+    test(
+      'getVoiceProfile and voice.profile expose configured providers, voices and wake words without secrets (issue #2189)',
+      () async {
+        await settings.set(defs.voiceEnabled, true);
+        await settings.set(
+          defs.voiceWakeWords,
+          jsonEncode(['ok_nabu', 'hey_jarvis']),
+        );
+        await settings.set(defs.voiceHaWakeWord, 'Okay Nabu');
+        await settings.set(defs.voiceHaWakeWord2, 'Hey Jarvis');
+        await settings.set(defs.voiceRealtimeGeminiApiKey, 'super-secret-key');
+        await settings.set(
+          defs.voiceRealtimeGeminiEndpoint,
+          'wss://relay.internal/live',
+        );
+        await settings.set(
+          defs.voiceRealtimeInstructions,
+          'Top secret instructions',
+        );
+        await settings.set(defs.voiceRealtimeGeminiVoice, 'Aoede');
+
+        // Unvalidated realtime provider falls back to assist.
+        await settings.set(defs.voiceEngine1, 'gemini');
+        final before = (await read('getVoiceProfile'))['data'] as Map;
+        final beforeSlots = before['assistants'] as List;
+        expect((beforeSlots[0] as Map)['provider'], 'assist');
+        expect((beforeSlots[0] as Map)['voice'], isNull);
+
+        subscribe('voice.profile');
+        sent.clear();
+
+        // Validate Gemini on slot 1 and Vercel with a Gemini model on slot 2.
+        final geminiSig = sha256Of([
+          'gemini',
+          'wss://relay.internal/live',
+          'super-secret-key',
+        ]);
+        await settings.set(defs.voiceRealtimeGeminiValidated, geminiSig);
+        await settings.set(defs.voiceRealtimeVercelApiKey, 'vercel-secret');
+        await settings.set(
+          defs.voiceRealtimeVercelModel,
+          'google/gemini-2.5-flash',
+        );
+        await settings.set(
+          defs.voiceRealtimeVercelValidated,
+          sha256Of(['vercel', '', 'vercel-secret']),
+        );
+        await settings.set(defs.voiceEngine2, 'vercel');
+        await settle();
+
+        expect(sent.map((e) => e['event']), ['voice.profile']);
+        final payload = sent.single['payload'] as Map;
+        expect(payload.toString(), isNot(contains('super-secret-key')));
+        expect(payload.toString(), isNot(contains('vercel-secret')));
+        expect(payload.toString(), isNot(contains('relay.internal')));
+        expect(payload.toString(), isNot(contains('Top secret')));
+
+        final profile = (await read('getVoiceProfile'))['data'] as Map;
+        expect(profile['enabled'], true);
+        expect(profile['assistants'], [
+          {
+            'slot': 1,
+            'provider': 'gemini',
+            'family': 'gemini',
+            'voice': 'Aoede',
+            'wakeWord': {'model': 'ok_nabu', 'phrase': 'Okay Nabu'},
+          },
+          {
+            'slot': 2,
+            'provider': 'vercel',
+            'family': 'gemini',
+            'voice': 'Puck',
+            'wakeWord': {'model': 'hey_jarvis', 'phrase': 'Hey Jarvis'},
+          },
+        ]);
+      },
+    );
+
+    test(
+      'voice.speak stands on its own, scopes ordered events to the caller, enforces rate limits and cancels on session close (issue #2189)',
+      () async {
+        final spoken = <Map<String, Object?>>[];
+        final canceled = <(String, String?)>[];
+        var seq = 0;
+        await api.dispose();
+        api = PluginHostApi(
+          commands,
+          bus,
+          (event) async => sent.add(event),
+          voice: PluginVoiceFeed(
+            view: view,
+            level: level,
+            settings: settings,
+            speak: ({
+              required owner,
+              required text,
+              assistant = 1,
+              chime = false,
+              overlay = false,
+            }) async {
+              final id = 'speech_${++seq}';
+              spoken.add({
+                'owner': owner,
+                'id': id,
+                'text': text,
+                'assistant': assistant,
+                'chime': chime,
+                'overlay': overlay,
+              });
+              return CommandResult.ok({'id': id, 'assistant': assistant});
+            },
+            cancelSpeech: (owner, {id}) {
+              canceled.add((owner, id));
+              return true;
+            },
+          ),
+        );
+
+        // Plain host.control does not grant speak.
+        api.open({
+          ...session,
+          'capabilities': ['host.control'],
+        });
+        expect(
+          (await read('speak', params: {'text': 'Hello'}))['ok'],
+          false,
+        );
+
+        // voice.speak works standalone without host.read or host.control.
+        api.open({
+          ...session,
+          'capabilities': ['voice.speak'],
+        });
+        api.open({
+          'id': 'other',
+          'session': 'two',
+          'capabilities': ['voice.speak'],
+        });
+        final catalog = (await read('getHostApi'))['data'] as Map;
+        expect(catalog['capabilities'], ['voice.speak']);
+        expect(catalog['commands'], ['getHostApi', 'speak', 'cancelSpeech']);
+        expect(catalog['events'], ['voice.speech']);
+
+        subscribe('voice.speech');
+        api.subscription({
+          'id': 'other',
+          'session': 'two',
+          'event': 'voice.speech',
+          'subscribed': true,
+        });
+
+        // Argument validation rejects empty text, oversized text and invalid slots.
+        for (final bad in <Map<String, Object?>>[
+          {},
+          {'text': '   '},
+          {'text': 'x' * 501},
+          {'text': 'Hi', 'assistant': '3'},
+          {'text': 'Hi', 'assistant': 2},
+          {'text': 'Hi', 'chime': 'true'},
+          {'text': 'Hi', 'extra': true},
+        ]) {
+          expect((await read('speak', params: bad))['ok'], false);
+        }
+
+        final res = await read(
+          'speak',
+          params: {
+            'text': '  Waste collection tomorrow  ',
+            'assistant': '2',
+            'chime': true,
+            'overlay': false,
+          },
+        );
+        expect(res['ok'], true);
+        expect(res['data'], {'id': 'speech_1', 'assistant': 2});
+        expect(spoken.single, {
+          'owner': 'example:one',
+          'id': 'speech_1',
+          'text': 'Waste collection tomorrow',
+          'assistant': 2,
+          'chime': true,
+          'overlay': false,
+        });
+
+        // Both speaking and done fired inside the same debounce tick must arrive in order,
+        // and only to example:one, never to other:two.
+        bus.publish(
+          const PluginSpeechChanged(
+            owner: 'example:one',
+            id: 'speech_1',
+            assistant: 2,
+            state: 'speaking',
+          ),
+        );
+        bus.publish(
+          const PluginSpeechChanged(
+            owner: 'example:one',
+            id: 'speech_1',
+            assistant: 2,
+            state: 'done',
+          ),
+        );
+        await settle();
+        expect(sent, hasLength(2));
+        expect(sent.map((e) => e['id']).toSet(), {'example'});
+        expect(
+          sent.map((e) => (e['payload'] as Map)['state']).toList(),
+          ['speaking', 'done'],
+        );
+
+        final cancelRes = await read(
+          'cancelSpeech',
+          params: {'id': 'speech_1'},
+        );
+        expect(cancelRes, {'ok': true, 'data': true});
+        expect(canceled.single, ('example:one', 'speech_1'));
+
+        // Up to 12 speeches per minute per plugin succeed, the 13th is refused.
+        for (var i = 1; i < PluginHostApi.maxSpeechesPerMinute; i++) {
+          expect(
+            (await read('speak', params: {'text': 'Step $i'}))['ok'],
+            true,
+          );
+        }
+        final limited = await read('speak', params: {'text': 'Too many'});
+        expect(limited['ok'], false);
+        expect(limited['error'], 'speech rate limit exceeded');
+
+        // Closing the session cancels any active speech owned by it.
+        canceled.clear();
+        api.close(session);
+        expect(canceled, [('example:one', null)]);
+      },
+    );
   });
 
   group('Alarms (issue #1585)', () {
@@ -3014,6 +3420,7 @@ void main() {
       ...PluginHostApi.voiceTextEventNames,
       ...PluginHostApi.visionMatchEventNames,
       ...PluginHostApi.voiceMatchEventNames,
+      ...PluginHostApi.voiceSpeakEventNames,
     });
   });
 
@@ -3394,7 +3801,206 @@ void main() {
     );
     await filteredApi.dispose();
   });
+
+  group('getUpdateState and update.state', () {
+    test('fails cleanly without update feed and rejects update control commands', () async {
+      final unavailable = await read('getUpdateState');
+      expect(unavailable['ok'], isFalse);
+
+      for (final forbidden in [
+        'getUpdateStatus',
+        'getSystemUpdateStatus',
+        'checkUpdateNow',
+        'checkSystemUpdateNow',
+        'installUpdate',
+        'installSystemUpdate',
+        'completeSystemUpdateReboot',
+      ]) {
+        register(forbidden, (_) async => const CommandResult.ok({'secret': 1}));
+        expect((await read(forbidden))['ok'], isFalse, reason: forbidden);
+      }
+      expect(executed, isEmpty);
+    });
+
+    test('projects cached app and system update state and deduplicates progress churn', () async {
+      var appCurrent = '2026.12.44';
+      String? appAvailable;
+      var appBusy = false;
+      var sysSupported = false;
+      String? sysTitle;
+      String? sysCurrent;
+      String? sysAvailable;
+      String? sysManual;
+      var sysBusy = false;
+      var sysReboot = false;
+
+      final updateEvents = <Map<String, Object?>>[];
+      final updateApi = PluginHostApi(
+        commands,
+        bus,
+        (event) async => updateEvents.add(event),
+        updates: PluginUpdateFeed(
+          appCurrentVersion: () => appCurrent,
+          appAvailableVersion: () => appAvailable,
+          appInProgress: () => appBusy,
+          systemSupported: () => sysSupported,
+          systemTitle: () => sysTitle,
+          systemCurrentVersion: () => sysCurrent,
+          systemAvailableVersion: () => sysAvailable,
+          systemManualVersion: () => sysManual,
+          systemInProgress: () => sysBusy,
+          systemRebootRequired: () => sysReboot,
+        ),
+      );
+      addTearDown(updateApi.dispose);
+
+      Future<Map<String, Object?>> exec(
+        String command, {
+        Map<String, Object?> params = const {},
+      }) => updateApi.execute({
+        'id': 'example',
+        'session': 'one',
+        'command': command,
+        'arguments': params,
+      });
+
+      // host.control alone cannot read or subscribe to update state.
+      updateApi.open({
+        ...session,
+        'capabilities': ['host.control'],
+      });
+      expect((await exec('getUpdateState'))['ok'], isFalse);
+      updateApi.subscription({
+        ...session,
+        'event': 'update.state',
+        'subscribed': true,
+      });
+
+      updateApi.open({
+        ...session,
+        'capabilities': ['host.read'],
+      });
+      expect(
+        (await exec('getUpdateState', params: {'extra': true}))['ok'],
+        isFalse,
+      );
+
+      final initial = await exec('getUpdateState');
+      expect(initial, {
+        'ok': true,
+        'data': {
+          'available': false,
+          'app': {
+            'currentVersion': '2026.12.44',
+            'availableVersion': null,
+            'available': false,
+            'inProgress': false,
+          },
+          'system': {
+            'supported': false,
+            'title': null,
+            'currentVersion': null,
+            'availableVersion': null,
+            'manualVersion': null,
+            'available': false,
+            'inProgress': false,
+            'rebootRequired': false,
+          },
+        },
+      });
+
+      updateApi.subscription({
+        ...session,
+        'event': 'update.state',
+        'subscribed': true,
+      });
+
+      // Publishing UpdateStateChanged with no change in projected state sends nothing.
+      bus.publish(const UpdateStateChanged());
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+      expect(updateEvents, isEmpty);
+
+      // App update found.
+      appAvailable = '2026.12.45';
+      bus.publish(const UpdateStateChanged());
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+      expect(updateEvents, hasLength(1));
+      final firstPayload = Map<String, Object?>.of(
+        updateEvents.single['payload'] as Map<String, Object?>,
+      )..remove('time');
+      expect(firstPayload['available'], isTrue);
+      expect(firstPayload['app'], {
+        'currentVersion': '2026.12.44',
+        'availableVersion': '2026.12.45',
+        'available': true,
+        'inProgress': false,
+      });
+
+      // Download starts: one event when inProgress turns true, none for mid-download ticks.
+      updateEvents.clear();
+      appBusy = true;
+      bus.publish(const UpdateStateChanged());
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+      expect(updateEvents, hasLength(1));
+      expect(
+        ((updateEvents.single['payload'] as Map)['app'] as Map)['inProgress'],
+        isTrue,
+      );
+
+      updateEvents.clear();
+      bus.publish(const UpdateStateChanged());
+      bus.publish(const UpdateStateChanged());
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+      expect(updateEvents, isEmpty);
+
+      // System image support: manual successor image, OTA override and seamless rebootRequired.
+      appAvailable = null;
+      appBusy = false;
+      sysSupported = true;
+      sysTitle = 'LineageOS 18.1 Kiosk Satellite Edition for Echo Show 8 (2nd gen)';
+      sysCurrent = '2026.10.4';
+      sysManual = '2026.10.6';
+      bus.publish(const SystemUpdateStateChanged());
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+      expect(updateEvents, hasLength(1));
+      final manualPayload = updateEvents.single['payload'] as Map;
+      expect(manualPayload['available'], isTrue);
+      expect(manualPayload['system'], {
+        'supported': true,
+        'title':
+            'LineageOS 18.1 Kiosk Satellite Edition for Echo Show 8 (2nd gen)',
+        'currentVersion': '2026.10.4',
+        'availableVersion': null,
+        'manualVersion': '2026.10.6',
+        'available': true,
+        'inProgress': false,
+        'rebootRequired': false,
+      });
+
+      // When an OTA release is also present, availableVersion wins and manualVersion hides.
+      updateEvents.clear();
+      sysAvailable = '2026.12.1';
+      final otaRead = (await exec('getUpdateState'))['data'] as Map;
+      expect((otaRead['system'] as Map)['availableVersion'], '2026.12.1');
+      expect((otaRead['system'] as Map)['manualVersion'], isNull);
+
+      // Seamless A/B update waiting on reboot keeps top-level available true.
+      sysAvailable = null;
+      sysManual = null;
+      sysReboot = true;
+      bus.publish(const SystemUpdateStateChanged());
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+      expect(updateEvents, hasLength(1));
+      final rebootPayload = updateEvents.single['payload'] as Map;
+      expect(rebootPayload['available'], isTrue);
+      expect((rebootPayload['system'] as Map)['available'], isFalse);
+      expect((rebootPayload['system'] as Map)['rebootRequired'], isTrue);
+    });
+  });
 }
+
+String sha256Of(List<String> lines) =>
+    sha256.convert(utf8.encode(lines.join('\n'))).toString();
 
 class _FakeHa extends HaPluginSocket {
   _FakeHa() : super(baseUrl: () => '', token: () => '', log: Logger());
@@ -3472,6 +4078,12 @@ class _FakeMa extends MaPluginSocket {
 }
 
 class _Player implements DashboardMedia {
+  @override
+  bool get grouped => false;
+  @override
+  Future<List<GroupSpeaker>?> readSpeakers() async => null;
+  @override
+  Future<void> setSpeakerVolume(String id, int percent) async {}
   @override
   final ValueNotifier<Map<String, Object?>?> nowPlaying = ValueNotifier(null);
   @override

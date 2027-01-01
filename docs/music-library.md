@@ -11,7 +11,7 @@ The source picker sits at the top of the sidebar on a tablet, at the top of the 
 | Source | What it lists | Needs |
 | --- | --- | --- |
 | Music Assistant | Discover, Search, the library's artists, albums, tracks, genres, playlists, radio stations, podcasts and audiobooks plus Browse, which walks each music provider such as Spotify or a music folder. | The server address and an **Admin** token under **Media Player > Music Assistant** (see [Music Assistant](sendspin.md#music-assistant) for what non-admin tokens limit). |
-| Home Assistant | The media the picked speaker's integration offers, such as a Sonos speaker's favorites, a Spotify account, Radio Browser and My media. Search shows when the speaker's integration supports it. | A Home Assistant speaker picked as the speaker. The list changes with the speaker. |
+| Home Assistant | The media the picked speaker's integration offers, such as a Sonos speaker's favorites, a Spotify account, Radio Browser and My media. Search shows when the speaker's integration or one of its media sources, such as Radio Browser or My media on Home Assistant 2026.8 and newer, supports it. | A Home Assistant speaker picked as the speaker. The list changes with the speaker. |
 | Sonos | My Sonos favorites, Sonos playlists and the music library the speakers index from a shared folder. Lists with nothing in them stay hidden. | A Sonos speaker found or added under **Media Player > Sonos**. |
 | A plugin's player | What the plugin offers: Discover, Search and Browse, each when the plugin has it. It plays only on that plugin's own player, so Speakers lists that one player. See [Plugin players](sendspin.md#plugin-players). | A running plugin that offers a library. |
 
@@ -43,7 +43,7 @@ Hidden entries stay out of the library only. The music picker for alarms and sav
 
 The speaker pill at the top shows where the music plays. Tap it to open **Speakers**:
 
-- **Playing on** names the speaker and its group, with a volume slider for the speaker or the whole group, and one for each speaker in the group.
+- **Playing on** names the speaker and its group, with a volume slider for the speaker. In a group, **Group** is the volume of all of it and each speaker has a slider of its own. **Group** is hidden while **Adjust the group volume** is off for a Music Assistant player.
 - **Group** opens the list of speakers that can join it. Tick a speaker to add it and clear it to take it out.
 - **Move** opens the list of speakers the music can move to. See [Moving music](#moving-music).
 - **Other speakers** lists the source's other speakers. Tap one to play there instead. It becomes the player Now Playing follows, the same as picking it under **Media Player > Player**. Music that is already playing stays on the speaker it plays on.
@@ -143,7 +143,7 @@ Then ask the kiosk:
 The kiosk searches the source of the speaker it plays on, so where the music comes from follows the speaker:
 
 - **Music Assistant** searches every music provider it has, so any title, artist, album, playlist or station works.
-- A **Home Assistant** speaker can be searched only when its integration supports search.
+- A **Home Assistant** speaker can be searched when its integration or one of its shown media sources, such as Radio Browser or My media on Home Assistant 2026.8 and newer, supports search.
 - A **Sonos** speaker has no search, so the request has to name one of its favorites.
 
 Music in your library or among your favorites comes before the same name found on a music service, so "play Sola" plays the Sola in your library rather than an artist of that name on Spotify. When a title is both an album and a song, the album, playlist or artist plays and the agent can mention the other. Say "the song" or "the album" to pick one. Music that takes a while to start, such as a whole artist from a service, gets its answer after a few seconds while it keeps starting.
@@ -185,6 +185,8 @@ The **User Interface** group below them sets how the library looks:
 | List view | Shows the library's lists, such as **Artists** and **Albums**, and the search results of one kind as rows instead of tiles. Discover and the albums on an artist's page keep their tiles. Off by default. |
 | Show source selection | Shows the source picker in the library. Turn it off to keep the library on the **Source** set above, so nobody at the kiosk can switch it. The source can still be changed in Settings and in the remote admin. On by default. |
 | Show speaker selection pill | Shows the speaker pill at the top of the library, which opens the speaker picker. A play with no speaker picked still asks for one, and on a screen without room for the volume slider the player bar's volume button still opens the picker. On by default. |
+| Show volume control | Shows the volume in the player bar and the volume sliders in the speaker picker. Turn it off so nobody can change the volume from the library, such as on a kiosk that children can reach. The device's volume buttons keep working. On a screen without room for the volume slider, the player bar then has no volume button to open the picker, so keep the speaker pill on if people should still pick a speaker. Now Playing has [its own switch](sendspin.md). On by default. |
+| Show hidden speakers | Lists the players hidden in Music Assistant under **Other speakers** and **Move** in the speaker picker. Turn it off to leave them out, such as the members of a speaker group you always play as a whole. The speaker you are playing on shows either way, and **Group** always leaves hidden players out. On by default. |
 
 The **Voice Control** group opens the guide to [playing music by voice](#playing-music-by-voice).
 

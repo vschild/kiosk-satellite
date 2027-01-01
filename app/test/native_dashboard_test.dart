@@ -16,6 +16,7 @@ import 'package:kiosk_satellite/core/event_bus.dart';
 import 'package:kiosk_satellite/core/locale_dates.dart';
 import 'package:kiosk_satellite/core/logging.dart';
 import 'package:kiosk_satellite/managers/calendar/calendar_model.dart';
+import 'package:kiosk_satellite/managers/home_assistant/forecast.dart';
 import 'package:kiosk_satellite/managers/native_dashboards/dashboard_calendar.dart';
 import 'package:kiosk_satellite/managers/native_dashboards/dashboard_editing.dart';
 import 'package:kiosk_satellite/managers/native_dashboards/dashboard_media.dart';
@@ -303,7 +304,7 @@ class _FakeSocket extends DashboardHaSocket {
   /// The daily forecast subscription's events go here, and Home
   /// Assistant's refusal of it for an entity with no daily forecast.
   void Function(Map event)? forecastEvents;
-  void Function(String error)? forecastRefused;
+  void Function(String error, [String? code])? forecastRefused;
 
   /// The twice daily forecast subscriptions opened, by handle.
   final halfDayEvents = <int, void Function(Map event)>{};
@@ -311,7 +312,16 @@ class _FakeSocket extends DashboardHaSocket {
   /// The hourly forecast subscriptions opened, by handle, and Home
   /// Assistant's refusal of each twice daily or hourly one.
   final hourlyEvents = <int, void Function(Map event)>{};
-  final foldedRefused = <int, void Function(String error)?>{};
+  final foldedRefused =
+      <int, void Function(String error, [String? code])?>{};
+
+  /// The subscriptions asked for again after Home Assistant refused them
+  /// for now, by handle, and the daily forecast's handle.
+  final askedAgain = <int>[];
+  int? forecastHandle;
+
+  @override
+  void askAgain(int handle) => askedAgain.add(handle);
 
   /// The templates cards subscribed to, by template, with where their
   /// results and errors go.
@@ -325,13 +335,14 @@ class _FakeSocket extends DashboardHaSocket {
   int subscribe(
     Map<String, Object?> message,
     void Function(Map) onEvent, {
-    void Function(String error)? onError,
+    void Function(String error, [String? code])? onError,
   }) {
     final handle = ++_handles;
     if (message['type'] == 'weather/subscribe_forecast') {
       if (message['forecast_type'] == 'daily') {
         forecastEvents = onEvent;
         forecastRefused = onError;
+        forecastHandle = handle;
       } else {
         (message['forecast_type'] == 'hourly'
                 ? hourlyEvents
@@ -1498,6 +1509,7 @@ void main() {
       final store = EntityStore();
       var notifications = 0;
       store.watch('sensor.grid').addListener(() => notifications++);
+      final updated = store.watchUpdated('sensor.grid');
       store.applyCompressed({
         'a': {
           'sensor.grid': {
@@ -1521,6 +1533,11 @@ void main() {
         },
       });
       expect(notifications, 1);
+      // What shows the time of the last update still learns of it (#2199).
+      expect(
+        updated.value,
+        DateTime.fromMillisecondsSinceEpoch(1700000005 * 1000),
+      );
       // A state-only update reuses the immutable attributes map without copying.
       store.applyCompressed({
         'c': {
@@ -1623,7 +1640,7 @@ void main() {
       await tester.tap(find.text('Bright'));
       await tester.tap(find.bySemanticsLabel('Close').first);
       expect(socket.calls, [
-        'homeassistant.toggle light.office_cove_lights',
+        'light.toggle light.office_cove_lights {transition: 2}',
         'script.scene_office_showcase',
         'cover.close_cover cover.office_curtains',
       ]);
@@ -2022,9 +2039,9 @@ void main() {
       await tester.flingFrom(box.center, const Offset(0, 120), 800);
       await tester.flingFrom(box.center, const Offset(0, -120), 800);
       expect(socket.calls, [
-        'homeassistant.turn_on light.hall_lamp',
-        'homeassistant.turn_on light.hall_lamp',
-        'homeassistant.turn_on light.hall_lamp',
+        'light.turn_on light.hall_lamp {transition: 2}',
+        'light.turn_on light.hall_lamp {transition: 2}',
+        'light.turn_on light.hall_lamp {transition: 2}',
       ]);
       manager.entities.applyCompressed({
         'c': {
@@ -2036,7 +2053,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel('Turn off'), findsOneWidget);
       await tester.flingFrom(box.center, const Offset(0, 120), 800);
-      expect(socket.calls.last, 'homeassistant.turn_off light.hall_lamp');
+      expect(
+        socket.calls.last,
+        'light.turn_off light.hall_lamp {transition: 2}',
+      );
     });
 
     testWidgets('a hold opens more info, with Home Assistant words', (
@@ -2064,8 +2084,8 @@ void main() {
       await tester.tap(find.bySemanticsLabel('Apagar'));
       await tester.tap(find.bySemanticsLabel('6500 K'));
       expect(socket.calls, [
-        'light.turn_off light.office_cove_lights',
-        'light.turn_on light.office_cove_lights {color_temp_kelvin: 6500}',
+        'light.turn_off light.office_cove_lights {transition: 2}',
+        'light.turn_on light.office_cove_lights {color_temp_kelvin: 6500, transition: 2}',
       ]);
       // Back, or a tap outside, closes it.
       manager.closeMoreInfo();
@@ -2888,7 +2908,9 @@ void main() {
       }
       await tester.tap(find.byType(DashboardSwitch));
       await tester.pump();
-      expect(socket.calls, ['homeassistant.toggle light.office_cove_lights']);
+      expect(socket.calls, [
+        'light.toggle light.office_cove_lights {transition: 2}',
+      ]);
       expect(tester.takeException(), isNull);
     });
 
@@ -3809,6 +3831,128 @@ void main() {
       expect(media.muted, isFalse);
       media.nowPlaying.value = null;
       await tester.pump();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a Mini media player runs an action of its own anywhere but '
+        'its controls', (tester) async {
+      final media = _FakeMedia();
+      manager.media = media;
+      final opened = <Object?>[];
+      manager.runKioskAction = (a) async {
+        opened.add(a['type']);
+        return const CommandResult.ok();
+      };
+      Future<Rect> show(Map<String, Object> card) async {
+        final doc = officeDoc();
+        final view = (doc['views'] as List).first as Map;
+        ((view['sections'] as List).first as Map)['cards'] = [
+          <String, Object>{
+            'type': 'mini-media-player',
+            'show_library': false,
+            ...card,
+          },
+        ];
+        await tester.runAsync(() => manager.put(doc));
+        manager.open('office');
+        seedStates();
+        await pumpScreen(tester, const Size(1280, 800));
+        return tester.getRect(find.byType(MiniMediaPlayerCard));
+      }
+
+      void plays() => media.nowPlaying.value = {
+        'title': 'Teardrop',
+        'playing': true,
+        'supportedCommands': ['pause'],
+      };
+      const library = {
+        'action': 'navigate',
+        'navigation_path': 'ks://music-library',
+      };
+
+      // By default the track opens Now Playing, a long press too, and the
+      // card's edge does nothing. Nothing playing, neither does the track.
+      var card = await show(const {});
+      await tester.tap(find.text('Nothing playing'));
+      expect(media.nowPlayingShown, 0);
+      plays();
+      await tester.pump();
+      await tester.tap(find.text('Teardrop'));
+      await tester.longPress(find.text('Teardrop'));
+      expect(media.nowPlayingShown, 2);
+      await tester.tapAt(card.topLeft + const Offset(40, 5));
+      expect(media.nowPlayingShown, 2);
+
+      // Its own runs with nothing playing, and on the card's edges too.
+      media.nowPlaying.value = null;
+      card = await show(const {'tap_action': library});
+      await tester.tap(
+        find.text('Nothing playing'),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+      expect(opened, ['music_library']);
+      plays();
+      await tester.pump();
+      await tester.tap(
+        find.text('Teardrop'),
+        warnIfMissed: false,
+      );
+      await tester.tapAt(card.topLeft + const Offset(40, 5));
+      await tester.tapAt(card.bottomLeft + const Offset(40, -1));
+      await tester.pump();
+      expect(opened, List.filled(4, 'music_library'));
+      expect(media.nowPlayingShown, 2);
+      // The controls keep their taps, one with nothing to do included.
+      await tester.tap(find.bySemanticsLabel('Pause'));
+      await tester.tap(find.bySemanticsLabel('Next track'));
+      await tester.tap(find.bySemanticsLabel('Mute'));
+      await tester.tap(find.bySemanticsLabel('Volume'));
+      await tester.pump();
+      expect(media.commands, ['pause']);
+      expect(media.muted, isTrue);
+      expect(media.volumes, hasLength(1));
+      expect(opened, hasLength(4));
+
+      // A hold of its own leaves the tap as it was.
+      card = await show(const {'hold_action': library});
+      await tester.longPress(
+        find.text('Teardrop'),
+        warnIfMissed: false,
+      );
+      await tester.longPressAt(card.topLeft + const Offset(40, 5));
+      await tester.pump();
+      expect(opened, hasLength(6));
+      await tester.tap(
+        find.text('Teardrop'),
+        warnIfMissed: false,
+      );
+      expect(media.nowPlayingShown, 3);
+
+      // Nothing turns the tap off.
+      await show(const {
+        'tap_action': {'action': 'none'},
+      });
+      await tester.tap(
+        find.text('Teardrop'),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+      expect(media.nowPlayingShown, 3);
+      expect(opened, hasLength(6));
+
+      // A Home Assistant media player opens its more info on a hold.
+      await show(const {'entity': 'media_player.den', 'tap_action': library});
+      await tester.tap(find.byType(MiniMediaPlayerCard).first);
+      await tester.longPress(
+        find.text('Nothing playing'),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+      expect(manager.moreInfo.value, 'media_player.den');
+      manager.closeMoreInfo();
+      // Let the volume settle.
+      await tester.pumpAndSettle(const Duration(seconds: 3));
       expect(tester.takeException(), isNull);
     });
 
@@ -5471,6 +5615,102 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a Picture card shows when its entity was last updated', (
+      tester,
+    ) async {
+      final year = DateTime.now().year;
+      double at(int day, int hour, int minute) =>
+          DateTime(year, 3, day, hour, minute).millisecondsSinceEpoch / 1000;
+      final taken = DateTime(year, 3, 1, 18, 20);
+      manager.entities.applyCompressed({
+        'a': {
+          'camera.gate': {
+            's': 'idle',
+            'a': {'friendly_name': 'Gate', 'access_token': 'a'},
+            'lc': at(2, 9, 0),
+            'lu': at(4, 14, 5),
+          },
+          'image.gate': {
+            's': taken.toUtc().toIso8601String(),
+            'a': {'friendly_name': 'Gate picture'},
+            'lc': at(1, 18, 20),
+            'lu': at(4, 14, 5),
+          },
+        },
+      });
+      Map<String, Object?> card([Map<String, Object?> more = const {}]) => {
+        'type': 'picture',
+        'image': '/local/gate.png',
+        'entity': 'camera.gate',
+        'show_last_updated': true,
+        ...more,
+      };
+      // Off until asked for.
+      await pumpCard(tester, card({'show_last_updated': false}));
+      expect(find.textContaining('Mar'), findsNothing);
+      // The last update, not the last change of the state, on a line under
+      // the name.
+      await pumpCard(tester, card());
+      final time = find.text('Mar 4, 2:05 PM');
+      expect(time, findsOneWidget);
+      final name = tester.getRect(find.text('Gate'));
+      expect(tester.getRect(time).top, greaterThanOrEqualTo(name.bottom));
+      expect(tester.getRect(time).left, name.left);
+      // An update that leaves the state alone moves it.
+      manager.entities.applyCompressed({
+        'c': {
+          'camera.gate': {
+            '+': {
+              'lu': at(4, 14, 10),
+              'a': {'access_token': 'b'},
+            },
+          },
+        },
+      });
+      await tester.pump();
+      expect(find.text('Mar 4, 2:10 PM'), findsOneWidget);
+      // So does a change of state, which comes with `lc` alone.
+      manager.entities.applyCompressed({
+        'c': {
+          'camera.gate': {
+            '+': {'s': 'recording', 'lc': at(5, 8, 0)},
+          },
+        },
+      });
+      await tester.pump();
+      expect(find.text('Mar 5, 8:00 AM'), findsOneWidget);
+      // On its own it sits in the middle.
+      await pumpCard(tester, card({'show_name': false, 'show_state': false}));
+      expect(find.text('Gate'), findsNothing);
+      expect(
+        tester.getCenter(find.text('Mar 5, 8:00 AM')).dx,
+        closeTo(tester.getCenter(find.byType(PictureCard)).dx, .5),
+      );
+      // An image entity gives the time of its picture.
+      await pumpCard(
+        tester,
+        card({'entity': 'image.gate', 'show_state': false}),
+      );
+      expect(find.text('Mar 1, 6:20 PM'), findsOneWidget);
+      // An unavailable entity has no time, and no empty band.
+      manager.entities.applyCompressed({
+        'c': {
+          'camera.gate': {
+            '+': {'s': 'unavailable', 'lc': at(6, 8, 0)},
+          },
+        },
+      });
+      await pumpCard(tester, card());
+      expect(find.text('Unavailable'), findsOneWidget);
+      expect(find.textContaining('Mar'), findsNothing);
+      await pumpCard(tester, card({'show_name': false, 'show_state': false}));
+      expect(find.textContaining('Mar'), findsNothing);
+      // The disk cache keeps the time.
+      final cached = manager.entities.snapshot(['image.gate']);
+      expect((cached['image.gate'] as Map)['lu'], at(4, 14, 5));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a Picture card opens its picture full screen where asked', (
       tester,
     ) async {
@@ -6813,7 +7053,7 @@ void main() {
       await slide(.5);
       expect(
         socket.calls.last,
-        'light.turn_on light.desk {color_temp_kelvin: 4000}',
+        'light.turn_on light.desk {color_temp_kelvin: 4000, transition: 2}',
       );
 
       // Cover position, and a cover that only opens and closes.
@@ -8177,11 +8417,13 @@ void main() {
       expect(socket.halfDayEvents, isEmpty);
       socket.forecastRefused!(
         'The weather entity does not support forecast type: daily',
+        forecastNotSupported,
       );
       expect(socket.halfDayEvents, hasLength(1));
       // Refused again as the connection comes back: still the one.
       socket.forecastRefused!(
         'The weather entity does not support forecast type: daily',
+        forecastNotSupported,
       );
       expect(socket.halfDayEvents, hasLength(1));
       final now = DateTime.now();
@@ -8258,14 +8500,14 @@ void main() {
       // OpenWeatherMap's free forecast is hourly alone: Home Assistant
       // refuses the daily subscription and then the twice daily one.
       const refusal = 'The weather entity does not support forecast type';
-      socket.forecastRefused!(refusal);
+      socket.forecastRefused!(refusal, forecastNotSupported);
       final half = socket.halfDayEvents.keys.single;
       expect(socket.hourlyEvents, isEmpty);
-      socket.foldedRefused[half]!(refusal);
+      socket.foldedRefused[half]!(refusal, forecastNotSupported);
       expect(socket.unsubscribed, contains(half));
       final hourly = socket.hourlyEvents.keys.single;
       // Refused again as the connection comes back: the hourly one stays.
-      socket.forecastRefused!(refusal);
+      socket.forecastRefused!(refusal, forecastNotSupported);
       expect(socket.halfDayEvents, hasLength(1));
       expect(socket.hourlyEvents, hasLength(1));
       final now = DateTime.now();
@@ -8303,12 +8545,90 @@ void main() {
       }
       expect(tester.takeException(), isNull);
 
-      // An entity that was not ready has every forecast refused: nothing
+      // An entity with no forecast at all has every one refused: nothing
       // stays open, so the next reconnect starts over.
-      socket.foldedRefused[hourly]!(refusal);
+      socket.foldedRefused[hourly]!(refusal, forecastNotSupported);
       expect(socket.unsubscribed, contains(hourly));
-      socket.forecastRefused!(refusal);
+      socket.forecastRefused!(refusal, forecastNotSupported);
       expect(socket.halfDayEvents, hasLength(2));
+      expect(socket.askedAgain, isEmpty);
+    });
+
+    // Home Assistant answers before its weather entities are loaded after a
+    // restart, and the card kept no forecast or an old one (issue #2271).
+    testWidgets('a clock and weather card asks again for the forecast of an '
+        'entity that is not loaded yet', (tester) async {
+      await pumpCard(tester, {
+        'type': 'clock-weather',
+        'entity': 'weather.late',
+      });
+      // With no weather integration loaded, Home Assistant does not know
+      // the command either.
+      socket.forecastRefused!('Unknown command.', 'unknown_command');
+      socket.forecastRefused!(
+        'Weather entity not found: weather.late',
+        'invalid_entity_id',
+      );
+      expect(socket.askedAgain, [
+        socket.forecastHandle,
+        socket.forecastHandle,
+      ]);
+      expect(socket.halfDayEvents, isEmpty);
+      expect(socket.hourlyEvents, isEmpty);
+      List<String> warnings() => [
+        for (final e in manager.log.recent)
+          if (e.message.contains('no forecast for weather.late')) e.message,
+      ];
+      expect(warnings(), hasLength(1));
+
+      // Loaded, with a twice daily forecast only.
+      socket.forecastRefused!(
+        'The weather entity does not support forecast type: daily',
+        forecastNotSupported,
+      );
+      final half = socket.halfDayEvents.keys.single;
+      // Home Assistant restarts: that one is asked for again too, and the
+      // hourly one is not opened in its place.
+      socket.foldedRefused[half]!(
+        'Weather entity not found: weather.late',
+        'invalid_entity_id',
+      );
+      expect(socket.askedAgain.last, half);
+      expect(socket.hourlyEvents, isEmpty);
+      expect(socket.unsubscribed, isNot(contains(half)));
+      expect(warnings(), hasLength(1));
+
+      manager.entities.applyCompressed({
+        'a': {
+          'weather.late': {
+            's': 'sunny',
+            'a': {'temperature': 27, 'temperature_unit': '°C'},
+          },
+        },
+      });
+      socket.forecastEvents!({
+        'type': 'daily',
+        'forecast': [
+          {
+            'datetime': DateTime.now().toIso8601String(),
+            'condition': 'sunny',
+            'temperature': 31,
+            'templow': 11,
+          },
+        ],
+      });
+      await tester.pump();
+      expect(find.text('31°C'), findsOneWidget);
+      expect(find.text('11°C'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Refused once more after it arrived, as after another restart: the
+      // log says so again.
+      socket.forecastRefused!(
+        'Weather entity not found: weather.late',
+        'invalid_entity_id',
+      );
+      expect(warnings(), hasLength(2));
     });
 
     testWidgets('a clock and weather card names the day of a date', (
@@ -8384,6 +8704,30 @@ void main() {
       });
       await tester.pump();
       expect(find.text('31°C'), findsNWidgets(3));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a digital clock writes its own time and date', (
+      tester,
+    ) async {
+      // #2116.
+      await pumpCard(tester, {
+        'type': 'clock',
+        'time_format': 'custom',
+        'time_pattern': "'Hour' H",
+        'show_date': true,
+        'date_format': 'custom',
+        'date_pattern': "'Day' d",
+      });
+      final now = DateTime.now();
+      expect(find.text('Hour ${now.hour}', findRichText: true), findsOneWidget);
+      expect(find.text('Day ${now.day}'), findsOneWidget);
+      await pumpCard(tester, {
+        'type': 'clock',
+        'show_date': true,
+        'date_format': 'short',
+      });
+      expect(find.text(shortDate(DateTime.now())), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -10444,8 +10788,8 @@ void main() {
       await tester.tap(find.text('Read'));
       await tester.pump();
       expect(socket.calls, [
-        'light.turn_on light.office_cove_lights {brightness_pct: 50}',
-        'homeassistant.toggle light.office_cove_lights',
+        'light.turn_on light.office_cove_lights {brightness_pct: 50, transition: 2}',
+        'light.toggle light.office_cove_lights {transition: 2}',
         'scene.turn_on scene.read',
       ]);
       // The color temperature button turns the slider warm to cool, and a
@@ -10456,9 +10800,92 @@ void main() {
       await tester.tapAt(tester.getRect(slider).center);
       await tester.pump();
       expect(socket.calls, [
-        'light.turn_on light.office_cove_lights {color_temp_kelvin: 4250}',
+        'light.turn_on light.office_cove_lights {color_temp_kelvin: 4250, transition: 2}',
       ]);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a light card with no slider is one row, its buttons kept', (
+      tester,
+    ) async {
+      for (final skin in ['default', 'glass', 'notebook', 'wood', 'linen']) {
+        for (final scenes in [false, true]) {
+          final doc = (jsonDecode(jsonEncode(dialsDoc())) as Map)
+              .cast<String, Object?>();
+          final cards =
+              ((((doc['views'] as List).first as Map)['sections'] as List).first
+                      as Map)['cards']
+                  as List;
+          cards[0] = <String, Object?>{
+            'type': 'light',
+            'entity': 'light.office_cove_lights',
+            'show_slider': false,
+            if (scenes)
+              'scenes': [
+                {'entity': 'scene.read', 'name': 'Read'},
+              ],
+          };
+          doc['close_button'] = false;
+          doc['skin'] = skin;
+          await tester.runAsync(() => manager.put(doc));
+          manager.open('dials');
+          seedDials();
+          manager.entities.applyCompressed({
+            'a': {
+              'scene.read': {
+                's': '2026-12-01T10:00:00',
+                'a': <String, Object?>{},
+              },
+              'light.office_cove_lights': {
+                's': 'on',
+                'a': {
+                  'friendly_name': 'Cove',
+                  'brightness': 204,
+                  'supported_color_modes': ['color_temp', 'hs'],
+                  'color_temp_kelvin': 3000,
+                },
+              },
+            },
+          });
+          await pumpScreen(tester, const Size(1280, 1000));
+          final reason = '$skin, scenes $scenes';
+          final card = find.byType(LightCard);
+          expect(find.text('Cove'), findsOneWidget, reason: reason);
+          expect(find.text('80%'), findsNothing, reason: reason);
+          expect(
+            find.descendant(
+              of: card,
+              matching: find.byWidgetPredicate(
+                (w) => w is Semantics && w.properties.slider == true,
+              ),
+            ),
+            findsNothing,
+            reason: reason,
+          );
+          expect(
+            find.bySemanticsLabel('Color temperature'),
+            findsNothing,
+            reason: reason,
+          );
+          expect(find.text('Read'), scenes ? findsOneWidget : findsNothing);
+          final box = tester.getRect(card);
+          final power = tester.getRect(find.bySemanticsLabel('Cove').last);
+          if (scenes) {
+            expect(box.height, greaterThan(56), reason: reason);
+          } else {
+            // As tall as a tile, its button in the middle.
+            expect(box.height, 56, reason: reason);
+            expect(power.center.dy, closeTo(box.center.dy, .6), reason: reason);
+          }
+          socket.calls.clear();
+          await tester.tapAt(power.center);
+          await tester.pump();
+          expect(socket.calls, [
+            'light.toggle light.office_cove_lights {transition: 2}',
+          ], reason: reason);
+          expect(tester.takeException(), isNull, reason: reason);
+        }
+      }
     });
 
     testWidgets('a compact thermostat steps and sets its fan and swing', (
@@ -11215,18 +11642,18 @@ void main() {
           box.top + (box.height - 100 * scale) / 2 + y * scale,
         );
         await tester.tapAt(at(10, 10));
-        expect(socket.calls.last, 'light.turn_off light.desk');
+        expect(socket.calls.last, 'light.turn_off light.desk {transition: 2}');
         await tester.dragFrom(at(5, 90), Offset(66 * scale, 0));
         await tester.pump();
         expect(
           socket.calls.last,
-          'light.turn_on light.desk {brightness_pct: 70.0}',
+          'light.turn_on light.desk {brightness_pct: 70.0, transition: 2}',
         );
         // Where the drawing has no hit, the card takes the tap.
         final before = socket.calls.length;
         await tester.tapAt(at(50, 50));
         expect(socket.calls.length, before + 1);
-        expect(socket.calls.last, 'homeassistant.toggle light.desk');
+        expect(socket.calls.last, 'light.toggle light.desk {transition: 2}');
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 3));
         expect(tester.takeException(), isNull);
@@ -11372,7 +11799,7 @@ void main() {
         await tester.tapAt(at(40, 30));
         expect(socket.calls.last, 'script.pick {row: r0}');
         await tester.tapAt(at(40, 90));
-        expect(socket.calls.last, 'homeassistant.toggle light.desk');
+        expect(socket.calls.last, 'light.toggle light.desk {transition: 2}');
 
         // Dragging up scrolls the list (and not the parent scroll view).
         // TestGesture's initial slop consumes ~20 px, so dragging up by
@@ -11574,7 +12001,7 @@ void main() {
         await tester.pump();
         expect(
           socket.calls.last,
-          'light.turn_on light.desk {brightness_pct: 70.0}',
+          'light.turn_on light.desk {brightness_pct: 70.0, transition: 2}',
         );
 
         // Explicit scale: -1 on axis: 'y' adds +25 when the finger moves up
@@ -12188,6 +12615,83 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       expect(host.calls.last, 'dispose 8');
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a plugin card groups its settings', (tester) async {
+      Map<String, Object?> setting(String key, [Object? group]) => {
+        'key': key,
+        'type': 'text',
+        'name': key,
+        'group': ?group,
+      };
+      late BuildContext context;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (c) {
+              context = c;
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      addTearDown(() => dashboardPluginCards.replaceAll(const {}));
+      List<(String, String, List<String>)> groupsOf(
+        List<Map<String, Object?>> settings,
+      ) {
+        final card = PluginCard.fromManifest('charts', {
+          'key': 'series',
+          'name': 'Series',
+          'settings': settings,
+        }, const {})!;
+        dashboardPluginCards.replaceAll({card.type: card});
+        return [
+          for (final g in cardSettings(
+            context,
+            newCard(card.type),
+            h24: false,
+            manager: manager,
+          ))
+            if (g.key.startsWith('plugin'))
+              (g.key, g.title, [for (final r in g.rows) r.id]),
+        ];
+      }
+
+      String shown(List<(String, String, List<String>)> groups) =>
+          groups.map((g) => '${g.$1}|${g.$2}|${g.$3.join(',')}').join('\n');
+
+      // In the order their first settings come, with a group's settings
+      // together wherever they are and the rest under the card's name.
+      expect(
+        shown(
+          groupsOf([
+            setting('entity', 'Data source'),
+            setting('color', 'Chart style'),
+            setting('note'),
+            setting('attribute', ' Data source '),
+            setting('caption', 'Series'),
+          ]),
+        ),
+        'plugin:Data source|Data source|entity,attribute\n'
+        'plugin:Chart style|Chart style|color\n'
+        'plugin|Series|note,caption',
+      );
+      // One without groups is as it was.
+      expect(
+        shown(groupsOf([setting('entity'), setting('color', '')])),
+        'plugin|Series|entity,color',
+      );
+      expect(shown(groupsOf([])), '');
+      // A setting stores its value on the card alone, not its group.
+      groupsOf([setting('color', 'Chart style')]);
+      final card = newCard('plugin:charts/series');
+      final row = cardSettings(
+        context,
+        card,
+        h24: false,
+        manager: manager,
+      ).firstWhere((g) => g.title == 'Chart style').rows.single;
+      expect(row.apply!('red'), {...card, 'color': 'red'});
     });
 
     testWidgets('a plugin card is picked, set and drawn from its template', (
@@ -13652,10 +14156,13 @@ void main() {
       expect(find.text('Level 100%'), findsOneWidget);
       // Its actions work their expressions out first.
       await tester.tap(find.text('Warm'));
-      expect(socket.calls.last, 'light.turn_on light.desk {kelvin: 2700}');
+      expect(
+        socket.calls.last,
+        'light.turn_on light.desk {kelvin: 2700, transition: 2}',
+      );
       // The card's own tap stays where the template sets none.
       await tester.tap(find.text('Desk'));
-      expect(socket.calls.last, 'homeassistant.toggle light.desk');
+      expect(socket.calls.last, 'light.toggle light.desk {transition: 2}');
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
       expect(socket.watched, isNot(contains('sensor.outside')));
@@ -13881,7 +14388,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       await touch.up();
       await tester.pump();
-      expect(socket.calls, ['homeassistant.toggle light.desk']);
+      expect(socket.calls, ['light.toggle light.desk {transition: 2}']);
     });
 
     testWidgets('a template that reads views follows the open view', (
@@ -14242,6 +14749,12 @@ void main() {
 }
 
 class _FakeMedia implements DashboardMedia {
+  @override
+  bool get grouped => false;
+  @override
+  Future<List<GroupSpeaker>?> readSpeakers() async => null;
+  @override
+  Future<void> setSpeakerVolume(String id, int percent) async {}
   @override
   final ValueNotifier<Map<String, Object?>?> nowPlaying = ValueNotifier(null);
   final commands = <String>[];

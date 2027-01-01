@@ -117,8 +117,8 @@
       ]
     }
   },
-  "aboutLicenseSummary": "Kiosk Satellite es gratuito para uso personal y no comercial. Se distribuye bajo la licencia CC BY-NC-ND 4.0: puedes usarlo y compartirlo, pero no se permite el uso comercial de la aplicación ni la redistribución de versiones modificadas. Los plugins independientes tienen permisos adicionales según PLUGIN-EXCEPTION.md.",
-  "@aboutLicenseSummary": {
+  "aboutLicenseTerms": "El código fuente de Kiosk Satellite está disponible públicamente y la aplicación es gratuita para uso personal y no comercial. Se distribuye bajo la licencia CC BY-NC-ND 4.0: puedes usarla y compartirla, pero no se permite el uso comercial de la aplicación ni la redistribución de versiones modificadas. El uso comercial incluye el uso en hoteles, oficinas, otros negocios y propiedades que alquilas a otras personas. Los plugins independientes tienen permisos adicionales según PLUGIN-EXCEPTION.md.",
+  "@aboutLicenseTerms": {
     "context": "Settings > About",
     "description": "Plain-language summary below the links. The linked license remains the authoritative legal text.",
     "x-locations": {
@@ -341,6 +341,85 @@
         "type": "String",
         "description": "Release of the new Echo Dot system image, such as 2026.10.6."
       }
+    }
+  },
+  "aboutSystemRom": "ROM",
+  "@aboutSystemRom": {
+    "context": "Settings > About > System",
+    "description": "Row label naming the custom Android ROM installed on the device. Keep ROM as is where customary.",
+    "x-locations": {
+      "device": [
+        "Settings > About > System"
+      ],
+      "remoteAdmin": [
+        "About > System"
+      ]
+    }
+  },
+  "aboutSystemBuildDate": "Fecha de compilación",
+  "@aboutSystemBuildDate": {
+    "context": "Settings > About > System",
+    "description": "Row label for the build date of the installed custom ROM.",
+    "x-locations": {
+      "device": [
+        "Settings > About > System"
+      ],
+      "remoteAdmin": [
+        "About > System"
+      ]
+    }
+  },
+  "aboutSystemGuide": "Documentación",
+  "@aboutSystemGuide": {
+    "context": "Settings > About > System",
+    "description": "Row label linking to the custom ROM setup and documentation page.",
+    "x-locations": {
+      "device": [
+        "Settings > About > System"
+      ],
+      "remoteAdmin": [
+        "About > System"
+      ]
+    }
+  },
+  "aboutSystemRestartSingleHelp": "El dispositivo se reinicia para instalar la actualización y queda sin conexión unos minutos.",
+  "@aboutSystemRestartSingleHelp": {
+    "context": "Settings > About > System",
+    "description": "Guidance below release notes before a single-reboot ROM system update installs.",
+    "x-locations": {
+      "device": [
+        "Settings > About > System"
+      ],
+      "remoteAdmin": [
+        "About > System > install a version"
+      ]
+    }
+  },
+  "aboutSystemRestartSeamlessHelp": "La actualización se instala en segundo plano mientras el quiosco sigue funcionando y luego pide reiniciar.",
+  "@aboutSystemRestartSeamlessHelp": {
+    "context": "Settings > About > System",
+    "description": "Guidance below release notes before a seamless A/B ROM system update installs.",
+    "x-locations": {
+      "device": [
+        "Settings > About > System"
+      ],
+      "remoteAdmin": [
+        "About > System > install a version"
+      ]
+    }
+  },
+  "aboutSystemRestartNow": "Reiniciar para terminar",
+  "@aboutSystemRestartNow": {
+    "context": "Settings > About > System",
+    "description": "Button label shown once a seamless A/B ROM update finished installing in the background and needs a reboot to switch slots.",
+    "x-locations": {
+      "device": [
+        "Settings > About > System"
+      ],
+      "remoteAdmin": [
+        "About > System",
+        "Overview > Needs attention"
+      ]
     }
   },
   "alarmsTitle": "Alarmas",
@@ -1188,6 +1267,18 @@
     },
     "x-notes": "Lowercase phrase without final punctuation. Active phrases are joined with commas. The app capitalizes the first letter and adds a final period. Keep product names unchanged."
   },
+  "androidServiceIBeacon": "emitiendo un iBeacon",
+  "@androidServiceIBeacon": {
+    "context": "Android > notification shade > Kiosk Satellite Service",
+    "description": "iBeacon transmitter status.",
+    "x-locations": {
+      "device": [
+        "Android > notification shade > Kiosk Satellite Service"
+      ],
+      "remoteAdmin": []
+    },
+    "x-notes": "Lowercase phrase without final punctuation. Active phrases are joined with commas. The app capitalizes the first letter and adds a final period. Keep product names unchanged."
+  },
   "androidServiceCamera": "supervisando la cámara",
   "@androidServiceCamera": {
     "context": "Android > notification shade > Kiosk Satellite Service",
@@ -1613,6 +1704,52 @@
   "@calendarNothingThisWeek": {
     "context": "Calendar",
     "description": "A week without events in the Week view.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > Calendar"
+      ]
+    }
+  },
+  "calendarWeekNumber": "Semana {number}",
+  "@calendarWeekNumber": {
+    "context": "Calendar week",
+    "description": "The shown week's number, small after the month in the Week view's header. {number} is the ISO week number, 1 to 53.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > Calendar"
+      ]
+    },
+    "placeholders": {
+      "number": {
+        "type": "String",
+        "description": "The week's number."
+      }
+    }
+  },
+  "calendarShowSidePanel": "Mostrar el panel lateral",
+  "@calendarShowSidePanel": {
+    "context": "Calendar week",
+    "description": "Tooltip of the button in the Week view that brings back the side panel with today, a small month and the calendars.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > Calendar"
+      ]
+    }
+  },
+  "calendarHideSidePanel": "Ocultar el panel lateral",
+  "@calendarHideSidePanel": {
+    "context": "Calendar week",
+    "description": "Tooltip of the button in the Week view's side panel that puts the panel away.",
+    "x-locations": {
+      "device": [
+        "Kiosk menu > Calendar"
+      ]
+    }
+  },
+  "calendarShowAll": "Mostrar todos",
+  "@calendarShowAll": {
+    "context": "Calendar week",
+    "description": "Button over the calendars' switches in the Week view's side panel. Turns every calendar back on.",
     "x-locations": {
       "device": [
         "Kiosk menu > Calendar"
@@ -4214,6 +4351,16 @@
       ]
     }
   },
+  "drawerReload": "Recargar página",
+  "@drawerReload": {
+    "context": "Device:Drawer",
+    "description": "Reloads the Home Assistant dashboard page without clearing its cache.",
+    "x-locations": {
+      "device": [
+        "Quick Controls"
+      ]
+    }
+  },
   "drawerClearCache": "Borrar caché web",
   "@drawerClearCache": {
     "context": "Device:Drawer",
@@ -5801,6 +5948,84 @@
       ],
       "remoteAdmin": [
         "Fleet Management"
+      ]
+    }
+  },
+  "fleetGroundControlFleetSync": "Sincronización de flota de Ground Control",
+  "@fleetGroundControlFleetSync": {
+    "context": "Settings > Fleet Management",
+    "description": "Section heading on Settings > Fleet Management shown when Ground Control Fleet Management is enabled. Keep Ground Control unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Fleet Management > Ground Control Fleet Sync"
+      ],
+      "remoteAdmin": [
+        "Fleet Management > Ground Control Fleet Sync"
+      ]
+    }
+  },
+  "fleetGcSyncLeading": "Sincronizando esta flota mediante Ground Control.",
+  "@fleetGcSyncLeading": {
+    "context": "Settings > Fleet Management > Ground Control Fleet Sync",
+    "description": "Subtitle under Settings Sync when this kiosk leads a fleet through Ground Control. Keep Ground Control unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Fleet Management > Ground Control Fleet Sync"
+      ],
+      "remoteAdmin": [
+        "Fleet Management > Ground Control Fleet Sync"
+      ]
+    }
+  },
+  "fleetGcSyncFollowing": "Sincronizado mediante Ground Control, incluso cuando el líder está sin conexión.",
+  "@fleetGcSyncFollowing": {
+    "context": "Settings > Fleet Management > Ground Control Fleet Sync",
+    "description": "Subtitle under Settings Sync when this kiosk follows a leader through Ground Control. Keep Ground Control unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Fleet Management > Ground Control Fleet Sync"
+      ],
+      "remoteAdmin": [
+        "Fleet Management > Ground Control Fleet Sync"
+      ]
+    }
+  },
+  "fleetGcSyncReady": "Listo para sincronizar mediante Ground Control.",
+  "@fleetGcSyncReady": {
+    "context": "Settings > Fleet Management > Ground Control Fleet Sync",
+    "description": "Subtitle under Settings Sync when Ground Control Settings Sync is enabled and connected on an unassigned kiosk. Keep Ground Control unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Fleet Management > Ground Control Fleet Sync"
+      ],
+      "remoteAdmin": [
+        "Fleet Management > Ground Control Fleet Sync"
+      ]
+    }
+  },
+  "fleetGcBackupsSummary": "Ajustes, credenciales y paneles nativos.",
+  "@fleetGcBackupsSummary": {
+    "context": "Settings > Fleet Management > Ground Control Fleet Sync",
+    "description": "Subtitle under Automatic Backups describing what Ground Control backs up. Use the localized term for Native Dashboards.",
+    "x-locations": {
+      "device": [
+        "Settings > Fleet Management > Ground Control Fleet Sync"
+      ],
+      "remoteAdmin": [
+        "Fleet Management > Ground Control Fleet Sync"
+      ]
+    }
+  },
+  "fleetGcTurnedOff": "Desactivado en los ajustes de Ground Control.",
+  "@fleetGcTurnedOff": {
+    "context": "Settings > Fleet Management > Ground Control Fleet Sync",
+    "description": "Subtitle shown when either Settings Sync or Automatic Backups is turned off under Settings > Ground Control > Fleet Management. Keep Ground Control unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Fleet Management > Ground Control Fleet Sync"
+      ],
+      "remoteAdmin": [
+        "Fleet Management > Ground Control Fleet Sync"
       ]
     }
   },
@@ -7691,6 +7916,25 @@
     },
     "x-notes": "Keep placeholders unchanged. Names and technical values are supplied by the app."
   },
+  "fleetGcBackedUpTime": "Copia creada {time}",
+  "@fleetGcBackedUpTime": {
+    "context": "Settings > Fleet Management > Ground Control Fleet Sync",
+    "description": "Status showing when Ground Control last backed up this kiosk, such as Backed up just now or Backed up 2 h ago.",
+    "x-locations": {
+      "device": [
+        "Settings > Fleet Management > Ground Control Fleet Sync"
+      ],
+      "remoteAdmin": [
+        "Fleet Management > Ground Control Fleet Sync"
+      ]
+    },
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    },
+    "x-notes": "Keep placeholders unchanged."
+  },
   "fleetSwitchKiosk": "Cambiar de kiosko",
   "@fleetSwitchKiosk": {
     "context": "Remote administration > device name > Switch kiosk",
@@ -9134,6 +9378,57 @@
     },
     "x-notes": "Keep placeholders unchanged. Supplied names, IDs and values are inserted by the app."
   },
+  "gestureDescribeOpenHandLooking": "Mostrar la mano abierta mirando al kiosko",
+  "@gestureDescribeOpenHandLooking": {
+    "context": "Settings > Gestures > Configured gestures",
+    "description": "Trigger label for a Show fingers gesture with an open hand that only runs while someone is looking at the kiosk.",
+    "x-locations": {
+      "device": [
+        "Settings > Gestures > Configured gestures"
+      ],
+      "remoteAdmin": [
+        "Gestures > Configured gestures"
+      ]
+    }
+  },
+  "gestureDescribeOneFingerLooking": "Mostrar {count} dedo mirando al kiosko",
+  "@gestureDescribeOneFingerLooking": {
+    "context": "Settings > Gestures > Configured gestures",
+    "description": "Trigger label for a single-finger Show fingers gesture that only runs while someone is looking at the kiosk.",
+    "x-locations": {
+      "device": [
+        "Settings > Gestures > Configured gestures"
+      ],
+      "remoteAdmin": [
+        "Gestures > Configured gestures"
+      ]
+    },
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    },
+    "x-notes": "Keep placeholders unchanged. Supplied names, IDs and values are inserted by the app."
+  },
+  "gestureDescribeFingersLooking": "Mostrar {count} dedos mirando al kiosko",
+  "@gestureDescribeFingersLooking": {
+    "context": "Settings > Gestures > Configured gestures",
+    "description": "Trigger label for a multi-finger Show fingers gesture that only runs while someone is looking at the kiosk.",
+    "x-locations": {
+      "device": [
+        "Settings > Gestures > Configured gestures"
+      ],
+      "remoteAdmin": [
+        "Gestures > Configured gestures"
+      ]
+    },
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    },
+    "x-notes": "Keep placeholders unchanged. Supplied names, IDs and values are inserted by the app."
+  },
   "gestureTopLeft": "superior izquierda",
   "@gestureTopLeft": {
     "context": "Settings > Gestures > Configured gestures",
@@ -9778,6 +10073,16 @@
     },
     "x-notes": "Keep placeholders unchanged. Supplied names, IDs and values are inserted by the app."
   },
+  "gestureTesterLookAtKiosk": "Mira al kiosko para activar este gesto.",
+  "@gestureTesterLookAtKiosk": {
+    "context": "Settings > Gestures > Hand Gesture Tester",
+    "description": "Guidance shown when the matched Show fingers gesture requires someone looking at the kiosk and nobody is currently looking.",
+    "x-locations": {
+      "device": [
+        "Settings > Gestures > Hand Gesture Tester"
+      ]
+    }
+  },
   "gestureNoCount": "Ningún gesto usa esta cantidad de dedos.",
   "@gestureNoCount": {
     "context": "Settings > Gestures > Hand Gesture Tester",
@@ -10375,6 +10680,32 @@
   "@gestureOpenHand5": {
     "context": "Settings > Gestures > Add gesture",
     "description": "Label or guidance in this section.",
+    "x-locations": {
+      "device": [
+        "Settings > Gestures > Add gesture"
+      ],
+      "remoteAdmin": [
+        "Gestures > Add gesture"
+      ]
+    }
+  },
+  "gestureRequireLooking": "Solo mientras se mira al kiosko",
+  "@gestureRequireLooking": {
+    "context": "Settings > Gestures > Add gesture",
+    "description": "Toggle label on a Show fingers gesture so it only counts its hold time while someone is looking at the kiosk.",
+    "x-locations": {
+      "device": [
+        "Settings > Gestures > Add gesture"
+      ],
+      "remoteAdmin": [
+        "Gestures > Add gesture"
+      ]
+    }
+  },
+  "gestureRequireLookingHelp": "Cuenta el tiempo de espera solo mientras alguien mira la pantalla.",
+  "@gestureRequireLookingHelp": {
+    "context": "Settings > Gestures > Add gesture",
+    "description": "Help text under Only while looking at the kiosk.",
     "x-locations": {
       "device": [
         "Settings > Gestures > Add gesture"
@@ -13064,6 +13395,45 @@
       ]
     }
   },
+  "settingLibraryVolumeDescription": "Muestra el volumen en la barra del reproductor y los controles deslizantes de volumen en el selector de altavoces.",
+  "@settingLibraryVolumeDescription": {
+    "context": "Music Library",
+    "description": "Setting description for Show volume control on the Music Library page. The player bar is at the bottom of the library and the speaker picker is the Speakers sheet.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Music Library"
+      ],
+      "remoteAdmin": [
+        "Media Player > Music Library"
+      ]
+    }
+  },
+  "settingLibraryHiddenSpeakersTitle": "Mostrar altavoces ocultos",
+  "@settingLibraryHiddenSpeakersTitle": {
+    "context": "Music Library",
+    "description": "Setting title: a switch that lists speakers hidden in Music Assistant in the library's Speakers sheet.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Music Library"
+      ],
+      "remoteAdmin": [
+        "Media Player > Music Library"
+      ]
+    }
+  },
+  "settingLibraryHiddenSpeakersDescription": "Muestra los altavoces ocultos en Music Assistant.",
+  "@settingLibraryHiddenSpeakersDescription": {
+    "context": "Music Library",
+    "description": "Setting description for Show hidden speakers. Hidden means the option Hide this player in the user interface in Music Assistant.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Music Library"
+      ],
+      "remoteAdmin": [
+        "Media Player > Music Library"
+      ]
+    }
+  },
   "settingLibraryHiddenTitle": "Mostrar listas y carpetas",
   "@settingLibraryHiddenTitle": {
     "context": "Music Library",
@@ -15252,6 +15622,32 @@
       ]
     }
   },
+  "pluginOpenLink": "Abrir enlace",
+  "@pluginOpenLink": {
+    "context": "Settings > Plugin Manager > a plugin > Settings",
+    "description": "Default button label that opens a URL returned by a plugin setup action in a browser.",
+    "x-locations": {
+      "device": [
+        "Settings > Plugin Manager > a plugin > Settings"
+      ],
+      "remoteAdmin": [
+        "Plugin Manager > a plugin > Settings"
+      ]
+    }
+  },
+  "pluginCopyLink": "Copiar enlace",
+  "@pluginCopyLink": {
+    "context": "Settings > Plugin Manager > a plugin > Settings",
+    "description": "Button label that copies a URL returned by a plugin setup action to the clipboard.",
+    "x-locations": {
+      "device": [
+        "Settings > Plugin Manager > a plugin > Settings"
+      ],
+      "remoteAdmin": [
+        "Plugin Manager > a plugin > Settings"
+      ]
+    }
+  },
   "pluginDashboardLink": "Enlace del panel de control",
   "@pluginDashboardLink": {
     "context": "Settings > Plugin Manager > a plugin > Actions",
@@ -15829,6 +16225,32 @@
   "@pluginStorageNote": {
     "context": "Settings > Plugin Manager > a plugin",
     "description": "Note under Plugin files on a plugin's page.",
+    "x-locations": {
+      "device": [
+        "Settings > Plugin Manager > a plugin"
+      ],
+      "remoteAdmin": [
+        "Plugin Manager > a plugin"
+      ]
+    }
+  },
+  "pluginSystemOverlayHeld": "El plugin puede mostrar sus superposiciones sobre otras aplicaciones.",
+  "@pluginSystemOverlayHeld": {
+    "context": "Settings > Plugin Manager > a plugin",
+    "description": "Text of the Display over other apps row on a plugin's page when the permission is granted. An overlay is a small window such as a clock.",
+    "x-locations": {
+      "device": [
+        "Settings > Plugin Manager > a plugin"
+      ],
+      "remoteAdmin": [
+        "Plugin Manager > a plugin"
+      ]
+    }
+  },
+  "pluginSystemOverlayMissing": "Sin este permiso, el plugin no puede mostrar sus superposiciones sobre otras aplicaciones.",
+  "@pluginSystemOverlayMissing": {
+    "context": "Settings > Plugin Manager > a plugin",
+    "description": "Text of the Display over other apps row on a plugin's page when the permission is missing.",
     "x-locations": {
       "device": [
         "Settings > Plugin Manager > a plugin"
@@ -16500,6 +16922,19 @@
   "@pluginNoCodeNotice": {
     "context": "Settings > Plugin Manager > Add plugin",
     "description": "Notice on the review before installing a plugin that has no code, only files such as native dashboard skins and cards. It replaces the warning that plugins run code. Skins are the looks of native dashboards, the same word as for Voice Satellite skins.",
+    "x-locations": {
+      "device": [
+        "Settings > Plugin Manager > Add plugin"
+      ],
+      "remoteAdmin": [
+        "Plugin Manager > Add plugin"
+      ]
+    }
+  },
+  "pluginSystemOverlayNotice": "Este plugin puede mostrar sus superposiciones sobre otras aplicaciones.",
+  "@pluginSystemOverlayNotice": {
+    "context": "Settings > Plugin Manager > Add plugin",
+    "description": "Notice on the review of a plugin that declares access to show windows over other apps. An overlay is a small window such as a clock.",
     "x-locations": {
       "device": [
         "Settings > Plugin Manager > Add plugin"
@@ -20461,7 +20896,7 @@
       ]
     }
   },
-  "settingAlarmsStopWordDescription": "Qué ocurre al decir «stop» mientras suena una alarma. Requiere tener activada «Interrupción con palabra de parada».",
+  "settingAlarmsStopWordDescription": "Qué ocurre al decir la palabra de parada mientras suena una alarma. Requiere tener activada «Interrupción con palabra de parada».",
   "@settingAlarmsStopWordDescription": {
     "context": "Settings > Alarms",
     "description": "Setting description.",
@@ -21875,10 +22310,108 @@
       ]
     }
   },
+  "cameraLensWide": "gran angular",
+  "@cameraLensWide": {
+    "context": "Settings > Camera",
+    "description": "Standard wide-angle lens qualifier when a device has multiple cameras on the same side.",
+    "x-locations": {
+      "device": [
+        "Settings > Camera"
+      ],
+      "remoteAdmin": [
+        "Camera"
+      ]
+    }
+  },
+  "cameraLensUltrawide": "ultra gran angular",
+  "@cameraLensUltrawide": {
+    "context": "Settings > Camera",
+    "description": "Ultrawide lens qualifier when a device has multiple cameras on the same side.",
+    "x-locations": {
+      "device": [
+        "Settings > Camera"
+      ],
+      "remoteAdmin": [
+        "Camera"
+      ]
+    }
+  },
+  "cameraLensTelephoto": "teleobjetivo",
+  "@cameraLensTelephoto": {
+    "context": "Settings > Camera",
+    "description": "Telephoto zoom lens qualifier when a device has multiple cameras on the same side.",
+    "x-locations": {
+      "device": [
+        "Settings > Camera"
+      ],
+      "remoteAdmin": [
+        "Camera"
+      ]
+    }
+  },
+  "cameraFacingLens": "{facing} ({lens})",
+  "@cameraFacingLens": {
+    "context": "Settings > Camera",
+    "description": "Camera picker label combining a camera side (Front, Back or External) with its lens type (Wide, Ultrawide or Telephoto).",
+    "x-locations": {
+      "device": [
+        "Settings > Camera"
+      ],
+      "remoteAdmin": [
+        "Camera"
+      ]
+    },
+    "placeholders": {
+      "facing": {
+        "type": "String",
+        "description": "Localized camera side such as Front, Back or External."
+      },
+      "lens": {
+        "type": "String",
+        "description": "Localized lens qualifier such as Wide, Ultrawide or Telephoto."
+      }
+    }
+  },
+  "cameraFacingNumbered": "{facing} {number}",
+  "@cameraFacingNumbered": {
+    "context": "Settings > Camera",
+    "description": "Numbered camera or lens label when multiple cameras share the same side and lens type.",
+    "x-locations": {
+      "device": [
+        "Settings > Camera"
+      ],
+      "remoteAdmin": [
+        "Camera"
+      ]
+    },
+    "placeholders": {
+      "facing": {
+        "type": "String",
+        "description": "Localized camera side or lens name."
+      },
+      "number": {
+        "type": "String",
+        "description": "1-based camera number."
+      }
+    }
+  },
   "cameraOnlyCamera": "La única cámara de este dispositivo.",
   "@cameraOnlyCamera": {
     "context": "Settings > Camera",
     "description": "Label or guidance in this section.",
+    "x-locations": {
+      "device": [
+        "Settings > Camera"
+      ],
+      "remoteAdmin": [
+        "Camera"
+      ]
+    }
+  },
+  "cameraUsbUnsupported": "Hay una cámara USB conectada, pero Android no la admite en este dispositivo.",
+  "@cameraUsbUnsupported": {
+    "context": "Settings > Camera",
+    "description": "Warning on the Camera page while a USB camera is plugged in that Android does not offer to apps on this device.",
     "x-locations": {
       "device": [
         "Settings > Camera"
@@ -26090,6 +26623,32 @@
       ]
     }
   },
+  "settingBatterySaverBluetoothBeaconTitle": "Baliza Bluetooth",
+  "@settingBatterySaverBluetoothBeaconTitle": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
+  "settingBatterySaverBluetoothBeaconDescription": "Pausa la emisión de iBeacon con la pantalla apagada. Los proxies y teléfonos cercanos dejan de detectar esta baliza hasta que se encienda la pantalla.",
+  "@settingBatterySaverBluetoothBeaconDescription": {
+    "context": "Settings:Device:Battery Saver Mode",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Battery Saver Mode"
+      ],
+      "remoteAdmin": [
+        "Device > Battery Saver Mode"
+      ]
+    }
+  },
   "deviceExportConfig": "Exportar configuración",
   "@deviceExportConfig": {
     "context": "Settings:Device:Configuration",
@@ -27030,6 +27589,17 @@
     "x-locations": {
       "remoteAdmin": [
         "Device"
+      ]
+    }
+  },
+  "deviceHeadlessAdbShizuku": "Este dispositivo no tiene pantalla. Concede el acceso por adb con este comando y vuelve a iniciar Shizuku.",
+  "@deviceHeadlessAdbShizuku": {
+    "context": "Settings:Device:Shizuku",
+    "description": "Grant instructions on a device without a screen. The adb command is in a copy box under the text.",
+    "x-locations": {
+      "remoteAdmin": [
+        "Device > Shizuku",
+        "Plugin Manager > a plugin > Shizuku access"
       ]
     }
   },
@@ -28206,6 +28776,131 @@
       ]
     }
   },
+  "deviceWriteSettingsAdb": "Este dispositivo no tiene una pantalla de configuración para este permiso. Concédelo mediante ADB: adb shell appops set me.jxl.kiosk_satellite WRITE_SETTINGS allow",
+  "@deviceWriteSettingsAdb": {
+    "context": "Settings:Device:Permissions Manager",
+    "description": "Label or explanation on this Device settings page.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Permissions Manager"
+      ],
+      "remoteAdmin": [
+        "Device > Permissions Manager"
+      ]
+    },
+    "x-notes": "Keep the ADB command exactly as written."
+  },
+  "deviceAllFilesAdb": "Este dispositivo no tiene una pantalla de configuración para este permiso. Concédelo mediante ADB: adb shell appops set me.jxl.kiosk_satellite MANAGE_EXTERNAL_STORAGE allow",
+  "@deviceAllFilesAdb": {
+    "context": "Settings:Device:Permissions Manager",
+    "description": "Label or explanation on this Device settings page.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Permissions Manager"
+      ],
+      "remoteAdmin": [
+        "Device > Permissions Manager"
+      ]
+    },
+    "x-notes": "Keep the ADB command exactly as written."
+  },
+  "deviceUsageAccessAdb": "Este dispositivo no tiene una pantalla de configuración para este permiso. Concédelo mediante ADB: adb shell appops set me.jxl.kiosk_satellite GET_USAGE_STATS allow",
+  "@deviceUsageAccessAdb": {
+    "context": "Settings:Device:Permissions Manager",
+    "description": "Label or explanation on this Device settings page.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Permissions Manager"
+      ],
+      "remoteAdmin": [
+        "Device > Permissions Manager"
+      ]
+    },
+    "x-notes": "Keep the ADB command exactly as written."
+  },
+  "deviceNotificationAccessAdb": "Este dispositivo no tiene una pantalla de configuración para este permiso. Concédelo mediante ADB: adb shell cmd notification allow_listener me.jxl.kiosk_satellite/.MediaSessionListener",
+  "@deviceNotificationAccessAdb": {
+    "context": "Settings:Device:Permissions Manager",
+    "description": "Label or explanation on this Device settings page.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Permissions Manager"
+      ],
+      "remoteAdmin": [
+        "Device > Permissions Manager"
+      ]
+    },
+    "x-notes": "Keep the ADB command exactly as written."
+  },
+  "deviceAdminAdb": "Este dispositivo no tiene una pantalla de configuración para este permiso. Concédelo mediante ADB: adb shell dpm set-active-admin me.jxl.kiosk_satellite/.KioskAdminReceiver",
+  "@deviceAdminAdb": {
+    "context": "Settings:Device:Permissions Manager",
+    "description": "Label or explanation on this Device settings page.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Permissions Manager"
+      ],
+      "remoteAdmin": [
+        "Device > Permissions Manager"
+      ]
+    },
+    "x-notes": "Keep the ADB command exactly as written."
+  },
+  "deviceUiGuardAdb": "Este dispositivo no tiene una pantalla de configuración para este permiso. Concédelo mediante ADB: adb shell settings put secure enabled_accessibility_services me.jxl.kiosk_satellite/me.jxl.kiosk_satellite.KioskAccessibilityService",
+  "@deviceUiGuardAdb": {
+    "context": "Settings:Device:Permissions Manager",
+    "description": "Label or explanation on this Device settings page.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Permissions Manager"
+      ],
+      "remoteAdmin": [
+        "Device > Permissions Manager"
+      ]
+    },
+    "x-notes": "Keep the ADB command exactly as written."
+  },
+  "deviceIBeaconHeld": "Permite emitir balizas iBeacon por Bluetooth LE.",
+  "@deviceIBeaconHeld": {
+    "context": "Settings:Device:Permissions Manager",
+    "description": "Explanation when Nearby devices permission is granted for iBeacon.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Permissions Manager",
+        "Settings > ESPHome > iBeacon > Required system permissions"
+      ],
+      "remoteAdmin": [
+        "Device > Permissions Manager",
+        "ESPHome > iBeacon > Required system permissions"
+      ]
+    }
+  },
+  "deviceIBeaconMissing": "iBeacon está activado y no puede emitir.",
+  "@deviceIBeaconMissing": {
+    "context": "Settings:Device:Permissions Manager",
+    "description": "Explanation when iBeacon is enabled without Nearby devices permission.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Permissions Manager"
+      ],
+      "remoteAdmin": [
+        "Device > Permissions Manager"
+      ]
+    }
+  },
+  "deviceIBeaconIdle": "Necesario para que iBeacon pueda emitir.",
+  "@deviceIBeaconIdle": {
+    "context": "Settings:Device:Kiosk Satellite Service",
+    "description": "Explanation when Nearby devices permission is not held and iBeacon is idle.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Kiosk Satellite Service"
+      ],
+      "remoteAdmin": [
+        "Device > Kiosk Satellite Service"
+      ]
+    }
+  },
   "settingRemoteEnabledTitle": "Administración remota",
   "@settingRemoteEnabledTitle": {
     "context": "Settings:Device:Remote Administration",
@@ -28512,6 +29207,32 @@
       ],
       "remoteAdmin": [
         "Device > Remote Administration"
+      ]
+    }
+  },
+  "settingRemotePreferVpnTitle": "Preferir dirección VPN",
+  "@settingRemotePreferVpnTitle": {
+    "context": "Settings:Device:Remote Administration",
+    "description": "Switch label. Uses the active VPN tunnel address as the primary IPv4 address.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Remote Administration > Prefer VPN address"
+      ],
+      "remoteAdmin": [
+        "Device > Remote Administration > Prefer VPN address"
+      ]
+    }
+  },
+  "settingRemotePreferVpnDescription": "Anuncia la dirección del túnel VPN activo como la dirección IPv4 principal para Administración remota, Gestión de flotas y Home Assistant.",
+  "@settingRemotePreferVpnDescription": {
+    "context": "Settings:Device:Remote Administration",
+    "description": "Help below the Prefer VPN address switch. Keep Home Assistant in English.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Remote Administration > Prefer VPN address"
+      ],
+      "remoteAdmin": [
+        "Device > Remote Administration > Prefer VPN address"
       ]
     }
   },
@@ -29175,6 +29896,32 @@
         "type": "String",
         "example": "2h 15m"
       }
+    }
+  },
+  "deviceReasonIBeacon": "iBeacon",
+  "@deviceReasonIBeacon": {
+    "context": "Settings:Device:Kiosk Satellite Service",
+    "description": "Service keep-alive reason title for the iBeacon transmitter.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Kiosk Satellite Service"
+      ],
+      "remoteAdmin": [
+        "Device > Kiosk Satellite Service"
+      ]
+    }
+  },
+  "deviceReasonIBeaconHelp": "Mantiene activa la emisión de iBeacon por Bluetooth LE mientras la aplicación no está en pantalla.",
+  "@deviceReasonIBeaconHelp": {
+    "context": "Settings:Device:Kiosk Satellite Service",
+    "description": "Service keep-alive reason explanation for the iBeacon transmitter.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Kiosk Satellite Service"
+      ],
+      "remoteAdmin": [
+        "Device > Kiosk Satellite Service"
+      ]
     }
   },
   "settingShizukuInstallUpdatesTitle": "Instalar actualizaciones mediante Shizuku",
@@ -31421,6 +32168,32 @@
       ]
     }
   },
+  "deviceRomUpdateUrlTitle": "URL de actualizaciones de la ROM",
+  "@deviceRomUpdateUrlTitle": {
+    "context": "Settings:Device:Updates",
+    "description": "Row label for configuring a custom offline release feed URL on a supporting custom ROM.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Updates"
+      ],
+      "remoteAdmin": [
+        "Device > Updates"
+      ]
+    }
+  },
+  "deviceRomUpdateUrlHelp": "URL personalizada de versiones para actualizar la ROM en una red sin internet. Déjalo en blanco para usar el origen predeterminado de la ROM.",
+  "@deviceRomUpdateUrlHelp": {
+    "context": "Settings:Device:Updates",
+    "description": "Explanation shown below the ROM update feed URL row when no custom URL is set.",
+    "x-locations": {
+      "device": [
+        "Settings > Device > Updates"
+      ],
+      "remoteAdmin": [
+        "Device > Updates"
+      ]
+    }
+  },
   "settingUiLanguageTitle": "Idioma",
   "@settingUiLanguageTitle": {
     "context": "Settings:Device:User Interface",
@@ -33363,6 +34136,396 @@
       ]
     }
   },
+  "settingIbeaconEnabledTitle": "Activar iBeacon",
+  "@settingIbeaconEnabledTitle": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "settingIbeaconEnabledDescription": "Emite una baliza iBeacon por Bluetooth LE para presencia por habitación y calibración de distancia entre proxies Bluetooth.",
+  "@settingIbeaconEnabledDescription": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "settingIbeaconUuidTitle": "UUID",
+  "@settingIbeaconUuidTitle": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "settingIbeaconUuidDescription": "UUID de proximidad enviado en la trama de la baliza. Se genera automáticamente al primer inicio o puedes escribir el tuyo. Vacía el campo para generar uno nuevo.",
+  "@settingIbeaconUuidDescription": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "settingIbeaconMajorTitle": "Major",
+  "@settingIbeaconMajorTitle": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "settingIbeaconMajorDescription": "Identificador de grupo de 0 a 65535, usado a menudo para una planta o zona.",
+  "@settingIbeaconMajorDescription": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "settingIbeaconMinorTitle": "Minor",
+  "@settingIbeaconMinorTitle": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "settingIbeaconMinorDescription": "Identificador de baliza de 0 a 65535, usado a menudo para una habitación o un kiosko concreto.",
+  "@settingIbeaconMinorDescription": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "settingIbeaconIntervalTitle": "Intervalo de emisión",
+  "@settingIbeaconIntervalTitle": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "settingIbeaconIntervalDescription": "Con qué frecuencia se envían las tramas de la baliza. Los intervalos más cortos actualizan antes la presencia en la habitación.",
+  "@settingIbeaconIntervalDescription": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "settingIbeaconTxPowerTitle": "Potencia de transmisión",
+  "@settingIbeaconTxPowerTitle": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "settingIbeaconTxPowerDescription": "Potencia de salida de la radio. Los niveles más bajos evitan que la señal llegue a habitaciones vecinas.",
+  "@settingIbeaconTxPowerDescription": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "settingIbeaconMeasuredPowerTitle": "Potencia medida a 1 m",
+  "@settingIbeaconMeasuredPowerTitle": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "settingIbeaconMeasuredPowerDescription": "Intensidad de señal esperada a un metro de distancia, enviada en la trama para que las integraciones de posicionamiento estimen la distancia.",
+  "@settingIbeaconMeasuredPowerDescription": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "esphomeOption100msFast": "100 ms (rápido)",
+  "@esphomeOption100msFast": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Choice label for 100 ms advertising interval.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "esphomeOption250msBalanced": "250 ms (equilibrado)",
+  "@esphomeOption250msBalanced": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Choice label for 250 ms advertising interval.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "esphomeOption1000msLowPower": "1000 ms (bajo consumo)",
+  "@esphomeOption1000msLowPower": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Choice label for 1000 ms advertising interval.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "esphomeOptionTxHigh": "Alta",
+  "@esphomeOptionTxHigh": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Choice label for high radio transmit power.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "esphomeOptionTxMedium": "Media",
+  "@esphomeOptionTxMedium": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Choice label for medium radio transmit power.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "esphomeOptionTxLow": "Baja",
+  "@esphomeOptionTxLow": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Choice label for low radio transmit power.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "esphomeOptionTxUltraLow": "Muy baja",
+  "@esphomeOptionTxUltraLow": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Choice label for ultra low radio transmit power.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "esphomeIBeacon": "iBeacon",
+  "@esphomeIBeacon": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Subpage title.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "esphomeIBeaconHelp": "Emitir un iBeacon por Bluetooth LE para presencia por habitación y calibración de proxies",
+  "@esphomeIBeaconHelp": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Subtitle on the ESPHome page entry row.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome"
+      ],
+      "remoteAdmin": [
+        "ESPHome"
+      ]
+    }
+  },
+  "esphomeIBeaconBluetoothOff": "Bluetooth está desactivado. Actívalo para emitir el iBeacon.",
+  "@esphomeIBeaconBluetoothOff": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Banner shown on the iBeacon page when Bluetooth is off.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "esphomeIBeaconHardwareUnsupported": "No disponible en este dispositivo: su hardware Bluetooth no puede emitir balizas.",
+  "@esphomeIBeaconHardwareUnsupported": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Reason shown under the disabled switch when the chipset cannot advertise BLE frames.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "esphomeIBeaconNoSlots": "No quedan ranuras de emisión Bluetooth libres en este dispositivo.",
+  "@esphomeIBeaconNoSlots": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Error shown when Android rejects advertising because all slots are occupied.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "esphomeIBeaconUuidInvalid": "Introduce un UUID hexadecimal válido de 32 caracteres.",
+  "@esphomeIBeaconUuidInvalid": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Validation error for an invalid UUID.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "esphomeIBeaconIdInvalid": "Introduce un número entero entre 0 y 65535.",
+  "@esphomeIBeaconIdInvalid": {
+    "context": "Settings > ESPHome > iBeacon",
+    "description": "Validation error for Major or Minor outside 0..65535.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon"
+      ]
+    }
+  },
+  "esphomeIBeaconSearch": "El permiso de Dispositivos cercanos que iBeacon necesita para emitir.",
+  "@esphomeIBeaconSearch": {
+    "context": "Settings > ESPHome > iBeacon > Required system permissions",
+    "description": "Search summary for the Required system permissions card on the iBeacon page.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon > Required system permissions"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon > Required system permissions"
+      ]
+    }
+  },
+  "esphomeIBeaconMissing": "Sin esto, el iBeacon no puede emitir.",
+  "@esphomeIBeaconMissing": {
+    "context": "Settings > ESPHome > iBeacon > Required system permissions",
+    "description": "Explanation when Nearby devices permission is missing on the iBeacon page.",
+    "x-locations": {
+      "device": [
+        "Settings > ESPHome > iBeacon > Required system permissions"
+      ],
+      "remoteAdmin": [
+        "ESPHome > iBeacon > Required system permissions"
+      ]
+    }
+  },
   "settingNotificationsTransparencyTitle": "Transparencia",
   "@settingNotificationsTransparencyTitle": {
     "context": "Settings > ESPHome > Notifications",
@@ -34454,6 +35617,19 @@
       ]
     }
   },
+  "settingGroundControlEnabledDescriptionFleet": "Conecta con Kiosk Satellite Ground Control, que ejecuta Voice Match, Vision Match y la gestión de flotas en un equipo potente.",
+  "@settingGroundControlEnabledDescriptionFleet": {
+    "context": "Settings > Ground Control",
+    "description": "Translate the visible label or help. Keep Ground Control, Voice Match, Vision Match, Kiosk Satellite and Home Assistant unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Ground Control > Enable Ground Control"
+      ],
+      "remoteAdmin": [
+        "Ground Control > Enable Ground Control"
+      ]
+    }
+  },
   "settingGroundControlAddressTitle": "Dirección",
   "@settingGroundControlAddressTitle": {
     "context": "Settings > Ground Control",
@@ -35015,6 +36191,19 @@
       ]
     }
   },
+  "groundControlTagFleet": "Este ajuste necesita Kiosk Satellite Ground Control. Ground Control es una aplicación aparte que se ejecuta en un ordenador de tu casa. El ajuste usa Gestión de flotas y solo aparece mientras Gestión de flotas está activada en Configuración > Ground Control > Gestión de flotas.",
+  "@groundControlTagFleet": {
+    "context": "Settings, GC tag",
+    "description": "Dialog text for a row that uses Ground Control Fleet Management. Keep Ground Control, Fleet Management, Kiosk Satellite and Home Assistant unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > GC tag > dialog"
+      ],
+      "remoteAdmin": [
+        "GC tag > dialog"
+      ]
+    }
+  },
   "settingVisionMatchLinkKioskPinDescription": "Modo kiosko > Ground Control Vision Match",
   "@settingVisionMatchLinkKioskPinDescription": {
     "context": "Settings > Ground Control > Vision Match > Used in other settings",
@@ -35244,6 +36433,123 @@
       ],
       "remoteAdmin": [
         "Ground Control > Vision Match > Used in other settings"
+      ]
+    }
+  },
+  "groundControlFleetFeaturesHint": "Sincronización de ajustes y copias de seguridad automáticas",
+  "@groundControlFleetFeaturesHint": {
+    "context": "Settings > Ground Control",
+    "description": "Subtitle under the Fleet Management subpage row on Settings > Ground Control, summarizing its two features.",
+    "x-locations": {
+      "device": [
+        "Settings > Ground Control > Fleet Management"
+      ],
+      "remoteAdmin": [
+        "Ground Control > Fleet Management"
+      ]
+    }
+  },
+  "groundControlFleetSyncSection": "Sincronización de ajustes",
+  "@groundControlFleetSyncSection": {
+    "context": "Settings > Ground Control > Fleet Management",
+    "description": "Section heading for the Settings Sync feature under Ground Control > Fleet Management.",
+    "x-locations": {
+      "device": [
+        "Settings > Ground Control > Fleet Management > Settings Sync"
+      ],
+      "remoteAdmin": [
+        "Ground Control > Fleet Management > Settings Sync"
+      ]
+    }
+  },
+  "groundControlFleetBackupsSection": "Copias de seguridad automáticas",
+  "@groundControlFleetBackupsSection": {
+    "context": "Settings > Ground Control > Fleet Management",
+    "description": "Section heading for the Automatic Backups feature under Ground Control > Fleet Management.",
+    "x-locations": {
+      "device": [
+        "Settings > Ground Control > Fleet Management > Automatic Backups"
+      ],
+      "remoteAdmin": [
+        "Ground Control > Fleet Management > Automatic Backups"
+      ]
+    }
+  },
+  "settingGroundControlFleetEnabledTitle": "Activar gestión de flotas",
+  "@settingGroundControlFleetEnabledTitle": {
+    "context": "Settings > Ground Control > Fleet Management",
+    "description": "Master switch label on Settings > Ground Control > Fleet Management.",
+    "x-locations": {
+      "device": [
+        "Settings > Ground Control > Fleet Management > Enable Fleet Management"
+      ],
+      "remoteAdmin": [
+        "Ground Control > Fleet Management > Enable Fleet Management"
+      ]
+    }
+  },
+  "settingGroundControlFleetEnabledDescription": "Sincronización de ajustes y copias de seguridad automáticas. Necesita Ground Control.",
+  "@settingGroundControlFleetEnabledDescription": {
+    "context": "Settings > Ground Control > Fleet Management",
+    "description": "Help text under Enable Fleet Management. Keep Ground Control unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Ground Control > Fleet Management > Enable Fleet Management"
+      ],
+      "remoteAdmin": [
+        "Ground Control > Fleet Management > Enable Fleet Management"
+      ]
+    }
+  },
+  "settingGroundControlFleetSyncTitle": "Activar sincronización de ajustes",
+  "@settingGroundControlFleetSyncTitle": {
+    "context": "Settings > Ground Control > Fleet Management > Settings Sync",
+    "description": "Switch label for syncing fleet settings through Ground Control.",
+    "x-locations": {
+      "device": [
+        "Settings > Ground Control > Fleet Management > Settings Sync > Enable Settings Sync"
+      ],
+      "remoteAdmin": [
+        "Ground Control > Fleet Management > Settings Sync > Enable Settings Sync"
+      ]
+    }
+  },
+  "settingGroundControlFleetSyncDescription": "Sincroniza los ajustes de la flota, los perfiles, los complementos y los paneles nativos mediante Ground Control para que los kioskos seguidores se mantengan sincronizados aunque el kiosko líder esté sin conexión.",
+  "@settingGroundControlFleetSyncDescription": {
+    "context": "Settings > Ground Control > Fleet Management > Settings Sync",
+    "description": "Help text under Enable Settings Sync. Keep Ground Control unchanged and use the localized term for Native Dashboards.",
+    "x-locations": {
+      "device": [
+        "Settings > Ground Control > Fleet Management > Settings Sync > Enable Settings Sync"
+      ],
+      "remoteAdmin": [
+        "Ground Control > Fleet Management > Settings Sync > Enable Settings Sync"
+      ]
+    }
+  },
+  "settingGroundControlFleetBackupsTitle": "Activar copias de seguridad automáticas",
+  "@settingGroundControlFleetBackupsTitle": {
+    "context": "Settings > Ground Control > Fleet Management > Automatic Backups",
+    "description": "Switch label allowing Ground Control to back up this kiosk automatically.",
+    "x-locations": {
+      "device": [
+        "Settings > Ground Control > Fleet Management > Automatic Backups > Enable Automatic Backups"
+      ],
+      "remoteAdmin": [
+        "Ground Control > Fleet Management > Automatic Backups > Enable Automatic Backups"
+      ]
+    }
+  },
+  "settingGroundControlFleetBackupsDescription": "Permite que Ground Control haga copias de seguridad de los ajustes, las credenciales y los paneles nativos de este kiosko según su programación.",
+  "@settingGroundControlFleetBackupsDescription": {
+    "context": "Settings > Ground Control > Fleet Management > Automatic Backups",
+    "description": "Help text under Enable Automatic Backups. Keep Ground Control unchanged and use the localized term for Native Dashboards.",
+    "x-locations": {
+      "device": [
+        "Settings > Ground Control > Fleet Management > Automatic Backups > Enable Automatic Backups"
+      ],
+      "remoteAdmin": [
+        "Ground Control > Fleet Management > Automatic Backups > Enable Automatic Backups"
       ]
     }
   },
@@ -37394,6 +38700,97 @@
       ],
       "remoteAdmin": [
         "Intercom > Answer"
+      ]
+    }
+  },
+  "settingIntercomAutoAnswerForTitle": "Responder automáticamente a",
+  "@settingIntercomAutoAnswerForTitle": {
+    "context": "Settings > Intercom > Answer",
+    "description": "Setting label, shown when Answer mode is Ring. A box with the kiosks picked follows it.",
+    "x-locations": {
+      "device": [
+        "Settings > Intercom > Answer"
+      ],
+      "remoteAdmin": [
+        "Intercom > Answer"
+      ]
+    }
+  },
+  "settingIntercomAutoAnswerForDescription": "Las llamadas de estos kioskos se abren después de un tono.",
+  "@settingIntercomAutoAnswerForDescription": {
+    "context": "Settings > Intercom > Answer",
+    "description": "Help below this setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Intercom > Answer"
+      ],
+      "remoteAdmin": [
+        "Intercom > Answer"
+      ]
+    }
+  },
+  "settingIntercomAlwaysRingForTitle": "Sonar siempre con",
+  "@settingIntercomAlwaysRingForTitle": {
+    "context": "Settings > Intercom > Answer",
+    "description": "Setting label, shown when Answer mode is Answer automatically. A box with the callers picked follows it.",
+    "x-locations": {
+      "device": [
+        "Settings > Intercom > Answer"
+      ],
+      "remoteAdmin": [
+        "Intercom > Answer"
+      ]
+    }
+  },
+  "settingIntercomAlwaysRingForDescription": "Las llamadas de estos contactos suenan en lugar de contestarse automáticamente.",
+  "@settingIntercomAlwaysRingForDescription": {
+    "context": "Settings > Intercom > Answer",
+    "description": "Help below this setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Intercom > Answer"
+      ],
+      "remoteAdmin": [
+        "Intercom > Answer"
+      ]
+    }
+  },
+  "intercomCallersNone": "Ningún contacto elegido",
+  "@intercomCallersNone": {
+    "context": "Settings > Intercom > Answer > Always ring for",
+    "description": "Value of the Always ring for row when no caller is picked.",
+    "x-locations": {
+      "device": [
+        "Settings > Intercom > Answer > Always ring for"
+      ],
+      "remoteAdmin": [
+        "Intercom > Answer > Always ring for"
+      ]
+    }
+  },
+  "intercomCallersNotKiosks": "Llamadas que no vienen de un kiosko",
+  "@intercomCallersNotKiosks": {
+    "context": "Settings > Intercom > Answer > Always ring for",
+    "description": "First choice in the Always ring for picker, above the kiosks. It stands for every caller that is not a kiosk.",
+    "x-locations": {
+      "device": [
+        "Settings > Intercom > Answer > Always ring for"
+      ],
+      "remoteAdmin": [
+        "Intercom > Answer > Always ring for"
+      ]
+    }
+  },
+  "intercomCallersNotKiosksHint": "Por ejemplo, un portero automático",
+  "@intercomCallersNotKiosksHint": {
+    "context": "Settings > Intercom > Answer > Always ring for",
+    "description": "Second line of the choice Callers that are not kiosks. Keep it short: the row cuts a long line off.",
+    "x-locations": {
+      "device": [
+        "Settings > Intercom > Answer > Always ring for"
+      ],
+      "remoteAdmin": [
+        "Intercom > Answer > Always ring for"
       ]
     }
   },
@@ -41792,6 +43189,32 @@
       ]
     }
   },
+  "settingSendspinLyricsHideRadioTitle": "Ocultar letras en emisoras de radio",
+  "@settingSendspinLyricsHideRadioTitle": {
+    "context": "Settings > Media Player > Lyrics",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Lyrics"
+      ],
+      "remoteAdmin": [
+        "Media Player > Lyrics"
+      ]
+    }
+  },
+  "settingSendspinLyricsHideRadioDescription": "Las emisoras no indican cuándo empieza una canción. Si se desactiva, las letras empiezan con cada cambio de título y su sincronización es aproximada.",
+  "@settingSendspinLyricsHideRadioDescription": {
+    "context": "Settings > Media Player > Lyrics",
+    "description": "Help below this setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Lyrics"
+      ],
+      "remoteAdmin": [
+        "Media Player > Lyrics"
+      ]
+    }
+  },
   "settingSendspinLyricsOffsetTitle": "Sincronización de las letras",
   "@settingSendspinLyricsOffsetTitle": {
     "context": "Settings > Media Player > Lyrics",
@@ -42215,6 +43638,34 @@
   "@settingSendspinFullscreenControlsDescription": {
     "context": "Settings > Media Player > Now Playing > User Interface",
     "description": "Help below this setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Now Playing > User Interface"
+      ],
+      "remoteAdmin": [
+        "Media Player > Now Playing > User Interface"
+      ]
+    }
+  },
+  "settingSendspinFullscreenVolumeTitle": "Mostrar control de volumen",
+  "@settingSendspinFullscreenVolumeTitle": {
+    "context": "Settings > Media Player > Now Playing > User Interface",
+    "description": "Setting title: a switch that shows or hides the volume control, on the Now Playing page and on the Music Library page.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Now Playing > User Interface",
+        "Settings > Media Player > Music Library"
+      ],
+      "remoteAdmin": [
+        "Media Player > Now Playing > User Interface",
+        "Media Player > Music Library"
+      ]
+    }
+  },
+  "settingSendspinFullscreenVolumeDescription": "Muestra el botón de volumen y los controles deslizantes de volumen en el menú del grupo de altavoces.",
+  "@settingSendspinFullscreenVolumeDescription": {
+    "context": "Settings > Media Player > Now Playing > User Interface",
+    "description": "Setting description for Show volume control on the Now Playing page. The speaker group menu lists the speakers that play together.",
     "x-locations": {
       "device": [
         "Settings > Media Player > Now Playing > User Interface"
@@ -43691,6 +45142,279 @@
       }
     }
   },
+  "settingSendspinVisualizerTitle": "Activar visualizador",
+  "@settingSendspinVisualizerTitle": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "settingSendspinVisualizerDescription": "Dibuja la música en Reproduciendo Ahora mientras suena.",
+  "@settingSendspinVisualizerDescription": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Help below this setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "settingSendspinVisualizerStyleTitle": "Visualizador",
+  "@settingSendspinVisualizerStyleTitle": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Setting label, page title and the name of the button on Now Playing. A visualizer is a moving picture that follows the music.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "settingSendspinVisualizerStyleDescription": "Los plugins pueden añadir más.",
+  "@settingSendspinVisualizerStyleDescription": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Help below this setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "settingSendspinVisualizerColorsTitle": "Colores",
+  "@settingSendspinVisualizerColorsTitle": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "settingSendspinVisualizerColorsDescription": "Tomados de la portada o de un color que elijas.",
+  "@settingSendspinVisualizerColorsDescription": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Help below this setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "mediaVisualizerColorsAlbum": "Portada",
+  "@mediaVisualizerColorsAlbum": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Choice of the Colors setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "mediaVisualizerColorsCustom": "Personalizado",
+  "@mediaVisualizerColorsCustom": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Choice of the Colors setting: a color the user picks.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "settingSendspinVisualizerColorTitle": "Color",
+  "@settingSendspinVisualizerColorTitle": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "settingSendspinVisualizerColorDescription": "Los demás tonos se derivan de él.",
+  "@settingSendspinVisualizerColorDescription": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Help below this setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "settingSendspinVisualizerIntensityTitle": "Intensidad",
+  "@settingSendspinVisualizerIntensityTitle": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "settingSendspinVisualizerIntensityDescription": "Cuánto se mueve con la música.",
+  "@settingSendspinVisualizerIntensityDescription": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Help below this setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "settingSendspinVisualizerShowArtTitle": "Mostrar la portada",
+  "@settingSendspinVisualizerShowArtTitle": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "settingSendspinVisualizerShowArtDescription": "Mantiene una portada pequeña en pantalla cuando el visualizador no muestra ninguna.",
+  "@settingSendspinVisualizerShowArtDescription": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Help below this setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "settingSendspinVisualizerButtonTitle": "Mostrar el botón del visualizador",
+  "@settingSendspinVisualizerButtonTitle": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "settingSendspinVisualizerButtonDescription": "Activa y desactiva el visualizador desde Reproduciendo Ahora. Mantenlo pulsado para elegir otro.",
+  "@settingSendspinVisualizerButtonDescription": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Help below this setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "settingSendspinVisualizerMicrophoneTitle": "Escuchar con el micrófono",
+  "@settingSendspinVisualizerMicrophoneTitle": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "settingSendspinVisualizerMicrophoneDescription": "Sigue la música de la habitación cuando suena en otro altavoz. La música baja se amplifica automáticamente. Mientras está desactivado, Reproduciendo Ahora muestra la portada.",
+  "@settingSendspinVisualizerMicrophoneDescription": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Help below this setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "mediaVisualizerOtherSpeakers": "Música en otros altavoces",
+  "@mediaVisualizerOtherSpeakers": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Section heading.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "mediaVisualizerHint": "Dibuja la música en Reproduciendo Ahora",
+  "@mediaVisualizerHint": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Summary of the Visualizer page.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
+  "mediaVisualizerUnavailable": "Visualizador de un plugin no disponible",
+  "@mediaVisualizerUnavailable": {
+    "context": "Settings > Media Player > Visualizer",
+    "description": "Name shown for a chosen visualizer whose plugin is not installed or not running.",
+    "x-locations": {
+      "device": [
+        "Settings > Media Player > Visualizer"
+      ],
+      "remoteAdmin": [
+        "Media Player > Visualizer"
+      ]
+    }
+  },
   "settingsMenuHomeAssistant": "Home Assistant",
   "@settingsMenuHomeAssistant": {
     "context": "Settings:Menu",
@@ -44828,6 +46552,32 @@
       ]
     }
   },
+  "settingNavCompassLoopTitle": "Recorrer las vistas en bucle",
+  "@settingNavCompassLoopTitle": {
+    "context": "Settings:Navigation",
+    "description": "Setting label. A swipe past the last Compass view on one side goes to the last view on the opposite side.",
+    "x-locations": {
+      "device": [
+        "Settings > Navigation"
+      ],
+      "remoteAdmin": [
+        "Navigation"
+      ]
+    }
+  },
+  "settingNavCompassLoopDescription": "Desliza más allá de la última vista de un lado para ir a la última vista del lado opuesto. Requiere vistas en ambos lados.",
+  "@settingNavCompassLoopDescription": {
+    "context": "Settings:Navigation",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Navigation"
+      ],
+      "remoteAdmin": [
+        "Navigation"
+      ]
+    }
+  },
   "settingNavCompassAnimationTitle": "Animación al deslizar",
   "@settingNavCompassAnimationTitle": {
     "context": "Settings:Navigation",
@@ -45518,6 +47268,29 @@
       ],
       "remoteAdmin": [
         "Sidebar menu"
+      ]
+    }
+  },
+  "settingsMenuGroundControlFeaturesFleet": "Voice Match, Vision Match, flota",
+  "@settingsMenuGroundControlFeaturesFleet": {
+    "context": "Settings:Menu",
+    "description": "Concise one-line summary under the Ground Control entry: Voice Match, Vision Match and fleet management. Keep it short so it fits on one line in the sidebar. Voice Match and Vision Match are product names: keep both unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > menu"
+      ],
+      "remoteAdmin": [
+        "Sidebar menu"
+      ]
+    }
+  },
+  "settingsMenuGroundControlHeadlessFeatures": "Voice Match, flota",
+  "@settingsMenuGroundControlHeadlessFeatures": {
+    "context": "Settings:Menu",
+    "description": "Summary under the Ground Control entry on headless devices without a screen or camera. Keep Voice Match unchanged.",
+    "x-locations": {
+      "remoteAdmin": [
+        "Sidebar menu (headless)"
       ]
     }
   },
@@ -46737,6 +48510,97 @@
         "Native dashboard in edit mode"
       ],
       "remoteAdmin": []
+    }
+  },
+  "nativeDashboardsFlash": "Destello",
+  "@nativeDashboardsFlash": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of the Flash dropdown in a rule under Colors by state or Colors and icons by state in a native dashboard card's settings, choosing whether the rule's color or icon flashes while its conditions are met.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsFlashPulse": "Pulso",
+  "@nativeDashboardsFlashPulse": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Flash dropdown in a native dashboard card's color rule: smoothly fades the color or icon in and out.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsFlashBlink": "Parpadeo",
+  "@nativeDashboardsFlashBlink": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Flash dropdown in a native dashboard card's color rule: switches the color or icon cleanly on and off.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsFlashSpeed": "Velocidad de destello",
+  "@nativeDashboardsFlashSpeed": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of the Flash speed dropdown shown under Flash in a native dashboard card's color rule while Flash is set to Pulse or Blink.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsFlashSlow": "Lenta",
+  "@nativeDashboardsFlashSlow": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Flash speed dropdown in a native dashboard card's color rule (2 second cycle).",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsFlashNormal": "Normal",
+  "@nativeDashboardsFlashNormal": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Flash speed dropdown in a native dashboard card's color rule (1 second cycle).",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsFlashFast": "Rápida",
+  "@nativeDashboardsFlashFast": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Flash speed dropdown in a native dashboard card's color rule (0.5 second cycle).",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
     }
   },
   "nativeDashboardsCardEntity": "La entidad de la tarjeta",
@@ -48554,6 +50418,17 @@
       "remoteAdmin": []
     }
   },
+  "nativeDashboardsShowLastUpdated": "Mostrar última actualización",
+  "@nativeDashboardsShowLastUpdated": {
+    "context": "Native Dashboards:Editor",
+    "description": "Switch of a Picture card, under Show name and Show state: show the date and time the entity was last updated.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": []
+    }
+  },
   "nativeDashboardsShowBadgeBackground": "Mostrar fondo",
   "@nativeDashboardsShowBadgeBackground": {
     "context": "Native Dashboards:Editor",
@@ -48838,6 +50713,71 @@
         "Native dashboard in edit mode"
       ],
       "remoteAdmin": []
+    }
+  },
+  "nativeDashboardsPlayerStandard": "Estándar",
+  "@nativeDashboardsPlayerStandard": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Mini media player card's Layout setting: the artwork beside the track with the player's controls under them. The default.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsPlayerCover": "Carátula",
+  "@nativeDashboardsPlayerCover": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Mini media player card's Layout setting: the album cover fills the card with the title and the artist over it, without controls. An album cover, not a window blind.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsPlayerPoster": "Póster",
+  "@nativeDashboardsPlayerPoster": {
+    "context": "Native Dashboards:Editor",
+    "description": "Option of the Mini media player card's Layout setting: the album cover centered large with the title and the artist under it, like a poster, without controls.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsShowControls": "Mostrar controles",
+  "@nativeDashboardsShowControls": {
+    "context": "Native Dashboards:Editor",
+    "description": "Mini media player card setting, a switch: whether the card shows its row of buttons, such as play, next and the volume.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsScroll": "Desplazamiento",
+  "@nativeDashboardsScroll": {
+    "context": "Native Dashboards:Editor",
+    "description": "Stack, Grid, Swipe and Tabs card setting, a switch under Rows, shown when the card has a set height: cards that do not fit in that height scroll up and down inside the card instead of being cut off.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
     }
   },
   "nativeDashboardsTap": "Toque",
@@ -49645,6 +51585,89 @@
       "remoteAdmin": []
     }
   },
+  "nativeDashboardsPerKiosk": "Por kiosko",
+  "@nativeDashboardsPerKiosk": {
+    "context": "Native Dashboards:Editor",
+    "description": "Button beside an Entity setting of a native dashboard card. While it is on, each kiosk that shows the dashboard shows its own entity on that card. Also the second line of an entity in a list that has it on.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsOtherKiosks": "Otros kioskos",
+  "@nativeDashboardsOtherKiosks": {
+    "context": "Native Dashboards:Editor",
+    "description": "Last row under Per kiosk: the entity shown on every kiosk that has none of its own.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsSameAsOtherKiosks": "Igual que otros kioskos",
+  "@nativeDashboardsSameAsOtherKiosks": {
+    "context": "Native Dashboards:Editor",
+    "description": "A kiosk under Per kiosk with no entity of its own. It shows the one of the Other kiosks row.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsKioskCardHidden": "La tarjeta se oculta en los kioskos sin configurar.",
+  "@nativeDashboardsKioskCardHidden": {
+    "context": "Native Dashboards:Editor",
+    "description": "Note under the Per kiosk rows of a card while Other kiosks has no entity: a kiosk with no entity picked does not show the card.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsKioskEntityHidden": "Esta entidad se omite en los kioskos sin configurar.",
+  "@nativeDashboardsKioskEntityHidden": {
+    "context": "Native Dashboards:Editor",
+    "description": "Note under the Per kiosk rows of one entity of a list while Other kiosks has none: a kiosk with no entity picked leaves this entry out of the list.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsShowMoreKiosks": "Mostrar {count} más",
+  "@nativeDashboardsShowMoreKiosks": {
+    "context": "Native Dashboards:Editor",
+    "description": "Button under the Per kiosk rows that shows the rest of the kiosks. {count} is how many there are.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    },
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
   "nativeDashboardsViewport": "Área de visualización",
   "@nativeDashboardsViewport": {
     "context": "Native Dashboards:Editor",
@@ -50407,6 +52430,19 @@
       ]
     }
   },
+  "nativeDashboardsEnergyHideBelow": "Ocultar por debajo de",
+  "@nativeDashboardsEnergyHideBelow": {
+    "context": "Native Dashboards:Editor",
+    "description": "Label of a setting on a device of the Energy flow card: the device is left off the card while its reading is under this value, or Off to always show it.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
   "nativeDashboardsEnergyDots": "Puntos en movimiento",
   "@nativeDashboardsEnergyDots": {
     "context": "Native Dashboards:Editor",
@@ -50774,6 +52810,19 @@
   "@nativeDashboardsLibraryButton": {
     "context": "Native Dashboards:Editor",
     "description": "Setting of the Mini media player card: shows a button that opens the Music Library.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsSourceButton": "Botón de fuente",
+  "@nativeDashboardsSourceButton": {
+    "context": "Native Dashboards:Editor",
+    "description": "Setting of the Mini media player card: shows a button that lists the sources of the Home Assistant media player, such as the inputs of a TV or a receiver.",
     "x-locations": {
       "device": [
         "Native dashboard in edit mode"
@@ -51880,83 +53929,12 @@
       ]
     }
   },
-  "nativeDashboardsAfterCreating": "Después de crear el panel:",
-  "@nativeDashboardsAfterCreating": {
-    "context": "Native Dashboards:Dashboards",
-    "description": "Title of the last step of the Start from template wizard, above the things to do once the dashboard is made.",
-    "x-locations": {
-      "device": [
-        "Settings > Native Dashboards"
-      ],
-      "remoteAdmin": [
-        "Native Dashboards"
-      ]
-    }
-  },
-  "nativeDashboardsSetDefaultCheck": "Establecer como panel predeterminado",
-  "@nativeDashboardsSetDefaultCheck": {
-    "context": "Native Dashboards:Dashboards",
-    "description": "Checkbox in the last step of the Start from template wizard: the new dashboard becomes the one the kiosk shows, the start dashboard in Classic navigation or a Compass view.",
-    "x-locations": {
-      "device": [
-        "Settings > Native Dashboards"
-      ],
-      "remoteAdmin": [
-        "Native Dashboards"
-      ]
-    }
-  },
   "nativeDashboardsEditCheck": "Editar panel",
   "@nativeDashboardsEditCheck": {
     "context": "Native Dashboards:Dashboards",
     "description": "Checkbox in the last step of the Start from template wizard in the remote admin: opens the new dashboard in the editor.",
     "x-locations": {
       "device": [],
-      "remoteAdmin": [
-        "Native Dashboards"
-      ]
-    }
-  },
-  "nativeDashboardsSetAsDefault": "Establecer como predeterminado",
-  "@nativeDashboardsSetAsDefault": {
-    "context": "Native Dashboards:Dashboards",
-    "description": "Menu item of a native dashboard in the dashboard list: makes it the one the kiosk shows, the start dashboard in Classic navigation or a Compass view, and shows it.",
-    "x-locations": {
-      "device": [
-        "Settings > Native Dashboards"
-      ],
-      "remoteAdmin": [
-        "Native Dashboards"
-      ]
-    }
-  },
-  "nativeDashboardsDefaultSet": "{name} es ahora el panel predeterminado.",
-  "@nativeDashboardsDefaultSet": {
-    "context": "Native Dashboards:Dashboards",
-    "description": "Message after a native dashboard is set as the default. {name} is the dashboard's name.",
-    "x-locations": {
-      "device": [
-        "Settings > Native Dashboards"
-      ],
-      "remoteAdmin": [
-        "Native Dashboards"
-      ]
-    },
-    "placeholders": {
-      "name": {
-        "type": "String",
-        "example": "Living Room"
-      }
-    }
-  },
-  "nativeDashboardsCompassFull": "Compass no tiene espacio libre para el panel. Primero quita una vista de su diseño.",
-  "@nativeDashboardsCompassFull": {
-    "context": "Native Dashboards:Dashboards",
-    "description": "Error when a native dashboard cannot be set as the default because every side of the Compass layout is full and it holds no dashboard view to replace.",
-    "x-locations": {
-      "device": [
-        "Settings > Native Dashboards"
-      ],
       "remoteAdmin": [
         "Native Dashboards"
       ]
@@ -52249,6 +54227,19 @@
   "@nativeDashboardsReturnWhenIdle": {
     "context": "Native Dashboards:Editor",
     "description": "Dashboard settings switch: after a period with no touch, the dashboard goes back to the view picked under it.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsDefaultView": "Vista predeterminada",
+  "@nativeDashboardsDefaultView": {
+    "context": "Native Dashboards:Editor",
+    "description": "Dashboard settings choice under Return when idle > View: return to the view this kiosk opened the dashboard on.",
     "x-locations": {
       "device": [
         "Native dashboard in edit mode"
@@ -53864,6 +55855,58 @@
       ]
     }
   },
+  "nativeDashboardsGraphValueBeside": "Valor junto al nombre",
+  "@nativeDashboardsGraphValueBeside": {
+    "context": "Native Dashboards:Editor",
+    "description": "Mini graph card with one value: the value on the same line as the card's name, in place of a row of its own under it. A switch.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsGraphNameSize": "Tamaño del nombre",
+  "@nativeDashboardsGraphNameSize": {
+    "context": "Native Dashboards:Editor",
+    "description": "Mini graph card setting: the size of the card's name, in percent of its usual size. Beside State size.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsGraphNameAlignment": "Alineación del nombre",
+  "@nativeDashboardsGraphNameAlignment": {
+    "context": "Native Dashboards:Editor",
+    "description": "Mini graph card with its value beside its name: whether the top or the bottom of the name is level with the value's. Choices Top and Bottom.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsGraphCompactHeader": "Encabezado compacto",
+  "@nativeDashboardsGraphCompactHeader": {
+    "context": "Native Dashboards:Editor",
+    "description": "Mini graph card: less room around the card's name and value, which leaves more for the graph under them. The header is that name and value, not the header of a dashboard. A switch.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
   "nativeDashboardsGraphDashed": "Líneas discontinuas",
   "@nativeDashboardsGraphDashed": {
     "context": "Native Dashboards:Editor",
@@ -54037,6 +56080,19 @@
   "@nativeDashboardsWeatherScene": {
     "context": "Native Dashboards:Editor",
     "description": "Clock and weather card: a drawn sky behind the time that follows the weather and the time of day, such as rain at dusk.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards editor"
+      ]
+    }
+  },
+  "nativeDashboardsWeatherSceneAnimate": "Animar escena",
+  "@nativeDashboardsWeatherSceneAnimate": {
+    "context": "Native Dashboards:Editor",
+    "description": "Clock and weather card, under Weather scene: the drawn sky moves, with drifting clouds and falling rain or snow. A switch.",
     "x-locations": {
       "device": [
         "Native dashboard in edit mode"
@@ -54254,6 +56310,425 @@
       "remoteAdmin": [
         "Native Dashboards"
       ]
+    }
+  },
+  "nativeDashboardsTimeFormat": "Formato de hora",
+  "@nativeDashboardsTimeFormat": {
+    "context": "Native Dashboards:Editor",
+    "description": "Digital clock card setting: how the time is written. The choices are the same time written in each format, such as 16:05 and 4:05 PM, and Custom.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsDateFormat": "Formato de fecha",
+  "@nativeDashboardsDateFormat": {
+    "context": "Native Dashboards:Editor",
+    "description": "Digital clock card setting: how the date is written. The choices are today's date written in each format, such as Wed, Dec 23 and 12/23, and Custom.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsFormatCustom": "Personalizado",
+  "@nativeDashboardsFormatCustom": {
+    "context": "Native Dashboards:Editor",
+    "description": "Choice of the Digital clock card settings Time format and Date format: the user types a format of their own.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsTimePattern": "Formato de hora personalizado",
+  "@nativeDashboardsTimePattern": {
+    "context": "Native Dashboards:Editor",
+    "description": "Digital clock card setting: text field for the user's own time format in letters, such as HH:mm. Shown when Time format is Custom.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsDatePattern": "Formato de fecha personalizado",
+  "@nativeDashboardsDatePattern": {
+    "context": "Native Dashboards:Editor",
+    "description": "Digital clock card setting: text field for the user's own date format in letters, such as EEE, d MMM. Shown when Date format is Custom.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsLightState": "Estado de la luz",
+  "@nativeDashboardsLightState": {
+    "context": "Native Dashboards:Editor",
+    "description": "Setting of a Tile or Button card for a light: what the card's state shows while the light is on. The choices are Brightness, On/Off and Color temperature.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsLightStateOnOff": "Encendido/apagado",
+  "@nativeDashboardsLightStateOnOff": {
+    "context": "Native Dashboards:Editor",
+    "description": "Choice of Light state: whether the light is on or off, in place of its brightness.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsLightStateColorTemp": "Temperatura de color",
+  "@nativeDashboardsLightStateColorTemp": {
+    "context": "Native Dashboards:Editor",
+    "description": "Choice of Light state: the light's color temperature, such as 2700 K.",
+    "x-locations": {
+      "device": [
+        "Native dashboard in edit mode"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsHistory": "Historial",
+  "@nativeDashboardsHistory": {
+    "context": "Native Dashboards:Editor",
+    "description": "The history of an entity: the button at the top of its more info dialog and the action of a card's tap or hold that opens more info on the history.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": [
+        "Native Dashboards"
+      ]
+    }
+  },
+  "nativeDashboardsHistoryDays": "{days} d",
+  "@nativeDashboardsHistoryDays": {
+    "context": "Native Dashboards:Cards",
+    "description": "More info dialog, history: a number of days, short, such as 7 d on the button for the last 7 days and in how long a state lasted.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": []
+    },
+    "placeholders": {
+      "days": {
+        "type": "String",
+        "example": "7"
+      }
+    }
+  },
+  "nativeDashboardsHistoryDaysHours": "{days} d {hours} h",
+  "@nativeDashboardsHistoryDaysHours": {
+    "context": "Native Dashboards:Cards",
+    "description": "More info dialog, history: how long a state lasted, in days and hours, short.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": []
+    },
+    "placeholders": {
+      "days": {
+        "type": "String",
+        "example": "2"
+      },
+      "hours": {
+        "type": "String",
+        "example": "5"
+      }
+    }
+  },
+  "nativeDashboardsHistoryFor": "Durante {duration}",
+  "@nativeDashboardsHistoryFor": {
+    "context": "Native Dashboards:Cards",
+    "description": "More info dialog, history: how long the entity has been in the state it is in now, under that state.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": []
+    },
+    "placeholders": {
+      "duration": {
+        "type": "String",
+        "example": "42 min"
+      }
+    }
+  },
+  "nativeDashboardsHistoryMinToMax": "De mín. a máx.",
+  "@nativeDashboardsHistoryMinToMax": {
+    "context": "Native Dashboards:Cards",
+    "description": "More info dialog, history: legend of the band around the line of averages, from the lowest to the highest reading.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": []
+    }
+  },
+  "nativeDashboardsHistoryEmpty": "No hay historial en este período",
+  "@nativeDashboardsHistoryEmpty": {
+    "context": "Native Dashboards:Cards",
+    "description": "More info dialog, history: shown in place of the graph when Home Assistant has nothing for the hours or days picked.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": []
+    }
+  },
+  "nativeDashboardsHistoryOffline": "Home Assistant no responde",
+  "@nativeDashboardsHistoryOffline": {
+    "context": "Native Dashboards:Cards",
+    "description": "More info dialog, history: shown in place of the graph when it could not be read, over a Try again button.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": []
+    }
+  },
+  "nativeDashboardsHistoryOnce": "{state} una vez, {duration} en total",
+  "@nativeDashboardsHistoryOnce": {
+    "context": "Native Dashboards:Cards",
+    "description": "More info dialog, history: how often something was on in the period, when it was once. State is a word such as Open.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": []
+    },
+    "placeholders": {
+      "state": {
+        "type": "String",
+        "example": "Open"
+      },
+      "duration": {
+        "type": "String",
+        "example": "39 min"
+      }
+    }
+  },
+  "nativeDashboardsHistoryTimes": "{state} {count} veces, {duration} en total",
+  "@nativeDashboardsHistoryTimes": {
+    "context": "Native Dashboards:Cards",
+    "description": "More info dialog, history: how often something was on in the period, always more than once. State is a word such as Open. Word it so it reads right for any number.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": []
+    },
+    "placeholders": {
+      "state": {
+        "type": "String",
+        "example": "Open"
+      },
+      "count": {
+        "type": "String",
+        "example": "6"
+      },
+      "duration": {
+        "type": "String",
+        "example": "39 min"
+      }
+    }
+  },
+  "nativeDashboardsHistoryEventOnce": "Una vez",
+  "@nativeDashboardsHistoryEventOnce": {
+    "context": "Native Dashboards:Cards",
+    "description": "More info dialog, history: a button was pressed or an event fired one time in the period.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": []
+    }
+  },
+  "nativeDashboardsHistoryEvents": "{count} veces",
+  "@nativeDashboardsHistoryEvents": {
+    "context": "Native Dashboards:Cards",
+    "description": "More info dialog, history: how often a button was pressed or an event fired in the period, never one. Word it so it reads right for any number.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": []
+    },
+    "placeholders": {
+      "count": {
+        "type": "String",
+        "example": "6"
+      }
+    }
+  },
+  "nativeDashboardsHistoryLastAt": "Última vez: {time}",
+  "@nativeDashboardsHistoryLastAt": {
+    "context": "Native Dashboards:Cards",
+    "description": "More info dialog, history: when a button was last pressed or an event last fired.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": []
+    },
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "2:02 PM"
+      }
+    }
+  },
+  "nativeDashboardsHistoryFromTo": "De {from} a {to}",
+  "@nativeDashboardsHistoryFromTo": {
+    "context": "Native Dashboards:Cards",
+    "description": "More info dialog, history: when the state touched on the bar began and ended.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": []
+    },
+    "placeholders": {
+      "from": {
+        "type": "String",
+        "example": "9:10 AM"
+      },
+      "to": {
+        "type": "String",
+        "example": "9:14 AM"
+      }
+    }
+  },
+  "nativeDashboardsHistorySince": "Desde {time}",
+  "@nativeDashboardsHistorySince": {
+    "context": "Native Dashboards:Cards",
+    "description": "More info dialog, history: when the state touched on the bar began, for the one that still holds.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": []
+    },
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "9:10 AM"
+      }
+    }
+  },
+  "nativeDashboardsHistoryUntil": "Hasta {time}",
+  "@nativeDashboardsHistoryUntil": {
+    "context": "Native Dashboards:Cards",
+    "description": "More info dialog, history: when the state touched on the bar ended, for one that began before the period.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": []
+    },
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "9:10 AM"
+      }
+    }
+  },
+  "nativeDashboardsHistorySetTo": "{state}, objetivo {target}",
+  "@nativeDashboardsHistorySetTo": {
+    "context": "Native Dashboards:Cards",
+    "description": "More info dialog, history: what a thermostat does and its target. State is a word such as Heating, or a time.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": []
+    },
+    "placeholders": {
+      "state": {
+        "type": "String",
+        "example": "Heating"
+      },
+      "target": {
+        "type": "String",
+        "example": "21.0 °C"
+      }
+    }
+  },
+  "nativeDashboardsHistorySetBetween": "{state}, objetivo de {low} a {high}",
+  "@nativeDashboardsHistorySetBetween": {
+    "context": "Native Dashboards:Cards",
+    "description": "More info dialog, history: what a thermostat does and the two ends of its target range. State is a word such as Heating, or a time.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": []
+    },
+    "placeholders": {
+      "state": {
+        "type": "String",
+        "example": "Heating"
+      },
+      "low": {
+        "type": "String",
+        "example": "20.0 °C"
+      },
+      "high": {
+        "type": "String",
+        "example": "24.0 °C"
+      }
+    }
+  },
+  "nativeDashboardsHistoryPressed": "Pulsado",
+  "@nativeDashboardsHistoryPressed": {
+    "context": "Native Dashboards:Cards",
+    "description": "More info dialog, history: a line in the list of times a button was pressed.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": []
+    }
+  },
+  "nativeDashboardsHistoryActivated": "Activada",
+  "@nativeDashboardsHistoryActivated": {
+    "context": "Native Dashboards:Cards",
+    "description": "More info dialog, history: a line in the list of times a scene was activated.",
+    "x-locations": {
+      "device": [
+        "Native dashboard"
+      ],
+      "remoteAdmin": []
     }
   },
   "settingAdaptiveBrightnessTitle": "Brillo adaptativo",
@@ -55535,7 +58010,7 @@
       ]
     }
   },
-  "settingMicEchoCancellationMethodDescription": "Automático prueba GTCRN mientras el kiosko reproduce sonidos y cambia a AEC3 si deja demasiado eco. Elige Automático para repetir la prueba.",
+  "settingMicEchoCancellationMethodDescription": "Automático prueba KS-AEC mientras el kiosko reproduce sonidos y cambia a AEC3 si deja demasiado eco. Elige Automático para repetir la prueba.",
   "@settingMicEchoCancellationMethodDescription": {
     "context": "Settings:Screen & Audio:Microphone settings",
     "description": "Help below the setting.",
@@ -55561,7 +58036,7 @@
       ]
     }
   },
-  "settingMicNoiseSuppressionDescription": "Quita el siseo del micrófono. Cambia lo que oye la palabra de activación, así que actívala para un micrófono que sisea.",
+  "settingMicNoiseSuppressionDescription": "Reduce el siseo continuo del micrófono y el zumbido eléctrico en llamadas, transmisiones y comandos de voz sin cambiar la detección de la palabra de activación. Déjala desactivada para obtener la mejor precisión en el reconocimiento de voz, salvo que el siseo del micrófono se note en llamadas de intercomunicador o transmisiones de cámara.",
   "@settingMicNoiseSuppressionDescription": {
     "context": "Settings:Screen & Audio:Microphone settings",
     "description": "Help below the setting.",
@@ -55743,7 +58218,7 @@
       ]
     }
   },
-  "screenAudioEchoMethodGtcrnDetected": "GTCRN (detectado)",
+  "screenAudioEchoMethodGtcrnDetected": "KS-AEC (detectado)",
   "@screenAudioEchoMethodGtcrnDetected": {
     "context": "Settings:Screen & Audio:Microphone settings",
     "description": "Heading, choice, status or guidance shown in this group.",
@@ -62573,6 +65048,32 @@
       ]
     }
   },
+  "settingScreensaverImmichSharedAlbumsTitle": "Álbumes compartidos",
+  "@settingScreensaverImmichSharedAlbumsTitle": {
+    "context": "Settings:Screensaver:Immich Media screensaver:Media",
+    "description": "Setting label.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Immich Media screensaver > Media"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Immich Media screensaver > Media"
+      ]
+    }
+  },
+  "settingScreensaverImmichSharedAlbumsDescription": "Incluye también los álbumes compartidos con esta cuenta o desde ella.",
+  "@settingScreensaverImmichSharedAlbumsDescription": {
+    "context": "Settings:Screensaver:Immich Media screensaver:Media",
+    "description": "Help below the setting.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Immich Media screensaver > Media"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Immich Media screensaver > Media"
+      ]
+    }
+  },
   "settingScreensaverImmichPhotosOnlyTitle": "Solo fotos",
   "@settingScreensaverImmichPhotosOnlyTitle": {
     "context": "Settings:Screensaver:Immich Media screensaver:Media",
@@ -62666,6 +65167,84 @@
   },
   "screensaverMediaAllDevice": "Todo el contenido.",
   "@screensaverMediaAllDevice": {
+    "context": "Settings:Screensaver:Immich Media screensaver:Media",
+    "description": "Label or guidance in this section.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Immich Media screensaver > Media"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Immich Media screensaver > Media"
+      ]
+    }
+  },
+  "screensaverMediaNoSharedAlbums": "Sin álbumes compartidos",
+  "@screensaverMediaNoSharedAlbums": {
+    "context": "Settings:Screensaver:Immich Media screensaver:Media",
+    "description": "Label or guidance in this section.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Immich Media screensaver > Media"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Immich Media screensaver > Media"
+      ]
+    }
+  },
+  "screensaverMediaNoSharedAlbumsDevice": "Sin álbumes compartidos.",
+  "@screensaverMediaNoSharedAlbumsDevice": {
+    "context": "Settings:Screensaver:Immich Media screensaver:Media",
+    "description": "Label or guidance in this section.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Immich Media screensaver > Media"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Immich Media screensaver > Media"
+      ]
+    }
+  },
+  "screensaverMediaAllSharedAlbums": "Todos los álbumes compartidos",
+  "@screensaverMediaAllSharedAlbums": {
+    "context": "Settings:Screensaver:Immich Media screensaver:Media",
+    "description": "Label or guidance in this section.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Immich Media screensaver > Media"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Immich Media screensaver > Media"
+      ]
+    }
+  },
+  "screensaverMediaAllSharedAlbumsDevice": "Todos los álbumes compartidos.",
+  "@screensaverMediaAllSharedAlbumsDevice": {
+    "context": "Settings:Screensaver:Immich Media screensaver:Media",
+    "description": "Label or guidance in this section.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Immich Media screensaver > Media"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Immich Media screensaver > Media"
+      ]
+    }
+  },
+  "screensaverMediaAllSharedAlbumsHelp": "Incluye todos los álbumes compartidos, incluso los que se compartan más adelante.",
+  "@screensaverMediaAllSharedAlbumsHelp": {
+    "context": "Settings:Screensaver:Immich Media screensaver:Media",
+    "description": "Label or guidance in this section.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Immich Media screensaver > Media"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Immich Media screensaver > Media"
+      ]
+    }
+  },
+  "screensaverMediaNoSharedAlbumsYet": "Aún no hay álbumes compartidos.",
+  "@screensaverMediaNoSharedAlbumsYet": {
     "context": "Settings:Screensaver:Immich Media screensaver:Media",
     "description": "Label or guidance in this section.",
     "x-locations": {
@@ -66132,6 +68711,58 @@
         "type": "String",
         "description": "Whole minutes."
       }
+    }
+  },
+  "screensaverScheduleImmichAlbums": "Álbumes",
+  "@screensaverScheduleImmichAlbums": {
+    "context": "Settings:Screensaver:Scheduled Screensavers",
+    "description": "Label and picker title for an Immich schedule entry's album override.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Scheduled Screensavers"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Scheduled Screensavers"
+      ]
+    }
+  },
+  "screensaverScheduleImmichNotReady": "Configura y valida Immich primero.",
+  "@screensaverScheduleImmichNotReady": {
+    "context": "Settings:Screensaver:Scheduled Screensavers",
+    "description": "Helper below the Albums field when Immich has not been validated yet.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Scheduled Screensavers"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Scheduled Screensavers"
+      ]
+    }
+  },
+  "screensaverScheduleImmichFollow": "Seguir la configuración de Immich",
+  "@screensaverScheduleImmichFollow": {
+    "context": "Settings:Screensaver:Scheduled Screensavers",
+    "description": "Switch label in the scheduled Immich album picker.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Scheduled Screensavers"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Scheduled Screensavers"
+      ]
+    }
+  },
+  "screensaverScheduleImmichFollowHelp": "Usa el origen multimedia elegido en Immich. Desactívalo para elegir álbumes durante estas horas o deja todos sin marcar para mostrar todo el contenido.",
+  "@screensaverScheduleImmichFollowHelp": {
+    "context": "Settings:Screensaver:Scheduled Screensavers",
+    "description": "Help below the Follow Immich Media setting switch.",
+    "x-locations": {
+      "device": [
+        "Settings > Screensaver > Scheduled Screensavers"
+      ],
+      "remoteAdmin": [
+        "Screensaver > Scheduled Screensavers"
+      ]
     }
   },
   "screensaverWeatherMood": "Ambiente meteorológico",
@@ -70463,6 +73094,26 @@
     "context": "Settings > Voice Satellite > Realtime",
     "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged."
   },
+  "settingVoiceRealtimeCameraTitle": "Capturas de cámara",
+  "@settingVoiceRealtimeCameraTitle": {
+    "context": "Settings > Voice Satellite > Realtime",
+    "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged."
+  },
+  "settingVoiceRealtimeCameraDescription": "Permite que el modelo tome una captura con la cámara de este kiosko o tus cámaras configuradas cuando se lo pidas.",
+  "@settingVoiceRealtimeCameraDescription": {
+    "context": "Settings > Voice Satellite > Realtime",
+    "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged."
+  },
+  "settingVoiceRealtimeOpenAiSemanticVadTitle": "Detección semántica de fin de turno",
+  "@settingVoiceRealtimeOpenAiSemanticVadTitle": {
+    "context": "Settings > Voice Satellite > Realtime",
+    "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged."
+  },
+  "settingVoiceRealtimeOpenAiSemanticVadDescription": "Los turnos permanecen abiertos más tiempo cuando una frase suena inacabada en lugar de terminar tras una pausa fija. No se usa cuando Trimming de Ground Control está activado.",
+  "@settingVoiceRealtimeOpenAiSemanticVadDescription": {
+    "context": "Settings > Voice Satellite > Realtime",
+    "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged."
+  },
   "voiceDisconnected": "Home Assistant no está conectado",
   "@voiceDisconnected": {
     "context": "Settings > Voice Satellite",
@@ -71146,6 +73797,32 @@
       ],
       "remoteAdmin": [
         "Timers"
+      ]
+    }
+  },
+  "settingTimersAlarmStreamTitle": "Ignorar el volumen principal",
+  "@settingTimersAlarmStreamTitle": {
+    "context": "Settings > Timers",
+    "description": "Setting label. The same switch as on Settings > ESPHome > Notifications, for timers.",
+    "x-locations": {
+      "device": [
+        "Settings > Timers > When a timer ends"
+      ],
+      "remoteAdmin": [
+        "Timers > When a timer ends"
+      ]
+    }
+  },
+  "settingTimersAlarmStreamDescription": "Reproduce el sonido del temporizador y la frase por el canal de alarma. Solo el Volumen del sonido del temporizador define entonces su intensidad.",
+  "@settingTimersAlarmStreamDescription": {
+    "context": "Settings > Timers",
+    "description": "Help below the setting. Timer sound volume is the setting above it. The phrase is the one of Speak when a timer ends.",
+    "x-locations": {
+      "device": [
+        "Settings > Timers > When a timer ends"
+      ],
+      "remoteAdmin": [
+        "Timers > When a timer ends"
       ]
     }
   },
@@ -72031,6 +74708,292 @@
       ]
     }
   },
+  "voiceSubmitAction": "Enviar para mejorar KS-Wake",
+  "@voiceSubmitAction": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Translate the visible label or help. Keep model names and technical identifiers unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitDone": "Enviada",
+  "@voiceSubmitDone": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Translate the visible label or help. Keep model names and technical identifiers unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitOnlyKsWake": "Solo se pueden enviar grabaciones de KS-Wake.",
+  "@voiceSubmitOnlyKsWake": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Translate the visible label or help. Keep model names and technical identifiers unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitHint": "Envía activaciones falsas y palabras de activación no detectadas para ayudar a mejorar KS-Wake.",
+  "@voiceSubmitHint": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Translate the visible label or help. Keep model names and technical identifiers unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitTermsTitle": "Ayuda a mejorar KS-Wake",
+  "@voiceSubmitTermsTitle": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Translate the visible label or help. Keep model names and technical identifiers unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitTermsIntro": "Tu grabación se envía al autor de Kiosk Satellite. Lee cómo se usa antes de enviar la primera.",
+  "@voiceSubmitTermsIntro": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Translate the visible label or help. Keep model names and technical identifiers unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitSentTitle": "Qué se envía",
+  "@voiceSubmitSentTitle": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Translate the visible label or help. Keep model names and technical identifiers unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitSentText": "La grabación de 3 segundos con todo lo que oyó el micrófono, incluidas las voces. Con ella se envían la palabra de activación, sus puntuaciones, los ajustes del micrófono, el modelo del dispositivo, la versión de la aplicación y tu idioma.",
+  "@voiceSubmitSentText": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Terms people accept before their first submission. Keep the exact meaning. Keep KS-Wake and Kiosk Satellite unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitAnonymousTitle": "Anónimo",
+  "@voiceSubmitAnonymousTitle": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Translate the visible label or help. Keep model names and technical identifiers unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitAnonymousText": "No se guardan tu nombre, el nombre de tu kiosco, tus cuentas ni tu dirección IP. La dirección IP solo se usa para averiguar tu país y región, que ayudan con los acentos. Un ID aleatorio que solo se usa para los envíos indica qué grabaciones provienen del mismo kiosco.",
+  "@voiceSubmitAnonymousText": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Terms people accept before their first submission. Keep the exact meaning. Keep KS-Wake and Kiosk Satellite unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitUseTitle": "Cómo se usa",
+  "@voiceSubmitUseTitle": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Translate the visible label or help. Keep model names and technical identifiers unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitUseText": "Las grabaciones se usan para mejorar las palabras de activación. Ayudan a validar los modelos. Algunas también se usan para entrenar versiones mejoradas de modelos existentes.",
+  "@voiceSubmitUseText": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Terms people accept before their first submission. Keep the exact meaning. Keep KS-Wake and Kiosk Satellite unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitOwnershipTitle": "Propiedad",
+  "@voiceSubmitOwnershipTitle": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Terms people accept before their first submission. Keep the exact meaning. Keep KS-Wake and Kiosk Satellite unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitOwnershipText": "Todos los modelos de palabras de activación siguen siendo propiedad del autor de Kiosk Satellite, incluidos los modelos mejorados con tus grabaciones.",
+  "@voiceSubmitOwnershipText": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Terms people accept before their first submission. Keep the exact meaning. Keep KS-Wake and Kiosk Satellite unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitListen": "Escucha primero cada grabación. Envíala solo si todas las personas que se oyen están de acuerdo.",
+  "@voiceSubmitListen": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Translate the visible label or help. Keep model names and technical identifiers unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitAccept": "Aceptar y enviar",
+  "@voiceSubmitAccept": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Translate the visible label or help. Keep model names and technical identifiers unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitSuccess": "Grabación enviada",
+  "@voiceSubmitSuccess": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Translate the visible label or help. Keep model names and technical identifiers unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitThanks": "Gracias por ayudar a mejorar KS-Wake.",
+  "@voiceSubmitThanks": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Translate the visible label or help. Keep model names and technical identifiers unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitFailed": "No se pudo enviar la grabación.",
+  "@voiceSubmitFailed": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Translate the visible label or help. Keep model names and technical identifiers unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitOffline": "Comprueba la conexión a internet e inténtalo de nuevo.",
+  "@voiceSubmitOffline": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Translate the visible label or help. Keep model names and technical identifiers unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitTooMany": "Se enviaron demasiadas grabaciones. Inténtalo de nuevo más tarde.",
+  "@voiceSubmitTooMany": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Translate the visible label or help. Keep model names and technical identifiers unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
+  "voiceSubmitRefused": "La grabación no fue aceptada.",
+  "@voiceSubmitRefused": {
+    "context": "Settings > Voice Satellite > Wake word diagnostics",
+    "description": "Translate the visible label or help. Keep model names and technical identifiers unchanged.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake word diagnostics"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake word diagnostics"
+      ]
+    }
+  },
   "voiceDiagnosticsPeakLevel": "Nivel máximo",
   "@voiceDiagnosticsPeakLevel": {
     "context": "Settings > Voice Satellite > Wake word diagnostics",
@@ -72087,6 +75050,32 @@
   "@voiceWake2HelpNative": {
     "context": "Settings > Voice Satellite > Wake Word",
     "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged."
+  },
+  "voiceStopWord": "Palabra de parada",
+  "@voiceStopWord": {
+    "context": "Settings > Voice Satellite > Wake Word",
+    "description": "Label of the row that shows the word that interrupts the assistant, such as Ok Stop. Also marks that word in the wake word tester and diagnostics.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake Word"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake Word"
+      ]
+    }
+  },
+  "voiceStopWordHelp": "Dila sola, sin la palabra de activación, para cortar una respuesta, una alerta de temporizador o un anuncio. Requiere tener activada «Interrupción con palabra de parada».",
+  "@voiceStopWordHelp": {
+    "context": "Settings > Voice Satellite > Wake Word",
+    "description": "Help below the Stop word row. Stop word interruption is the name of the switch further down: use its translated name.",
+    "x-locations": {
+      "device": [
+        "Settings > Voice Satellite > Wake Word"
+      ],
+      "remoteAdmin": [
+        "Voice Satellite > Wake Word"
+      ]
+    }
   },
   "voiceCustomModels": "Modelos personalizados",
   "@voiceCustomModels": {
@@ -72193,7 +75182,7 @@
     "context": "Settings > Voice Satellite > Wake Word",
     "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged."
   },
-  "settingVoiceStopWordDescription": "Di «stop» para cortar una respuesta, una alerta de temporizador o un anuncio.",
+  "settingVoiceStopWordDescription": "Escucha la palabra de parada siempre que haya algo que interrumpir.",
   "@settingVoiceStopWordDescription": {
     "context": "Settings > Voice Satellite > Wake Word",
     "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged."
@@ -72203,7 +75192,7 @@
     "context": "Settings > Voice Satellite > Wake Word",
     "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged."
   },
-  "settingVoiceStopWordFineTuneDescription": "Ajusta la sensibilidad de la palabra de parada en pasos más pequeños. Súbelo si a menudo tienes que repetir «stop» y bájalo si las respuestas se detienen por error.",
+  "settingVoiceStopWordFineTuneDescription": "Ajusta la sensibilidad de la palabra de parada en pasos más pequeños. Súbelo si a menudo tienes que repetirla y bájalo si las respuestas se detienen por error.",
   "@settingVoiceStopWordFineTuneDescription": {
     "context": "Settings > Voice Satellite > Wake Word",
     "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged."
@@ -72263,7 +75252,7 @@
     "context": "Settings > Voice Satellite > Wake Word",
     "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged."
   },
-  "voiceModelBadExtension": "Solo los archivos .json, .tflite y .onnx son modelos.",
+  "voiceModelBadExtension": "Solo los archivos .kswake, .json, .tflite y .onnx son modelos.",
   "@voiceModelBadExtension": {
     "context": "Settings > Voice Satellite > Wake Word",
     "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged."
@@ -72393,6 +75382,11 @@
         "type": "String"
       }
     }
+  },
+  "voiceModelNotKsWake": "No es un modelo de palabra de activación KS-Wake.",
+  "@voiceModelNotKsWake": {
+    "context": "Settings > Voice Satellite > Wake Word",
+    "description": "Translate the visible label or help. Keep Voice Satellite, Kiosk Satellite, Home Assistant, ESPHome, HACS and model names unchanged."
   },
   "voiceModelNotTflite": "No es un modelo TFLite.",
   "@voiceModelNotTflite": {

@@ -121,6 +121,7 @@ Configures direct integration with local Sonos hardware.
 | Button scale | 100% | Scales playback buttons and the progress bar from 50% to 200%, independently of text. Controls adjust to the available space and move onto separate rows in narrow panels. |
 | Layout mode | Vertical | Vertical stacks artwork, track details and controls. Horizontal splits standalone Now Playing into equal artwork and controls halves. Album art only fills the screen with artwork and shows track details and controls for a few seconds after a tap. Ignored while shown alongside a screensaver. |
 | Show media controls | on | Displays transport buttons and a progress bar over the background artwork. When enabled, a top-right close button appears and paused tracks remain on screen until the paused timeout expires. |
+| Show volume control | on | Shows the volume button and the volume sliders in the [speaker group](#speaker-groups) menu. Turn it off so nobody can change the volume from the Now Playing view, such as on a kiosk that children can reach. The device's volume buttons keep working. With **Volume buttons control the player** on, a press shows the level for a moment but there is nothing to drag. |
 | Double tap to dismiss | off | Allows a double tap anywhere on the standalone Now Playing view to dismiss it, removing the close button. Taps on controls or queue rows do not trigger dismissal. Ignored while shown alongside a screensaver. |
 | Always show close button | off | Keeps the close button while **Double tap to dismiss** is on, for anyone who does not know the gesture. |
 | Dismiss "Now Playing" on motion | off | When disabled, motion events will not dismiss the standalone music display. Ignored while Now Playing is shown alongside a screensaver. Shared layouts follow the screensaver's detection settings. |
@@ -164,7 +165,23 @@ Synchronized lyrics for every player source, on a page of their own.
 | Enable lyrics | on | The master switch. Off, the Now Playing view has no lyrics button and nothing is looked up. |
 | Lyrics source | LRCLIB | Where the words come from. **LRCLIB** asks the public database directly, with the track's title, artist and duration. **Music Assistant** asks its providers, the user's own .lrc files among them, and needs the server address and token on the Music Assistant page. |
 | Fallback to Music Assistant | on | Shown with LRCLIB as the source. If LRCLIB is unreachable, Music Assistant is asked instead, when a connection is configured. Useful for devices that have no internet access: the lyrics then come from Music Assistant on the local network. A track LRCLIB has no lyrics for is not retried there. |
+| Hide lyrics on radio stations | on | No lyrics button, no lyrics and no lookup while a radio station plays. Turn it off to show lyrics with approximate timing. See [Lyrics](#lyrics-1). |
 | Lyrics timing | +0.3s | Adjusts lyric line synchronization relative to audio. Positive values display lyric lines earlier. |
+
+### Visualizer
+
+A picture that moves with the music on the full screen Now Playing view. See [The visualizer](#the-visualizer).
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| Enable visualizer | off | The master switch. Home Assistant has it as the **Visualizer** switch. |
+| Visualizer | Halo | **Halo** or **Ridge**, picked from pictures. Visualizers from plugins follow under their own names. If the plugin stops, Now Playing shows Halo until it runs again. |
+| Colors | Album art | **Album art** takes the colors from the cover. **Custom** uses the color you pick below. |
+| Color | blue | Shown with **Custom**. The other shades follow from it. |
+| Intensity | 100% | How much it moves with the music, from 50% to 200%. |
+| Show album art | on | Keeps a small cover on screen with a visualizer that does not show one, such as Ridge. |
+| Show visualizer button | off | Adds a button to Now Playing next to the library and close buttons. Tap it to turn the visualizer on or off. Hold it to pick another. |
+| Listen with the microphone | off | Follows the music in the room when it plays on another speaker. See [Music on another speaker](#music-on-another-speaker). |
 
 ## Following Another Player
 
@@ -300,7 +317,7 @@ When **Show media controls** is enabled, transport buttons, a progress bar, and 
 
 The chip in the top left corner names the player the view shows. Where the source can group players, the chip carries a caret and a tap opens the group menu, the same from every member of a group: the player the music streams from is its title, then the players already in the group, then every player that could join, alphabetical within each, a checkbox on every row. Checking a row puts that player in the group, unchecking takes it out, and the row spins until the source reports the group back. When the shown player follows another, the title names that leader with **Leads the group** under it, and the shown player is a row of its own, tagged **This device** for this device's own player; unchecking it leaves the group.
 
-For Music Assistant players, every player in the group also gets a volume slider: the leader under the title and each member under its row. Each slider sets that player's own volume, so one room can play louder than the rest. A Sonos followed directly shows no per-room sliders.
+For Music Assistant players, every player in the group also gets a volume slider: the leader under the title and each member under its row. Each slider sets that player's own volume, so one room can play louder than the rest. The sliders are gone while **Show volume control** is off. A Sonos followed directly shows no per-room sliders.
 
 **Move music to** sits under the list while the view shows this device's own player or a followed Music Assistant player with something in the queue. It opens the players outside the group. Tap one and the queue continues there from the same point. The kiosk keeps following the player it followed, which has nothing left to play, so the view closes. The arrow at the top goes back to the group. A group changes who plays along, while a move sends the music somewhere else. See [Moving music](music-library.md#moving-music) for why the followed player stays and what a move does to groups.
 
@@ -321,12 +338,35 @@ The words come from the **Lyrics source** on the Lyrics page: LRCLIB's public da
 
 The **Lyrics timing** setting applies a global offset (defaulting to +0.3 seconds early) to ensure lyrics display slightly ahead of vocal execution for better readability. Embedded `[offset:]` file tags are applied on top of this setting. Plain, un-timed text lyrics are suppressed.
 
+Radio stations report how long you have been listening, not when the current song started, so lyrics are hidden on them by default. To show them, turn off **Hide lyrics on radio stations**. The lyrics then start from the first line each time the station sends a new title. They can run a few seconds early or late because stations rarely change the title at the exact start of a song. The first song after you tune in is usually off by more, since it is already playing. Use **Lyrics timing** if your station is always off by about the same amount.
+
+Kiosk Satellite recognizes a station when the player reports one. Music Assistant, Home Assistant and Sonos players do. For music that plays on this device, Kiosk Satellite needs the [Music Assistant connection](#music-assistant) to tell a station from a track.
+
+### The visualizer
+
+Turn on **Enable visualizer** under **Settings > Media Player > Visualizer** to draw the music on Now Playing.
+
+- **Halo** grows lines from the edge of the album art, with the low sounds at the bottom and the high ones at the top. The cover moves with the bass and each beat sends out a ring.
+- **Ridge** is a landscape of lines that rolls toward you, with the newest sound in front. A small cover stays next to the title.
+
+It works in every layout mode, with the lyrics or the queue open and alongside a screensaver. The title, lyrics and buttons keep their own space and the drawing stays clear of them. Alongside a screensaver with **Hide album art** on, Halo has no cover to grow from, so the panel stays the way it is without a visualizer. A panel too small for both the cover and the lyrics shows only the lyrics.
+
+The levels adjust to the song, so quiet and loud tracks fill the same space and the volume makes no difference. When the music pauses, the drawing settles and stops. On slower devices it draws fewer frames a second to keep the rest of the view smooth.
+
+[Plugins](https://github.com/jxlarrea/kiosk-satellite-plugins/blob/main/docs/visualizers.md) can add more visualizers. They show **Adds Music Visualizers** on their page.
+
+#### Music on another speaker
+
+The visualizer follows music that this kiosk plays: its Sendspin speaker, AirPlay and plugins that play through the kiosk. When Now Playing follows a player on another speaker, the kiosk has nothing to measure and shows the album art as usual.
+
+Turn on **Listen with the microphone** to follow the music in the room instead. The kiosk uses the same microphone capture as the wake word, only while a visualizer is on screen and the music plays. Quiet music is boosted automatically. The sound is measured on the kiosk and never saved or sent anywhere. Muting the microphone, a web page using it or [Battery Saver](battery-saver.md) pausing background audio brings back the album art.
+
 ## Voice Assistant Interplay
 
 The selected media player works with the voice assistant:
 
 * **Audio Ducking**: Music drops to the configured percentage during voice turns, announcements, questions, timers and intercom calls. It returns to its previous volume after the last interaction ends. Local Sendspin and AirPlay playback use audio gain without changing the system volume. Music Assistant, Home Assistant and Sonos use temporary volume commands to the selected player. Changing players restores the previous player before closing its connection. A [companion screen](voice-satellite.md#companion-screens) leaves a speaker to the kiosk it shows when both follow it.
-* **Stop Command**: Saying the wake word followed by "stop" silences active music or alerts.
+* **Stop Command**: Saying the wake word followed by "stop" silences active music. To silence a ringing timer or alarm, say the [stop word](timers.md#the-timers-view) on its own.
 * **Screensaver Management**: Active audio playback suppresses standard screensavers. Dashboard view rotation and home return timers continue operating in the background unless Hold Mode is engaged.
 
 ## Technical Architecture

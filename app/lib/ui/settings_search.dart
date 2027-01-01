@@ -390,6 +390,15 @@ const List<SettingsSearchEntry> handBuiltSearchEntries = [
   ),
   SettingsSearchEntry(
     category: 'Voice Satellite',
+    title: 'Stop word',
+    description:
+        'Say it on its own, without the wake word, to cut off an answer, a '
+        'timer alert or an announcement. Needs Stop word interruption on.',
+    anchorId: 'x:vs_wake',
+    subpage: 'Wake Word',
+  ),
+  SettingsSearchEntry(
+    category: 'Voice Satellite',
     title: 'Wake Word Tester',
     description: 'A live look at what the engine hears and scores.',
     anchorId: 'x:wake_word_tester',
@@ -537,6 +546,13 @@ const List<SettingsSearchEntry> handBuiltSearchEntries = [
     subpage: 'Bluetooth Proxy',
   ),
   SettingsSearchEntry(
+    category: 'ESPHome',
+    title: 'Required system permissions',
+    description: 'The Nearby devices grant iBeacon needs to broadcast.',
+    anchorId: 'x:ibeacon_permissions',
+    subpage: 'iBeacon',
+  ),
+  SettingsSearchEntry(
     category: 'Device',
     title: 'Service status',
     description:
@@ -600,6 +616,7 @@ List<SettingsSearchEntry> buildSettingsSearchIndex(
   String Function(String)? browserTextFor,
   String Function(SettingDef<Object>)? titleFor,
   String Function(SettingDef<Object>)? descriptionFor,
+  bool takesUploads = true,
 }) {
   final categories = {for (final p in pages) p.$1};
   return [
@@ -650,6 +667,8 @@ List<SettingsSearchEntry> buildSettingsSearchIndex(
         ),
     for (final entry in handBuiltSearchEntries)
       if (categories.contains(entry.category) &&
+          // The row goes with the uploads (UpdateManager.takesUploads).
+          (takesUploads || entry.anchorId != 'x:update_upload') &&
           // The grant goes with its page (deviceHiddenKeys).
           !(entry.anchorId == 'x:person_log_access' &&
               deviceHiddenKeys.contains(screensaverDismissOnPerson.key)) &&
@@ -735,6 +754,19 @@ List<SettingsSearchEntry> pluginSettingsSearchEntries(
         description: '',
         subpage: '${plugin['id']}',
         anchorId: 'plugin:${plugin['id']}:shizuku',
+      ),
+    if ((plugin['capabilities'] as List? ?? const []).contains(
+      'overlay.system',
+    ))
+      SettingsSearchEntry(
+        category: 'Plugins',
+        title:
+            textFor?.call('Display over other apps') ??
+            'Display over other apps',
+        englishAlias: 'Display over other apps',
+        description: '',
+        subpage: '${plugin['id']}',
+        anchorId: 'plugin:${plugin['id']}:permissions',
       ),
     for (final raw
         in (plugin['settings'] as List? ?? const []).whereType<Map>())

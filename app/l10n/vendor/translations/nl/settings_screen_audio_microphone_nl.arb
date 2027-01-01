@@ -3,7 +3,7 @@
   "settingMicSoftwareEchoCancellationTitle": "Echo-onderdrukking",
   "settingMicSoftwareEchoCancellationDescription": "Filtert de eigen geluiden van de kiosk uit het microfoonsignaal, zodat de wekwoorddetectie en assistent ze niet horen. Laat dit ingeschakeld, tenzij een microfoon met eigen echo-onderdrukking hierdoor slechter klinkt.",
   "settingMicNoiseSuppressionTitle": "Geluidsonderdrukking",
-  "settingMicNoiseSuppressionDescription": "Vermindert ruis in het microfoonsignaal. Dit verandert wat de wekwoorddetectie hoort; schakel het in voor een microfoon die ruist.",
+  "settingMicNoiseSuppressionDescription": "Vermindert constante microfoonruis en netbrom in gesprekken, streams en spraakopdrachten zonder de wekwoorddetectie te veranderen. Laat dit uitgeschakeld voor de beste spraakherkenning, tenzij microfoonruis hoorbaar stoort in intercomgesprekken of camerastreams.",
   "settingMicChannelTitle": "Microfoonkanaal",
   "settingMicChannelDescription": "Microfoons met meerdere kanalen reserveren vaak één kanaal voor spraakherkenning. Het selecteren daarvan kan de detectie verbeteren.",
   "settingMicGainDbTitle": "Microfoonversterking",
@@ -25,7 +25,7 @@
   "screenAudioCaptureRawMicrophone": "Onbewerkte microfoon (standaard)",
   "screenAudioCaptureVoiceCommunication": "Spraakcommunicatie",
   "settingMicEchoCancellationMethodTitle": "Methode voor echo-onderdrukking",
-  "settingMicEchoCancellationMethodDescription": "Automatisch test GTCRN terwijl de kiosk geluid afspeelt en schakelt over naar AEC3 als er te veel echo overblijft. Kies Automatisch om opnieuw te testen.",
-  "screenAudioEchoMethodGtcrnDetected": "GTCRN (gedetecteerd)",
+  "settingMicEchoCancellationMethodDescription": "Automatisch test KS-AEC terwijl de kiosk geluid afspeelt en schakelt over naar AEC3 als er te veel echo overblijft. Kies Automatisch om opnieuw te testen.",
+  "screenAudioEchoMethodGtcrnDetected": "KS-AEC (gedetecteerd)",
   "screenAudioEchoMethodAec3Detected": "AEC3 (gedetecteerd)"
 }

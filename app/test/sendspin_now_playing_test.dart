@@ -195,6 +195,7 @@ void main() {
         containsAll([
           defs.sendspinFullscreenOnPlay,
           defs.sendspinFullscreenControls,
+          defs.sendspinFullscreenVolume,
           defs.sendspinFullscreenLayout,
           defs.sendspinFullscreenDoubleTap,
           defs.sendspinFullscreenCloseButton,
@@ -255,6 +256,7 @@ void main() {
         defs.sendspinLyricsEnabled,
         defs.sendspinLyricsSource,
         defs.sendspinLyricsFallback,
+        defs.sendspinLyricsHideRadio,
         defs.sendspinLyricsOffset,
       ]) {
         expect(def.subpage, 'Lyrics');
@@ -262,6 +264,8 @@ void main() {
       expect(defs.sendspinLyricsEnabled.defaultValue, isTrue);
       expect(defs.sendspinLyricsSource.defaultValue, 'lrclib');
       expect(defs.sendspinLyricsFallback.defaultValue, isTrue);
+      expect(defs.sendspinLyricsHideRadio.defaultValue, isTrue);
+      expect(defs.sendspinLyricsHideRadio.dependsOn, 'sendspin.lyrics_enabled');
       expect(defs.sendspinLyricsFallback.dependsOn, 'sendspin.lyrics_source');
       expect(defs.sendspinLyricsFallback.dependsOnValue, 'lrclib');
       expect(defs.sendspinLyricsOffset.dependsOn, 'sendspin.lyrics_enabled');
@@ -1672,6 +1676,11 @@ void main() {
       expect(sendspin.nowPlaying.value?['title'], "Life's Been Good");
       expect(sendspin.nowPlaying.value?['mediaType'], 'radio');
       expect(sendspin.nowPlaying.value?.containsKey('durationMs'), isFalse);
+      expect(sendspin.lyricsAvailable, isFalse);
+      // The song changes before the queue says so: still the station.
+      await native('metadataChanged', {'title': 'Teardrop'});
+      expect(sendspin.nowPlaying.value?['mediaType'], isNull);
+      expect(sendspin.lyricsAvailable, isFalse);
       // The next track is a track again, duration and all.
       fake!.onSnapshot({
         'title': 'Angel',
@@ -1680,6 +1689,7 @@ void main() {
       });
       await native('metadataChanged', {'title': 'Angel', 'durationMs': 379000});
       expect(sendspin.nowPlaying.value?['durationMs'], 379000);
+      expect(sendspin.lyricsAvailable, isTrue);
     });
 
     test('pausing after a seek keeps the absolute queue position', () async {
@@ -2190,6 +2200,61 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       }
     }
+
+    testWidgets('a radio station has no lyrics until they are allowed', (
+      tester,
+    ) async {
+      await pump(tester, settings: ma);
+      late _FakeRemote fake;
+      container.sendspin.remoteFactory =
+          ({
+            required baseUrl,
+            required token,
+            required playerId,
+            required onSnapshot,
+            required log,
+            String label = 'remote player',
+            bool showInputs = false,
+            bool showBluetooth = true,
+          }) => fake = _FakeRemote(
+            baseUrl: baseUrl,
+            token: token,
+            playerId: playerId,
+            onSnapshot: onSnapshot,
+            log: log,
+            label: label,
+          );
+      await container.settings.set(defs.sendspinPlayerSource, 'ma');
+      await container.settings.set(defs.sendspinPlayer, 'ma:p1');
+      await settle(tester);
+      void play(String title, {bool radio = false}) => fake.onSnapshot({
+        'title': title,
+        'artist': 'Artist',
+        'positionMs': 1500000,
+        'receivedAt': DateTime.now().millisecondsSinceEpoch,
+        'playing': true,
+        if (radio) 'mediaType': 'radio',
+      });
+      play('Track');
+      await settle(tester);
+      expect(find.byIcon(Icons.lyrics_outlined), findsOneWidget);
+      expect(lyricPosition(container).inSeconds, inInclusiveRange(1500, 1505));
+
+      play('On air', radio: true);
+      await settle(tester);
+      expect(find.byIcon(Icons.lyrics_outlined), findsNothing);
+
+      // Allowed, the song counts from its title and not from tuning in.
+      await container.settings.set(defs.sendspinLyricsHideRadio, false);
+      await settle(tester);
+      expect(find.byIcon(Icons.lyrics_outlined), findsOneWidget);
+      expect(lyricPosition(container).inSeconds, lessThan(5));
+      // Nothing playing stops the queue poll.
+      fake.onSnapshot(null);
+      await settle(tester);
+      await container.settings.set(defs.sendspinPlayer, '');
+      await tester.pump(const Duration(seconds: 2));
+    });
 
     // Album art only keeps its controls hidden until a touch, which the
     // kiosk screen reports on every pointer down.
@@ -3166,6 +3231,41 @@ void main() {
       expect(find.textContaining('%'), findsNothing);
       // The held level's timer runs out before the tree goes.
       await tester.pump(const Duration(seconds: 4));
+    });
+
+    testWidgets('Show volume control off leaves only the level a key shows', (
+      tester,
+    ) async {
+      await pump(tester, settings: {'ks.audio.media_volume': 40});
+      expect(find.byIcon(Icons.volume_up_outlined), findsOneWidget);
+      // Turned off while the view is up, as from the remote admin.
+      await container.settings.set(defs.sendspinFullscreenVolume, false);
+      await settle(tester);
+      expect(find.byIcon(Icons.volume_up_outlined), findsNothing);
+      // The transport keeps its place without it.
+      expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
+      // A hardware key shows the level. A drag or a tap there does nothing.
+      container.sendspin.volumeNudge.value++;
+      await tester.pump();
+      expect(find.text('40%'), findsOneWidget);
+      await tester.drag(
+        find.byType(Slider).first,
+        const Offset(200, 0),
+        warnIfMissed: false,
+      );
+      await tester.tap(
+        find.byIcon(Icons.volume_up_rounded),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+      expect(container.settings.get(defs.mediaVolume), 40);
+      expect(container.sendspin.muted, isFalse);
+      expect(find.text('40%'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+      expect(find.text('40%'), findsNothing);
+      await container.settings.set(defs.sendspinFullscreenVolume, true);
+      await settle(tester);
+      expect(find.byIcon(Icons.volume_up_outlined), findsOneWidget);
     });
 
     // The volume slider takes the seek bar's place without moving it

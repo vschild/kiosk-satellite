@@ -464,7 +464,7 @@ void main() {
       await surface.build();
       await attach();
       executed.clear();
-      for (final brightness in [0, 0.5, 42, 100]) {
+      for (final brightness in [0, 0.4, 0.5, 42, 100]) {
         pushed.clear();
         expect(
           await surface.handleService('set_screensaver_brightness', {
@@ -474,10 +474,7 @@ void main() {
         );
         await pumpEventQueue();
         expect(settings.get(defs.screensaverBrightnessLevel), brightness / 100);
-        expect(
-          pushed,
-          contains(('screensaver_brightness_level', brightness.round())),
-        );
+        expect(pushed, contains(('screensaver_brightness_level', brightness)));
       }
       expect(settings.get(defs.defaultBrightness), defaultLevel);
       expect(settings.get(defs.screensaverBrightnessEnabled), isFalse);
@@ -885,8 +882,10 @@ void main() {
     await settings.set(defs.sendspinPlayerActive, true);
     expect(await ids(), contains('now_playing'));
     expect(await ids(), contains('now_playing_alongside_screensaver'));
+    expect(await ids(), contains('visualizer'));
     await settings.set(defs.sendspinPlayerActive, false);
     expect(await ids(), isNot(contains('now_playing')));
+    expect(await ids(), isNot(contains('visualizer')));
   });
 
   group('the Voice Satellite sensor', () {
@@ -1258,6 +1257,7 @@ void main() {
         'screensaver_schedule',
         'screensaver_widgets',
         'now_playing_alongside_screensaver',
+        'visualizer',
         'hold_mode',
         'dashboard_rotation',
         'camera_enabled',
@@ -1282,6 +1282,7 @@ void main() {
         'foreground_app',
         'btproxy_nearby',
         'device_info',
+        'wifi_signal',
         'ipv4_address',
         'ipv6_address',
         'app_uptime',
@@ -1556,6 +1557,70 @@ void main() {
     expect(settings.get(defs.cameraDevice), 'front');
   });
 
+  test('a USB camera joins the camera facing select', () async {
+    cameraFacings = ['front'];
+    settings.updateCameraFacings(cameraFacings);
+    var ids = [for (final d in await surface.build()) d['objectId']];
+    expect(ids, isNot(contains('camera_device')));
+    expect(surface.missesCamera(['front']), isFalse);
+    expect(surface.missesCamera(['front', 'external']), isTrue);
+
+    cameraFacings = ['front', 'external'];
+    settings.updateCameraFacings(cameraFacings);
+    final catalog = await surface.build();
+    final select = catalog.firstWhere((d) => d['objectId'] == 'camera_device');
+    expect(select['options'], ['Front', 'External']);
+    expect(surface.missesCamera(cameraFacings), isFalse);
+    // One that went keeps its entities.
+    expect(surface.missesCamera(['front']), isFalse);
+    expect(surface.missesCamera([]), isFalse);
+
+    await surface.handleCommand('camera_device', 'External');
+    expect(settings.get(defs.cameraDevice), 'external');
+  });
+
+  test(
+    'multiple lenses sharing a facing appear with lens labels in ESPHome',
+    () async {
+      cameraFacings = ['back', 'front', 'back:2', 'front:3'];
+      settings.updateCameraFacings(
+        cameraFacings,
+        labels: {
+          'front': 'Front (Wide)',
+          'front:3': 'Front (Ultrawide)',
+          'back': 'Back (Wide)',
+          'back:2': 'Back (Ultrawide)',
+        },
+      );
+      final catalog = await surface.build();
+      final select = catalog.firstWhere(
+        (d) => d['objectId'] == 'camera_device',
+      );
+      expect(select['options'], [
+        'Front (Wide)',
+        'Front (Ultrawide)',
+        'Back (Wide)',
+        'Back (Ultrawide)',
+      ]);
+
+      await surface.handleCommand('camera_device', 'Front (Ultrawide)');
+      expect(settings.get(defs.cameraDevice), 'front:3');
+      await surface.handleCommand('camera_device', 'back:2');
+      expect(settings.get(defs.cameraDevice), 'back:2');
+      // Existing automations using the base label still land on the primary lens.
+      await surface.handleCommand('camera_device', 'Back');
+      expect(settings.get(defs.cameraDevice), 'back');
+    },
+  );
+
+  test('a camera found late is missing from the catalog', () async {
+    cameraPresent = false;
+    cameraFacings = [];
+    await surface.build();
+    expect(surface.missesCamera([]), isFalse);
+    expect(surface.missesCamera(['external']), isTrue);
+  });
+
   test('a setting flipped from Home Assistant names its caller', () async {
     // A switch written by an automation and one written on the device look
     // the same in the settings line without this, and the difference is
@@ -1568,6 +1633,13 @@ void main() {
       lines,
       contains('settings: set screensaver.enabled = false [esphome]'),
     );
+  });
+
+  test('the Visualizer switch turns it on and off', () async {
+    await surface.handleCommand('visualizer', true);
+    expect(settings.get(defs.sendspinVisualizer), isTrue);
+    await surface.handleCommand('visualizer', false);
+    expect(settings.get(defs.sendspinVisualizer), isFalse);
   });
 
   test('the widgets switch turns screensaver widgets on and off', () async {
@@ -2495,7 +2567,7 @@ void main() {
       expect(screenOff['deviceClass'], 'duration');
       expect(screenOff['mode'], 2);
       expect(screenOff['min'], 0);
-      expect(screenOff['max'], 60);
+      expect(screenOff['max'], 120);
       expect(screenOff['step'], 1);
       expect(screenOff['category'], 1);
       await attach();
@@ -2504,8 +2576,8 @@ void main() {
       expect(settings.get(defs.screensaverScreenOffMinutes), 15);
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(pushed, contains(('screensaver_screen_off_after', 15)));
-      await surface.handleCommand('screensaver_screen_off_after', 90.0);
-      expect(settings.get(defs.screensaverScreenOffMinutes), 60);
+      await surface.handleCommand('screensaver_screen_off_after', 150.0);
+      expect(settings.get(defs.screensaverScreenOffMinutes), 120);
       await surface.handleCommand('screensaver_screen_off_after', -1.0);
       expect(settings.get(defs.screensaverScreenOffMinutes), 0);
     },
@@ -3521,6 +3593,27 @@ void main() {
         pushed,
         contains(('default_dashboard', 'ks://dashboard/wall/cameras')),
       );
+
+      // With an explicit native Compass center, picking another native view
+      // updates nav.compass_layout with the chosen view too.
+      await settings.setFromJson(
+        defs.navCompassLayout.key,
+        '{"center":{"kind":"native_dashboard","path":"wall/home"},"left":[{"kind":"menu"}]}',
+      );
+      pushed.clear();
+      await surface.handleCommand(
+        'default_dashboard',
+        'ks://dashboard/wall/cameras',
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        settings.get(defs.navCompassLayout),
+        contains('"path":"wall/cameras"'),
+      );
+      expect(
+        pushed,
+        contains(('default_dashboard', 'ks://dashboard/wall/cameras')),
+      );
     });
 
     test('picking one opens it over the kiosk', () async {
@@ -3791,5 +3884,199 @@ void main() {
         expect(catalogChanges, beforeChanges + 1);
       },
     );
+  });
+
+  group('the Wi-Fi signal sensor (issue #2217)', () {
+    Map<String, Object?>? networkLink;
+
+    void registerLink() {
+      commands.register(
+        Command(
+          name: 'getNetworkLink',
+          description: 'stub',
+          handler: (_) async => CommandResult.ok(networkLink),
+        ),
+      );
+    }
+
+    List<Object?> wifiReadings() => [
+      for (final p in pushed)
+        if (p.$1 == 'wifi_signal') p.$2,
+    ];
+
+    test('is a diagnostic signal_strength sensor in dBm on display and '
+        'headless kiosks', () async {
+      final catalog = await surface.build();
+      final sensor = catalog.firstWhere((e) => e['objectId'] == 'wifi_signal');
+      expect(sensor['name'], 'Wi-Fi signal');
+      expect(sensor['type'], 'sensor');
+      expect(sensor['deviceClass'], 'signal_strength');
+      expect(sensor['unit'], 'dBm');
+      expect(sensor['stateClass'], 1);
+      expect(sensor['category'], 2);
+
+      Headless.debugActive = true;
+      addTearDown(() => Headless.debugActive = false);
+      final headlessIds = [
+        for (final e in await surface.build()) '${e['objectId']}',
+      ];
+      expect(headlessIds, contains('wifi_signal'));
+    });
+
+    test('reports Wi-Fi RSSI, clears to null on Ethernet or invalid readings '
+        'and refreshes after network changes', () {
+      fakeAsync((async) {
+        networkLink = {'type': 'wifi', 'rssi': -58, 'speedMbps': 433};
+        registerLink();
+        surface.build();
+        async.flushMicrotasks();
+        surface.attach(
+          (objectId, value) async => pushed.add((objectId, value)),
+          (objectId, jpeg) async => images.add((objectId, jpeg)),
+        );
+        async.flushMicrotasks();
+        expect(wifiReadings(), [-58]);
+
+        // Switching to Ethernet clears the reading to null rather than leaving
+        // a stale value or reporting 0 dBm.
+        pushed.clear();
+        networkLink = {'type': 'ethernet'};
+        bus.publish(const NetworkStateChanged(up: true));
+        async.elapse(const Duration(seconds: 3));
+        async.flushMicrotasks();
+        expect(wifiReadings(), [null]);
+
+        // Invalid Android RSSI values (0, -127, null) also report null.
+        for (final bad in <Object?>[0, -127, null]) {
+          pushed.clear();
+          networkLink = {'type': 'wifi', 'rssi': bad};
+          async.elapse(const Duration(seconds: 60));
+          async.flushMicrotasks();
+          expect(wifiReadings(), [null]);
+        }
+
+        // Offline reports null, then a Wi-Fi reconnect reports the new RSSI.
+        pushed.clear();
+        networkLink = null;
+        bus.publish(const NetworkStateChanged(up: false));
+        async.elapse(const Duration(seconds: 3));
+        async.flushMicrotasks();
+        expect(wifiReadings(), [null]);
+
+        pushed.clear();
+        networkLink = {'type': 'wifi', 'rssi': -64};
+        bus.publish(const NetworkStateChanged(up: true));
+        async.elapse(const Duration(seconds: 3));
+        async.flushMicrotasks();
+        expect(wifiReadings(), [-64]);
+        surface.detach();
+      });
+    });
+  });
+
+  group('the Ground Control sensor (issue #2218)', () {
+    var gcStatus = 'searching';
+    var gcEnabled = true;
+
+    void registerGc() {
+      commands.register(
+        Command(
+          name: 'groundControlStatus',
+          description: 'stub',
+          handler: (_) async => CommandResult.ok({
+            'enabled': gcEnabled,
+            'status': gcStatus,
+            'baseUrl': 'http://192.168.1.10:10900',
+            'people': const <Map<String, Object?>>[],
+          }),
+        ),
+      );
+    }
+
+    List<Object?> gcReadings() => [
+      for (final p in pushed)
+        if (p.$1 == 'ground_control') p.$2,
+    ];
+
+    test('is listed only while Enable Ground Control is on, including on '
+        'headless kiosks', () async {
+      final offIds = [
+        for (final e in await surface.build()) '${e['objectId']}',
+      ];
+      expect(offIds, isNot(contains('ground_control')));
+
+      await settings.set(defs.groundControlEnabled, true);
+      final catalog = await surface.build();
+      final sensor = catalog.firstWhere(
+        (e) => e['objectId'] == 'ground_control',
+      );
+      expect(sensor['name'], 'Ground Control');
+      expect(sensor['type'], 'text_sensor');
+      expect(sensor['icon'], 'mdi:server-network');
+      expect(sensor['category'], 2);
+
+      Headless.debugActive = true;
+      addTearDown(() => Headless.debugActive = false);
+      final headlessIds = [
+        for (final e in await surface.build()) '${e['objectId']}',
+      ];
+      expect(headlessIds, contains('ground_control'));
+    });
+
+    test('follows every live Ground Control status transition without '
+        'duplicating unchanged pushes', () async {
+      gcEnabled = true;
+      gcStatus = 'searching';
+      registerGc();
+      await settings.set(defs.groundControlEnabled, true);
+      await surface.build();
+      surface.attach(
+        (objectId, value) async => pushed.add((objectId, value)),
+        (objectId, jpeg) async => images.add((objectId, jpeg)),
+      );
+      await pumpEventQueue();
+      expect(gcReadings(), ['Searching']);
+
+      // Non-connection updates (such as enrolled people changing while
+      // connected) do not re-push the same state.
+      for (final (code, expected) in const [
+        ('connecting', 'Connecting'),
+        ('pending', 'Waiting for approval'),
+        ('connected', 'Connected'),
+        ('connected', 'Connected'),
+        ('unreachable', 'Not reachable'),
+        ('waiting_ha', 'Waiting for Home Assistant'),
+        ('refused', 'Sign-in refused'),
+        ('declined', 'Declined'),
+        ('unsigned', 'Not accepted'),
+      ]) {
+        gcStatus = code;
+        bus.publish(const RemoteStatusChanged('ground-control'));
+        await pumpEventQueue();
+        expect(gcReadings().last, expected);
+      }
+      expect(gcReadings(), [
+        'Searching',
+        'Connecting',
+        'Waiting for approval',
+        'Connected',
+        'Not reachable',
+        'Waiting for Home Assistant',
+        'Sign-in refused',
+        'Declined',
+        'Not accepted',
+      ]);
+
+      // A fresh hub after detach receives the current status again.
+      surface.detach();
+      pushed.clear();
+      gcStatus = 'connected';
+      surface.attach(
+        (objectId, value) async => pushed.add((objectId, value)),
+        (objectId, jpeg) async => images.add((objectId, jpeg)),
+      );
+      await pumpEventQueue();
+      expect(gcReadings(), ['Connected']);
+    });
   });
 }

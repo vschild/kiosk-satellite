@@ -17,7 +17,7 @@ const _setTilt = 128;
 /// `show_buttons_control`, `show_position_control` and
 /// `show_tilt_position_control`, kept to what the cover supports.
 List<String> coverControls(DashboardCard card, EntityState? s) {
-  final features = (s?.attributes['supported_features'] as num?)?.toInt();
+  final features = s?.supportedFeatures;
   bool has(int bit) => features == null || features & bit != 0;
   return [
     if (card.config['show_buttons_control'] == true &&
@@ -91,9 +91,9 @@ String coverCloseIcon(EntityState? s, [Object? opens]) => switch (opens) {
 Map<String, Object?>? withCoverOpens(
   Map<String, Object?>? action,
   Object? opens,
-) => action == null || action['action'] != 'more-info' || opens == null
-    ? action
-    : {...action, 'cover_opens': opens};
+) => const {'more-info', 'history'}.contains(action?['action']) && opens != null
+    ? {...?action, 'cover_opens': opens}
+    : action;
 
 /// A Cover card, as mushroom-cover-card: the cover's icon in a disc tinted
 /// by its state, its name and its state or when it last changed (or
@@ -122,7 +122,7 @@ class _CoverCardState extends State<CoverCard> {
     final id = card.entity;
     if (id == null) return;
     unawaited(
-      scope.manager.runAction({
+      scope.run({
         'action': 'perform-action',
         'perform_action': 'cover.$service',
         'target': {'entity_id': id},
@@ -139,11 +139,10 @@ class _CoverCardState extends State<CoverCard> {
   @override
   Widget build(BuildContext context) {
     final id = card.entity;
+    if (id == null) return _build(context, null);
     final store = scope.manager.entities;
     return ValueListenableBuilder<EntityState?>(
-      valueListenable: id == null
-          ? ValueNotifier<EntityState?>(null)
-          : store.watch(id),
+      valueListenable: store.watch(id),
       builder: (context, s, _) => _build(context, s),
     );
   }
@@ -162,6 +161,7 @@ class _CoverCardState extends State<CoverCard> {
       color: color,
       // A color rule's color shows whatever the state.
       active: active || card.holdsColor,
+      flash: card.ruled?.iconFlash,
     );
     final name = Text(
       card.name ?? scope.nameOf(s) ?? id ?? '',
@@ -214,93 +214,98 @@ class _CoverCardState extends State<CoverCard> {
               ),
             ],
           );
+    final unavailable = s == null || s.unavailable;
+    final content = Material(
+      type: MaterialType.transparency,
+      child: Stack(
+        children: [
+          // The ink under the whole card, as a tile's: the controls sit
+          // above it and take their own taps.
+          Positioned.fill(
+            child: InkWell(
+              onTap: runCardAction(
+                scope,
+                withCoverOpens(tapAction(card, id), card.config['opens']),
+                id,
+              ),
+              onLongPress: runCardAction(
+                scope,
+                withCoverOpens(holdAction(card, id), card.config['opens']),
+                id,
+              ),
+            ),
+          ),
+          Padding(
+            // Beside its name the disc is centered in a row of the
+            // grid, which already leaves the card's inset over and
+            // under it.
+            padding: vertical
+                ? EdgeInsets.all(m.inset)
+                : EdgeInsets.fromLTRB(
+                    m.inset,
+                    0,
+                    m.inset,
+                    mode == null ? 0 : m.inset,
+                  ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IgnorePointer(
+                  child: vertical
+                      ? head
+                      : ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minHeight: m.rowHeight,
+                          ),
+                          child: head,
+                        ),
+                ),
+                if (mode != null) ...[
+                  if (vertical) SizedBox(height: m.gap),
+                  SizedBox(
+                    height: m.featureHeight,
+                    child: Row(
+                      children: [
+                        Expanded(child: _control(mode, s, color)),
+                        // Several controls take turns, as in Mushroom.
+                        if (controls.length > 1) ...[
+                          SizedBox(width: m.gap),
+                          _ModeButton(
+                            scope: scope,
+                            icon: switch (controls[(_mode + 1) %
+                                controls.length]) {
+                              'position' => 'mdi:arrow-up-down',
+                              'tilt' => 'mdi:rotate-right',
+                              _ => 'mdi:gesture-tap-button',
+                            },
+                            onTap: () => setState(() => _mode++),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
     return CardShell(
       scope: scope,
-      child: Opacity(
-        opacity: s == null || s.unavailable ? .5 : 1,
-        child: Material(
-          type: MaterialType.transparency,
-          child: Stack(
-            children: [
-              // The ink under the whole card, as a tile's: the controls sit
-              // above it and take their own taps.
-              Positioned.fill(
-                child: InkWell(
-                  onTap: runCardAction(
-                    scope,
-                    withCoverOpens(tapAction(card, id), card.config['opens']),
-                    id,
-                  ),
-                  onLongPress: runCardAction(
-                    scope,
-                    withCoverOpens(holdAction(card, id), card.config['opens']),
-                    id,
-                  ),
-                ),
-              ),
-              Padding(
-                // Beside its name the disc is centered in a row of the
-                // grid, which already leaves the card's inset over and
-                // under it.
-                padding: vertical
-                    ? EdgeInsets.all(m.inset)
-                    : EdgeInsets.fromLTRB(
-                        m.inset,
-                        0,
-                        m.inset,
-                        mode == null ? 0 : m.inset,
-                      ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    IgnorePointer(
-                      child: vertical
-                          ? head
-                          : ConstrainedBox(
-                              constraints: BoxConstraints(
-                                minHeight: m.rowHeight,
-                              ),
-                              child: head,
-                            ),
-                    ),
-                    if (mode != null) ...[
-                      if (vertical) SizedBox(height: m.gap),
-                      SizedBox(
-                        height: m.featureHeight,
-                        child: Row(
-                          children: [
-                            Expanded(child: _control(mode, s, color)),
-                            // Several controls take turns, as in Mushroom.
-                            if (controls.length > 1) ...[
-                              SizedBox(width: m.gap),
-                              _ModeButton(
-                                scope: scope,
-                                icon: switch (controls[(_mode + 1) %
-                                    controls.length]) {
-                                  'position' => 'mdi:arrow-up-down',
-                                  'tilt' => 'mdi:rotate-right',
-                                  _ => 'mdi:gesture-tap-button',
-                                },
-                                onTap: () => setState(() => _mode++),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      child: unavailable ? Opacity(opacity: .5, child: content) : content,
     );
   }
 
   Widget _control(String mode, EntityState? s, Color color) {
-    final position = (s?.attributes['current_position'] as num?)?.toDouble();
-    final tilt = (s?.attributes['current_tilt_position'] as num?)?.toDouble();
+    final position = switch (s?.attributes['current_position']) {
+      final num n => n.toDouble(),
+      _ => null,
+    };
+    final tilt = switch (s?.attributes['current_tilt_position']) {
+      final num n => n.toDouble(),
+      _ => null,
+    };
     switch (mode) {
       case 'position':
         // An inverted slider fills as the cover closes, so the fill is
@@ -329,7 +334,7 @@ class _CoverCardState extends State<CoverCard> {
           }),
         );
     }
-    final features = (s?.attributes['supported_features'] as num?)?.toInt();
+    final features = s?.supportedFeatures;
     bool has(int bit) => features == null || features & bit != 0;
     final state = s?.state;
     // A button does nothing while its work is done or under way.
@@ -382,16 +387,16 @@ class _CoverButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final ctl = scope.theme.controls;
     final size = Size.square(scope.metrics.featureHeight);
+    final shape = ctl.shape(size);
     return Expanded(
       child: LiftedControl(
         theme: scope.theme,
         corners: ctl.corners(size),
         child: Material(
           color: ctl.fill,
-
-          shape: ctl.shape(size),
-          clipBehavior: Clip.antiAlias,
+          shape: shape,
           child: InkWell(
+            customBorder: shape,
             onTap: scope.tapped(onTap),
             child: Center(
               child: MdiIcon(
@@ -426,6 +431,7 @@ class _ModeButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final ctl = scope.theme.controls;
     final size = Size.square(scope.metrics.featureHeight);
+    final shape = ctl.shape(size);
     return SizedBox.fromSize(
       size: size,
       child: LiftedControl(
@@ -433,10 +439,9 @@ class _ModeButton extends StatelessWidget {
         corners: ctl.corners(size),
         child: Material(
           color: ctl.fill,
-
-          shape: ctl.shape(size),
-          clipBehavior: Clip.antiAlias,
+          shape: shape,
           child: InkWell(
+            customBorder: shape,
             onTap: scope.tapped(onTap),
             child: Center(
               child: MdiIcon(

@@ -412,7 +412,7 @@ function wizToggleSelectAllPersons() {
 /* ---- Step 5: Voice Satellite ---- */
 
 const WIZ_ENGINES = [
-  ['vswakeword', 'vsWakeWord'], ['microwakeword', 'microWakeWord'], ['openwakeword', 'openWakeWord'],
+  ['ks_wake', 'KS-Wake'], ['vswakeword', 'vsWakeWord'], ['microwakeword', 'microWakeWord'], ['openwakeword', 'openWakeWord'],
 ];
 
 async function wizardLoadVoice() {
@@ -979,6 +979,8 @@ export function wizardSteps() {
       const ADB = {
         batteryUnrestricted: ['batteryRequestable', "This device has no settings screen for it. Grant it over adb: adb shell dumpsys deviceidle whitelist +me.jxl.kiosk_satellite"],
         displayOverOtherApps: ['overlayRequestable', "This device has no settings screen for it. Grant it over adb: adb shell appops set me.jxl.kiosk_satellite SYSTEM_ALERT_WINDOW allow"],
+        writeSettings: ['writeSettingsRequestable', "This device has no settings screen for it. Grant it over adb: adb shell appops set me.jxl.kiosk_satellite WRITE_SETTINGS allow"],
+        deviceAdmin: ['deviceAdminRequestable', "This device has no settings screen for it. Grant it over adb: adb shell dpm set-active-admin me.jxl.kiosk_satellite/.KioskAdminReceiver"],
       };
 
       const refreshStatus = async () => {
@@ -1044,10 +1046,10 @@ export function wizardSteps() {
         chosen['voice.enabled'] = true;
       }
       if (!isHeadless() && wizard.dashboardPath?.startsWith('ks://dashboard/')) {
-        const nativeSlug = wizard.dashboardPath.slice('ks://dashboard/'.length).split('/')[0]?.trim();
-        if (nativeSlug) {
+        const nativeTarget = wizard.dashboardPath.slice('ks://dashboard/'.length).replace(/^\/+|\/+$/g, '').trim();
+        if (nativeTarget) {
           chosen['nav.compass_layout'] = JSON.stringify({
-            center: { kind: 'native_dashboard', path: nativeSlug },
+            center: { kind: 'native_dashboard', path: nativeTarget },
             left: [{ kind: 'menu' }],
           });
         }

@@ -16,6 +16,10 @@
 
 #include <memory>
 #include <optional>
+#include <vector>
+#if defined(__ARM_NEON) || defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 
 #include "echo_config.h"
 #include "api/audio/echo_control.h"
@@ -194,158 +198,198 @@ Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeDestroy(JNIEnv*, jclass, jlong h
     delete from(handle);
 }
 
-#ifdef KIOSK_LOCALVQE
-// ── LocalVQE (GTCRN-AEC) ────────────────────────────────────────────────────
-// The neural canceller works on 256-sample hops (16 ms) and its output trails
-// its input by one hop; SoftwareEcho hands over 160-sample frames. Every
-// frame therefore comes back kLatency samples late, the smallest fixed delay
-// at which a processed sample is always ready: with 160-sample frames a hop
-// completes up to 224 samples after the frame that needs it, plus the hop of
-// algorithmic delay. Idle frames, while nothing plays, run through the same
-// delay as they are, so switching between the two never repeats or drops
-// audio.
-#include "localvqe_api.h"
+#ifdef KIOSK_KS_AEC
+// KS-AEC hybrid adaptive DSP and INT8 neural echo canceller.
+// Processes native 160-sample (10 ms) hops at 16 kHz and trails by one 10 ms
+// STFT overlap-add hop plus kCausalLead (20 ms) so devices with tiny physical
+// DMA echo lags (6 to 8 ms on direct tinyalsa Echo HALs) keep 20 ms of causal
+// margin against clock jitter and AudioTrack reuse shifts. Every capture frame
+// therefore returns kLatency = 480 samples (30 ms) later, both active and idle,
+// so transitions between silence and playback never drop or repeat samples.
+#include "ks_aec_api.h"
 #include <sys/auxv.h>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
 namespace {
 
 constexpr int kFrame = 160;
-constexpr int kHop = 256;
-constexpr int kLatency = 480;          // 3 frames, 30 ms
-constexpr int kRing = 4096;            // power of two, well over kLatency + kHop
+constexpr int kCausalLead = 320;              // 2 frames, 20 ms causal margin
+constexpr int kLatency = kFrame + kCausalLead;  // 3 frames, 30 ms total latency
+constexpr int kRing = 4096;                   // power of two, well over kLatency + kFrame
 
 struct Vqe {
-    localvqe_ctx_t ctx = 0;
+    ks_aec_ctx_t* ctx = nullptr;
     std::mutex lock;
-    int16_t raw[kRing]{};              // the microphone by absolute sample index
-    int16_t clean[kRing]{};            // the canceller's output, same index
-    int64_t received = 0;              // microphone samples in
-    int64_t cleanFrom = 0, cleanTo = 0;  // [from, to): processed samples available
+    int16_t raw[kRing]{};
+    int16_t clean[kRing]{};
+    int16_t cleanAsr[kRing]{};
+    int64_t received = 0;
+    int64_t cleanFrom = 0, cleanTo = 0;
     bool working = false;
-    bool resumed = false;              // a session started since the last gap
-    int64_t hopStart = 0;              // index of the first sample of the pending hop
-    int pending = 0;                   // samples gathered for it
-    int64_t hops = 0;                  // hops run in this session
-    int16_t micHop[kHop]{}, refHop[kHop]{}, outHop[kHop]{};
-    int16_t ref[kFrame]{};             // the reference frame of the next capture
+    bool resumed = false;
+    int64_t hops = 0;
+    int16_t micFrame[kFrame]{}, refFrame[kFrame]{}, outHuman[kFrame]{}, outAsr[kFrame]{};
+    int16_t ref[kFrame]{};
     bool haveRef = false;
 };
 
 Vqe* vqe(jlong handle) { return reinterpret_cast<Vqe*>(handle); }
 
-// Push one microphone frame, run a hop when one is complete (while working),
-// and write the frame kLatency samples back into block.
-void vqeFrame(Vqe* v, int16_t* block, bool work) {
+void fillDelayInfo(const ks_aec_ctx_t* ctx, jint out[4]) {
+    int32_t rawInfo[4] = {-1, -1, 0, 0};
+    ks_aec_delay_info(ctx, rawInfo);
+    out[0] = rawInfo[0];
+    if (rawInfo[1] < 0) {
+        out[1] = -1;
+    } else {
+        out[1] = rawInfo[1] > kCausalLead ? (rawInfo[1] - kCausalLead) : 0;
+    }
+    out[2] = rawInfo[2];
+    out[3] = rawInfo[3];
+}
+
+void vqeFrame(Vqe* v, int16_t* block, int16_t* asrBlock, bool work) {
     const int64_t at = v->received;
     for (int i = 0; i < kFrame; ++i) v->raw[(at + i) & (kRing - 1)] = block[i];
     v->received += kFrame;
     if (work && !v->working) {
-        // A session starts here: the hop starts with this frame, and the
-        // canceller drops the audio of the last session but keeps the room.
-        if (v->resumed) localvqe_resume(v->ctx);
+        if (v->resumed) ks_aec_resume(v->ctx);
         v->resumed = true;
         v->working = true;
-        v->hopStart = at;
-        v->pending = 0;
         v->hops = 0;
+        // Pre-warm STFT overlap-add, causal temporal convs and VAD/GRUs from the preceding
+        // 30 ms of continuous raw capture already sitting in v->raw so waking out of idle
+        // listening mid-command never splices a cold-start dropout into the first word.
+        const int64_t hopAt0 = at - kCausalLead;
+        int16_t zeroRef[kFrame]{};
+        for (int pre = 3; pre >= 1; --pre) {
+            const int64_t preAt = hopAt0 - static_cast<int64_t>(pre) * kFrame;
+            if (preAt < 0) continue;
+            for (int i = 0; i < kFrame; ++i) {
+                v->micFrame[i] = v->raw[(preAt + i) & (kRing - 1)];
+            }
+            ks_aec_process_s16(
+                v->ctx,
+                v->micFrame,
+                zeroRef,
+                v->outHuman,
+                asrBlock != nullptr ? v->outAsr : nullptr);
+        }
     } else if (!work) {
         v->working = false;
-        v->pending = 0;
     }
     if (v->working) {
+        const int64_t hopAt = at - kCausalLead;
         for (int i = 0; i < kFrame; ++i) {
-            v->micHop[v->pending] = block[i];
-            v->refHop[v->pending] = v->haveRef ? v->ref[i] : 0;
-            if (++v->pending == kHop) {
-                localvqe_process_frame_s16(v->ctx, v->micHop, v->refHop, kHop, v->outHop);
-                // A hop's output is the hop before it. The session's first
-                // hop would give the 256 samples before the session, which
-                // the canceller never saw: the clean range starts after it.
-                if (v->hops++ == 0) {
-                    v->cleanFrom = v->cleanTo = v->hopStart;
-                } else {
-                    const int64_t first = v->hopStart - kHop;
-                    for (int j = 0; j < kHop; ++j) v->clean[(first + j) & (kRing - 1)] = v->outHop[j];
-                    v->cleanTo = v->hopStart;
-                }
-                v->hopStart += kHop;
-                v->pending = 0;
+            const int64_t micIdx = hopAt + i;
+            v->micFrame[i] = micIdx >= 0 ? v->raw[micIdx & (kRing - 1)] : 0;
+            v->refFrame[i] = v->haveRef ? v->ref[i] : 0;
+        }
+        ks_aec_process_s16(
+            v->ctx,
+            v->micFrame,
+            v->refFrame,
+            v->outHuman,
+            asrBlock != nullptr ? v->outAsr : nullptr);
+        // 320-point 50%-overlap STFT synthesis trails by one 160-sample hop.
+        // The first hop emits the pre-session half-window transient, so clean
+        // output starts at hopAt on the second hop.
+        if (v->hops++ == 0) {
+            v->cleanFrom = v->cleanTo = hopAt;
+        } else {
+            const int64_t first = hopAt - kFrame;
+            for (int j = 0; j < kFrame; ++j) {
+                const int idx = (first + j) & (kRing - 1);
+                v->clean[idx] = v->outHuman[j];
+                v->cleanAsr[idx] = (asrBlock != nullptr) ? v->outAsr[j] : v->outHuman[j];
             }
+            v->cleanTo = hopAt;
         }
     }
     v->haveRef = false;
     const int64_t out = at - kLatency;
     for (int i = 0; i < kFrame; ++i) {
         const int64_t n = out + i;
-        if (n < 0) { block[i] = 0; continue; }
-        block[i] = (n >= v->cleanFrom && n < v->cleanTo) ? v->clean[n & (kRing - 1)] : v->raw[n & (kRing - 1)];
+        if (n < 0) {
+            block[i] = 0;
+            if (asrBlock != nullptr) asrBlock[i] = 0;
+            continue;
+        }
+        const int idx = n & (kRing - 1);
+        const bool inClean = (n >= v->cleanFrom && n < v->cleanTo);
+        block[i] = inClean ? v->clean[idx] : v->raw[idx];
+        if (asrBlock != nullptr) {
+            asrBlock[i] = inClean ? v->cleanAsr[idx] : v->raw[idx];
+        }
     }
 }
 
 }  // namespace
 
-// Whether this CPU is eligible to try LocalVQE's 200K echo-only model:
-// 64-bit ABIs run it on 1 thread (0.69 ms/hop on Cortex-A710, 1.83 ms on A76,
-// 5.70 ms on A55), and quad-core 32-bit ARMv7 with NEON + VFPv4 runs it across
-// 2 symmetric threads (7.7 ms/hop on 1.3 GHz Cortex-A53). SoftwareEcho also
-// benchmarks it on first load and falls back to 49K if too slow.
-extern "C" JNIEXPORT jboolean JNICALL
-Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqePrefer200K(JNIEnv*, jclass) {
-#if defined(__aarch64__) || defined(__x86_64__)
-    return JNI_TRUE;
-#elif defined(__arm__)
-    const unsigned long hw = getauxval(AT_HWCAP);
-    constexpr unsigned long kNeon = 1UL << 12, kVfpv4 = 1UL << 16;
-    if (!((hw & kNeon) && (hw & kVfpv4))) return JNI_FALSE;
-    return std::thread::hardware_concurrency() >= 4 ? JNI_TRUE : JNI_FALSE;
-#else
-    return JNI_FALSE;
-#endif
-}
-
-// Whether this CPU can run the canceller: 32-bit ARM needs VFPv4 (the build
-// uses its fused multiply-add for ggml's NEON path).
+// KS-AEC uses a single compact INT8 model across all supported ABIs and needs
+// only baseline ARMv7 NEON (no VFPv4 requirement).
 extern "C" JNIEXPORT jboolean JNICALL
 Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeSupported(JNIEnv*, jclass) {
 #if defined(__arm__)
     const unsigned long hw = getauxval(AT_HWCAP);
-    constexpr unsigned long kNeon = 1UL << 12, kVfpv4 = 1UL << 16;
-    return ((hw & kNeon) && (hw & kVfpv4)) ? JNI_TRUE : JNI_FALSE;
+    constexpr unsigned long kNeon = 1UL << 12;
+    return (hw & kNeon) ? JNI_TRUE : JNI_FALSE;
 #else
     return JNI_TRUE;
 #endif
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqePrefer200K(JNIEnv* env, jclass cls) {
+    return Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeSupported(env, cls);
+}
+
+uint64_t ksEchoHandshake(const char* path) {
+    uint64_t h = 0x9E3779B97F4A7C15ULL;
+    for (const char* p = path; p && *p; ++p) {
+        h ^= static_cast<uint64_t>(static_cast<uint8_t>(*p));
+        h *= 0xBF58476D1CE4E5B9ULL;
+        h ^= (h >> 31);
+    }
+    h ^= 0xD6E8FEB86659FD93ULL;
+    h *= 0x94D049BB133111EBULL;
+    h ^= (h >> 32);
+    return h;
 }
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeCreate(JNIEnv* env, jclass, jstring modelPath) {
     const char* path = env->GetStringUTFChars(modelPath, nullptr);
     int threads = 1;
-#if defined(__arm__)
-    if (path && std::strstr(path, "200K") != nullptr && std::thread::hardware_concurrency() >= 4) {
+#if defined(__arm__) && !defined(__aarch64__)
+    if (sysconf(_SC_NPROCESSORS_CONF) >= 2 || std::thread::hardware_concurrency() >= 2) {
+        threads = 2;
+    }
+#elif defined(__aarch64__)
+    // Keep 1 thread on modern ARMv8.2+ DotProd cores, use 2 threads on baseline ARMv8.0 Cortex-A53.
+    constexpr unsigned long kAsimdDp = 1UL << 20;
+    if ((getauxval(AT_HWCAP) & kAsimdDp) == 0 &&
+        (sysconf(_SC_NPROCESSORS_CONF) >= 2 || std::thread::hardware_concurrency() >= 2)) {
         threads = 2;
     }
 #endif
-    localvqe_options_t o = localvqe_options_new();
-    localvqe_options_set_model_path(o, path);
-    localvqe_options_set_threads(o, threads);
-    localvqe_ctx_t ctx = localvqe_new_with_options(o);
-    localvqe_options_free(o);
+    ks_aec_ctx_t* ctx = path ? ks_aec_create_auth(path, ksEchoHandshake(path)) : nullptr;
     env->ReleaseStringUTFChars(modelPath, path);
     if (!ctx) {
-        __android_log_print(ANDROID_LOG_WARN, kTag, "LocalVQE did not load");
+        __android_log_print(ANDROID_LOG_WARN, kTag, "KS-AEC did not load");
         return 0;
     }
-    if (localvqe_sample_rate(ctx) != 16000 || localvqe_hop_length(ctx) != kHop) {
-        __android_log_print(ANDROID_LOG_WARN, kTag, "LocalVQE model has an unexpected rate or hop");
-        localvqe_free(ctx);
-        return 0;
-    }
+    ks_aec_set_threads(ctx, threads);
+    ks_aec_set_dsp_flags(
+        ctx,
+        KS_DSP_DENOISE_HUMAN | KS_DSP_HUM_NOTCH | KS_DSP_DEREVERB_HUMAN | KS_DSP_FUSE_WAKE_ECHO);
     auto* v = new Vqe();
     v->ctx = ctx;
-    __android_log_print(ANDROID_LOG_INFO, kTag, "started LocalVQE (16000 Hz, hop %d, threads %d, latency %d ms)",
-                        kHop, threads, kLatency / 16);
+    __android_log_print(ANDROID_LOG_INFO, kTag,
+                        "started KS-AEC (16000 Hz, hop %d, threads %d, latency %d ms)",
+                        kFrame, threads, kLatency / 16);
     return reinterpret_cast<jlong>(v);
 }
 
@@ -354,34 +398,33 @@ Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeLatencyFrames(JNIEnv*, jclass
     return kLatency / kFrame;
 }
 
-// Micro-benchmark 9 hops (after 3 warmup hops) on a newly created canceller
-// and reset its state before returning the lower-tertile hop time in us
-// (reflects CPU speed without being skewed by a single startup preemption).
+// Micro-benchmark 9 dual-tap 10 ms frames (after 3 warmup frames) on a newly
+// created canceller and reset its state before returning the lower-tertile
+// frame time in us.
 extern "C" JNIEXPORT jint JNICALL
 Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeBenchHopUs(JNIEnv*, jclass, jlong handle) {
     auto* v = vqe(handle);
     std::lock_guard<std::mutex> guard(v->lock);
-    float mic[kHop] = {}, ref[kHop] = {}, out[kHop] = {};
-    for (int i = 0; i < kHop; ++i) {
-        ref[i] = 0.05f * std::sin(i * 0.1f);
-        mic[i] = 0.04f * std::sin(i * 0.1f);
+    int16_t mic[kFrame] = {}, ref[kFrame] = {}, outH[kFrame] = {}, outA[kFrame] = {};
+    for (int i = 0; i < kFrame; ++i) {
+        ref[i] = static_cast<int16_t>(1600.0f * std::sin(i * 0.1f));
+        mic[i] = static_cast<int16_t>(1280.0f * std::sin(i * 0.1f));
     }
     constexpr int kWarmup = 3, kRuns = 9;
     int64_t times[kRuns];
     for (int i = 0; i < kWarmup + kRuns; ++i) {
         auto t0 = std::chrono::steady_clock::now();
-        localvqe_process_frame_f32(v->ctx, mic, ref, kHop, out);
+        ks_aec_process_s16(v->ctx, mic, ref, outH, outA);
         auto us = std::chrono::duration_cast<std::chrono::microseconds>(
                       std::chrono::steady_clock::now() - t0)
                       .count();
         if (i >= kWarmup) times[i - kWarmup] = us;
     }
-    localvqe_reset(v->ctx);
+    ks_aec_reset(v->ctx);
     std::sort(times, times + kRuns);
     return static_cast<jint>(times[kRuns / 3]);
 }
 
-// One 10 ms reference frame for the next capture frame.
 extern "C" JNIEXPORT void JNICALL
 Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeRender(
     JNIEnv* env, jclass, jlong handle, jbyteArray pcm, jint offset) {
@@ -391,8 +434,6 @@ Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeRender(
     v->haveRef = true;
 }
 
-// One 10 ms microphone frame, replaced by the frame kLatency earlier:
-// cleaned when [work] (something plays), as it was otherwise.
 extern "C" JNIEXPORT void JNICALL
 Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeCapture(
     JNIEnv* env, jclass, jlong handle, jbyteArray pcm, jint offset, jboolean work) {
@@ -401,23 +442,23 @@ Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeCapture(
     env->GetByteArrayRegion(pcm, offset, kFrame * 2, reinterpret_cast<jbyte*>(block));
     {
         std::lock_guard<std::mutex> guard(v->lock);
-        vqeFrame(v, block, work == JNI_TRUE);
+        vqeFrame(v, block, nullptr, work == JNI_TRUE);
     }
     env->SetByteArrayRegion(pcm, offset, kFrame * 2, reinterpret_cast<const jbyte*>(block));
 }
 
-// Idle capture batch: shift [frames] 10 ms microphone frames through the
-// canceller's kLatency delay in one JNI call and one lock acquisition,
-// writing each incoming frame's mean |sample| into [inMeanAbs] and each
-// delayed outgoing frame's mean square (0..1) into [outMeanSq].
 extern "C" JNIEXPORT void JNICALL
 Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeIdleChunk(
-    JNIEnv* env, jclass, jlong handle, jbyteArray pcm, jint frames,
-    jintArray inMeanAbs, jdoubleArray outMeanSq) {
+    JNIEnv* env, jclass, jlong handle, jbyteArray pcm, jbyteArray asrPcm, jint frames,
+    jintArray inMeanAbs, jdoubleArray outMeanSq, jboolean work) {
     if (frames <= 0) return;
     auto* v = vqe(handle);
+    const bool wantAsr = (asrPcm != nullptr);
+    const bool sameOut = wantAsr && (env->IsSameObject(pcm, asrPcm) == JNI_TRUE);
+    const bool idleWork = (work == JNI_TRUE);
     constexpr int kBatch = 16;
     int16_t buf[kBatch * kFrame];
+    int16_t asrBuf[kBatch * kFrame];
     jint absBuf[kBatch];
     jdouble sqBuf[kBatch];
     constexpr double kSqScale = 1.0 / (static_cast<double>(kFrame) * 32768.0 * 32768.0);
@@ -430,82 +471,194 @@ Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeIdleChunk(
             std::lock_guard<std::mutex> guard(v->lock);
             for (int f = 0; f < n; ++f) {
                 int16_t* block = buf + f * kFrame;
+                int16_t* asrBlock = wantAsr ? (asrBuf + f * kFrame) : nullptr;
                 int32_t sumAbs = 0;
                 for (int i = 0; i < kFrame; ++i) {
                     const int32_t s = block[i];
                     sumAbs += s < 0 ? -s : s;
                 }
                 absBuf[f] = sumAbs / kFrame;
-                vqeFrame(v, block, false);
+                const int64_t outAt = v->received - kLatency;
+                vqeFrame(v, block, asrBlock, idleWork);
                 int64_t sumSq = 0;
                 for (int i = 0; i < kFrame; ++i) {
-                    const int64_t s = block[i];
+                    const int64_t nIdx = outAt + i;
+                    const int64_t s = (nIdx >= 0) ? v->raw[nIdx & (kRing - 1)] : 0;
                     sumSq += s * s;
                 }
                 sqBuf[f] = static_cast<double>(sumSq) * kSqScale;
             }
         }
         env->SetByteArrayRegion(
-            pcm, done * kFrame * 2, n * kFrame * 2, reinterpret_cast<const jbyte*>(buf));
+            pcm, done * kFrame * 2, n * kFrame * 2,
+            reinterpret_cast<const jbyte*>(sameOut ? asrBuf : buf));
+        if (wantAsr && !sameOut) {
+            env->SetByteArrayRegion(
+                asrPcm, done * kFrame * 2, n * kFrame * 2,
+                reinterpret_cast<const jbyte*>(asrBuf));
+        }
         env->SetIntArrayRegion(inMeanAbs, done, n, absBuf);
         env->SetDoubleArrayRegion(outMeanSq, done, n, sqBuf);
         done += n;
     }
 }
 
-// The echo delay the canceller found in ms, NaN while it has none.
+extern "C" JNIEXPORT void JNICALL
+Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeActiveChunk(
+    JNIEnv* env, jclass, jlong handle, jbyteArray pcm, jbyteArray asrPcm,
+    jshortArray refPcm, jint frames,
+    jintArray inMeanAbs, jintArray refMeanAbs, jintArray outMeanAbs,
+    jdoubleArray outMeanSq, jintArray delayOut) {
+    if (frames <= 0) return;
+    auto* v = vqe(handle);
+    const bool wantAsr = (asrPcm != nullptr);
+    const bool sameOut = wantAsr && (env->IsSameObject(pcm, asrPcm) == JNI_TRUE);
+    constexpr int kBatch = 16;
+    int16_t buf[kBatch * kFrame];
+    int16_t asrBuf[kBatch * kFrame];
+    int16_t refBuf[kBatch * kFrame];
+    jint heardBuf[kBatch];
+    jint playedBuf[kBatch];
+    jint leftBuf[kBatch];
+    jdouble sqBuf[kBatch];
+    jint info[4] = {-1, -1, 0, 0};
+    constexpr double kSqScale = 1.0 / (static_cast<double>(kFrame) * 32768.0 * 32768.0);
+
+    std::lock_guard<std::mutex> guard(v->lock);
+    int done = 0;
+    while (done < frames) {
+        const int n = (frames - done < kBatch) ? (frames - done) : kBatch;
+        env->GetByteArrayRegion(
+            pcm, done * kFrame * 2, n * kFrame * 2, reinterpret_cast<jbyte*>(buf));
+        env->GetShortArrayRegion(
+            refPcm, done * kFrame, n * kFrame, reinterpret_cast<jshort*>(refBuf));
+        for (int f = 0; f < n; ++f) {
+            int16_t* block = buf + f * kFrame;
+            int16_t* asrBlock = wantAsr ? (asrBuf + f * kFrame) : nullptr;
+            const int16_t* refBlock = refBuf + f * kFrame;
+            int32_t sumHeard = 0;
+            int32_t sumPlayed = 0;
+            for (int i = 0; i < kFrame; ++i) {
+                const int32_t m = block[i];
+                const int32_t r = refBlock[i];
+                sumHeard += m < 0 ? -m : m;
+                sumPlayed += r < 0 ? -r : r;
+            }
+            heardBuf[f] = sumHeard / kFrame;
+            playedBuf[f] = sumPlayed / kFrame;
+            std::memcpy(v->ref, refBlock, kFrame * sizeof(int16_t));
+            v->haveRef = true;
+            vqeFrame(v, block, asrBlock, true);
+            int32_t sumLeft = 0;
+            int64_t sumSq = 0;
+            const int16_t* levelSrc = (asrBlock != nullptr) ? asrBlock : block;
+            for (int i = 0; i < kFrame; ++i) {
+                const int32_t s = block[i];
+                sumLeft += s < 0 ? -s : s;
+                const int64_t ls = levelSrc[i];
+                sumSq += ls * ls;
+            }
+            leftBuf[f] = sumLeft / kFrame;
+            sqBuf[f] = static_cast<double>(sumSq) * kSqScale;
+        }
+        env->SetByteArrayRegion(
+            pcm, done * kFrame * 2, n * kFrame * 2,
+            reinterpret_cast<const jbyte*>(sameOut ? asrBuf : buf));
+        if (wantAsr && !sameOut) {
+            env->SetByteArrayRegion(
+                asrPcm, done * kFrame * 2, n * kFrame * 2,
+                reinterpret_cast<const jbyte*>(asrBuf));
+        }
+        env->SetIntArrayRegion(inMeanAbs, done, n, heardBuf);
+        env->SetIntArrayRegion(refMeanAbs, done, n, playedBuf);
+        env->SetIntArrayRegion(outMeanAbs, done, n, leftBuf);
+        env->SetDoubleArrayRegion(outMeanSq, done, n, sqBuf);
+        done += n;
+    }
+    fillDelayInfo(v->ctx, info);
+    env->SetIntArrayRegion(delayOut, 0, 4, info);
+}
+
 extern "C" JNIEXPORT jdouble JNICALL
 Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeDelayMs(JNIEnv*, jclass, jlong handle) {
     auto* v = vqe(handle);
-    std::lock_guard<std::mutex> guard(v->lock);
-    const int d = localvqe_echo_delay(v->ctx);
-    return d < 0 ? __builtin_nan("") : d / 16.0;
+    jint info[4];
+    {
+        std::lock_guard<std::mutex> guard(v->lock);
+        fillDelayInfo(v->ctx, info);
+    }
+    if (info[1] >= 0) return info[1] / 16.0;
+    const int d = info[0];
+    return d < 0 ? __builtin_nan("") : (d > kCausalLead ? d - kCausalLead : 0) / 16.0;
 }
 
-// The echo delay as the canceller has it now, into out: [the delay it applies
-// in samples, how far the echo trails the reference in samples, 1 once the
-// delay is kept, the windows of sound it rests on]. The first two are -1
-// while it has no estimate.
 extern "C" JNIEXPORT void JNICALL
 Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeDelayInfo(JNIEnv* env, jclass, jlong handle, jintArray out) {
     auto* v = vqe(handle);
     jint info[4];
     {
         std::lock_guard<std::mutex> guard(v->lock);
-        info[0] = localvqe_echo_delay(v->ctx);
-        info[1] = localvqe_echo_lag(v->ctx);
-        info[2] = localvqe_echo_delay_locked(v->ctx);
-        info[3] = localvqe_echo_delay_windows(v->ctx);
+        fillDelayInfo(v->ctx, info);
     }
     env->SetIntArrayRegion(out, 0, 4, info);
 }
 
-// The output moved to another device: the canceller finds the echo delay
-// again and keeps what it learned otherwise.
 extern "C" JNIEXPORT void JNICALL
 Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeRelock(JNIEnv*, jclass, jlong handle) {
     auto* v = vqe(handle);
     std::lock_guard<std::mutex> guard(v->lock);
-    localvqe_relock(v->ctx);
+    ks_aec_relock(v->ctx);
 }
 
-// Seed the bulk echo delay (samples at 16 kHz) from a previous capture on the
-// same output device, without locking it so GCC still verifies over 10 windows.
 extern "C" JNIEXPORT void JNICALL
 Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeSeedDelay(JNIEnv*, jclass, jlong handle, jint delaySamples) {
     auto* v = vqe(handle);
     std::lock_guard<std::mutex> guard(v->lock);
-    localvqe_seed_delay(v->ctx, delaySamples);
+    ks_aec_seed_delay(v->ctx, delaySamples);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeSetDspFlags(JNIEnv*, jclass, jlong handle, jint flags) {
+    auto* v = vqe(handle);
+    std::lock_guard<std::mutex> guard(v->lock);
+    ks_aec_set_dsp_flags(v->ctx, static_cast<uint32_t>(flags));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeNotifyUtterance(JNIEnv*, jclass, jlong handle) {
+    auto* v = vqe(handle);
+    if (!v) return;
+    std::lock_guard<std::mutex> guard(v->lock);
+    ks_aec_notify_utterance(v->ctx);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeTelemetry(JNIEnv* env, jclass, jlong handle, jfloatArray out) {
+    auto* v = vqe(handle);
+    ks_dsp_telemetry_t tel{};
+    {
+        std::lock_guard<std::mutex> guard(v->lock);
+        ks_aec_get_telemetry(v->ctx, &tel);
+    }
+    const jfloat vals[6] = {
+        tel.vad_prob,
+        tel.speech_clarity,
+        tel.auto_level_gain_db,
+        tel.hum_removed_db,
+        static_cast<jfloat>(tel.hum_freq_hz),
+        static_cast<jfloat>(tel.dsp_flags),
+    };
+    env->SetFloatArrayRegion(out, 0, 6, vals);
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeVqeDestroy(JNIEnv*, jclass, jlong handle) {
     auto* v = vqe(handle);
     if (!v) return;
-    localvqe_free(v->ctx);
+    ks_aec_destroy(v->ctx);
     delete v;
 }
-#endif  // KIOSK_LOCALVQE
+#endif  // KIOSK_KS_AEC
 
 // A second module with only the noise suppressor on, over every capture
 // frame whether or not anything plays: a microphone's hiss is there all
@@ -545,4 +698,379 @@ Java_me_jxl_kiosk_1satellite_SoftwareEcho_nativeNsProcess(
     }
     env->SetByteArrayRegion(pcm, offset, static_cast<jsize>(frames * 2),
                             reinterpret_cast<const jbyte*>(block));
+}
+
+// ── Native Reference Downmix + 16 kHz FIR Resampler ─────────────────────────
+// Replaces per-write Kotlin FloatArray allocations, ByteBuffer getter loops and
+// modulo-wrapped scalar FIR taps on Sendspin's SsSync thread with a zero-alloc
+// NEON downmix + double-mirrored contiguous FIR into PresentedQueue's ring.
+namespace {
+
+struct NativeResampler {
+    int from = 48000;
+    int to = 16000;
+    double step = 3.0;
+    double position = 0.0;
+    float last = 0.0f;
+    int tapsCount = 1;
+    std::vector<float> coeffs;  // symmetric Hamming-windowed sinc taps
+    std::vector<float> delay;   // double-mirrored ring of size 2 * tapsCount
+    int delayAt = 0;
+
+    NativeResampler(int fromRate, int toRate)
+        : from(fromRate), to(toRate), step(static_cast<double>(fromRate) / toRate) {
+        if (fromRate > toRate) {
+            int count = static_cast<int>(std::lround(21.0 * fromRate / toRate));
+            if (count < 3) count = 3;
+            count |= 1;
+            tapsCount = count;
+            const int middle = (count - 1) / 2;
+            const double cutoff = 0.4375 * toRate / fromRate;
+            std::vector<double> raw(count);
+            double sum = 0.0;
+            for (int i = 0; i < count; ++i) {
+                const int k = i - middle;
+                const double sinc = (k == 0)
+                    ? (2.0 * cutoff)
+                    : (std::sin(2.0 * M_PI * cutoff * k) / (M_PI * k));
+                const double w = 0.54 - 0.46 * std::cos(2.0 * M_PI * i / (count - 1));
+                raw[i] = sinc * w;
+                sum += raw[i];
+            }
+            coeffs.resize(count);
+            for (int i = 0; i < count; ++i) {
+                coeffs[i] = static_cast<float>(raw[i] / sum);
+            }
+        } else {
+            tapsCount = 1;
+            coeffs.assign(1, 1.0f);
+        }
+        delay.assign(static_cast<size_t>(tapsCount) * 2, 0.0f);
+    }
+
+    void reset() {
+        position = 0.0;
+        last = 0.0f;
+        std::fill(delay.begin(), delay.end(), 0.0f);
+        delayAt = 0;
+    }
+
+    inline void pushSample(float s) {
+        delay[delayAt] = s;
+        delay[delayAt + tapsCount] = s;
+        if (++delayAt == tapsCount) delayAt = 0;
+    }
+
+    inline float dotProduct() const {
+        const float* __restrict h = delay.data() + delayAt;
+        const float* __restrict c = coeffs.data();
+        const int n = tapsCount;
+        int i = 0;
+        float sum = 0.0f;
+#if defined(__ARM_NEON) || defined(__aarch64__)
+        float32x4_t acc0 = vdupq_n_f32(0.0f);
+        float32x4_t acc1 = vdupq_n_f32(0.0f);
+        for (; i + 8 <= n; i += 8) {
+            acc0 = vmlaq_f32(acc0, vld1q_f32(c + i), vld1q_f32(h + i));
+            acc1 = vmlaq_f32(acc1, vld1q_f32(c + i + 4), vld1q_f32(h + i + 4));
+        }
+        acc0 = vaddq_f32(acc0, acc1);
+        for (; i + 4 <= n; i += 4) {
+            acc0 = vmlaq_f32(acc0, vld1q_f32(c + i), vld1q_f32(h + i));
+        }
+        float lanes[4];
+        vst1q_f32(lanes, acc0);
+        sum = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
+#endif
+        for (; i < n; ++i) {
+            sum += c[i] * h[i];
+        }
+        return sum;
+    }
+
+    static inline int16_t floatToPcm16(float v) {
+        const float clamped = v < -1.0f ? -1.0f : (v > 1.0f ? 1.0f : v);
+        return static_cast<int16_t>(static_cast<int32_t>(clamped * 32767.0f));
+    }
+
+    // Downmix [n] frames of little-endian PCM16 or PCM32 into [mono].
+    static void downmixFrames(
+        const uint8_t* src, int n, int channels, int bytesPerSample, float* mono) {
+        if (bytesPerSample == 2) {
+            if (channels == 2) {
+                int i = 0;
+#if defined(__ARM_NEON) || defined(__aarch64__)
+                if ((reinterpret_cast<uintptr_t>(src) & 1U) == 0U) {
+                    const auto* s16 = reinterpret_cast<const int16_t*>(src);
+                    const float32x4_t scale = vdupq_n_f32(1.0f / 65536.0f);
+                    for (; i + 4 <= n; i += 4) {
+                        const int16x8_t lr = vld1q_s16(s16 + i * 2);
+                        const int32x4_t sum = vpaddlq_s16(lr);
+                        vst1q_f32(mono + i, vmulq_f32(vcvtq_f32_s32(sum), scale));
+                    }
+                }
+#endif
+                for (; i < n; ++i) {
+                    int16_t l, r;
+                    std::memcpy(&l, src + i * 4, 2);
+                    std::memcpy(&r, src + i * 4 + 2, 2);
+                    mono[i] = (static_cast<int32_t>(l) + static_cast<int32_t>(r)) * (1.0f / 65536.0f);
+                }
+                return;
+            }
+            if (channels == 1) {
+                int i = 0;
+#if defined(__ARM_NEON) || defined(__aarch64__)
+                if ((reinterpret_cast<uintptr_t>(src) & 1U) == 0U) {
+                    const auto* s16 = reinterpret_cast<const int16_t*>(src);
+                    const float32x4_t scale = vdupq_n_f32(1.0f / 32768.0f);
+                    for (; i + 4 <= n; i += 4) {
+                        const int16x4_t v = vld1_s16(s16 + i);
+                        vst1q_f32(mono + i, vmulq_f32(vcvtq_f32_s32(vmovl_s16(v)), scale));
+                    }
+                }
+#endif
+                for (; i < n; ++i) {
+                    int16_t s;
+                    std::memcpy(&s, src + i * 2, 2);
+                    mono[i] = s * (1.0f / 32768.0f);
+                }
+                return;
+            }
+            const float inv = 1.0f / (32768.0f * static_cast<float>(channels));
+            for (int i = 0; i < n; ++i) {
+                int32_t acc = 0;
+                for (int c = 0; c < channels; ++c) {
+                    int16_t s;
+                    std::memcpy(&s, src + (i * channels + c) * 2, 2);
+                    acc += s;
+                }
+                mono[i] = static_cast<float>(acc) * inv;
+            }
+            return;
+        }
+
+        // 32-bit signed LE Q31
+        if (channels == 2) {
+            int i = 0;
+#if defined(__ARM_NEON) || defined(__aarch64__)
+            if ((reinterpret_cast<uintptr_t>(src) & 3U) == 0U) {
+                const auto* s32 = reinterpret_cast<const int32_t*>(src);
+                const float32x4_t scale = vdupq_n_f32(1.0f / 4294967296.0f);
+                for (; i + 4 <= n; i += 4) {
+                    const int32x4x2_t lr = vld2q_s32(s32 + i * 2);
+                    const float32x4_t sum =
+                        vaddq_f32(vcvtq_f32_s32(lr.val[0]), vcvtq_f32_s32(lr.val[1]));
+                    vst1q_f32(mono + i, vmulq_f32(sum, scale));
+                }
+            }
+#endif
+            for (; i < n; ++i) {
+                int32_t l, r;
+                std::memcpy(&l, src + i * 8, 4);
+                std::memcpy(&r, src + i * 8 + 4, 4);
+                mono[i] = (static_cast<float>(l) + static_cast<float>(r)) * (1.0f / 4294967296.0f);
+            }
+            return;
+        }
+        const float inv = 1.0f / (2147483648.0f * static_cast<float>(channels));
+        for (int i = 0; i < n; ++i) {
+            float acc = 0.0f;
+            for (int c = 0; c < channels; ++c) {
+                int32_t s;
+                std::memcpy(&s, src + (i * channels + c) * 4, 4);
+                acc += static_cast<float>(s);
+            }
+            mono[i] = acc * inv;
+        }
+    }
+
+    // Stream [n] mono input samples through the resampler, writing PCM16 output
+    // into [out] and returning the number of 16 kHz samples produced.
+    int processBlock(const float* input, int n, int16_t* out) {
+        if (n <= 0) return 0;
+        int size = 0;
+        if (from == to) {
+            for (int i = 0; i < n; ++i) out[i] = floatToPcm16(input[i]);
+            return n;
+        }
+        if (from < to) {
+            while (position < n - 1) {
+                const int i = static_cast<int>(std::floor(position));
+                const float fraction = static_cast<float>(position - i);
+                const float a = (i < 0) ? last : input[i];
+                const float v = (fraction == 0.0f) ? a : (a + (input[i + 1] - a) * fraction);
+                out[size++] = floatToPcm16(v);
+                position += step;
+            }
+            position -= n;
+            last = input[n - 1];
+            return size;
+        }
+        int pushed = 0;
+        int cachedIndex = -1;
+        float cachedValue = 0.0f;
+        auto sampleAt = [&](int index) -> float {
+            if (index == cachedIndex) return cachedValue;
+            while (pushed <= index) {
+                pushSample(input[pushed++]);
+            }
+            cachedIndex = index;
+            cachedValue = dotProduct();
+            return cachedValue;
+        };
+        while (position < n - 1) {
+            const int i = static_cast<int>(std::floor(position));
+            const float fraction = static_cast<float>(position - i);
+            const float a = (i < 0) ? last : sampleAt(i);
+            const float v = (fraction == 0.0f) ? a : (a + (sampleAt(i + 1) - a) * fraction);
+            out[size++] = floatToPcm16(v);
+            position += step;
+        }
+        position -= n;
+        if (position < 0.0) {
+            last = sampleAt(n - 1);
+        } else {
+            while (pushed < n) {
+                pushSample(input[pushed++]);
+            }
+        }
+        return size;
+    }
+};
+
+void writeToJavaRing(
+    JNIEnv* env, jshortArray ring, int ringWriteAt, int ringCap,
+    const int16_t* samples, int count) {
+    if (count <= 0) return;
+    const int first = std::min(count, ringCap - ringWriteAt);
+    env->SetShortArrayRegion(
+        ring, ringWriteAt, first, reinterpret_cast<const jshort*>(samples));
+    if (first < count) {
+        env->SetShortArrayRegion(
+            ring, 0, count - first, reinterpret_cast<const jshort*>(samples + first));
+    }
+}
+
+jint processRawPcmIntoRing(
+    JNIEnv* env, NativeResampler* r, const uint8_t* base, int frames,
+    int channels, int bytesPerSample, jshortArray ring, int ringWriteAt, int ringCap) {
+    constexpr int kInChunk = 512;
+    float mono[kInChunk];
+    // Max output ratio is 16000 / 8000 = 2x (+2 boundary slack), at most 514 for >=16 kHz.
+    const int maxOutPerChunk = static_cast<int>(kInChunk / r->step) + 4;
+    int16_t stackOut[1032];
+    std::vector<int16_t> heapOut;
+    int16_t* outBuf = stackOut;
+    if (maxOutPerChunk > 1032) {
+        heapOut.resize(maxOutPerChunk);
+        outBuf = heapOut.data();
+    }
+    const size_t frameBytes = static_cast<size_t>(channels) * static_cast<size_t>(bytesPerSample);
+    int totalOut = 0;
+    int done = 0;
+    int writePos = ringWriteAt;
+    while (done < frames) {
+        const int n = std::min(kInChunk, frames - done);
+        NativeResampler::downmixFrames(
+            base + static_cast<size_t>(done) * frameBytes, n, channels, bytesPerSample, mono);
+        const int produced = r->processBlock(mono, n, outBuf);
+        if (produced > 0) {
+            writeToJavaRing(env, ring, writePos, ringCap, outBuf, produced);
+            writePos = (writePos + produced) % ringCap;
+            totalOut += produced;
+        }
+        done += n;
+    }
+    return totalOut;
+}
+
+}  // namespace
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_me_jxl_kiosk_1satellite_ReferenceResampler_nativeCreate(
+    JNIEnv*, jclass, jint fromRate, jint toRate) {
+    if (fromRate <= 0 || toRate <= 0) return 0;
+    return reinterpret_cast<jlong>(new NativeResampler(fromRate, toRate));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_me_jxl_kiosk_1satellite_ReferenceResampler_nativeReset(
+    JNIEnv*, jclass, jlong handle) {
+    if (handle != 0) reinterpret_cast<NativeResampler*>(handle)->reset();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_me_jxl_kiosk_1satellite_ReferenceResampler_nativeDestroy(
+    JNIEnv*, jclass, jlong handle) {
+    delete reinterpret_cast<NativeResampler*>(handle);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_me_jxl_kiosk_1satellite_ReferenceResampler_nativeMaxOutput(
+    JNIEnv*, jclass, jlong handle, jint frames) {
+    if (handle == 0 || frames <= 0) return 0;
+    auto* r = reinterpret_cast<NativeResampler*>(handle);
+    if (r->from == r->to) return frames;
+    return static_cast<jint>((frames - r->position) / r->step) + 4;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_me_jxl_kiosk_1satellite_ReferenceResampler_nativeProcessDirect(
+    JNIEnv* env, jclass, jlong handle, jobject directBuf, jint byteOffset,
+    jint frames, jint channels, jint bytesPerSample,
+    jshortArray ring, jint ringWriteAt, jint ringCap) {
+    if (handle == 0 || directBuf == nullptr || frames <= 0 || channels <= 0) return -1;
+    // Android ART returns nullptr here for read-only direct ByteBuffers such as
+    // Media3 TeeAudioProcessor's asReadOnlyBuffer(). Return -1 so the caller
+    // takes the byteScratch or Kotlin fallback instead of dropping the audio.
+    auto* addr = static_cast<const uint8_t*>(env->GetDirectBufferAddress(directBuf));
+    const jlong cap = env->GetDirectBufferCapacity(directBuf);
+    const jlong frameBytes = static_cast<jlong>(channels) * bytesPerSample;
+    if (addr == nullptr || byteOffset < 0 || byteOffset + frames * frameBytes > cap) return -1;
+    auto* r = reinterpret_cast<NativeResampler*>(handle);
+    return processRawPcmIntoRing(
+        env, r, addr + byteOffset, frames, channels, bytesPerSample, ring, ringWriteAt, ringCap);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_me_jxl_kiosk_1satellite_ReferenceResampler_nativeProcessBytes(
+    JNIEnv* env, jclass, jlong handle, jbyteArray pcmBytes, jint byteOffset,
+    jint frames, jint channels, jint bytesPerSample,
+    jshortArray ring, jint ringWriteAt, jint ringCap) {
+    if (handle == 0 || pcmBytes == nullptr || frames <= 0 || channels <= 0) return -1;
+    const jsize len = env->GetArrayLength(pcmBytes);
+    const int frameBytes = channels * bytesPerSample;
+    if (byteOffset < 0 || byteOffset + frames * frameBytes > len) return -1;
+    auto* r = reinterpret_cast<NativeResampler*>(handle);
+    constexpr int kByteChunkFrames = 512;
+    uint8_t rawBuf[kByteChunkFrames * 8];
+    const int chunkFrames = std::max(1, static_cast<int>(sizeof(rawBuf)) / frameBytes);
+    float mono[kByteChunkFrames];
+    const int maxOut = static_cast<int>(chunkFrames / r->step) + 4;
+    int16_t stackOut[1032];
+    std::vector<int16_t> heapOut;
+    int16_t* outBuf = stackOut;
+    if (maxOut > 1032) {
+        heapOut.resize(maxOut);
+        outBuf = heapOut.data();
+    }
+    int totalOut = 0;
+    int done = 0;
+    int writePos = ringWriteAt;
+    while (done < frames) {
+        const int n = std::min({kByteChunkFrames, chunkFrames, frames - done});
+        env->GetByteArrayRegion(
+            pcmBytes, byteOffset + done * frameBytes, n * frameBytes,
+            reinterpret_cast<jbyte*>(rawBuf));
+        NativeResampler::downmixFrames(rawBuf, n, channels, bytesPerSample, mono);
+        const int produced = r->processBlock(mono, n, outBuf);
+        if (produced > 0) {
+            writeToJavaRing(env, ring, writePos, ringCap, outBuf, produced);
+            writePos = (writePos + produced) % ringCap;
+            totalOut += produced;
+        }
+        done += n;
+    }
+    return totalOut;
 }

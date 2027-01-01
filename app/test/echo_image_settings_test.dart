@@ -7,9 +7,9 @@ import 'package:kiosk_satellite/managers/settings/echo_image_settings.dart';
 import 'package:kiosk_satellite/managers/settings/settings_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// The Echo images keep Capture mode, Capture format, Echo cancellation and
-/// Noise suppression hidden and at the image's values on every start,
-/// whatever was stored before, and put a base gain under Microphone gain.
+/// The Echo images keep Capture mode, Capture format and Echo cancellation
+/// hidden and at the image's values on every start regardless of what was
+/// stored before. They also put a base gain under Microphone gain.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -56,18 +56,19 @@ void main() {
           defs.micCaptureMode,
           defs.micCaptureFormat,
           defs.micSoftwareEchoCancellation,
-          defs.micNoiseSuppression,
         ]) {
           expect(defs.deviceHiddenKeys, contains(def.key));
           expect(defs.devicePinnedKeys, contains(def.key));
         }
+        expect(defs.deviceHiddenKeys, isNot(contains(defs.micNoiseSuppression.key)));
+        expect(defs.devicePinnedKeys, isNot(contains(defs.micNoiseSuppression.key)));
         expect(settings.get(defs.micCaptureMode), 'mic');
         expect(settings.get(defs.micCaptureFormat), 'auto');
         expect(settings.get(defs.micSoftwareEchoCancellation), isTrue);
         expect(settings.get(defs.micNoiseSuppression), isFalse);
       });
 
-      test('stored values go back to the image\'s', () async {
+      test('stored values go back to the image\'s while noise suppression migrates off once and stays user-controlled', () async {
         await boot({
           'ks.audio.mic_capture_mode': 'voice_communication',
           'ks.audio.mic_capture_format': 'hardware',
@@ -80,7 +81,7 @@ void main() {
         expect(settings.get(defs.micNoiseSuppression), isFalse);
       });
 
-      test('a later change is put back', () async {
+      test('a later change is put back except for noise suppression', () async {
         await boot({}, updater);
         await settings.set(defs.micCaptureMode, 'voice_communication');
         await settings.set(defs.micCaptureFormat, 'hardware');
@@ -90,18 +91,20 @@ void main() {
         expect(settings.get(defs.micCaptureMode), 'mic');
         expect(settings.get(defs.micCaptureFormat), 'auto');
         expect(settings.get(defs.micSoftwareEchoCancellation), isTrue);
-        expect(settings.get(defs.micNoiseSuppression), isFalse);
+        expect(settings.get(defs.micNoiseSuppression), isTrue);
       });
     });
   }
 
   for (final (updater, codename, gain) in [
-    ('echo', 'crown', 24),
-    ('echo', 'athena', 24),
-    ('echo', 'cronos', 20),
-    ('echo', 'checkers', 20),
-    ('biscuit', 'biscuit', 5),
-    ('biscuit', 'donut', 27),
+    ('echo', 'crown', 16),
+    ('echo', 'athena', 16),
+    ('echo', 'cronos', 12),
+    ('echo', 'checkers', 12),
+    ('biscuit', 'biscuit', 3),
+    ('biscuit', 'donut', 24),
+    ('biscuit', 'radar', 2),
+    ('biscuit', 'cannoli', 22),
   ]) {
     test('the $codename adds $gain dB under the user\'s gain', () async {
       await boot({}, updater, codename);
@@ -224,17 +227,21 @@ void main() {
       expect(settings.get(defs.mediaVolume), 50);
     });
 
-    test('the Echo Shows and other devices stay flat and off', () async {
+    test('the Echo, the Shows and others stay flat and off', () async {
       for (final (updater, codename) in [
         ('echo', 'crown'),
         ('echo', 'athena'),
         ('echo', 'cronos'),
         ('echo', 'checkers'),
+        ('biscuit', 'radar'),
+        ('biscuit', 'cannoli'),
         (null, 'biscuit'),
       ]) {
         await boot({}, updater, codename);
         expect(settings.get(defs.equalizerEnabled), isFalse, reason: codename);
-        expect(settings.get(defs.equalizerBand4), 0, reason: codename);
+        for (final band in defs.equalizerBands) {
+          expect(settings.get(band), 0, reason: codename);
+        }
         expect(settings.get(defs.mediaVolume), 100, reason: codename);
         expect(settings.get(defs.intercomVolume), 60, reason: codename);
         await pins!.dispose();
@@ -250,7 +257,7 @@ void main() {
   test('an Echo Show the image does not name has no base gain', () async {
     await boot({}, 'echo', 'unknown');
     expect(EchoImageSettings.micGainBaseDb, 0);
-    expect(defs.deviceHiddenKeys, contains(defs.micNoiseSuppression.key));
+    expect(defs.deviceHiddenKeys, contains(defs.micSoftwareEchoCancellation.key));
   });
 
   test('any other device has no base gain', () async {

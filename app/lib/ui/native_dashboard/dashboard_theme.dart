@@ -607,9 +607,9 @@ class DashboardTheme {
       );
     }
     if (id == 'linen') {
-      // Warm paper: white cards with a soft shadow on a page a shade
-      // darker, bold lettering in a soft brown grey and quiet colors, and
-      // the same in warm charcoal at night.
+      // Warm paper: flat beige cards ([forCards]) on a lighter page with
+      // off-white controls, bold lettering in a soft brown grey and quiet
+      // colors, and charcoal with a trace of that warmth at night.
       final p = dark ? _linenDark : _linenLight;
       return DashboardTheme._(
         id: 'linen',
@@ -619,7 +619,7 @@ class DashboardTheme {
         background: p.page,
         card: p.card,
         cardBorder: p.border,
-        box: dark ? const Color(0xFF393733) : const Color(0xFFF4F2EF),
+        box: dark ? const Color(0xFF383737) : const Color(0xFFF4F2EF),
         text: p.text,
         muted: p.secondary,
         primary: p.primary,
@@ -641,16 +641,16 @@ class DashboardTheme {
         glass: true,
         // The app's light or dark picks the gradient behind the glass.
         daylight: !dark,
-        background: const Color(0xFF1D222B),
-        // The chips' tint, a little stronger when the app is dark.
-        card: Color.fromRGBO(28, 28, 30, dark ? .42 : .32),
-        cardBorder: white.withValues(alpha: .26),
-        box: white.withValues(alpha: .14),
+        background: const Color(0xFF1A202B),
+        // Clear cool crystal glass veil, slightly deeper when the app is dark.
+        card: Color.fromRGBO(22, 28, 40, dark ? .18 : .13),
+        cardBorder: white.withValues(alpha: .30),
+        box: white.withValues(alpha: .13),
         text: white,
         muted: white.withValues(alpha: .80),
         primary: white,
         fill: white.withValues(alpha: .92),
-        dialog: const Color.fromRGBO(24, 26, 32, .62),
+        dialog: const Color.fromRGBO(18, 22, 32, .52),
         tapSound: 'tock',
       );
     }
@@ -813,7 +813,7 @@ class DashboardTheme {
   /// track. The color of what they drive is left to the icons.
   DashboardControls get _linenControls {
     final solid = card.withValues(alpha: 1);
-    final on = Color.lerp(text, solid, .15)!;
+    final on = Color.lerp(text, solid, dark ? .35 : .15)!;
     return DashboardControls(
       roundness: .35,
       maxRadius: 16,
@@ -833,82 +833,54 @@ class DashboardTheme {
     );
   }
 
-  /// The soft shadow under a Linen card, or under an icon chip or a control
-  /// when [small]. None on another skin.
-  List<BoxShadow> linenShadow({bool small = false}) => !linen
+  /// The soft shadow under an icon chip or a control on Linen. None on
+  /// another skin.
+  List<BoxShadow> get linenShadow => !linen
       ? const []
       : daylightShadow
-      ? [
-          const BoxShadow(
+      ? const [
+          BoxShadow(
             color: Color(0x0F3C3228),
             offset: Offset(0, 1),
             blurRadius: 2,
           ),
-          small
-              ? const BoxShadow(
-                  color: Color(0x1A3C3228),
-                  offset: Offset(0, 2),
-                  blurRadius: 6,
-                  spreadRadius: -2,
-                )
-              : const BoxShadow(
-                  color: Color(0x1F3C3228),
-                  offset: Offset(0, 4),
-                  blurRadius: 10,
-                  spreadRadius: -4,
-                ),
+          BoxShadow(
+            color: Color(0x1A3C3228),
+            offset: Offset(0, 2),
+            blurRadius: 6,
+            spreadRadius: -2,
+          ),
         ]
-      : [
-          const BoxShadow(
+      : const [
+          BoxShadow(
             color: Color(0x4D000000),
             offset: Offset(0, 1),
             blurRadius: 2,
           ),
-          small
-              ? const BoxShadow(
-                  color: Color(0x73000000),
-                  offset: Offset(0, 3),
-                  blurRadius: 7,
-                  spreadRadius: -3,
-                )
-              : const BoxShadow(
-                  color: Color(0x80000000),
-                  offset: Offset(0, 6),
-                  blurRadius: 14,
-                  spreadRadius: -6,
-                ),
+          BoxShadow(
+            color: Color(0x73000000),
+            offset: Offset(0, 3),
+            blurRadius: 7,
+            spreadRadius: -3,
+          ),
         ];
 
   /// Whether what lies behind the cards is light, whatever color a card of
   /// its own background has.
   bool get daylightShadow => background.computeLuminance() > .4;
 
-  /// The theme a card of [type] draws on: the skin's own, but on Linen a
-  /// flat fill for the cards that only say what something is, which leaves
-  /// the white cards to the ones with controls and content.
-  DashboardTheme forCardType(String type) {
+  /// The theme the cards of a dashboard draw on: the skin's own, but on
+  /// Linen a flat fill with the controls raised on it, the same for every
+  /// card and the navigation bar. The skin's own card color is left to the
+  /// dialogs.
+  DashboardTheme get forCards {
     // A card on a sheet or in a stack with a color of its own keeps it.
     if (!linen || card != _palette.card) return this;
-    if (type == 'navigation') {
-      return _copy(
-        card: dark ? const Color(0xFF22211E) : const Color(0xFFF0EEEA),
-        box: dark ? const Color(0xFF3A3936) : const Color(0xFFFFFFFF),
-      );
-    }
-    return const {
-          'tile',
-          'button',
-          'sensor',
-          'statistic',
-          'pill',
-          'badges',
-        }.contains(type)
-        ? _copy(
-            card: dark ? const Color(0xFF22211F) : const Color(0xFFEDEAE6),
-            box: dark ? const Color(0xFF3A3936) : const Color(0xFFFFFFFF),
-            lifted: true,
-          )
-        : this;
+    return _copy(
+      card: dark ? const Color(0xFF222121) : const Color(0xFFEDEAE6),
+      box: dark ? const Color(0xFF313030) : const Color(0xFFF8F6F3),
+      lifted: true,
+    );
   }
 
   /// This theme for a card with Show card background off, whose parts lie
@@ -920,7 +892,7 @@ class DashboardTheme {
     if (linen) {
       return _copy(
         card: background,
-        box: dark ? const Color(0xFF3A3936) : const Color(0xFFFFFFFF),
+        box: dark ? const Color(0xFF313030) : const Color(0xFFEDEAE6),
         lifted: true,
       );
     }
@@ -1005,19 +977,15 @@ class DashboardTheme {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Color.alphaBlend(const Color(0x29FFFFFF), card),
+                    Color.alphaBlend(const Color(0x22EEF5FF), card),
                     card,
                   ],
-                  stops: const [0, .55],
+                  stops: const [0, .44],
                 )
               : null,
           borderRadius: BorderRadius.circular(radius),
-          // A Linen tile is a flat fill with no edge. Its cards have a
-          // hairline and a soft shadow.
-          border: linen
-              ? (lifted ? null : Border.all(color: cardBorder, width: .5))
-              : Border.all(color: cardBorder),
-          boxShadow: linen && !lifted ? linenShadow() : null,
+          // A Linen card is a flat fill with no edge.
+          border: linen ? null : Border.all(color: cardBorder),
         );
 
   /// This theme on a card of its own [color], a card's `background_color`:
@@ -1123,6 +1091,16 @@ class DashboardTheme {
   /// This theme with [color] as its accent, a card's own accent color, for
   /// what the card would draw in the skin's.
   DashboardTheme withAccent(Color color) => _copy(primary: color, fill: color);
+
+  /// This theme over a card whose background flashes underneath: makes an
+  /// opaque control box translucent so discs and feature chips let the
+  /// animated card fill show through without rebuilding children.
+  DashboardTheme overFlashingCard() => box.a < 1
+      ? this
+      : _copy(
+          box: text.withValues(alpha: dark ? .14 : .08),
+          lifted: false,
+        );
 
   DashboardTheme _copy({
     bool? dark,
@@ -1235,6 +1213,32 @@ class DashboardTheme {
       _ => namedCardColors[name],
     };
   }
+
+  /// The colors that tell the states of one entity apart in its history, as
+  /// many as there are to tell apart at a glance, in the order they are
+  /// given out.
+  List<Color> get historyColors => [
+    if (sketch) ...[
+      dark ? const Color(0xFF7FB0E6) : const Color(0xFF2F6FB0),
+      dark ? const Color(0xFFB9A0E6) : const Color(0xFF6B4FA3),
+      dark ? const Color(0xFFF0A95D) : const Color(0xFFC4541F),
+      dark ? const Color(0xFF7CC795) : const Color(0xFF2F7D4A),
+    ] else if (wood) ...[
+      dark ? const Color(0xFF8FC5D2) : const Color(0xFF2F6673),
+      dark ? const Color(0xFFEE9770) : const Color(0xFFB4532A),
+      dark ? const Color(0xFFAFC781) : const Color(0xFF56702F),
+      dark ? const Color(0xFFD9A7C7) : const Color(0xFF7D4468),
+    ] else if (glass) ...const [
+      Color(0xFF8AB4F8),
+      Color(0xFFD0A2FA),
+      Color(0xFFFCC934),
+      Color(0xFF81C995),
+    ] else
+      for (final name in const ['blue', 'purple', 'amber', 'green'])
+        ?namedColor(name),
+    for (final name in const ['teal', 'pink', 'deep-orange', 'cyan', 'lime'])
+      ?namedColor(name),
+  ];
 
   /// The color a domain lights up in, by the entity's state where it matters.
   Color domainColor(EntityState? s) {
@@ -1498,7 +1502,7 @@ class LiftedControl extends StatelessWidget {
             // Under a fill that is see-through, so the shadow is not.
             color: theme.card.withValues(alpha: 1),
             borderRadius: corners,
-            boxShadow: theme.linenShadow(small: true),
+            boxShadow: theme.linenShadow,
           ),
           child: child,
         )
@@ -1904,20 +1908,20 @@ class _GlassPainter extends CustomPainter {
     }
 
     if (daylight) {
-      glow(const Alignment(.85, -.8), .55, const Color(0x40C3CCD8));
-      glow(const Alignment(-.9, .9), .6, const Color(0x33A9B4C2));
+      glow(const Alignment(.85, -.8), .58, const Color(0x4AD4DFEC));
+      glow(const Alignment(-.9, .9), .62, const Color(0x3DB4C2D4));
     } else {
-      glow(const Alignment(.85, -.8), .55, const Color(0x3864748B));
-      glow(const Alignment(-.9, .9), .6, const Color(0x33475569));
+      glow(const Alignment(.85, -.8), .58, const Color(0x446E85A8));
+      glow(const Alignment(-.9, .9), .62, const Color(0x3A4F6380));
     }
     if (daylight) {
-      _ribbon(canvas, size, const [.05, .30, .22, .52], .34, 0x66B4BECC, .24);
-      _ribbon(canvas, size, const [.38, .62, .50, .78], .30, 0x5CA2ADBD, .2);
-      _ribbon(canvas, size, const [.74, .92, .80, .98], .26, 0x5290A0B2, .17);
+      _ribbon(canvas, size, const [.05, .30, .22, .52], .34, 0x73BCC8DA, .30);
+      _ribbon(canvas, size, const [.38, .62, .50, .78], .30, 0x66A8B6C8, .25);
+      _ribbon(canvas, size, const [.74, .92, .80, .98], .26, 0x5C96A8BC, .20);
     } else {
-      _ribbon(canvas, size, const [.05, .30, .22, .52], .34, 0x4D7C8AA0, .16);
-      _ribbon(canvas, size, const [.38, .62, .50, .78], .30, 0x475F6E85, .14);
-      _ribbon(canvas, size, const [.74, .92, .80, .98], .26, 0x424B586C, .11);
+      _ribbon(canvas, size, const [.05, .30, .22, .52], .34, 0x578395B0, .22);
+      _ribbon(canvas, size, const [.38, .62, .50, .78], .30, 0x4F667892, .18);
+      _ribbon(canvas, size, const [.74, .92, .80, .98], .26, 0x47516178, .14);
     }
   }
 
@@ -2065,55 +2069,55 @@ const _Palette _linenLight = (
   disabled: Color(0xFFCFC8BC),
   text: Color(0xFF4F4C49),
   secondary: Color(0xFF66635F),
-  primary: Color(0xFF587397),
-  icon: Color(0xFF6C7780),
+  primary: Color(0xFF4F73A3),
+  icon: Color(0xFF697783),
   inactive: Color(0xFF8B8985),
-  amber: Color(0xFFB8852E),
-  blue: Color(0xFF587397),
-  red: Color(0xFFA75050),
-  green: Color(0xFF6B7F66),
-  orange: Color(0xFFB27C43),
-  cyan: Color(0xFF558081),
-  lightBlue: Color(0xFF668A9F),
-  teal: Color(0xFF527B71),
+  amber: Color(0xFFBE821D),
+  blue: Color(0xFF4F73A3),
+  red: Color(0xFFB64444),
+  green: Color(0xFF668160),
+  orange: Color(0xFFBA7833),
+  cyan: Color(0xFF4B8183),
+  lightBlue: Color(0xFF5B8BA7),
+  teal: Color(0xFF497D70),
 );
 
 const _Palette _linenDark = (
-  page: Color(0xFF181715),
-  card: Color(0xFF2F2D2A),
+  page: Color(0xFF181717),
+  card: Color(0xFF2E2D2D),
   border: Color(0x59000000),
-  disabled: Color(0xFF6E6B66),
-  text: Color(0xFFE5E3DD),
-  secondary: Color(0xFFA8A59F),
-  primary: Color(0xFF93ADCF),
-  icon: Color(0xFFA3AEB6),
-  inactive: Color(0xFFA09E9A),
-  amber: Color(0xFFE6C68A),
-  blue: Color(0xFF93ADCF),
-  red: Color(0xFFDA8282),
-  green: Color(0xFFAFC0AC),
-  orange: Color(0xFFEABA89),
-  cyan: Color(0xFFA1C6C7),
-  lightBlue: Color(0xFFA5C6DA),
-  teal: Color(0xFF8EB4AB),
+  disabled: Color(0xFF6C6B69),
+  text: Color(0xFFE4E3E1),
+  secondary: Color(0xFFA6A5A3),
+  primary: Color(0xFF8BADDA),
+  icon: Color(0xFFA0AFB9),
+  inactive: Color(0xFF9F9E9C),
+  amber: Color(0xFFEEC473),
+  blue: Color(0xFF8BADDA),
+  red: Color(0xFFE97779),
+  green: Color(0xFFACC2A8),
+  orange: Color(0xFFF5B674),
+  cyan: Color(0xFF97C8CA),
+  lightBlue: Color(0xFF9CC7E2),
+  teal: Color(0xFF84B7AB),
 );
 
 /// The named colors Linen has a quiet one of besides its state colors, by
 /// day and at night.
 const _linenNamed = <String, (Color, Color)>{
-  'pink': (Color(0xFF9E6377), Color(0xFFDBA3B3)),
-  'purple': (Color(0xFF8C7185), Color(0xFFC6ABBF)),
-  'deep-purple': (Color(0xFF75688F), Color(0xFFB4A8CC)),
-  'indigo': (Color(0xFF606883), Color(0xFF9EA7C3)),
-  'light-green': (Color(0xFF7D8B5E), Color(0xFFBDC99E)),
-  'lime': (Color(0xFF8F8B4C), Color(0xFFD0CB92)),
-  'yellow': (Color(0xFFB59A45), Color(0xFFE8D592)),
-  'deep-orange': (Color(0xFFAE6E55), Color(0xFFE2A58E)),
-  'brown': (Color(0xFF806A5B), Color(0xFFC2AA99)),
-  'light-grey': (Color(0xFFB5B1AA), Color(0xFFC9C6C0)),
-  'grey': (Color(0xFF8B8985), Color(0xFFA09E9A)),
-  'dark-grey': (Color(0xFF63605C), Color(0xFF85827D)),
-  'blue-grey': (Color(0xFF6C7780), Color(0xFFA3AEB6)),
+  'pink': (Color(0xFFA95D76), Color(0xFFE59DB2)),
+  'purple': (Color(0xFF926E89), Color(0xFFCBA8C2)),
+  'deep-purple': (Color(0xFF77659A), Color(0xFFB6A6D4)),
+  'indigo': (Color(0xFF5D688C), Color(0xFF9BA7CB)),
+  'light-green': (Color(0xFF7B8C53), Color(0xFFBBCB92)),
+  'lime': (Color(0xFF908B3E), Color(0xFFD3CC7F)),
+  'yellow': (Color(0xFFB99933), Color(0xFFEED47A)),
+  'deep-orange': (Color(0xFFBA6848), Color(0xFFEE9F81)),
+  'brown': (Color(0xFF856855), Color(0xFFC7A892)),
+  'light-grey': (Color(0xFFB5B1AA), Color(0xFFC7C6C4)),
+  'grey': (Color(0xFF8B8985), Color(0xFF9F9E9C)),
+  'dark-grey': (Color(0xFF63605C), Color(0xFF838280)),
+  'blue-grey': (Color(0xFF697783), Color(0xFFA0AFB9)),
 };
 
 /// The color of [value] on a scale of [stops], lowest first, blending
@@ -2502,9 +2506,6 @@ class _NotebookPainter extends CustomPainter {
       old.paper != paper || old.dark != dark;
 }
 
-/// A box drawn by hand in ink: each side a slightly bowed stroke, drawn
-/// twice and running a little past its corners, as a pen would. The wobble
-/// is seeded by the box's size, so a card keeps its outline frame to frame.
 /// A Notebook card's own color, as if colored in with a marker: a wash in
 /// the shape of the hand-drawn outline, a little off it, multiplied onto
 /// the page so the ruled lines show through, with the streaks a marker
@@ -2518,8 +2519,11 @@ class SketchFillPainter extends CustomPainter {
   final Color color;
   final bool paperIsLight;
 
-  @override
-  void paint(Canvas canvas, Size size) {
+  static final _cache = <Size, ({Path shape, Path streaks})>{};
+
+  static ({Path shape, Path streaks}) _geometry(Size size) {
+    final hit = _cache.remove(size);
+    if (hit != null) return _cache[size] = hit;
     final random = math.Random((size.width * 23 + size.height * 41).round());
     double jitter(double by) => (random.nextDouble() * 2 - 1) * by;
     const inset = 4.0;
@@ -2532,12 +2536,28 @@ class SketchFillPainter extends CustomPainter {
     final shape = Path()..moveTo(corners[0].dx, corners[0].dy);
     for (var i = 0; i < 4; i++) {
       final a = corners[i], b = corners[(i + 1) % 4];
-      final along = (b - a) / (b - a).distance;
+      final dist = (b - a).distance;
+      final along = dist > 0 ? (b - a) / dist : const Offset(1, 0);
       final normal = Offset(-along.dy, along.dx);
-      final bow = (a + b) / 2 + normal * jitter((b - a).distance * .008 + 1.5);
+      final bow = (a + b) / 2 + normal * jitter(dist * .008 + 1.5);
       shape.quadraticBezierTo(bow.dx, bow.dy, b.dx, b.dy);
     }
     shape.close();
+    final streaks = Path();
+    final reach = size.width + size.height;
+    for (var x = -size.height; x < reach; x += 11 + jitter(3)) {
+      streaks
+        ..moveTo(x, size.height + 4)
+        ..lineTo(x + size.height * .9 + jitter(6), -4);
+    }
+    if (_cache.length >= 128) _cache.remove(_cache.keys.first);
+    return _cache[size] = (shape: shape, streaks: streaks);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final (:shape, :streaks) = _geometry(size);
     // On a light page the marker darkens it, as ink on paper does.
     final blend = paperIsLight ? BlendMode.multiply : BlendMode.srcOver;
     canvas.drawPath(
@@ -2549,19 +2569,15 @@ class SketchFillPainter extends CustomPainter {
     // The streaks: overlapping diagonal strokes, a little darker.
     canvas.save();
     canvas.clipPath(shape);
-    final streak = Paint()
-      ..color = color.withValues(alpha: .16 * color.a)
-      ..blendMode = blend
-      ..strokeWidth = 7
-      ..strokeCap = StrokeCap.round;
-    final reach = size.width + size.height;
-    for (var x = -size.height; x < reach; x += 11 + jitter(3)) {
-      canvas.drawLine(
-        Offset(x, size.height + 4),
-        Offset(x + size.height * .9 + jitter(6), -4),
-        streak,
-      );
-    }
+    canvas.drawPath(
+      streaks,
+      Paint()
+        ..color = color.withValues(alpha: .16 * color.a)
+        ..blendMode = blend
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 7
+        ..strokeCap = StrokeCap.round,
+    );
     canvas.restore();
   }
 
@@ -2570,48 +2586,133 @@ class SketchFillPainter extends CustomPainter {
       old.color != color || old.paperIsLight != paperIsLight;
 }
 
+/// One stroke of a hand-drawn box: from [start] to [end], bowed towards
+/// [bow].
+typedef _InkStroke = ({Offset start, Offset bow, Offset end});
+
+/// A box drawn by hand in ink: each side a slightly bowed stroke, drawn
+/// twice and running a little past its corners, as a pen would. The wobble
+/// is seeded by the box's size, so a card keeps its outline frame to frame.
 class SketchBoxPainter extends CustomPainter {
   const SketchBoxPainter({required this.color, this.width = 1.4});
+
+  /// How far inside the box the ink runs.
+  static const inset = 2.0;
 
   final Color color;
   final double width;
 
-  @override
-  void paint(Canvas canvas, Size size) {
+  static final _cache =
+      <Size, ({Path inside, Path firstPass, Path secondPass})>{};
+
+  static ({Path inside, Path firstPass, Path secondPass}) _geometry(Size size) {
+    final hit = _cache.remove(size);
+    if (hit != null) return _cache[size] = hit;
+    final strokes = _strokes(size);
+    final insidePath = size.width <= inset * 2 || size.height <= inset * 2
+        ? Path()
+        : () {
+            final [top, right, bottom, left, ...] = strokes;
+            return Path()
+              ..moveTo(left.end.dx, top.start.dy)
+              ..quadraticBezierTo(
+                top.bow.dx,
+                top.bow.dy,
+                right.start.dx,
+                top.end.dy,
+              )
+              ..quadraticBezierTo(
+                right.bow.dx,
+                right.bow.dy,
+                right.end.dx,
+                bottom.start.dy,
+              )
+              ..quadraticBezierTo(
+                bottom.bow.dx,
+                bottom.bow.dy,
+                left.start.dx,
+                bottom.end.dy,
+              )
+              ..quadraticBezierTo(
+                left.bow.dx,
+                left.bow.dy,
+                left.end.dx,
+                top.start.dy,
+              )
+              ..close();
+          }();
+    final firstPass = Path();
+    final secondPass = Path();
+    for (final (i, s) in strokes.indexed) {
+      (i < 4 ? firstPass : secondPass)
+        ..moveTo(s.start.dx, s.start.dy)
+        ..quadraticBezierTo(s.bow.dx, s.bow.dy, s.end.dx, s.end.dy);
+    }
+    if (_cache.length >= 128) _cache.remove(_cache.keys.first);
+    return _cache[size] = (
+      inside: insidePath,
+      firstPass: firstPass,
+      secondPass: secondPass,
+    );
+  }
+
+  /// The strokes around a box of [size]: its top, right, bottom and left,
+  /// then the same sides again for the thinner second pass.
+  static List<_InkStroke> _strokes(Size size) {
     final random = math.Random((size.width * 31 + size.height * 17).round());
     double jitter(double by) => (random.nextDouble() * 2 - 1) * by;
-    final pen = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = width
-      ..strokeCap = StrokeCap.round;
-    const inset = 2.0;
     final corners = [
       Offset(inset, inset),
       Offset(size.width - inset, inset),
       Offset(size.width - inset, size.height - inset),
       Offset(inset, size.height - inset),
     ];
+    final strokes = <_InkStroke>[];
     for (var pass = 0; pass < 2; pass++) {
       for (var i = 0; i < 4; i++) {
         final a = corners[i], b = corners[(i + 1) % 4];
-        final along = (b - a) / (b - a).distance;
+        final dist = (b - a).distance;
+        final along = dist > 0 ? (b - a) / dist : const Offset(1, 0);
         final normal = Offset(-along.dy, along.dx);
         // Past the corner at both ends, by a little each time.
         final start = a - along * (1.5 + jitter(1.5)) + normal * jitter(.8);
         final end = b + along * (1.5 + jitter(1.5)) + normal * jitter(.8);
-        final bow = (a + b) / 2 + normal * jitter((b - a).distance * .006 + 1);
-        canvas.drawPath(
-          Path()
-            ..moveTo(start.dx, start.dy)
-            ..quadraticBezierTo(bow.dx, bow.dy, end.dx, end.dy),
-          pen..strokeWidth = pass == 0 ? width : width * .55,
-        );
+        final bow = (a + b) / 2 + normal * jitter(dist * .006 + 1);
+        strokes.add((start: start, bow: bow, end: end));
       }
     }
+    return strokes;
+  }
+
+  /// The area inside the ink of a box of [size], up to the middle of the
+  /// first pass, the thicker one.
+  static Path inside(Size size) => _geometry(size).inside;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final (:inside, :firstPass, :secondPass) = _geometry(size);
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(firstPass, pen..strokeWidth = width);
+    canvas.drawPath(secondPass, pen..strokeWidth = width * .55);
   }
 
   @override
   bool shouldRepaint(SketchBoxPainter old) =>
       old.color != color || old.width != width;
+}
+
+/// Clips to the inside of the outline a [SketchBoxPainter] draws around a
+/// box of the same size, so what fills a card ends under the ink.
+class SketchBoxClipper extends CustomClipper<Path> {
+  const SketchBoxClipper();
+
+  @override
+  Path getClip(Size size) => SketchBoxPainter.inside(size);
+
+  @override
+  bool shouldReclip(SketchBoxClipper oldClipper) => false;
 }

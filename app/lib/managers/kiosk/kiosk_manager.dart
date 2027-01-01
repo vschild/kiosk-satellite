@@ -10,6 +10,7 @@ import '../../core/app_locales.dart';
 import '../../l10n/generated/ui_strings.dart';
 import '../../core/events.dart';
 import '../../core/manager.dart';
+import '../../core/rom_profile.dart';
 import '../files/files_manager.dart' show legacyStorage;
 import '../gestures/gesture_mappings.dart';
 import '../launcher/app_launcher_manager.dart' show decodeLauncherAppDisplays;
@@ -18,6 +19,7 @@ import '../settings/settings_manager.dart';
 import '../users/user_manager.dart';
 import '../users/user_model.dart';
 import 'package:kiosk_satellite/core/lifecycle.dart';
+import '../wake_word/background_listening.dart';
 import '../wake_word/system_permissions.dart' show SystemPermissions;
 
 /// Whether the status bar stays hidden: its Screen setting, or kiosk mode
@@ -293,7 +295,14 @@ class KioskManager extends Manager with WidgetsBindingObserver {
       await _invoke<bool>('hasUiGuard') ?? false;
 
   /// Open Android's Accessibility settings, where the guard is enabled.
-  Future<void> openUiGuardSettings() => _invoke<void>('openUiGuardSettings');
+  /// On a custom ROM exposing IRomPermissionService, grant directly first.
+  Future<void> openUiGuardSettings() async {
+    if (await RomChannel.hasPermissionService()) {
+      await RomChannel.grantPermissions(const ['uiGuard']);
+      if (await uiGuardEnabled()) return;
+    }
+    await _invoke<void>('openUiGuardSettings');
+  }
 
   /// Let touches through the screen-level lockdown shield (or stop again):
   /// the exit gesture's PIN dialog is ordinary Flutter UI underneath it.
@@ -311,6 +320,13 @@ class KioskManager extends Manager with WidgetsBindingObserver {
   /// shield (LockdownShield) passes only the ones on an At a Glance entity
   /// with a tap action. Never under Blackout, which shows nothing to tap.
   final glanceThroughShield = ValueNotifier<bool>(false);
+
+  /// Whether the last input was a navigation key and not a touch. Quick
+  /// Controls draws its focus ring only while this holds, so a tablet used
+  /// by touch never shows one. Flutter's own highlight mode does not do
+  /// here: a volume key or a back gesture's key press turns it on, and the
+  /// keys the dashboard page takes never reach it.
+  final keysDriving = ValueNotifier<bool>(false);
 
   bool get _glanceThrough =>
       lockdownActive &&
@@ -799,8 +815,9 @@ class KioskManager extends Manager with WidgetsBindingObserver {
           'which':
               'explicit list of permissions to request (microphone, camera, '
               'notifications, batteryOptimizations, overlay, location, '
-              'bluetoothScan, bluetoothConnect, writeSettings, allFiles, '
-              'usageAccess, notificationAccess, deviceAdmin); overrides full',
+              'bluetoothScan, bluetoothConnect, bluetoothAdvertise, '
+              'writeSettings, allFiles, usageAccess, notificationAccess, '
+              'deviceAdmin); overrides full',
         },
         handler: (p) async {
           const known = <String, Permission>{
@@ -819,8 +836,25 @@ class KioskManager extends Manager with WidgetsBindingObserver {
             // below that the real gate is location (issue #240).
             'bluetoothScan': Permission.bluetoothScan,
             'bluetoothConnect': Permission.bluetoothConnect,
+            'bluetoothAdvertise': Permission.bluetoothAdvertise,
           };
           final which = p['which'];
+          final allAsked = which is List
+              ? [for (final name in which) '$name']
+              : p['full'] == true
+              ? [
+                  for (final k in known.keys)
+                    if (k != 'location' &&
+                        k != 'bluetoothScan' &&
+                        k != 'bluetoothConnect' &&
+                        k != 'bluetoothAdvertise')
+                      k,
+                  'deviceAdmin',
+                ]
+              : const ['microphone'];
+          if (await RomChannel.hasPermissionService()) {
+            await RomChannel.grantPermissions(allAsked);
+          }
           final wanted = which is List
               ? [
                   for (final name in which)
@@ -836,7 +870,8 @@ class KioskManager extends Manager with WidgetsBindingObserver {
                   for (final k in known.keys)
                     if (k != 'location' &&
                         k != 'bluetoothScan' &&
-                        k != 'bluetoothConnect')
+                        k != 'bluetoothConnect' &&
+                        k != 'bluetoothAdvertise')
                       k,
                 ]
               : const ['microphone'];
@@ -846,6 +881,8 @@ class KioskManager extends Manager with WidgetsBindingObserver {
               results[name] =
                   name == 'bluetoothScan' || name == 'bluetoothConnect'
                   ? await SystemPermissions.requestBluetooth()
+                  : name == 'bluetoothAdvertise'
+                  ? await SystemPermissions.requestBluetoothAdvertise()
                   // The grant, then the location settings screen when
                   // the system switch is what is off: the sensors need
                   // both, like scanning does.
@@ -945,17 +982,24 @@ class KioskManager extends Manager with WidgetsBindingObserver {
               ? which.contains('deviceAdmin')
               : p['full'] == true;
           if (askAdmin) {
-            try {
-              await _adminChannel.invokeMethod('requestScreenOffAdmin');
+            if (await BackgroundListening.isScreenOffAvailable()) {
               results['deviceAdmin'] = true;
-            } catch (_) {
+            } else {
               try {
-                await _backgroundChannel.invokeMethod('requestScreenOffAdmin');
+                await _adminChannel.invokeMethod('requestScreenOffAdmin');
                 results['deviceAdmin'] = true;
               } catch (_) {
-                results['deviceAdmin'] = false;
+                try {
+                  await _backgroundChannel.invokeMethod('requestScreenOffAdmin');
+                  results['deviceAdmin'] = true;
+                } catch (_) {
+                  results['deviceAdmin'] = false;
+                }
               }
             }
+          }
+          if (results.values.any((v) => v)) {
+            bus.publish(const RemoteStatusChanged('service'));
           }
           return CommandResult.ok(results);
         },
@@ -1115,6 +1159,7 @@ class KioskManager extends Manager with WidgetsBindingObserver {
         // A dpad press MainActivity handed to the dashboard: activity,
         // like the keys and touches Flutter sees itself.
         case 'pageKey':
+          keysDriving.value = true;
           bus.publish(const ActivityDetected(source: 'key'));
         case 'userInput':
           bus.publish(const UserInputObserved());

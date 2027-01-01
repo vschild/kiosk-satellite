@@ -21,7 +21,13 @@
   "cameraFront": "Avant",
   "cameraBack": "Arrière",
   "cameraExternal": "Externe",
+  "cameraLensWide": "grand-angle",
+  "cameraLensUltrawide": "ultra grand-angle",
+  "cameraLensTelephoto": "téléobjectif",
+  "cameraFacingLens": "{facing} ({lens})",
+  "cameraFacingNumbered": "{facing} {number}",
   "cameraOnlyCamera": "La seule caméra que possède cet appareil.",
+  "cameraUsbUnsupported": "Une caméra USB est connectée, mais Android ne la prend pas en charge sur cet appareil.",
   "cameraFlashlightHeading": "Lampe torche",
   "settingCameraFlashlightTitle": "Allumer la lampe torche",
   "settingCameraFlashlightDescription": "Utiliser le flash de la caméra comme éclairage continu."

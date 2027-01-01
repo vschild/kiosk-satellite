@@ -15,6 +15,7 @@ class PluginCardSetting {
     required this.key,
     required this.type,
     required this.name,
+    this.group,
     this.defaultValue,
     this.placeholder,
     this.options = const [],
@@ -31,6 +32,10 @@ class PluginCardSetting {
   /// `icon`, `template` or `list`.
   final String type;
   final String name;
+
+  /// The title of the group of the card's settings it is in, or null for
+  /// the one named after the card.
+  final String? group;
   final Object? defaultValue;
   final String? placeholder;
 
@@ -77,6 +82,10 @@ class PluginCardSetting {
       key: key,
       type: type,
       name: name,
+      group: switch (json['group']) {
+        final String g when g.trim().isNotEmpty => g.trim(),
+        _ => null,
+      },
       defaultValue: json['default'],
       placeholder: json['placeholder'] as String?,
       options: [
@@ -250,6 +259,11 @@ class PluginCardPopup {
 /// The key a card carries while it is drawn in its plugin's popup, set by
 /// the app alone: no setting can be named so.
 const pluginPopupKey = '#popup';
+
+/// The key of what the `popup` action that opened a card's popup gave it in
+/// its `let`: plain values its popup template reads by name. Set by the app
+/// alone and gone once the popup closes.
+const pluginPopupLetKey = '#let';
 
 /// The cards the enabled plugins bring, by their type.
 class PluginCardRegistry extends ChangeNotifier {

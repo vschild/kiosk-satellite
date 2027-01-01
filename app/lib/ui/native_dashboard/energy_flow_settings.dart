@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/messages.dart';
 import '../../managers/native_dashboards/dashboard_editing.dart';
 import '../../managers/native_dashboards/dashboard_energy.dart';
+import '../../managers/native_dashboards/dashboard_kiosks.dart';
 import '../../managers/native_dashboards/dashboard_model.dart';
 import '../../managers/native_dashboards/native_dashboard_manager.dart';
 import 'settings_schema.dart';
@@ -19,11 +22,10 @@ List<SettingGroup> energyFlowGroups(
   final l = l10n(context);
   Map<String, Object?> part(String key) => energyPart(card, key);
   // The card with [key] of [of] set. A part with nothing left is dropped.
+  Map<String, Object?> keep(String of, Map<String, Object?> next) =>
+      withField(card, of, next.isEmpty ? null : next);
   Map<String, Object?> put(String of, String key, Object? value) =>
-      withField(card, of, switch (withField(part(of), key, value)) {
-        final next when next.isNotEmpty => next,
-        _ => null,
-      });
+      keep(of, withField(part(of), key, value));
   bool has(String of, String key) => switch (part(of)[key]) {
     final String id => id.isNotEmpty,
     _ => false,
@@ -34,16 +36,20 @@ List<SettingGroup> energyFlowGroups(
     String key,
     String title, {
     List<String>? domains = const ['sensor'],
-  }) => SettingRow(
-    id: '$of.$key',
-    kind: 'entity',
-    title: title,
-    value: textOf(part(of)[key]),
-    domains: domains,
-    placeholder: l.entityPickerChoose,
-    allowClear: true,
-    apply: (v) => put(of, key, v is String && v.isNotEmpty ? v : null),
-  );
+  }) {
+    final row = SettingRow(
+      id: '$of.$key',
+      kind: 'entity',
+      title: title,
+      value: textOf(part(of)[key]),
+      domains: domains,
+      placeholder: l.entityPickerChoose,
+      allowClear: true,
+      apply: (v) => withField(part(of), key, v),
+    ).perKiosk(part(of), key: key);
+    return row.withApply((v) => keep(of, row.apply!(v)));
+  }
+
   SettingRow flag(String of, String key, String title) => SettingRow(
     id: '$of.$key',
     kind: 'switch',
@@ -342,29 +348,40 @@ List<SettingGroup> energyDeviceSettings(
   }
   final device = list[index];
   final entity = textOf(device['entity']) ?? '';
-  Map<String, Object?> put(String key, Object? value) => {
+  final state = manager?.entities[entity];
+  final unit =
+      energyOwnUnit(state) ??
+      (energyPeriodOf(card) != null || energyIsEnergy(state) ? 'Wh' : 'W');
+  final below = energyDeviceHideBelow(device);
+  Map<String, Object?> keep(Map<String, Object?> next) => {
     ...card,
-    'devices': [
-      for (final (i, d) in list.indexed)
-        i == index ? withField(device, key, value) : d,
-    ],
+    'devices': [for (final (i, d) in list.indexed) i == index ? next : d],
   };
+  Map<String, Object?> put(String key, Object? value) =>
+      keep(withField(device, key, value));
+  SettingRow perKiosk(SettingRow plain) {
+    final row = plain.perKiosk(device);
+    return row.withApply((v) => keep(row.apply!(v)));
+  }
+
   return [
     SettingGroup('general', l.voiceGeneral, [
-      SettingRow(
-        id: 'entity',
-        kind: 'entity',
-        title: energyPeriodOf(card) != null
-            ? l.nativeDashboardsEnergyEnergy
-            : l.nativeDashboardsEnergyPower,
-        value: entity,
-        domains: const ['sensor'],
-        placeholder: l.entityPickerChoose,
-        // A device is its sensor: one cleared stays as it was.
-        apply: (v) => switch ('${v ?? ''}'.trim()) {
-          '' => card,
-          final id => put('entity', id),
-        },
+      perKiosk(
+        SettingRow(
+          id: 'entity',
+          kind: 'entity',
+          title: energyPeriodOf(card) != null
+              ? l.nativeDashboardsEnergyEnergy
+              : l.nativeDashboardsEnergyPower,
+          value: entity,
+          domains: const ['sensor'],
+          placeholder: l.entityPickerChoose,
+          // A device is its sensor: one cleared stays as it was.
+          apply: (v) => switch ('${v ?? ''}'.trim()) {
+            '' => device,
+            final id => withField(device, 'entity', id),
+          },
+        ),
       ),
       SettingRow(
         id: 'name',
@@ -372,7 +389,9 @@ List<SettingGroup> energyDeviceSettings(
         title: l.calendarEditName,
         value: '${device['name'] ?? ''}',
         placeholder:
-            manager?.entities[entity]?.friendlyName ??
+            (device[kioskEntitiesKey] == null
+                ? manager?.entities[entity]?.friendlyName
+                : null) ??
             l.nativeDashboardsFromEntity,
         merge: true,
         apply: (v) => put('name', '${v ?? ''}'.trim()),
@@ -393,20 +412,36 @@ List<SettingGroup> energyDeviceSettings(
         apply: (v) => put('color', v),
       ),
       SettingRow(
-        id: 'hide_at_zero',
-        kind: 'switch',
-        title: l.nativeDashboardsEnergyHideAtZero,
-        value: device['hide_at_zero'] == true,
-        apply: (v) => put('hide_at_zero', v == true ? true : null),
+        id: 'hide_below',
+        kind: 'step',
+        title: l.nativeDashboardsEnergyHideBelow,
+        value: below == null ? 0 : math.max(1, below.round()),
+        shown: below == null
+            ? l.screensaverOff
+            : () {
+                final n = below == 0 ? 1 : below;
+                final text = n == n.roundToDouble() ? '${n.round()}' : '$n';
+                return '$text $unit';
+              }(),
+        min: 0,
+        max: energyHideBelowMost,
+        apply: (v) {
+          final n = v is num && v.isFinite ? v.round() : 0;
+          var next = withField(device, 'hide_at_zero', null);
+          next = withField(next, 'hide_below', n > 0 ? n : null);
+          return keep(next);
+        },
       ),
-      SettingRow(
-        id: 'detail',
-        kind: 'entity',
-        title: l.nativeDashboardsEnergyDetail,
-        value: textOf(device['detail']),
-        placeholder: l.entityPickerChoose,
-        allowClear: true,
-        apply: (v) => put('detail', v is String && v.isNotEmpty ? v : null),
+      perKiosk(
+        SettingRow(
+          id: 'detail',
+          kind: 'entity',
+          title: l.nativeDashboardsEnergyDetail,
+          value: textOf(device['detail']),
+          placeholder: l.entityPickerChoose,
+          allowClear: true,
+          apply: (v) => withField(device, 'detail', v),
+        ),
       ),
     ]),
   ];

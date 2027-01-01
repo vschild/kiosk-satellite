@@ -37,6 +37,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileInputStream
+import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -167,6 +168,11 @@ class DeviceDetails(
     // thread watchdog restarted the process.
     private val pluggedRead = SharedRead("ks-plugged") { plugged() }
     private val batteryRead = SharedRead("ks-battery") { battery() }
+    // Netlink address-age reads call ConnectivityManager and getifaddrs, which
+    // can block for 60s+ when system_server or the kernel interface table stalls.
+    private val uptimeRead = SharedRead("ks-uptime") { uptime() }
+    private val netlinkRequest = ByteBuffer.allocate(24).order(ByteOrder.nativeOrder())
+    private var netlinkResponse: ByteBuffer? = null
 
     /**
      * When the current default network came up, on the elapsedRealtime clock,
@@ -275,7 +281,7 @@ class DeviceDetails(
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "read" -> result.success(read())
-                "uptime" -> result.success(uptime())
+                "uptime" -> uptimeRead.read(result)
                 "plugged" -> pluggedRead.read(result)
                 "battery" -> batteryRead.read(result)
                 // The Bluetooth links this device holds (issue #281). Binder
@@ -330,8 +336,11 @@ class DeviceDetails(
                 // a stalled system server must not cost the UI a frame.
                 "link" -> linkWorker.read(result) { link() }
                 // Which interfaces carry the device's address and which never
-                // should (issue #1371). Binder calls, so off the main thread.
-                "interfaceOrder" -> interfaceWorker.read(result) { interfaceOrder() }
+                // should (issue #1371, #2229). Binder calls, so off the main thread.
+                "interfaceOrder" -> {
+                    val preferVpn = call.argument<Boolean>("preferVpn") == true
+                    interfaceWorker.read(result) { interfaceOrder(preferVpn) }
+                }
                 else -> result.notImplemented()
             }
         }
@@ -344,6 +353,7 @@ class DeviceDetails(
         bluetoothWorker.shutdown()
         pluggedRead.shutdown()
         batteryRead.shutdown()
+        uptimeRead.shutdown()
         channel.setMethodCallHandler(null)
         try {
             context.unregisterReceiver(aclReceiver)
@@ -395,6 +405,8 @@ class DeviceDetails(
             network = try {
                 addressAgeSeconds()
             } catch (e: Exception) {
+                null
+            } catch (_: OutOfMemoryError) {
                 null
             }
             source = if (network != null) "address" else null
@@ -449,7 +461,7 @@ class DeviceDetails(
             // nlmsghdr (16 bytes) + ifaddrmsg (8 bytes), AF_UNSPEC so one
             // dump carries both families. Sent unaddressed: an unconnected
             // netlink socket targets the kernel (portid 0) by default.
-            val request = ByteBuffer.allocate(24).order(ByteOrder.nativeOrder())
+            val request = netlinkRequest.apply { clear() }
             request.putInt(24)                       // nlmsg_len
             request.putShort(RTM_GETADDR.toShort())  // nlmsg_type
             request.putShort((NLM_F_REQUEST or NLM_F_DUMP).toShort())
@@ -460,8 +472,9 @@ class DeviceDetails(
             Os.write(fd, request)
             var bestV4: Long? = null
             var bestV6: Long? = null
-            val response =
-                ByteBuffer.allocate(64 * 1024).order(ByteOrder.nativeOrder())
+            val response = netlinkResponse
+                ?: ByteBuffer.allocate(64 * 1024).order(ByteOrder.nativeOrder())
+                    .also { netlinkResponse = it }
             reading@ while (true) {
                 response.clear()
                 val read = Os.read(fd, response)
@@ -580,6 +593,9 @@ class DeviceDetails(
      * 100% with both at zero, so it counts as absent.
      */
     private fun battery(): Map<String, Any?>? {
+        if (RomProfile.current.hardware.hasBattery == false) {
+            return mapOf("present" to false, "level" to null, "temp" to null)
+        }
         val intent = try {
             context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         } catch (e: Exception) {
@@ -721,6 +737,7 @@ class DeviceDetails(
         "model" to Build.MODEL,
         "androidBuild" to Build.DISPLAY,
         "fingerprint" to Build.FINGERPRINT,
+        "rom" to RomProfile.current.rom?.takeIf { it.hasAny }?.toMap(),
         "ram" to ram(),
         "storage" to storage(),
         "screen" to screen(),
@@ -848,57 +865,138 @@ class DeviceDetails(
     }
 
     /**
-     * The interface order the device's address is picked by (issue #1371).
+     * The interface order the device's address is picked by (issue #1371, #2229).
      *
      * `preferred` lists the interfaces of the networks Android has, the
-     * default network first and then Ethernet, Wi-Fi and the rest. A VPN is
-     * never preferred, even as the default network: the admin URL has to
-     * open from the LAN, not through the tunnel. `last` lists the interfaces
-     * that should lose to any other: VPNs and point-to-point links. A OnePlus
-     * on OxygenOS runs a `vgate0` with a 172.30 address that comes before
-     * `wlan0` in interface order and routes nowhere.
+     * default network first and then Ethernet, Wi-Fi and the rest. By default
+     * a VPN is never preferred, even as the default network, so the admin URL
+     * opens from the LAN rather than through the tunnel. With [preferVpn] on,
+     * active Android VPN tunnels lead `preferred` while unmanaged
+     * point-to-point links like OxygenOS `vgate0` stay in `last`.
      */
-    private fun interfaceOrder(): Map<String, List<String>> {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val active = cm.activeNetwork
-        val physical = mutableListOf<Triple<Boolean, Int, String>>()
-        val vpn = mutableListOf<String>()
-        // Deprecated at API 31 in favor of callbacks, but still answered, and
-        // a one-shot read needs no registration to tear down.
-        @Suppress("DEPRECATION")
-        for (network in cm.allNetworks) {
-            val name = cm.getLinkProperties(network)?.interfaceName ?: continue
-            val caps = cm.getNetworkCapabilities(network) ?: continue
-            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-                vpn += name
-                continue
-            }
-            val rank = when {
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 0
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 1
-                else -> 2
-            }
-            physical += Triple(network == active, rank, name)
-        }
-        val preferred = physical
-            .sortedWith(compareBy({ !it.first }, { it.second }))
-            .map { it.third }
-            .distinct()
-        val pointToPoint = try {
-            NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().filter {
-                try {
-                    it.isPointToPoint
-                } catch (e: Exception) {
-                    false
-                }
-            }.map { it.name }
-        } catch (e: Exception) {
-            emptyList()
-        }
+    private fun interfaceOrder(preferVpn: Boolean = false): Map<String, List<String>> {
+        val ranked = readInterfaceOrder(context, preferVpn)
         return mapOf(
-            "preferred" to preferred,
-            "last" to (vpn + pointToPoint).distinct().filter { it !in preferred },
+            "preferred" to ranked.preferred,
+            "last" to ranked.last,
         )
+    }
+
+    internal data class AndroidNetworkLink(
+        val name: String,
+        val active: Boolean,
+        val rank: Int,
+        val vpn: Boolean = false,
+        val cellular: Boolean = false,
+    )
+
+    internal data class RankedInterfaces(
+        val preferred: List<String>,
+        val last: List<String>,
+        val vpn: List<String>,
+        val cellular: List<String>,
+    )
+
+    internal companion object {
+        internal fun rankAndroidInterfaces(
+            links: List<AndroidNetworkLink>,
+            pointToPoint: List<String>,
+            preferVpn: Boolean = false,
+        ): RankedInterfaces {
+            val vpns = links
+                .filter { it.vpn }
+                .sortedBy { !it.active }
+                .map { it.name }
+                .distinct()
+            val physical = links
+                .filter { !it.vpn }
+                .sortedWith(compareBy({ !it.active }, { it.rank }))
+                .map { it.name }
+                .distinct()
+            val cellular = links
+                .filter { it.cellular && !it.vpn }
+                .map { it.name }
+                .distinct()
+            val preferred = if (preferVpn) {
+                (vpns + physical).distinct()
+            } else {
+                physical
+            }
+            val trailing = if (preferVpn) pointToPoint else (vpns + pointToPoint)
+            val last = trailing.distinct().filter { it !in preferred }
+            return RankedInterfaces(
+                preferred = preferred,
+                last = last,
+                vpn = vpns,
+                cellular = cellular,
+            )
+        }
+
+        internal fun readInterfaceOrder(
+            context: Context,
+            preferVpn: Boolean = false,
+        ): RankedInterfaces {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val active = cm.activeNetwork
+            val links = mutableListOf<AndroidNetworkLink>()
+            // Deprecated at API 31 in favor of callbacks, but still answered, and
+            // a one-shot read needs no registration to tear down.
+            @Suppress("DEPRECATION")
+            for (network in cm.allNetworks) {
+                val name = cm.getLinkProperties(network)?.interfaceName ?: continue
+                val caps = cm.getNetworkCapabilities(network) ?: continue
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    links += AndroidNetworkLink(
+                        name = name,
+                        active = network == active,
+                        rank = 0,
+                        vpn = true,
+                    )
+                    continue
+                }
+                val isCellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+                val rank = when {
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 0
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 1
+                    isCellular -> 3
+                    else -> 2
+                }
+                links += AndroidNetworkLink(
+                    name = name,
+                    active = network == active,
+                    rank = rank,
+                    cellular = isCellular,
+                )
+            }
+            val pointToPoint = try {
+                NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().filter {
+                    try {
+                        it.isPointToPoint
+                    } catch (e: Exception) {
+                        false
+                    }
+                }.map { it.name }
+            } catch (e: Exception) {
+                emptyList()
+            }
+            return rankAndroidInterfaces(links, pointToPoint, preferVpn)
+        }
+
+        internal fun isUsableUnicastIpv4(address: Inet4Address): Boolean =
+            !address.isLoopbackAddress &&
+                !address.isLinkLocalAddress &&
+                !address.isMulticastAddress &&
+                !address.isAnyLocalAddress
+
+        internal fun isPrivateOrCgnatIpv4(address: Inet4Address): Boolean {
+            if (!isUsableUnicastIpv4(address)) return false
+            if (address.isSiteLocalAddress) return true
+            val raw = address.address
+            val b0 = raw[0].toInt() and 0xFF
+            val b1 = raw[1].toInt() and 0xFF
+            // RFC 6598 100.64.0.0/10, used by Tailscale and WireGuard overlays.
+            return b0 == 100 && (b1 and 0xC0) == 64
+        }
     }
 
     /**
@@ -1299,7 +1397,7 @@ class DeviceDetails(
     /**
      * Whether videos should start on a platform view rather than Flutter's
      * texture (issue #894). Samsung's Exynos decoders hand out SBWC
-     * compressed frames, and importing those into Flutter's GPU context
+     * compressed frames and importing those into Flutter's GPU context
      * runs them through a gralloc decompression that leaks its output
      * buffers: gigabytes of EGL memory on a Galaxy Tab S9 FE within the
      * hour, never returned. A SurfaceView passes the frames straight to
@@ -1312,6 +1410,11 @@ class DeviceDetails(
      * 1080p stream into a 1088 row buffer and crop it, but Flutter draws the
      * whole buffer into the texture, so the 8 padding rows show as a green
      * line under the video. A SurfaceView applies the crop.
+     *
+     * x86 and x86_64 builds start there as well (issue #2242). Mesa and
+     * VA-API decoders can hand out tiled NV12 buffers (such as Intel Y-tiled
+     * frames) that render as horizontal bands through Flutter's ImageReader
+     * texture while SurfaceFlinger reads their gralloc layout directly.
      */
     private fun platformVideoFirst(): Boolean {
         val forced = runCatching {
@@ -1319,19 +1422,49 @@ class DeviceDetails(
                 .getMethod("get", String::class.java, String::class.java)
                 .invoke(null, "debug.ks.video_platform_view", "") as String
         }.getOrDefault("") == "1"
-        val exynos = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            Build.SOC_MANUFACTURER.equals("Samsung", ignoreCase = true)
-        val pixel = Build.MANUFACTURER.equals("Google", ignoreCase = true) &&
-            Build.MODEL.startsWith("Pixel", ignoreCase = true)
-        val first = forced || exynos || pixel
-        if (first) {
-            val reason = when {
-                forced -> "forced"
-                exynos -> "Exynos ${Build.SOC_MODEL}"
-                else -> Build.MODEL
-            }
+        val reason = pickPlatformVideoFirstReason(
+            forced = forced,
+            romForced = RomProfile.current.hardware.platformVideoFirst == true,
+            sdkInt = Build.VERSION.SDK_INT,
+            socManufacturer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MANUFACTURER else null,
+            socModel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else null,
+            manufacturer = Build.MANUFACTURER,
+            model = Build.MODEL,
+            supportedAbis = Build.SUPPORTED_ABIS ?: emptyArray(),
+        )
+        if (reason != null) {
             Log.i("DeviceDetails", "videos play on a platform view ($reason)")
         }
-        return first
+        return reason != null
     }
+}
+
+internal fun pickPlatformVideoFirstReason(
+    forced: Boolean = false,
+    romForced: Boolean = false,
+    sdkInt: Int = Build.VERSION_CODES.TIRAMISU,
+    socManufacturer: String? = null,
+    socModel: String? = null,
+    manufacturer: String? = null,
+    model: String? = null,
+    supportedAbis: Array<String> = emptyArray(),
+): String? {
+    if (forced) return "forced"
+    if (romForced) return "ROM profile"
+    if (sdkInt >= Build.VERSION_CODES.S &&
+        socManufacturer != null &&
+        socManufacturer.equals("Samsung", ignoreCase = true)
+    ) {
+        return if (socModel.isNullOrBlank()) "Exynos" else "Exynos $socModel"
+    }
+    if (manufacturer != null &&
+        manufacturer.equals("Google", ignoreCase = true) &&
+        model != null &&
+        model.startsWith("Pixel", ignoreCase = true)
+    ) {
+        return model
+    }
+    val x86Abi = supportedAbis.firstOrNull { it.startsWith("x86", ignoreCase = true) }
+    if (x86Abi != null) return x86Abi
+    return null
 }

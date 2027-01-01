@@ -2,7 +2,7 @@
 
 This setup has been verified on a 2nd generation Echo Dot (`biscuit`) running the [Kiosk Satellite Edition of LineageOS for the Echo Dot](https://github.com/jxlarrea/lineageos-echo-kiosk-satellite/blob/main/docs/echo-dot.md), a LineageOS 18.1 (Android 11) image tuned for Kiosk Satellite. The Dot has no screen, so Kiosk Satellite runs headless on it: a voice satellite, intercom, alarm clock, timer and speaker for Home Assistant, set up and managed entirely from the remote admin.
 
-The [Echo Dot (3rd gen)](echo-dot-3rd-gen.md) from 2018 has its own image and guide.
+The [Echo Dot (3rd gen)](echo-dot-3rd-gen.md) from 2018, the [Echo Dot (5th gen)](echo-dot-5th-gen.md) from 2022 and the [Echo (2nd gen)](echo-2nd-gen.md) have their own images and guides.
 
 ## Headless Mode
 
@@ -23,7 +23,7 @@ Kiosk Satellite turns headless on its own on any device whose display is a stub 
 
 The Dot needs the [Kiosk Satellite Edition of LineageOS for the Echo Dot](https://github.com/jxlarrea/lineageos-echo-kiosk-satellite/blob/main/docs/echo-dot.md). Follow its guide to unlock the Dot, install the image and join Wi-Fi. Once the Dot is on Wi-Fi, the latest Kiosk Satellite release is downloaded, installed, given every permission it needs and made the device owner, so there are no adb commands to run.
 
-The image also improves on the upstream port in ways that matter for Kiosk Satellite: the wake word works over music at full volume, the microphone is louder, the light ring no longer flickers and more memory stays free. Its guide lists every change.
+The image also improves on the upstream port in ways that matter for Kiosk Satellite: the wake word works over music at full volume, the microphone is louder, all seven microphones [work together](#microphones), the light ring no longer flickers and more memory stays free. Its guide lists every change.
 
 The Dot names itself `echo-dot-ks` and the last three characters of its serial, `echo-dot-ks-he4` for example, so it shows up under its own name on your router. Kiosk Satellite shows its model as **Amzn Echo Dot (KS)**.
 
@@ -43,12 +43,13 @@ Pick the engine with **Wake word engine** under **Voice Satellite > Wake Word**,
 
 | Engine | What it is |
 |---|---|
-| vsWakeWord | The default. Its models ship with the app. |
+| KS-Wake | The default. Kiosk Satellite's two-stage wake word engine. Its **Okay Nabu**, **Hey Jarvis**, **Alexa**, **Hey Luna**, **Ok Nova** and stop word models ship with the app. |
+| vsWakeWord | Its models ship with the app. |
 | microWakeWord | The engine of Home Assistant's voice hardware. Its models ship with the app, and it also offers the custom models Home Assistant has. |
 | openWakeWord | Its models ship with the app. |
-| Amazon | The engine the Dot shipped with. It shows up only when you install Pryon's files in `/data/pryon` on image 2026.11.3 or newer. See [Amazon's wake word engine](https://github.com/jxlarrea/lineageos-echo-kiosk-satellite/blob/main/docs/echo-dot.md#amazons-wake-word-engine) in the image guide. The [Echo Dot (3rd gen)](echo-dot-3rd-gen.md#wake-word), [Echo Show 5 (1st gen)](echo-show-5-1st-gen.md#wake-word), [Echo Show 5 (2nd gen)](echo-show-5.md#wake-word), [Echo Show 8 (1st gen)](echo-show-8.md#wake-word) and [Echo Show 8 (2nd gen)](echo-show-8-2nd-gen.md#wake-word) images offer it too. |
+| Amazon | The engine the Dot shipped with. It shows up only when you install Pryon's files in `/data/pryon` on image 2026.11.3 or newer. See [Amazon's wake word engine](https://github.com/jxlarrea/lineageos-echo-kiosk-satellite/blob/main/docs/echo-dot.md#amazons-wake-word-engine) in the image guide. The [Echo (2nd gen)](echo-2nd-gen.md#wake-word), [Echo Dot (3rd gen)](echo-dot-3rd-gen.md#wake-word), [Echo Dot (5th gen)](echo-dot-5th-gen.md#wake-word), [Echo Show 5 (1st gen)](echo-show-5-1st-gen.md#wake-word), [Echo Show 5 (2nd gen)](echo-show-5.md#wake-word), [Echo Show 8 (1st gen)](echo-show-8.md#wake-word) and [Echo Show 8 (2nd gen)](echo-show-8-2nd-gen.md#wake-word) images offer it too. |
 
-vsWakeWord, microWakeWord and openWakeWord also take your own models. See [Custom wake word models](custom-wake-words.md).
+KS-Wake, vsWakeWord, microWakeWord and openWakeWord also take your own models. See [Custom wake word models](custom-wake-words.md).
 
 ### Amazon
 
@@ -60,7 +61,15 @@ Each model also has its own stop word, so **Stop word interruption** works as it
 
 ## Volume
 
-Keep the **Master volume** on the **Audio** page at 100%, the assistant and intercom volumes at 100% and the media volume at 85%. A fresh install starts at these levels and a Dot that updates moves to them once, together with the equalizer preset below. The image removes the speaker's sound from the Dot's microphones while music plays, so the wake word works at any media volume, up to 100%.
+Keep the **Master volume** on the **Audio** page at 100%, the assistant and intercom volumes at 100% and the media volume at 85%. A fresh install starts at these levels and a Dot that updates moves to them once, together with the equalizer preset below. Kiosk Satellite's echo canceller removes the speaker's sound from the microphones while music plays, so the wake word works at any media volume, up to 100%.
+
+## Microphones
+
+Image 2026.12.6 and newer combine all seven microphones. The Dot picks up voices from every side, so it does not matter which way it faces. The image listens in all directions until someone talks, then follows the voice and lowers noise from the other directions. While music plays it stays on all directions, which keeps echo cancellation steady. Older images record from one microphone.
+
+To fix the direction instead or use a single microphone, see [Voice](https://github.com/jxlarrea/lineageos-echo-kiosk-satellite/blob/main/docs/echo-dot.md#voice) in the image's guide.
+
+Kiosk Satellite adds a 3 dB base gain under **Microphone gain** on this Dot. The slider's 0 dB is the right level for the device.
 
 ## Equalizer
 
@@ -89,6 +98,7 @@ The ring shows voice activity, timers, alarms, intercom calls, notifications and
 - A plugin that publishes entities, reacts to Voice Satellite or talks to Home Assistant runs as it would anywhere else.
 - A plugin built around overlays or screensavers does not install. The Plugin Manager shows **This plugin needs a screen** and keeps its Install button disabled, and a fleet leader that tries to push one shows the same reason on the Dot's row.
 - A plugin can declare that it also runs without a screen. It then installs and leaves out its overlays and screensavers on the Dot.
+- If a plugin needs Shizuku, grant the access over ADB, since the Dot has no screen to approve it on. See [Devices without a screen](shizuku.md#devices-without-a-screen).
 
 The **LED Control** page drives the light ring itself, so the ring needs no plugin.
 

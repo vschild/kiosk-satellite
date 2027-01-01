@@ -131,12 +131,12 @@ void main() {
         '(issue #437)', () {
       final entries = parseScreensaverSchedule(
         '[{"at":"08:00","mode":"clock","screen_off":0},'
-        '{"at":"20:00","mode":"black","screen_off":90},'
+        '{"at":"20:00","mode":"black","screen_off":150},'
         '{"at":"22:00","mode":"black","screen_off":"10"},'
         '{"at":"23:00","mode":"black"}]',
       );
       expect(entries[0]['screen_off'], 0);
-      expect(entries[1]['screen_off'], 60);
+      expect(entries[1]['screen_off'], 120);
       expect(entries[1]['screen_off'], isA<int>());
       expect(entries[2].containsKey('screen_off'), isFalse);
       expect(entries[3].containsKey('screen_off'), isFalse);
@@ -146,6 +146,24 @@ void main() {
       expect(parseScreensaverSchedule('not json'), isEmpty);
       expect(parseScreensaverSchedule('{"at":"08:00"}'), isEmpty);
       expect(parseScreensaverSchedule('[]'), isEmpty);
+    });
+
+    test('parses immich_album override only on immich entries', () {
+      final entries = parseScreensaverSchedule(
+        '[{"at":"08:00","mode":"immich","immich_album":[{"id":"a1","name":"Bright"},{"name":"NoId"},"junk"]},'
+        '{"at":"14:00","mode":"immich","immich_album":[]},'
+        '{"at":"18:00","mode":"immich","immich_album":"bad"},'
+        '{"at":"20:00","mode":"immich"},'
+        '{"at":"22:00","mode":"clock","immich_album":[{"id":"a1","name":"Bright"}]}]',
+      );
+      expect(entries, hasLength(5));
+      expect(entries[0]['immich_album'], [
+        {'id': 'a1', 'name': 'Bright'},
+      ]);
+      expect(entries[1]['immich_album'], isEmpty);
+      expect(entries[2].containsKey('immich_album'), isFalse);
+      expect(entries[3].containsKey('immich_album'), isFalse);
+      expect(entries[4].containsKey('immich_album'), isFalse);
     });
   });
 

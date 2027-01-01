@@ -12,7 +12,11 @@ import '../core/events.dart';
 import '../core/permissions.dart';
 import '../l10n/messages.dart';
 import '../managers/service/service_manager.dart'
-    show batteryAdbHint, overlayAdbHint;
+    show
+        batteryAdbHint,
+        deviceAdminAdbHint,
+        overlayAdbHint,
+        writeSettingsAdbHint;
 import '../managers/settings/definitions.dart' as defs;
 import '../managers/users/user_model.dart';
 import '../managers/wake_word/system_permissions.dart';
@@ -393,6 +397,7 @@ class _SetupScreenState extends State<SetupScreen> {
       _enabledRecommendedCount == _activeRecommendedEntries.length;
 
   StreamSubscription<SettingChanged>? _sub;
+  StreamSubscription<CamerasChanged>? _camerasSub;
   bool _hasCamera = false;
 
   @override
@@ -409,6 +414,9 @@ class _SetupScreenState extends State<SetupScreen> {
     c.deviceCamera.cameraPresent().then((present) {
       if (mounted) setState(() => _hasCamera = present);
     });
+    _camerasSub = c.bus.on<CamerasChanged>().listen((e) {
+      if (mounted) setState(() => _hasCamera = e.facings.isNotEmpty);
+    });
     _sub = c.bus.on<SettingChanged>().listen((e) {
       if (e.key == defs.uiLanguage.key && mounted) setState(() {});
       if (e.key == defs.startUrl.key &&
@@ -422,6 +430,7 @@ class _SetupScreenState extends State<SetupScreen> {
   @override
   void dispose() {
     _sub?.cancel();
+    _camerasSub?.cancel();
     _deviceName.dispose();
     _remotePassword.dispose();
     _haUrl.dispose();
@@ -624,16 +633,15 @@ class _SetupScreenState extends State<SetupScreen> {
         });
         final path = _dashboardPath!;
         if (path.startsWith('ks://dashboard/')) {
-          final nativeSlug = path
+          final nativeTarget = path
               .substring('ks://dashboard/'.length)
-              .split('/')
-              .first
+              .replaceAll(RegExp(r'^/+|/+$'), '')
               .trim();
-          if (nativeSlug.isNotEmpty) {
+          if (nativeTarget.isNotEmpty) {
             await c.settings.set(
               defs.navCompassLayout,
               jsonEncode({
-                'center': {'kind': 'native_dashboard', 'path': nativeSlug},
+                'center': {'kind': 'native_dashboard', 'path': nativeTarget},
                 'left': [
                   {'kind': 'menu'},
                 ],
@@ -1770,6 +1778,9 @@ class _PermissionsStepCardState extends State<_PermissionsStepCard>
         subtitle: strings.setupBrightnessHelp,
         granted: perms?.writeSettings,
         grantKey: 'writeSettings',
+        adbHint: perms?.writeSettingsRequestable == false
+            ? setupText(context, writeSettingsAdbHint)
+            : null,
       ),
       _permissionRow(
         icon: Icons.power_settings_new_outlined,
@@ -1777,6 +1788,9 @@ class _PermissionsStepCardState extends State<_PermissionsStepCard>
         subtitle: strings.setupScreenControlHelp,
         granted: perms?.deviceAdmin,
         grantKey: 'deviceAdmin',
+        adbHint: perms?.deviceAdminRequestable == false
+            ? setupText(context, deviceAdminAdbHint)
+            : null,
       ),
     ];
     return _Card([

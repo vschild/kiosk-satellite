@@ -13,6 +13,7 @@ import '../wake_word/pryon/pryon_catalog.dart';
 
 /// The engines, by the stored setting value.
 const voiceEngines = <String, WakeWordEngineType>{
+  'ks_wake': WakeWordEngineType.ksWake,
   'vswakeword': WakeWordEngineType.vsWakeWord,
   'microwakeword': WakeWordEngineType.microWakeWord,
   'openwakeword': WakeWordEngineType.openWakeWord,
@@ -22,6 +23,13 @@ const voiceEngines = <String, WakeWordEngineType>{
 /// Bundled model ids per engine, in the order the wake word selects offer
 /// them. The stop classifiers are not wake words and are listed apart.
 const bundledWakeWords = <WakeWordEngineType, List<String>>{
+  WakeWordEngineType.ksWake: [
+    'ok_nabu',
+    'hey_jarvis',
+    'alexa',
+    'hey_luna',
+    'ok_nova',
+  ],
   WakeWordEngineType.vsWakeWord: [
     'ok_nabu',
     'hey_jarvis',
@@ -59,6 +67,7 @@ const bundledWakeWords = <WakeWordEngineType, List<String>>{
 };
 
 const _stopIds = <WakeWordEngineType, String>{
+  WakeWordEngineType.ksWake: 'ok_stop',
   WakeWordEngineType.vsWakeWord: 'ok_stop',
   WakeWordEngineType.microWakeWord: 'stop',
   WakeWordEngineType.openWakeWord: 'stop',
@@ -86,6 +95,7 @@ String wakeWordPhraseFor(String id) =>
         .join(' ');
 
 String engineFolder(WakeWordEngineType engine) => switch (engine) {
+  WakeWordEngineType.ksWake => 'ks_wake',
   WakeWordEngineType.vsWakeWord => 'vswakeword',
   WakeWordEngineType.microWakeWord => 'microwakeword',
   WakeWordEngineType.openWakeWord => 'openwakeword',
@@ -93,10 +103,14 @@ String engineFolder(WakeWordEngineType engine) => switch (engine) {
 };
 
 /// Where a bundled model is: a `.json` manifest for vsWakeWord and
-/// microWakeWord (the stores derive the weights from it), the classifier
-/// itself for openWakeWord, which ships no manifest.
+/// microWakeWord (the stores derive the weights from it), `.kswake` for
+/// KS-Wake and `.onnx` for openWakeWord.
 String bundledModelManifest(WakeWordEngineType engine, String id) {
-  final ext = engine == WakeWordEngineType.openWakeWord ? 'onnx' : 'json';
+  final ext = switch (engine) {
+    WakeWordEngineType.openWakeWord => 'onnx',
+    WakeWordEngineType.ksWake => 'kswake',
+    _ => 'json',
+  };
   return bundledModelUrl('assets/wake_words/${engineFolder(engine)}/$id.$ext');
 }
 
@@ -247,6 +261,25 @@ double pryonThresholdOffsetFor(
     ((stop ? _pryonStopOffsets : _pryonOffsets)[sensitivity] ?? 0.0) -
     0.06 * tune;
 
+const _ksWakeSensitivityStep = {
+  'slightly': -1.0,
+  'moderately': 0.0,
+  'very': 1.0,
+};
+
+/// What KS-Wake adds to its calibrated Stage 2 threshold and scales onto
+/// its Stage 1 candidate gate.
+double ksWakeThresholdOffsetFor(
+  String sensitivity, {
+  bool stop = false,
+  double tune = 0,
+}) {
+  final level = (_ksWakeSensitivityStep[sensitivity] ?? 0.0) + tune;
+  if (level == 0.0) return 0.0;
+  final scale = level > 0 ? (stop ? 0.08 : 0.14) : (stop ? 0.010 : 0.008);
+  return -scale * level;
+}
+
 /// The factor every confidence gate of a model is multiplied by.
 /// [tune] is the Sensitivity fine-tune slider, see [wakeTuneFor].
 double confidenceScaleFor(
@@ -263,13 +296,17 @@ double owwCutoffFor(String sensitivity, {bool stop = false, double tune = 0}) {
   return (base + offset - 0.1 * tune).clamp(0.1, 0.99).toDouble();
 }
 
-/// How much less the wake words take while the kiosk plays audio: half the
-/// step between two presets, on top of the sensitivity and the fine-tune.
-/// Only for the kiosk's own players, which the echo canceller takes out, so
-/// what is left is a residue that costs the wake word some score rather than
-/// a song the model has to tell apart from it. Amazon's engine lowers its
-/// own threshold while music plays and gets none. The stop word keeps its
-/// own, since one that fires too easily pauses the music.
+/// How much less the wake words take while the kiosk plays audio, on top of
+/// the sensitivity and the fine-tune. Only for the kiosk's own players, which
+/// the echo canceller takes out, so what is left is a residue that costs the
+/// wake word some score rather than a song the model has to tell apart from
+/// it. vsWakeWord aligns the full phoneme sequence and takes 0.15 less on its
+/// logit gates so consonants softened by double-talk over loud music still
+/// clear the bar without yelling. microWakeWord and openWakeWord score a
+/// single probability and keep a 0.05 step. Amazon's engine lowers its own
+/// threshold while music plays and gets none. The stop word keeps its own,
+/// since one that fires too easily pauses the music.
+const playbackVswwConfidenceStep = 0.15;
 const playbackConfidenceStep = 0.05;
 const playbackOwwCutoffStep = 0.05;
 
@@ -302,6 +339,30 @@ List<OfferedWakeWord> listenedWakeWords(
   return listened;
 }
 
+/// The stop word [engine] listens for along with [listened], or null when it
+/// has none. Amazon's is part of each model: the one of the first wake
+/// word's model, so listening needs no other model.
+OfferedWakeWord? stopWordOf(
+  WakeWordEngineType engine,
+  List<OfferedWakeWord> listened,
+) {
+  if (engine != WakeWordEngineType.pryon) {
+    final id = _stopIds[engine]!;
+    return OfferedWakeWord(
+      id,
+      wakeWordPhraseFor(id),
+      bundledModelManifest(engine, id),
+    );
+  }
+  if (listened.isEmpty) return null;
+  final stop = PryonCatalog.stopWordFor(
+    PryonCatalog.byUrl(listened.first.manifestUrl)?.model ?? '',
+  );
+  return stop == null
+      ? null
+      : OfferedWakeWord(stop.id, wakeWordPhraseFor(stop.id), stop.url);
+}
+
 /// The engine config for the settings: the active wake words (slot 1
 /// first), the stop classifier when stop word interruption is on, the gates
 /// the sensitivity and the fine-tunes resolve to. Ids the engine does not
@@ -326,6 +387,8 @@ WakeWordConfig buildWakeConfig({
     pryonLocale: pryonLocale,
   );
   final models = listenedWakeWords(activeIds, offered);
+  final ksWake = engine == WakeWordEngineType.ksWake;
+  final vsww = engine == WakeWordEngineType.vsWakeWord;
   final oww = engine == WakeWordEngineType.openWakeWord;
   final pryon = engine == WakeWordEngineType.pryon;
   final tune = wakeTuneFor(fineTune);
@@ -334,7 +397,8 @@ WakeWordConfig buildWakeConfig({
     final t = stop ? stopTune : tune;
     final scale = confidenceScaleFor(sensitivity, stop: stop, tune: t);
     final cutoff = oww ? owwCutoffFor(sensitivity, stop: stop, tune: t) : null;
-    final boost = !stop && !pryon;
+    final boost = !stop && !pryon && !ksWake;
+    final step = vsww ? playbackVswwConfidenceStep : playbackConfidenceStep;
     return WakeWordModelRef(
       id: w.id,
       wakeWord: w.phrase,
@@ -343,9 +407,11 @@ WakeWordConfig buildWakeConfig({
       cutoff: cutoff,
       thresholdOffset: pryon
           ? pryonThresholdOffsetFor(sensitivity, stop: stop, tune: t)
+          : ksWake
+          ? ksWakeThresholdOffsetFor(sensitivity, stop: stop, tune: t)
           : 0.0,
       playbackConfidenceScale: boost && !oww
-          ? scale - playbackConfidenceStep
+          ? (scale - step).clamp(0.5, 2.0).toDouble()
           : null,
       playbackCutoff: boost && cutoff != null
           ? (cutoff - playbackOwwCutoffStep).clamp(0.1, 0.99).toDouble()
@@ -353,26 +419,7 @@ WakeWordConfig buildWakeConfig({
     );
   }
 
-  // Amazon's stop word is part of each model: the one of the first wake
-  // word's model, so listening needs no other model.
-  final pryonStop = pryon && models.isNotEmpty
-      ? PryonCatalog.stopWordFor(
-          PryonCatalog.byUrl(models.first.manifestUrl)?.model ?? '',
-        )
-      : null;
-  final OfferedWakeWord? stopModel = pryon
-      ? pryonStop == null
-            ? null
-            : OfferedWakeWord(
-                pryonStop.id,
-                wakeWordPhraseFor(pryonStop.id),
-                pryonStop.url,
-              )
-      : OfferedWakeWord(
-          _stopIds[engine]!,
-          wakeWordPhraseFor(_stopIds[engine]!),
-          bundledModelManifest(engine, _stopIds[engine]!),
-        );
+  final stopModel = stopWordOf(engine, models);
   return WakeWordConfig(
     engine: engine,
     models: [for (final w in models) ref(w)],

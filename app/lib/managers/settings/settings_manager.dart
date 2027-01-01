@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/command_registry.dart';
@@ -13,6 +15,8 @@ import '../battery_saver/battery_saver_state.dart';
 import '../device_camera/camera_resolutions.dart';
 import '../kiosk/drawer_items.dart';
 import '../users/user_model.dart';
+import '../voice/wake_catalog.dart' show bundledWakeWords, wakeWordPhraseFor;
+import '../wake_word/engine.dart' show WakeWordEngineType;
 import '../wake_word/pryon/pryon_catalog.dart';
 import 'definitions.dart';
 import '../plugins/plugin_players.dart';
@@ -21,7 +25,24 @@ export 'definitions.dart';
 
 /// Owns persistence and change notification for every declared setting.
 class SettingsManager extends Manager {
-  SettingsManager(super.bus, super.commands, super.log);
+  SettingsManager(
+    super.bus,
+    super.commands,
+    super.log, {
+    Future<Directory?> Function()? customWakeWordsDir,
+  }) : _customWakeWordsDir = customWakeWordsDir ?? _defaultCustomWakeWordsDir;
+
+  final Future<Directory?> Function() _customWakeWordsDir;
+
+  static Future<Directory?> _defaultCustomWakeWordsDir() async {
+    if (!Platform.isAndroid && !Platform.isIOS) return null;
+    try {
+      final base = await getApplicationSupportDirectory();
+      return Directory('${base.path}/custom_wake_words');
+    } catch (_) {
+      return null;
+    }
+  }
 
   @override
   String get name => 'settings';
@@ -35,6 +56,10 @@ class SettingsManager extends Manager {
   /// Installed plugins that offer a voice skin: `plugin:ID` to the plugin's
   /// name. Supplied by the plugin runtime.
   Map<String, String> Function() pluginVoiceSkins = () => const {};
+
+  /// The music visualizers running plugins offer, by the Visualizer
+  /// setting's value.
+  Map<String, String> Function() pluginVisualizers = () => const {};
 
   /// The native dashboard skins plugins bring, by the Skin setting's value.
   Map<String, String> Function() pluginDashboardSkins = () => const {};
@@ -73,6 +98,79 @@ class SettingsManager extends Manager {
     if (_cameraStreamResolutions?.join(',') == sizes?.join(',')) return;
     _cameraStreamResolutions = sizes == null ? null : List.unmodifiable(sizes);
     bus.publish(SettingOptionsChanged(cameraRtspResolution.key));
+  }
+
+  /// The cameras the device has, or null before they are known. Set by
+  /// DeviceCameraManager at start and whenever a USB camera comes or goes.
+  List<String>? _cameraFacings;
+  Map<String, String> _cameraLabels = const {};
+  final Map<String, String> _rememberedCameraLabels = {};
+
+  void updateCameraFacings(
+    List<String> facings, {
+    Map<String, String>? labels,
+  }) {
+    final nextLabels = labels == null
+        ? _cameraLabels
+        : Map<String, String>.unmodifiable(labels);
+    final sameFacings = _cameraFacings?.join(',') == facings.join(',');
+    final sameLabels =
+        _cameraLabels.length == nextLabels.length &&
+        _cameraLabels.entries.every((e) => nextLabels[e.key] == e.value);
+    if (sameFacings && sameLabels) return;
+    _cameraFacings = List.unmodifiable(facings);
+    _cameraLabels = nextLabels;
+    _rememberedCameraLabels.addAll(nextLabels);
+    bus.publish(SettingOptionsChanged(cameraDevice.key));
+  }
+
+  /// Whether a USB camera is connected that Android does not list, which the
+  /// Camera page says (issue #2140).
+  bool get usbCameraUnsupported => _usbCameraUnsupported;
+  bool _usbCameraUnsupported = false;
+
+  void updateUsbCameraUnsupported(bool unsupported) {
+    if (_usbCameraUnsupported == unsupported) return;
+    _usbCameraUnsupported = unsupported;
+    bus.publish(SettingOptionsChanged(cameraDevice.key));
+  }
+
+  /// The cameras to choose from. The saved one stays listed while it is not
+  /// connected, so the picker still shows it.
+  List<String> _cameraDeviceOptions() {
+    final known = _cameraFacings ?? const [];
+    final facings = known.isEmpty ? const ['front', 'back'] : known;
+    final current = get(cameraDevice);
+    final result = <String>[];
+    for (final base in cameraDevice.options!) {
+      for (final option in facings) {
+        if (cameraBaseFacing(option) == base && !result.contains(option)) {
+          result.add(option);
+        }
+      }
+      if (cameraBaseFacing(current) == base && !result.contains(current)) {
+        result.add(current);
+      }
+    }
+    return result;
+  }
+
+  String _cameraOptionLabel(String option) {
+    final explicit = _cameraLabels[option];
+    if (explicit != null) return explicit;
+    final options = _cameraDeviceOptions();
+    final remembered = _rememberedCameraLabels[option];
+    if (remembered != null &&
+        !options.any((o) => o != option && _cameraLabels[o] == remembered)) {
+      return remembered;
+    }
+    final base = cameraBaseFacing(option);
+    final baseLabel = cameraDevice.optionLabels?[base] ?? 'Front';
+    final sameGroup = options
+        .where((o) => cameraBaseFacing(o) == base)
+        .toList();
+    if (sameGroup.length <= 1) return baseLabel;
+    return '$baseLabel ${sameGroup.indexOf(option) + 1}';
   }
 
   /// The displays apps can open on (issue #1942): the kiosk's own first,
@@ -166,7 +264,7 @@ class SettingsManager extends Manager {
   }
 
   /// Automatic and the two cancellers, the one Automatic settled on in
-  /// place of its own entry (shown as "GTCRN (detected)"). Picking
+  /// place of its own entry (shown as "KS-AEC (detected)"). Picking
   /// Automatic again drops the verdict.
   List<String> _echoMethodOptions() {
     final current = get(micEchoCancellationMethod);
@@ -186,6 +284,8 @@ class SettingsManager extends Manager {
       ? _echoMethodOptions()
       : def.key == launcherDisplay.key
       ? _launcherDisplayOptions()
+      : def.key == cameraDevice.key
+      ? _cameraDeviceOptions()
       : _realtimeOptions(def) ??
             [
               for (final option in def.options ?? const <String>[])
@@ -198,6 +298,10 @@ class SettingsManager extends Manager {
               if (isVoiceSkinSetting(def.key)) ...{
                 ...pluginVoiceSkins().keys,
                 if (isPluginVoiceSkin(get(def))) get(def) as String,
+              },
+              if (def.key == sendspinVisualizerStyle.key) ...{
+                ...pluginVisualizers().keys,
+                if (isPluginVisualizer(get(def))) get(def) as String,
               },
               if (def.key == nativeDashboardsTheme.key) ...{
                 ...pluginDashboardSkins().keys,
@@ -219,6 +323,8 @@ class SettingsManager extends Manager {
   String? optionLabel(SettingDef<Object> def, String value) =>
       def.key == cameraRtspResolution.key
       ? cameraResolutionLabel(value)
+      : def.key == cameraDevice.key
+      ? _cameraOptionLabel(value)
       : def.key == voiceAmazonLocale.key
       ? PryonCatalog.localeLabel(value)
       // A display reads as Android names it, the kiosk's own included.
@@ -245,6 +351,11 @@ class SettingsManager extends Manager {
                 ? pluginVoiceSkins()[value] ??
                       (isPluginVoiceSkin(value)
                           ? 'Unavailable plugin skin'
+                          : null)
+                : def.key == sendspinVisualizerStyle.key
+                ? pluginVisualizers()[value] ??
+                      (isPluginVisualizer(value)
+                          ? 'Unavailable plugin visualizer'
                           : null)
                 : def.key == nativeDashboardsTheme.key
                 ? pluginDashboardSkins()[value] ??
@@ -574,6 +685,32 @@ class SettingsManager extends Manager {
         get(notificationsVolume).toDouble(),
       );
     }
+    // Existing installs on vsWakeWord whose active wake words all have bundled
+    // equivalents in KS-Wake switch to KS-Wake once with the same wake words.
+    // Installs using other vsWakeWord models or custom vsWakeWord overrides
+    // keep vsWakeWord even when the old default was not stored explicitly.
+    const ksWakeMigration = 'voice.ks_wake.migrated';
+    if (internal(ksWakeMigration).isEmpty) {
+      if (!firstRun) {
+        final storedEngine = _prefs.get(_prefix + voiceWakeWordEngine.key);
+        if (storedEngine == 'vswakeword' || storedEngine == null) {
+          final words = await _ksWakeMigratedWords();
+          if (words != null) {
+            await _prefs.setString(_prefix + voiceWakeWordEngine.key, 'ks_wake');
+            log.info(
+              name,
+              'migrated wake word engine from vsWakeWord to KS-Wake ($words)',
+            );
+          } else if (storedEngine == null) {
+            await _prefs.setString(
+              _prefix + voiceWakeWordEngine.key,
+              'vswakeword',
+            );
+          }
+        }
+      }
+      await setInternal(ksWakeMigration, '1');
+    }
     // While Amazon's wake word engine is off (PryonCatalog.enabled), a kiosk
     // that listened with it moves to vsWakeWord's Alexa once, the closest
     // match to every wake word Amazon's engine offered.
@@ -605,6 +742,35 @@ class SettingsManager extends Manager {
         log.info(name, 'turned echo cancellation on on upgrade');
       }
       await setInternal(softwareEchoMigration, '1');
+    }
+    // KS-AEC supports 32-bit ARMv7 devices without VFPv4, slower panels and
+    // up to 600 ms speaker delays where LocalVQE GTCRN fell back to AEC3.
+    // Reset AEC3 and AEC3 (detected) to Automatic once so existing installs
+    // evaluate KS-AEC on upgrade while keeping explicit KS-AEC picks intact.
+    const ksAecAutoMigration = 'audio.ks_aec_auto.migrated';
+    if (internal(ksAecAutoMigration).isEmpty) {
+      final storedMethod = _prefs.get(_prefix + micEchoCancellationMethod.key);
+      if (storedMethod == 'aec3' || storedMethod == 'auto:aec3') {
+        await _prefs.remove(_prefix + micEchoCancellationMethod.key);
+        await setInternal('audio.echo_method_build', '');
+        log.info(
+          name,
+          'reset Echo cancellation method ($storedMethod) to Automatic for KS-AEC on upgrade',
+        );
+      }
+      await setInternal(ksAecAutoMigration, '1');
+    }
+    // Voice-tap noise suppression hurts neural STT and speaker matching when
+    // left on across all rooms, so existing installs turn it off once on
+    // upgrade and can opt back in for intercom calls or camera streams.
+    const noiseSuppressionOffMigration =
+        'audio.mic_noise_suppression_off.migrated';
+    if (internal(noiseSuppressionOffMigration).isEmpty) {
+      if (get(micNoiseSuppression)) {
+        await _prefs.setBool(_prefix + micNoiseSuppression.key, false);
+        log.info(name, 'turned noise suppression off on upgrade');
+      }
+      await setInternal(noiseSuppressionOffMigration, '1');
     }
     // Expose kiosk entities used to be off by default. A configured kiosk
     // that never chose keeps it off, so ESPHome running only for the
@@ -1198,6 +1364,9 @@ class SettingsManager extends Manager {
               (optionsFor(def).contains(value) ||
                   (def.key == cameraRtspResolution.key &&
                       isCameraStreamResolution(value)) ||
+                  // A camera, connected right now or not.
+                  (def.key == cameraDevice.key &&
+                      isCameraDeviceOption(value)) ||
                   // A display by name, connected right now or not.
                   def.key == launcherDisplay.key ||
                   (def.key == screensaverMode.key &&
@@ -1205,6 +1374,8 @@ class SettingsManager extends Manager {
                   (isVoiceSkinSetting(def.key) && isPluginVoiceSkin(value)) ||
                   (def.key == nativeDashboardsTheme.key &&
                       isPluginDashboardSkin(value)) ||
+                  (def.key == sendspinVisualizerStyle.key &&
+                      isPluginVisualizer(value)) ||
                   (def.key == librarySource.key &&
                       PluginPlayers.isPick(value))):
         await set(def, value, source: source);
@@ -1220,8 +1391,11 @@ class SettingsManager extends Manager {
   /// is on, or it has none.
   bool visible(SettingDef<Object> def) {
     // Both gates must hold, each through its own chain; a row with one
-    // gate has the second trivially satisfied.
-    return _gateHolds(def.dependsOn, def.dependsSatisfiedBy) &&
+    // gate has the second trivially satisfied. The first one may name an
+    // alternative that stands in for it.
+    return (_gateHolds(def.dependsOn, def.dependsSatisfiedBy) ||
+            (def.orDependsOn != null &&
+                _gateHolds(def.orDependsOn, def.orDependsSatisfiedBy))) &&
         _gateHolds(def.alsoDependsOn, def.alsoDependsSatisfiedBy);
   }
 
@@ -1266,6 +1440,8 @@ class SettingsManager extends Manager {
         if (def.alsoDependsOn != null) 'alsoDependsOn': def.alsoDependsOn,
         if (def.alsoDependsOn != null)
           'alsoDependsOnValue': def.alsoDependsOnValue,
+        if (def.orDependsOn != null) 'orDependsOn': def.orDependsOn,
+        if (def.orDependsOn != null) 'orDependsOnValue': def.orDependsOnValue,
         if (def.offWhen != null) 'offWhen': def.offWhen,
         if (def.offWhen != null) 'offWhenValue': def.offWhenValue,
         if (def.offNote != null) 'offNote': def.offNote,
@@ -1275,6 +1451,13 @@ class SettingsManager extends Manager {
         if (def.groundControl != null) 'groundControl': def.groundControl,
         if (def.placeholder != null) 'placeholder': def.placeholder,
         if (def.options != null) 'options': optionsFor(def),
+        // The options keep a saved camera that is not connected, so they
+        // alone do not tell the remote admin that the cameras changed.
+        if (def.key == cameraDevice.key) ...{
+          'connected': ?_cameraFacings,
+          // Always sent: a live update there merges into what it has.
+          'usbUnsupported': _usbCameraUnsupported,
+        },
         if (def.key == cameraRtspResolution.key)
           'notice': cameraResolutionNotice,
         if (def.key == launcherDisplay.key && launcherDisplayMissing)
@@ -1282,6 +1465,9 @@ class SettingsManager extends Manager {
         if (def.optionLabels != null)
           'optionLabels': {
             ...?def.optionLabels,
+            if (def.key == cameraDevice.key)
+              for (final option in optionsFor(def))
+                option: optionLabel(def, option)!,
             if (def.key == launcherDisplay.key)
               for (final option in optionsFor(def))
                 option: optionLabel(def, option)!,
@@ -1298,6 +1484,11 @@ class SettingsManager extends Manager {
               get(def) as String: 'Unavailable plugin screensaver',
             if (isVoiceSkinSetting(def.key)) ...pluginVoiceSkins(),
             if (def.key == nativeDashboardsTheme.key) ...pluginDashboardSkins(),
+            if (def.key == sendspinVisualizerStyle.key) ...pluginVisualizers(),
+            if (def.key == sendspinVisualizerStyle.key &&
+                isPluginVisualizer(get(def)) &&
+                !pluginVisualizers().containsKey(get(def)))
+              get(def) as String: 'Unavailable plugin visualizer',
             if (def.key == librarySource.key) ...pluginLibraries(),
             if (def.key == voiceAmazonLocale.key)
               for (final locale in PryonCatalog.locales)
@@ -1505,6 +1696,74 @@ class SettingsManager extends Manager {
       gestures: !disableGestures,
       glanceActions: !disableGlance,
     );
+  }
+
+  Future<List<String>?> _ksWakeMigratedWords() async {
+    final ksWakeIds = {...?bundledWakeWords[WakeWordEngineType.ksWake]};
+    if (ksWakeIds.isEmpty) return null;
+    List<String> activeIds;
+    try {
+      final raw = jsonDecode(get(voiceWakeWords));
+      if (raw is! List) return null;
+      activeIds = [for (final id in raw) '$id'];
+    } catch (_) {
+      return null;
+    }
+    if (activeIds.isEmpty || !activeIds.every(ksWakeIds.contains)) {
+      return null;
+    }
+    final ksWakePhrases = {for (final id in ksWakeIds) wakeWordPhraseFor(id)};
+    var fleetSyncsHaWake = false;
+    try {
+      final synced = jsonDecode(get(fleetSyncedKeys));
+      if (synced is List) {
+        fleetSyncsHaWake =
+            synced.contains(voiceHaWakeWord.key) ||
+            synced.contains(voiceHaWakeWord2.key);
+      }
+    } catch (_) {}
+    if (_prefs.get(_prefix + voiceWakeWords.key) == null || fleetSyncsHaWake) {
+      final haWake1 = get(voiceHaWakeWord);
+      final haWake2 = get(voiceHaWakeWord2);
+      if (haWake1 == 'no_wake_word' &&
+          (haWake2.isEmpty || haWake2 == 'no_wake_word')) {
+        return null;
+      }
+      for (final pick in [haWake1, haWake2]) {
+        if (pick.isNotEmpty &&
+            pick != 'no_wake_word' &&
+            !ksWakePhrases.contains(pick)) {
+          return null;
+        }
+      }
+    }
+    final pendingRaw = get(voicePendingSelects);
+    if (pendingRaw.isNotEmpty) {
+      try {
+        final pending = jsonDecode(pendingRaw);
+        if (pending is Map) {
+          for (final key in const ['wake_word', 'wake_word_2']) {
+            final pick = '${pending[key] ?? ''}';
+            if (pick.isNotEmpty &&
+                pick != 'no_wake_word' &&
+                !ksWakePhrases.contains(pick)) {
+              return null;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    final customRoot = await _customWakeWordsDir();
+    if (customRoot != null) {
+      for (final id in activeIds) {
+        final jsonFile = File('${customRoot.path}/vswakeword/$id.json');
+        final onnxFile = File('${customRoot.path}/vswakeword/$id.onnx');
+        if (await jsonFile.exists() && await onnxFile.exists()) {
+          return null;
+        }
+      }
+    }
+    return activeIds;
   }
 
   Future<void> _migrateLegacyKioskToGuestRole() async {

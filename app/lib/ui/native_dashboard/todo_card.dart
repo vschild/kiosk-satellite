@@ -185,6 +185,7 @@ class _TodoCardState extends State<TodoCard> {
   void didUpdateWidget(TodoCard old) {
     super.didUpdateWidget(old);
     if (!todoSwitchOf(widget.card.config).contains(_picked)) _picked = null;
+    _drawn = null;
     _listen();
     _follow();
   }
@@ -271,6 +272,7 @@ class _TodoCardState extends State<TodoCard> {
     if (_drawn != null && next != null && _drawn!.sameAs(next)) {
       return;
     }
+    _drawn = next;
     _scheduleTick();
     setState(() {});
   }
@@ -316,7 +318,7 @@ class _TodoCardState extends State<TodoCard> {
 
   @override
   Widget build(BuildContext context) {
-    _drawn = _captureSnapshot();
+    _drawn ??= _captureSnapshot();
     final scope = widget.scope, card = widget.card;
     final layout = todoLayoutOf(card.config);
     final body = Material(
@@ -333,7 +335,10 @@ class _TodoCardState extends State<TodoCard> {
           picked: _picked,
           onPick: (entity) {
             scope.feedback(TouchFeedback.tap);
-            setState(() => _picked = entity);
+            setState(() {
+              _picked = entity;
+              _drawn = null;
+            });
             _scheduleTick();
           },
         ),
@@ -386,6 +391,7 @@ class _TodoBody extends StatelessWidget {
   Color get _amber =>
       _fade(t.dark ? const Color(0xFFFCC934) : const Color(0xFFB06000));
 
+  TextStyle get _title => scope.titleText.copyWith(height: 1.3, color: _ink);
   TextStyle get _name => scope.bodyText.copyWith(height: 1.3, color: _ink);
   TextStyle get _second =>
       scope.secondaryText.copyWith(height: 1.3, color: _muted);
@@ -731,7 +737,7 @@ class _TodoBody extends StatelessWidget {
                   title.isEmpty ? list.name : title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: _name,
+                  style: _title,
                 ),
                 Text.rich(
                   sub,
@@ -1443,7 +1449,7 @@ class _TodoBody extends StatelessWidget {
                       title.isEmpty ? list.name : title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: _name,
+                      style: _title,
                     ),
                     Text.rich(
                       wide
@@ -1491,7 +1497,7 @@ class _TodoBody extends StatelessWidget {
                   title.isEmpty ? list.name : title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: _name,
+                  style: _title,
                 ),
               ),
             ],

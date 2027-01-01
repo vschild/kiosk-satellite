@@ -283,6 +283,10 @@ class MaRemotePlayer implements RemotePlayer {
   int? _groupVolume;
   bool? _groupMuted;
 
+  /// How many other speakers play with this one, or null while it plays
+  /// alone or is a saved group itself, whose name says what it plays on.
+  int? _groupOthers;
+
   /// The group volume, 0 to 100, while the player plays in a group; null
   /// while it plays alone or the server has not said.
   int? get groupVolume => _groupVolume;
@@ -545,6 +549,7 @@ class MaRemotePlayer implements RemotePlayer {
     final muted = leader is Map ? leader['group_volume_muted'] : null;
     _groupVolume = level is num ? level.round().clamp(0, 100) : null;
     _groupMuted = muted is bool ? muted : null;
+    _groupOthers = _othersIn(leader);
     // Music Assistant leaves the leader out of the group volume unless it
     // is a plain player, so a bare Sendspin player under a universal one
     // (type 'protocol') reports only the others: the loudest member and
@@ -560,6 +565,17 @@ class MaRemotePlayer implements RemotePlayer {
         _groupMuted = false;
       }
     }
+  }
+
+  int? _othersIn(Object? leader) {
+    if (leader is! Map || leader['type'] == 'group') return null;
+    final members = leader['group_members'];
+    final others = {
+      _groupLeader,
+      if (members is List)
+        for (final m in members) '$m',
+    }..removeAll({'', effectivePlayerId, playerId, _ownerId});
+    return others.isEmpty ? null : others.length;
   }
 
   /// Set the volume of the group the player plays in (issue #867). Music
@@ -615,7 +631,8 @@ class MaRemotePlayer implements RemotePlayer {
     if (snap['volume'] != _volume ||
         snap['muted'] != _muted ||
         snap['groupVolume'] != _groupVolume ||
-        snap['groupMuted'] != _groupMuted) {
+        snap['groupMuted'] != _groupMuted ||
+        snap['groupOthers'] != _groupOthers) {
       _emit({...snap, 'volume': ?_volume, 'muted': ?_muted});
     }
   }
@@ -828,6 +845,7 @@ class MaRemotePlayer implements RemotePlayer {
     _groupLeader = '';
     _groupVolume = null;
     _groupMuted = null;
+    _groupOthers = null;
     try {
       await socket?.close();
     } catch (_) {}
@@ -968,23 +986,49 @@ class MaRemotePlayer implements RemotePlayer {
         previous['queueItemId'] == snap['queueItemId'] &&
         previous['mediaUri'] == snap['mediaUri'] &&
         previous['playing'] == playing;
-    // The elapsed time in a queue dict is live at the moment the server
-    // serializes it, while its stamp ('positionAtMs') marks when the
-    // server last heard from the player, which for a Sendspin player can
-    // be half a minute back. Extrapolating from the stamp counted that
-    // gap twice and ran the bar twenty seconds ahead of the audio; the
-    // arrival time is the base.
+    final now = DateTime.now().millisecondsSinceEpoch;
+    var positionMs = (snap['positionMs'] as num?)?.toInt() ?? 0;
+    final measuredAt = (snap['positionAtMs'] as num?)?.toInt();
+    final speed = (snap['playbackSpeed'] as num?)?.toDouble() ?? 1.0;
+    final durationMs = (snap['durationMs'] as num?)?.toInt() ?? 0;
+    var timeFresh = true;
+    if (playing && measuredAt != null) {
+      final gapMs = now - measuredAt;
+      // Music Assistant stores queue.elapsed_time as an anchor paired with
+      // elapsed_time_last_updated and derives the live position from both.
+      // When the server has not refreshed that anchor since playback started,
+      // dropping the stamp resets the progress bar on every queue poll
+      // (issue #2155). Only stamps from an unsynced clock are ignored and
+      // only recently measured stamps count as fresh for local rebasing.
+      if (gapMs >= -5000) {
+        final deltaMs = gapMs > 0 && speed > 0 ? (gapMs * speed).round() : 0;
+        final candidate = positionMs + deltaMs;
+        final plausible = durationMs > 0
+            ? candidate <= durationMs + 15000
+            : gapMs <= 86400000;
+        if (plausible) {
+          positionMs = durationMs > 0 ? min(candidate, durationMs) : candidate;
+          timeFresh = gapMs < 5000;
+        } else {
+          timeFresh = false;
+        }
+      } else {
+        timeFresh = false;
+      }
+    }
     _emit({
       for (final e in snap.entries)
-        if (e.key != 'state' && e.key != 'positionAtMs') e.key: e.value,
-      'receivedAt': DateTime.now().millisecondsSinceEpoch,
+        if (e.key != 'state' &&
+            e.key != 'positionAtMs' &&
+            e.key != 'playbackSpeed')
+          e.key: e.value,
+      'positionMs': positionMs,
+      'receivedAt': now,
       'playing': playing,
       'supportedCommands': commands,
       'volume': ?_volume,
       'muted': ?_muted,
-      // A time the server just measured, in a queue dict or a time
-      // event alike: what the local player's position follows.
-      'timeFresh': true,
+      'timeFresh': timeFresh,
       if (keepPosition) ...{
         'positionMs': previous['positionMs'],
         'receivedAt': previous['receivedAt'],
@@ -1124,7 +1168,8 @@ class MaRemotePlayer implements RemotePlayer {
     }
     // A radio stream's elapsed time is the station's, not the song's
     // (see queueTrackSnapshot): no duration, so no bar.
-    final duration = media['media_type'] == 'radio' ? null : media['duration'];
+    final radio = media['media_type'] == 'radio';
+    final duration = radio ? null : media['duration'];
     final durationMs = duration is num ? (duration * 1000).round() : 0;
     position = max(0, durationMs > 0 ? min(position, durationMs) : position);
     // A protocol player lists no sources of its own: its owner's list
@@ -1160,6 +1205,7 @@ class MaRemotePlayer implements RemotePlayer {
       'volume': ?_volume,
       'muted': ?_muted,
       'timeFresh': elapsed != null,
+      if (radio) 'mediaType': 'radio',
     });
   }
 
@@ -1169,9 +1215,13 @@ class MaRemotePlayer implements RemotePlayer {
     if (snapshot != null) {
       snapshot = {
         for (final e in snapshot.entries)
-          if (e.key != 'groupVolume' && e.key != 'groupMuted') e.key: e.value,
+          if (e.key != 'groupVolume' &&
+              e.key != 'groupMuted' &&
+              e.key != 'groupOthers')
+            e.key: e.value,
         'groupVolume': ?_groupVolume,
         'groupMuted': ?_groupMuted,
+        'groupOthers': ?_groupOthers,
       };
     }
     _snapshot = snapshot;

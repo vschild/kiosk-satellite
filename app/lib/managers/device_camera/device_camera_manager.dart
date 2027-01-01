@@ -79,6 +79,13 @@ class DeviceCameraManager extends Manager {
 
   Future<void> _normalizeStreamResolution() async {
     if (_disposed) return;
+    // The sizes are another camera's while the USB camera picked is not
+    // connected. The size saved for it stays.
+    final picked = _settings.get(defs.cameraDevice);
+    if (defs.cameraBaseFacing(picked) == 'external' &&
+        _facings?.contains(picked) == false) {
+      return;
+    }
     // A backup can change the facing after the size. Wait for the whole batch.
     if (_settings.importing) {
       _resolutionNormalization?.cancel();
@@ -135,10 +142,111 @@ class DeviceCameraManager extends Manager {
   Future<List<String>> cameraFacings() async {
     if (_facings != null) return _facings!;
     try {
-      return _facings = await NativeCamera.facings();
+      final listed = await NativeCamera.cameras();
+      // A list the native side sent meanwhile is the newer one.
+      if (_facings == null) {
+        _setFacings(listed.facings, labels: listed.labels);
+      }
+      return _facings!;
     } catch (_) {
       return const [];
     }
+  }
+
+  void _setFacings(List<String> facings, {Map<String, String>? labels}) {
+    _facings = facings;
+    _settings.updateCameraFacings(facings, labels: labels);
+  }
+
+  /// How long the motion session gets to take the new camera before the
+  /// streaming sizes are read.
+  static const _camerasSettle = Duration(seconds: 2);
+  Timer? _camerasSettled;
+
+  /// How long the other features wait for a new camera to be measured.
+  static const _measureLimit = Duration(seconds: 5);
+  int _camerasRound = 0;
+
+  /// The cameras that came or went and were not told about yet.
+  final _changedCameras = <String>{};
+
+  /// The native side read the cameras again (issue #2140).
+  Future<void> _camerasListed(
+    List<String> facings, {
+    Map<String, String>? labels,
+    bool unplugged = false,
+    bool replugged = false,
+    bool unsupported = false,
+  }) async {
+    if (_disposed || Headless.active) return;
+    if (unsupported && !_settings.usbCameraUnsupported) {
+      log.warn(
+        name,
+        'a USB camera is connected, but Android on this device does not '
+        'support it',
+      );
+    }
+    _settings.updateUsbCameraUnsupported(unsupported);
+    final before = _facings;
+    final known = before?.toSet() ?? const <String>{};
+    final now = facings.toSet();
+    // Fewer cameras without one unplugged is a camera service that is slow
+    // or restarting, or a closed privacy shutter. A camera seen once stays.
+    if (!unplugged && !now.containsAll(known)) return;
+    final changed = {
+      ...now.difference(known),
+      ...known.difference(now),
+      if (replugged) ...{
+        'external',
+        for (final f in facings)
+          if (defs.cameraBaseFacing(f) == 'external') f,
+      },
+    };
+    if (changed.isEmpty) {
+      if (labels != null) {
+        _settings.updateCameraFacings(_facings ?? facings, labels: labels);
+      }
+      return;
+    }
+    final wasPresent = _present;
+    _present = facings.isNotEmpty;
+    _setFacings(facings, labels: labels);
+    // The first answer this run, and nobody was told there is no camera.
+    if (before == null && wasPresent != false) return;
+    log.info(
+      name,
+      facings.isEmpty
+          ? 'no camera left'
+          : 'cameras changed: ${facings.join(', ')}',
+    );
+    _changedCameras.addAll(changed);
+    final event = CamerasChanged(
+      facings: facings,
+      changed: {..._changedCameras},
+    );
+    final affected =
+        enabled &&
+        facings.isNotEmpty &&
+        event.affects(_settings.get(defs.cameraDevice));
+    final round = ++_camerasRound;
+    if (affected && (replugged || !known.containsAll(now))) {
+      // A camera that was just connected is measured before motion or anything
+      // else opens it. Measuring keeps a slow webcam busy for many seconds
+      // once it is open.
+      await refreshStreamResolutions().timeout(
+        _measureLimit,
+        onTimeout: () => const [],
+      );
+      // A newer list tells about these changes too.
+      if (_disposed || round != _camerasRound) return;
+    }
+    _changedCameras.clear();
+    bus.publish(event);
+    if (!affected) return;
+    _camerasSettled?.cancel();
+    _camerasSettled = Timer(_camerasSettle, () {
+      if (!_disposed) unawaited(refreshStreamResolutions());
+    });
   }
 
   /// The camera master switch as the rest of the app should read it: on
@@ -192,6 +300,7 @@ class DeviceCameraManager extends Manager {
       // Probe early so the settings surfaces and the ESPHome catalog have
       // the answer by the time they ask. Unawaited: with no Activity yet
       // the probe simply resolves later, on the first ask that finds one.
+      NativeCamera.onCamerasListed(_camerasListed);
       unawaited(cameraPresent());
       unawaited(cameraFacings());
       unawaited(visionSupport());
@@ -273,8 +382,8 @@ class DeviceCameraManager extends Manager {
         name: 'getCameraFacings',
         description:
             "The camera facings this device has, e.g. ['front'] on "
-            'single-camera hardware. The remote admin hides the '
-            'front/back picker when there is no choice to make.',
+            'single-camera hardware. A USB camera is external. The remote '
+            'admin hides the picker when there is no choice to make.',
         handler: (_) async => CommandResult.ok(await cameraFacings()),
       ),
     );
@@ -459,6 +568,8 @@ class DeviceCameraManager extends Manager {
   @override
   Future<void> dispose() async {
     _disposed = true;
+    NativeCamera.onCamerasListed(null);
+    _camerasSettled?.cancel();
     _resolutionNormalization?.cancel();
     _timer?.cancel();
     _timer = null;

@@ -5,7 +5,7 @@
   "settingMicSoftwareEchoCancellationTitle": "Подавление эха",
   "settingMicSoftwareEchoCancellationDescription": "Убирает собственные звуки киоска из микрофона, чтобы слово пробуждения и ассистент их не слышали. Оставьте включённым, если микрофон с собственным подавлением эха не звучит с ним хуже.",
   "settingMicNoiseSuppressionTitle": "Подавление шума",
-  "settingMicNoiseSuppressionDescription": "Убирает шипение из микрофона. Это меняет то, что слышит слово пробуждения; включайте для шипящего микрофона.",
+  "settingMicNoiseSuppressionDescription": "Снижает постоянное шипение микрофона и сетевой гул в звонках, потоках и голосовых командах, не влияя на распознавание слова пробуждения. Оставьте выключенным для максимальной точности распознавания речи, если шипение микрофона не мешает во время звонков по интеркому или в потоках с камеры.",
   "settingMicChannelTitle": "Канал микрофона",
   "settingMicChannelDescription": "Многоканальные микрофоны часто резервируют канал под распознавание речи; его выбор может улучшить определение.",
   "settingMicGainDbTitle": "Усиление микрофона",
@@ -25,7 +25,7 @@
   "screenAudioMicrophoneLevel": "Уровень микрофона",
   "screenAudioMicrophoneLevelHelp": "Говорите оттуда, где пользуетесь устройством; подстройте усиление так, чтобы обычная речь доходила примерно до конца зелёной зоны.",
   "settingMicEchoCancellationMethodTitle": "Метод подавления эха",
-  "settingMicEchoCancellationMethodDescription": "Автоматически проверяет GTCRN, пока киоск воспроизводит звуки, и переключается на AEC3, если остаётся слишком много эха. Выберите «Автоматически», чтобы повторить проверку.",
-  "screenAudioEchoMethodGtcrnDetected": "GTCRN (определено)",
+  "settingMicEchoCancellationMethodDescription": "Автоматически проверяет KS-AEC, пока киоск воспроизводит звуки, и переключается на AEC3, если остаётся слишком много эха. Выберите «Автоматически», чтобы повторить проверку.",
+  "screenAudioEchoMethodGtcrnDetected": "KS-AEC (определено)",
   "screenAudioEchoMethodAec3Detected": "AEC3 (определено)"
 }

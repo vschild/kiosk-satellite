@@ -31,6 +31,24 @@ const overlayAdbHint =
 const batteryAdbHint =
     'This device has no settings screen for it. Grant it over adb: '
     'adb shell dumpsys deviceidle whitelist +me.jxl.kiosk_satellite';
+const writeSettingsAdbHint =
+    'This device has no settings screen for it. Grant it over adb: '
+    'adb shell appops set me.jxl.kiosk_satellite WRITE_SETTINGS allow';
+const allFilesAdbHint =
+    'This device has no settings screen for it. Grant it over adb: '
+    'adb shell appops set me.jxl.kiosk_satellite MANAGE_EXTERNAL_STORAGE allow';
+const usageAccessAdbHint =
+    'This device has no settings screen for it. Grant it over adb: '
+    'adb shell appops set me.jxl.kiosk_satellite GET_USAGE_STATS allow';
+const notificationAccessAdbHint =
+    'This device has no settings screen for it. Grant it over adb: '
+    'adb shell cmd notification allow_listener me.jxl.kiosk_satellite/.MediaSessionListener';
+const deviceAdminAdbHint =
+    'This device has no settings screen for it. Grant it over adb: '
+    'adb shell dpm set-active-admin me.jxl.kiosk_satellite/.KioskAdminReceiver';
+const uiGuardAdbHint =
+    'This device has no settings screen for it. Grant it over adb: '
+    'adb shell settings put secure enabled_accessibility_services me.jxl.kiosk_satellite/me.jxl.kiosk_satellite.KioskAccessibilityService';
 
 /// The Dart side of the Kiosk Satellite Service (KioskSatelliteService.kt),
 /// the one foreground service that keeps the app alive.
@@ -84,6 +102,7 @@ class ServiceManager extends Manager {
     'esphome.enabled',
     'esphome.entities',
     'btproxy.enabled',
+    'ibeacon.enabled',
     'location.enabled',
     'person.sensor',
     'screensaver.dismiss_on_person',
@@ -204,6 +223,13 @@ class ServiceManager extends Manager {
           'Bluetooth proxy',
           'Keeps Bluetooth scanning running while the app is not on screen.',
         ),
+      if (s.get(defs.ibeaconEnabled) && !bs.pauseBluetoothBeacon)
+        const ServiceReason(
+          'ibeacon',
+          'iBeacon',
+          'Keeps Bluetooth LE iBeacon broadcasts running while the app is '
+              'not on screen.',
+        ),
       if (s.get(defs.esphomeEnabled) &&
           s.get(defs.esphomeEntities) &&
           s.get(defs.locationEnabled) &&
@@ -283,6 +309,7 @@ class ServiceManager extends Manager {
           _keepsMicrophone,
       'camera': ids.contains('camera'),
       'bluetooth': ids.contains('bluetooth'),
+      'bluetoothAdvertise': ids.contains('ibeacon'),
     };
   }
 

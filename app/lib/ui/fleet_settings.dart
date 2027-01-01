@@ -9,9 +9,14 @@ import '../app_container.dart';
 import '../core/events.dart';
 import '../managers/fleet/fleet_sync_manager.dart';
 import '../managers/settings/definitions.dart' as defs;
+import 'ground_control_tag.dart';
 import 'kit.dart';
 import 'settings_screen.dart'
-    show SettingTile, closeSettingsSubpage, openSettingsSubpage;
+    show
+        SettingTile,
+        closeSettingsSubpage,
+        openSettingRow,
+        openSettingsSubpage;
 import 'settings_search.dart';
 import 'subpage_icons.dart';
 import 'toast.dart';
@@ -45,7 +50,11 @@ class _FleetSettingsPanelState extends State<FleetSettingsPanel> {
     unawaited(_load());
     _changes = c.bus.on<FleetSyncChanged>().listen((_) => _load());
     _settingsSub = c.bus.on<SettingChanged>().listen((e) {
-      if (e.key.startsWith('fleet.') || e.key.startsWith('remote.')) _load();
+      if (e.key.startsWith('fleet.') ||
+          e.key.startsWith('remote.') ||
+          e.key.startsWith('ground_control.')) {
+        _load();
+      }
     });
     // Asking keeps the manager polling its followers at the fast cadence
     // while the page is open; the answer redraws the rows.
@@ -97,6 +106,7 @@ class _FleetSettingsPanelState extends State<FleetSettingsPanel> {
     final leading = status['leader'] == true;
     final following = status['following'] as Map?;
     final invite = status['invite'] as Map?;
+    final gc = status['groundControl'] as Map?;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -110,6 +120,15 @@ class _FleetSettingsPanelState extends State<FleetSettingsPanel> {
           leading: leading,
           following: following != null,
         ),
+        if (gc != null) ...[
+          const SizedBox(height: 16),
+          SectionHeading(fleetText(context, 'Ground Control Fleet Sync')),
+          _groundControlCard(
+            gc.cast<String, Object?>(),
+            leading: leading,
+            following: following != null,
+          ),
+        ],
         if (enabled && leading) ...[
           const SizedBox(height: 16),
           SectionHeading(fleetText(context, 'Followers')),
@@ -187,6 +206,190 @@ class _FleetSettingsPanelState extends State<FleetSettingsPanel> {
     );
   }
 
+  Widget _groundControlCard(
+    Map<String, Object?> gc, {
+    required bool leading,
+    required bool following,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final connected = gc['connected'] == true;
+    final baseUrl = '${gc['baseUrl'] ?? ''}';
+    final (String connWord, Color connColor, String connDetail) =
+        switch ('${gc['status'] ?? ''}') {
+          'connected' => (
+            voiceText(context, 'Connected'),
+            scheme.primary,
+            baseUrl,
+          ),
+          'connecting' => (
+            voiceText(context, 'Connecting'),
+            scheme.onSurfaceVariant,
+            baseUrl,
+          ),
+          'unreachable' => (
+            voiceText(context, 'Not reachable'),
+            scheme.tertiary,
+            baseUrl,
+          ),
+          'waiting_ha' => (
+            voiceText(context, 'Waiting for Home Assistant'),
+            scheme.tertiary,
+            voiceText(
+              context,
+              "Ground Control can't connect to Home Assistant. The kiosk keeps trying.",
+            ),
+          ),
+          'refused' => (
+            voiceText(context, 'Sign-in refused'),
+            scheme.tertiary,
+            voiceText(context, "Home Assistant refused this kiosk's token."),
+          ),
+          'pending' => (
+            voiceText(context, 'Waiting for approval'),
+            scheme.tertiary,
+            voiceText(
+              context,
+              'Approve this kiosk on the Kiosks page of the Ground Control app.',
+            ),
+          ),
+          'declined' => (
+            voiceText(context, 'Declined'),
+            scheme.tertiary,
+            voiceText(
+              context,
+              'This kiosk was declined in the Ground Control app. Approve it on the Kiosks page.',
+            ),
+          ),
+          'unsigned' => (
+            voiceText(context, 'Not accepted'),
+            scheme.tertiary,
+            voiceText(
+              context,
+              "This build of Kiosk Satellite can't connect to Ground Control.",
+            ),
+          ),
+          _ => (
+            voiceText(context, 'Searching'),
+            scheme.onSurfaceVariant,
+            voiceText(context, 'Looking for Ground Control on the network.'),
+          ),
+        };
+
+    Widget taggedTitle(String text) => Text.rich(
+      TextSpan(
+        text: text,
+        children: const [
+          WidgetSpan(child: SizedBox(width: 8)),
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: GroundControlTag(feature: 'fleet'),
+          ),
+        ],
+      ),
+    );
+
+    Widget statusTrailing(String label, Color color) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+      ],
+    );
+
+    final syncOn = gc['settingsSync'] == true;
+    final String syncSubtitle;
+    final String syncWord;
+    final Color syncColor;
+    if (!syncOn) {
+      syncSubtitle = fleetText(
+        context,
+        'Turned off in Ground Control settings.',
+      );
+      syncWord = l10n(context).groundControlValueOff;
+      syncColor = scheme.onSurfaceVariant;
+    } else if (!connected) {
+      syncSubtitle = connDetail.isNotEmpty
+          ? connDetail
+          : voiceText(context, 'Looking for Ground Control on the network.');
+      syncWord = connWord;
+      syncColor = connColor;
+    } else {
+      syncSubtitle = leading
+          ? fleetText(context, 'Syncing this fleet through Ground Control.')
+          : following
+          ? fleetText(
+              context,
+              'Synced through Ground Control, even when the leader is offline.',
+            )
+          : fleetText(context, 'Ready to sync through Ground Control.');
+      syncWord = voiceText(context, 'Connected');
+      syncColor = scheme.primary;
+    }
+
+    final backupsOn = gc['automaticBackups'] == true;
+    final lastBackupAt = (gc['lastBackupAt'] as num?)?.toInt() ?? 0;
+    final String backupsSubtitle;
+    final String backupsWord;
+    final Color backupsColor;
+    if (!backupsOn) {
+      backupsSubtitle = fleetText(
+        context,
+        'Turned off in Ground Control settings.',
+      );
+      backupsWord = l10n(context).groundControlValueOff;
+      backupsColor = scheme.onSurfaceVariant;
+    } else {
+      backupsSubtitle = !connected && connDetail.isNotEmpty
+          ? connDetail
+          : fleetText(context, 'Settings, credentials and Native Dashboards.');
+      if (lastBackupAt > 0) {
+        backupsWord = l10n(
+          context,
+        ).fleetGcBackedUpTime(_ago(context, lastBackupAt));
+        backupsColor = connected ? scheme.primary : scheme.onSurfaceVariant;
+      } else if (connected) {
+        backupsWord = l10n(context).groundControlValueOn;
+        backupsColor = scheme.primary;
+      } else {
+        backupsWord = connWord;
+        backupsColor = connColor;
+      }
+    }
+
+    return SearchLandingTarget(
+      id: 'x:fleet_ground_control',
+      child: SettingsCard(
+        children: [
+          SettingsRow(
+            title: taggedTitle(voiceText(context, 'Settings Sync')),
+            subtitle: Text(syncSubtitle),
+            trailing: statusTrailing(syncWord, syncColor),
+            onTap: () =>
+                openSettingRow(context, c, defs.groundControlFleetSync.key),
+          ),
+          SettingsRow(
+            title: taggedTitle(voiceText(context, 'Automatic Backups')),
+            subtitle: Text(backupsSubtitle),
+            trailing: statusTrailing(backupsWord, backupsColor),
+            onTap: () =>
+                openSettingRow(context, c, defs.groundControlFleetBackups.key),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ── The leader ──────────────────────────────────────────────────────
 
   Widget _followersCard(Map<String, Object?> status) {
@@ -234,7 +437,7 @@ class _FleetSettingsPanelState extends State<FleetSettingsPanel> {
         runSpacing: 4,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Text('${f['address']}'),
+          if ('${f['address'] ?? ''}'.isNotEmpty) Text('${f['address']}'),
           if ('${f['version']}'.isNotEmpty)
             _Tag('${f['version']}', error: phase == 'version'),
           if (f['profile'] != 'default')
@@ -525,7 +728,8 @@ class _FleetSettingsPanelState extends State<FleetSettingsPanel> {
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text('${leader['address']}'),
+              if ('${leader['address'] ?? ''}'.isNotEmpty)
+                Text('${leader['address']}'),
               if ('${leader['version'] ?? ''}'.isNotEmpty)
                 _Tag('${leader['version']}'),
               _Tag(fleetText(context, 'Leader'), accent: true),
@@ -611,7 +815,8 @@ class _FleetSettingsPanelState extends State<FleetSettingsPanel> {
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text('${leader['address']}'),
+              if ('${leader['address'] ?? ''}'.isNotEmpty)
+                Text('${leader['address']}'),
               if ('${leader['version'] ?? ''}'.isNotEmpty)
                 _Tag('${leader['version']}'),
               _Tag(fleetText(context, 'Leader'), accent: true),
@@ -1069,6 +1274,7 @@ class _FleetProfilePageState extends State<FleetProfilePage> {
                           context,
                           container: c,
                           excluded: p.excluded,
+                          plugins: p.plugins,
                         );
                         if (picked == null) return;
                         await _save(p.copyWith(excluded: picked));
@@ -1195,7 +1401,7 @@ void registerProfileGlyphs(Map<String, Object?> status) {
 String settingPath(Map<String, Object?> e, [BuildContext? context]) => [
   context == null ? e['category'] : navigationText(context, '${e['category']}'),
   if (e['subpage'] != null)
-    context == null
+    context == null || e['plugin'] != null
         ? e['subpage']
         : settingsPageText(context, '${e['category']}', '${e['subpage']}'),
   context == null ? e['title'] : _settingTitle(context, e),
@@ -1438,6 +1644,7 @@ Future<Set<String>?> showExcludedDialog(
   BuildContext context, {
   required AppContainer container,
   required Set<String> excluded,
+  Set<String> plugins = const {},
 }) {
   final chosen = {...excluded};
   Map<String, Map<String, Object?>>? syncable;
@@ -1499,9 +1706,13 @@ Future<Set<String>?> showExcludedDialog(
                     ListTile(
                       dense: true,
                       title: Text(where(key)),
-                      subtitle: Text(
-                        _settingDescription(ctx, syncable?[key] ?? {}),
-                      ),
+                      subtitle: switch (_settingDescription(
+                        ctx,
+                        syncable?[key] ?? {},
+                      )) {
+                        '' => null,
+                        final d => Text(d),
+                      },
                       trailing: IconButton(
                         icon: const Icon(Icons.close),
                         tooltip: fleetText(ctx, 'Sync it again'),
@@ -1522,6 +1733,7 @@ Future<Set<String>?> showExcludedDialog(
                   ctx,
                   syncable: syncable ?? const {},
                   already: chosen,
+                  plugins: plugins,
                 );
                 if (key != null) setState(() => chosen.add(key));
               },
@@ -1555,6 +1767,7 @@ Future<String?> showExcludePicker(
   BuildContext context, {
   required Map<String, Map<String, Object?>> syncable,
   required Set<String> already,
+  Set<String> plugins = const {},
 }) {
   var query = '';
   return showDialog<String>(
@@ -1567,6 +1780,8 @@ Future<String?> showExcludePicker(
               for (final e in syncable.values)
                 if (!already.contains('${e['key']}') &&
                     e['hidden'] != true &&
+                    (e['plugin'] == null ||
+                        plugins.contains('${e['plugin']}')) &&
                     (q.isEmpty ||
                         '${settingPath(e, ctx)} ${e['title']} ${e['category']} ${e['subpage'] ?? ''}'
                             .toLowerCase()
@@ -1604,7 +1819,10 @@ Future<String?> showExcludePicker(
                         ListTile(
                           dense: true,
                           title: Text(settingPath(e, ctx)),
-                          subtitle: Text(_settingDescription(ctx, e)),
+                          subtitle: switch (_settingDescription(ctx, e)) {
+                            '' => null,
+                            final d => Text(d),
+                          },
                           onTap: () => Navigator.pop(ctx, '${e['key']}'),
                         ),
                     ],
@@ -1932,7 +2150,8 @@ class _FleetInviteOverlayState extends State<FleetInviteOverlay> {
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text('${leader['address']}'),
+                      if ('${leader['address'] ?? ''}'.isNotEmpty)
+                        Text('${leader['address']}'),
                       if ('${leader['version'] ?? ''}'.isNotEmpty)
                         _Tag('${leader['version']}'),
                       _Tag(fleetText(context, 'Leader'), accent: true),

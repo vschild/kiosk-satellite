@@ -28,7 +28,7 @@ Go through the setup wizard on the screen or at `http://<show ip>:2324` in a bro
 
 ## Wake Word
 
-Pick the engine with **Wake word engine** under **Voice Satellite > Wake Word**, with the **VS Wake word engine** select in Home Assistant or in the setup wizard. The Show offers vsWakeWord, microWakeWord and openWakeWord.
+Pick the engine with **Wake word engine** under **Voice Satellite > Wake Word**, with the **VS Wake word engine** select in Home Assistant or in the setup wizard. The Show offers KS-Wake, vsWakeWord, microWakeWord and openWakeWord.
 
 **Amazon**, the engine Echo devices shipped with, shows up only when you install Pryon's files in `/data/pryon`. See [Amazon's wake word engine](https://github.com/jxlarrea/lineageos-echo-kiosk-satellite/blob/main/docs/echo-show-8-2nd-gen.md#amazons-wake-word-engine) in the image guide. Kiosk Satellite reads the models the image has when it starts, so restart the Show after you install or change the files. With **Amazon** picked, a **Wake word language** select shows up under the engine. It lists the locales of the models you installed and starts on the first one in `locales.txt`.
 
@@ -38,7 +38,7 @@ Each model also has its own stop word, so **Stop word interruption** works as it
 
 Keep the Show's master volume at 60% and Kiosk Satellite's media player and assistant volumes at 100%. That fills a room. The Show's amplifier is far stronger than its speakers need, so the image holds the speaker 6 dB under the amplifier's full output even at 100%. A fresh install of the image starts at these levels.
 
-The microphones come in raw, so Kiosk Satellite adds a 24 dB base gain under **Microphone gain** on this Show. The slider's 0 dB is the right level for the device.
+The microphones come in raw, so Kiosk Satellite adds a 16 dB base gain under **Microphone gain** on this Show. The slider's 0 dB is the right level for the device.
 
 ## The Button
 

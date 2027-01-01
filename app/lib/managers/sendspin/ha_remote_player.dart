@@ -57,6 +57,8 @@ class HaRemotePlayer implements RemotePlayer {
   static const featureNext = 32;
   static const featureTurnOn = 128;
   static const featureTurnOff = 256;
+  static const featureVolumeStep = 1024;
+  static const featureSelectSource = 2048;
   static const featureStop = 4096;
   static const featurePlay = 16384;
   static const featureShuffle = 32768;
@@ -353,10 +355,16 @@ class HaRemotePlayer implements RemotePlayer {
   }) {
     final playing = state == 'playing' || state == 'buffering';
     final paused = state == 'paused';
-    final features = (attributes['supported_features'] as num?)?.toInt() ?? 0;
+    final features = switch (attributes['supported_features']) {
+      final num n => n.toInt(),
+      _ => 0,
+    };
     bool has(int bit) => features & bit != 0;
     final contentId = '${attributes['media_content_id'] ?? ''}'.trim();
-    final volume = (attributes['volume_level'] as num?)?.toDouble();
+    final volume = switch (attributes['volume_level']) {
+      final num n => n.toDouble(),
+      _ => null,
+    };
     // A Sonos entity's TV or line-in input, which Home Assistant passes
     // on as the speaker's own resource URI: nothing to show but the
     // input's name, and by default not even that.
@@ -404,8 +412,14 @@ class HaRemotePlayer implements RemotePlayer {
       if (has(featureVolumeSet)) 'volume',
     ];
     final now = DateTime.now().millisecondsSinceEpoch;
-    final duration = (attributes['media_duration'] as num?)?.toDouble();
-    var position = (attributes['media_position'] as num?)?.toDouble() ?? 0;
+    final duration = switch (attributes['media_duration']) {
+      final num n => n.toDouble(),
+      _ => null,
+    };
+    var position = switch (attributes['media_position']) {
+      final num n => n.toDouble(),
+      _ => 0.0,
+    };
     final updatedAt = attributes['media_position_updated_at'];
     if (playing && updatedAt is String) {
       final stamp = DateTime.tryParse(updatedAt);
@@ -422,9 +436,11 @@ class HaRemotePlayer implements RemotePlayer {
     // stopped tracking the position leaves the last report under a stale
     // stamp, so the extrapolation runs on past the end of the track it
     // claims to describe: the same tell, a few seconds late.
-    final live =
+    final radio =
         attributes['media_content_type'] == 'channel' ||
-        isRadioUri('${attributes['media_content_id'] ?? ''}') ||
+        isRadioUri('${attributes['media_content_id'] ?? ''}');
+    final live =
+        radio ||
         (playing &&
             duration != null &&
             duration > 0 &&
@@ -444,6 +460,7 @@ class HaRemotePlayer implements RemotePlayer {
       'positionMs': (position * 1000).round(),
       'receivedAt': now,
       'playing': playing,
+      if (radio) 'mediaType': 'radio',
       'shuffle': attributes['shuffle'] == true,
       'repeat': repeatMode('${attributes['repeat'] ?? ''}'),
       'supportedCommands': commands,

@@ -5,7 +5,8 @@ import 'dart:math' show Random, sqrt;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
-import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show ValueNotifier, listEquals, visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:permission_handler/permission_handler.dart';
@@ -41,11 +42,19 @@ class IntercomKiosk {
     required this.port,
     required this.version,
     this.tls = false,
-  });
+    List<String> addresses = const [],
+  }) : addresses = [
+         for (final a in addresses)
+           if (a.trim().isNotEmpty &&
+               a.trim() != 'Ground Control' &&
+               a.trim() != 'unknown')
+             a.trim(),
+       ];
 
   final String id;
   String name;
   String address;
+  List<String> addresses;
   int port;
   String version;
   bool tls;
@@ -58,6 +67,24 @@ class IntercomKiosk {
     host: address,
     port: callPort,
   ).toString();
+
+  List<String> get allAddresses {
+    final out = <String>[];
+    void add(String raw) {
+      final v = raw.trim();
+      if (v.isEmpty || v == 'Ground Control' || v == 'unknown') return;
+      if (!out.contains(v)) out.add(v);
+    }
+
+    add(address);
+    for (final a in addresses) {
+      add(a);
+    }
+    return out;
+  }
+
+  String urlFor(String host) =>
+      Uri(scheme: tls ? 'https' : 'http', host: host, port: port).toString();
 
   /// Whether the kiosk is discovered or remains in the saved fleet.
   bool heard = true;
@@ -109,6 +136,37 @@ class IntercomKiosk {
       },
     };
   }
+}
+
+/// A caller picked under Answer automatically for or Always ring for: the id
+/// it calls with and the name it had when it was picked.
+class IntercomCaller {
+  const IntercomCaller(this.id, this.name);
+  final String id;
+  final String name;
+
+  /// The saved pick list: a JSON list of `{id, name}`.
+  static List<IntercomCaller> parse(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      final seen = <String>{};
+      return [
+        for (final entry in decoded)
+          if (entry is Map &&
+              entry['id'] is String &&
+              (entry['id'] as String).isNotEmpty &&
+              seen.add(entry['id'] as String))
+            IntercomCaller(entry['id'] as String, '${entry['name'] ?? ''}'),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static String encode(Iterable<IntercomCaller> callers) => jsonEncode([
+    for (final c in callers) {'id': c.id, 'name': c.name},
+  ]);
 }
 
 /// The call this kiosk is on, or was on until the card closes.
@@ -548,8 +606,9 @@ class IntercomManager extends Manager {
   Duration cameraSwitchWait = const Duration(seconds: 8);
   Timer? _cameraSwitchTimer;
 
-  /// Whether this device has a front and a back camera to switch between.
-  bool _bothCameras = false;
+  /// The cameras this device has to switch between, in the order the call
+  /// goes through them.
+  List<String> _cameras = const [];
 
   /// Asks for the camera. Swapped in tests.
   Future<bool> Function() cameraPermission = () =>
@@ -820,20 +879,44 @@ class IntercomManager extends Manager {
           continue;
         }
         heard.add(id);
+        final primary = '${d['address'] ?? ''}'.trim();
+        final incomingAddresses = <String>[
+          if (primary.isNotEmpty &&
+              primary != 'Ground Control' &&
+              primary != 'unknown')
+            primary,
+          if (d['addresses'] is List)
+            for (final a in d['addresses'] as List)
+              if ('$a'.trim().isNotEmpty &&
+                  '$a'.trim() != 'Ground Control' &&
+                  '$a'.trim() != 'unknown')
+                '$a'.trim(),
+        ];
         final k = _kiosks[id];
         if (k == null) {
           _kiosks[id] = IntercomKiosk(
             id: id,
             name: '${d['name'] ?? ''}',
-            address: '${d['address'] ?? ''}',
+            address: primary,
             port: (d['port'] as num?)?.toInt() ?? 2324,
             version: '${d['version'] ?? ''}',
             tls: d['tls'] == true,
+            addresses: incomingAddresses,
           );
         } else {
+          final nextPort = (d['port'] as num?)?.toInt() ?? k.port;
+          final keepProven =
+              k.enabled != null &&
+              !k.probeFailed &&
+              incomingAddresses.contains(k.address);
+          final nextAddress = keepProven ? k.address : primary;
+          final gainedCandidate =
+              k.probeFailed &&
+              incomingAddresses.any((a) => !k.allAddresses.contains(a));
           if (k.tls != (d['tls'] == true) ||
-              k.address != '${d['address'] ?? ''}' ||
-              k.port != ((d['port'] as num?)?.toInt() ?? k.port)) {
+              k.address != nextAddress ||
+              k.port != nextPort ||
+              gainedCandidate) {
             k
               ..enabled = null
               ..keyFingerprint = null
@@ -843,8 +926,9 @@ class IntercomManager extends Manager {
           k
             ..tls = d['tls'] == true
             ..name = '${d['name'] ?? ''}'
-            ..address = '${d['address'] ?? ''}'
-            ..port = (d['port'] as num?)?.toInt() ?? k.port
+            ..address = nextAddress
+            ..addresses = incomingAddresses
+            ..port = nextPort
             ..version = '${d['version'] ?? ''}'
             ..heard = true;
         }
@@ -893,22 +977,81 @@ class IntercomManager extends Manager {
   }
 
   Future<void> _probe(IntercomKiosk k) async {
-    final url = k.url;
-    final res = await _get('$url/api/intercom/identity', timeout: probeTimeout);
-    if (k.url != url) return;
-    if (res?.statusCode == 429) return;
+    final candidates = k.allAddresses;
+    if (candidates.isEmpty) {
+      k
+        ..probedAt = DateTime.now()
+        ..probeFailed = true
+        ..enabled = null;
+      return;
+    }
+    final tlsBefore = k.tls;
+    final portBefore = k.port;
+    http.Response? res;
+    Map<String, Object?>? data;
+    String? answeredHost;
+    http.Response? fallbackRes;
+    Map<String, Object?>? fallbackData;
+    String? fallbackHost;
+
+    for (final host in candidates) {
+      final r = await _get(
+        '${k.urlFor(host)}/api/intercom/identity',
+        timeout: probeTimeout,
+      );
+      if (k.tls != tlsBefore || k.port != portBefore) return;
+      if (r == null) continue;
+      if (r.statusCode == 429) {
+        fallbackRes ??= r;
+        fallbackHost ??= host;
+        continue;
+      }
+      if (r.statusCode == 404) {
+        fallbackRes ??= r;
+        fallbackHost ??= host;
+        continue;
+      }
+      final parsed = _jsonOf(r);
+      if (r.statusCode == 200 && parsed != null) {
+        final reportedId = '${parsed['id'] ?? ''}';
+        if (candidates.length <= 1 ||
+            reportedId.isEmpty ||
+            reportedId == k.id) {
+          res = r;
+          data = parsed;
+          answeredHost = host;
+          break;
+        }
+        fallbackRes ??= r;
+        fallbackData ??= parsed;
+        fallbackHost ??= host;
+      } else {
+        fallbackRes ??= r;
+        fallbackHost ??= host;
+      }
+    }
+
+    res ??= fallbackRes;
+    data ??= fallbackData;
+    answeredHost ??= fallbackHost;
+
+    if (res?.statusCode == 429) {
+      if (answeredHost != null) k.address = answeredHost;
+      return;
+    }
     k.probedAt = DateTime.now();
-    final data = _jsonOf(res);
     if (res == null || res.statusCode != 200 || data == null) {
       k.probeFailed = true;
       k.enabled = null;
       // An older build without the route: the intercom is off there.
       if (res != null && res.statusCode == 404) {
+        if (answeredHost != null) k.address = answeredHost;
         k.probeFailed = false;
         k.enabled = false;
       }
       return;
     }
+    if (answeredHost != null) k.address = answeredHost;
     final endpoint = data['endpoint'];
     if (endpoint is Map &&
         endpoint['port'] is int &&
@@ -950,7 +1093,12 @@ class IntercomManager extends Manager {
   IntercomKiosk? _matchKiosk(String t) {
     final lower = t.toLowerCase();
     return _kiosks.values
-        .where((k) => k.name.toLowerCase() == lower || k.address == t)
+        .where(
+          (k) =>
+              k.name.toLowerCase() == lower ||
+              k.address == t ||
+              k.allAddresses.contains(t),
+        )
         .firstOrNull;
   }
 
@@ -1018,6 +1166,7 @@ class IntercomManager extends Manager {
           _kiosks.values,
           name: (k) => k.name,
           address: (k) => k.address,
+          addresses: (k) => k.allAddresses,
           rooms: rooms,
         );
         if (matches.length != 1) {
@@ -1102,7 +1251,7 @@ class IntercomManager extends Manager {
     'video': videoEnabled,
     'cameraReady': cameraReady,
     'autoAnswerCamera': _settings.get(defs.intercomAutoAnswerCamera),
-    'canSwitchCamera': cameraReady && _bothCameras,
+    'canSwitchCamera': cameraReady && _cameras.length > 1,
     'self': {'id': _selfId, 'name': _selfName},
     'call': _call?.toJson(),
     'kiosks':
@@ -2370,18 +2519,29 @@ class IntercomManager extends Manager {
     // which hid the video buttons until the app was restarted (issue
     // #1933), so the list is read again each time an Activity attaches.
     _subs.add(bus.on<ActivityAttached>().listen((_) => _readCameras()));
+    // A USB camera can come and go (issue #2140).
+    _subs.add(bus.on<CamerasChanged>().listen((_) => _readCameras()));
     unawaited(_readCameras());
   }
 
   Future<void> _readCameras() async {
     final r = await commands.execute('getCameraFacings', const {});
     if (!r.ok || r.data is! List) return;
-    final facings = r.data as List;
-    final has = facings.isNotEmpty;
-    final both = facings.contains('front') && facings.contains('back');
-    if (has == _hasCamera && both == _bothCameras) return;
-    _hasCamera = has;
-    _bothCameras = both;
+    final listed = [
+      for (final item in r.data as List)
+        if (item is String && defs.isCameraDeviceOption(item)) item,
+    ];
+    final facings = <String>[];
+    for (final base in defs.cameraDevice.options!) {
+      for (final f in listed) {
+        if (defs.cameraBaseFacing(f) == base && !facings.contains(f)) {
+          facings.add(f);
+        }
+      }
+    }
+    if (_hasCamera != null && listEquals(facings, _cameras)) return;
+    _hasCamera = facings.isNotEmpty;
+    _cameras = facings;
     _changed();
   }
 
@@ -2545,18 +2705,24 @@ class IntercomManager extends Manager {
     }),
   );
 
-  /// Moves the call to the other camera. The Camera setting stays as it is,
+  /// Moves the call to the next camera. The Camera setting stays as it is,
   /// so the next call starts there again.
   Future<CommandResult> _switchCamera() async {
     final c = _call;
     if (c == null) return const CommandResult.fail('no call');
-    if (!c.cameraOn || !_bothCameras) {
+    if (!c.cameraOn || _cameras.length < 2) {
       return const CommandResult.fail('camera unavailable');
     }
     if (c.switchedFrom != null) return const CommandResult.ok();
-    final from = c.lens ?? _settings.get(defs.cameraDevice);
+    final String from = c.lens ?? _settings.get(defs.cameraDevice);
+    final currentIndex = _cameras.indexOf(from);
+    final fallbackIndex = currentIndex >= 0
+        ? currentIndex
+        : _cameras.indexWhere(
+            (cam) => defs.cameraBaseFacing(cam) == defs.cameraBaseFacing(from),
+          );
     c.switchedFrom = from;
-    c.lens = from == 'back' ? 'front' : 'back';
+    c.lens = _cameras[(fallbackIndex + 1) % _cameras.length];
     _cameraSwitchTimer = Timer(cameraSwitchWait, () {
       if (_call == c) _onCameraFailed();
     });
@@ -2676,7 +2842,7 @@ class IntercomManager extends Manager {
       _armConnectTimeout();
       return CommandResult.ok({'status': 'listening'});
     }
-    final auto = _settings.get(defs.intercomAnswerMode) == 'auto';
+    final auto = _answersItself(peer);
     _setState('ringing');
     log.info(name, '${peer['name']} is calling');
     unawaited(_ring(short: auto));
@@ -2706,6 +2872,27 @@ class IntercomManager extends Manager {
       'video': videoEnabled,
     });
   }
+
+  /// Whether a call from [peer] opens on its own: the answer mode, turned
+  /// around for the callers that mode's own list names (issue #2139). Do not
+  /// disturb never gets here.
+  bool _answersItself(Map<String, Object?> peer) {
+    final id = '${peer['id']}';
+    if (_settings.get(defs.intercomAnswerMode) != 'auto') {
+      return IntercomCaller.parse(
+        _settings.get(defs.intercomAutoAnswerFor),
+      ).any((c) => c.id == id);
+    }
+    return !IntercomCaller.parse(_settings.get(defs.intercomAlwaysRingFor)).any(
+      (c) => c.id == id || (c.id == defs.intercomNotKiosks && !_isKiosk(peer)),
+    );
+  }
+
+  /// Whether [peer] is a kiosk from the Kiosks list. A call from this very
+  /// device is a plugin's, whatever it says it is.
+  bool _isKiosk(Map<String, Object?> peer) =>
+      _kiosks.containsKey('${peer['id']}') &&
+      InternetAddress.tryParse('${peer['address']}')?.isLoopback != true;
 
   /// A call or an announcement coming in wakes a dark screen and brings
   /// the kiosk in front of whatever app covers it, the way a wake word
@@ -3723,6 +3910,7 @@ List<T> matchKiosks<T>(
   Iterable<T> kiosks, {
   required String Function(T) name,
   String Function(T)? address,
+  Iterable<String> Function(T)? addresses,
   Map<String, ({String alias, String area})> rooms = const {},
 }) {
   final asked = normalizeKioskName(target);
@@ -3736,9 +3924,11 @@ List<T> matchKiosks<T>(
     ];
   }
 
+  final trimmed = target.trim();
   final exact = [
     for (final k in kiosks)
-      if (address?.call(k) == target.trim() ||
+      if (address?.call(k) == trimmed ||
+          (addresses?.call(k).contains(trimmed) ?? false) ||
           namesOf(k).any((n) => normalizeKioskName(n) == asked))
         k,
   ];

@@ -28,7 +28,10 @@ import me.jxl.kiosk.plugins.OverlaySpec
 import me.jxl.kiosk.plugins.PlayerListener
 import me.jxl.kiosk.plugins.PluginHost
 import me.jxl.kiosk.plugins.PluginViewFactory
+import me.jxl.kiosk.plugins.VisualizerFactory
+import me.jxl.kiosk.plugins.VisualizerSpec
 import me.jxl.kiosk_satellite.Headless
+import me.jxl.kiosk_satellite.visualizer.PlaybackAudio
 import org.json.JSONObject
 
 /** Process-owned runtime for explicitly installed, trusted SDK 1 plugins. */
@@ -73,15 +76,19 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
         fun onKey(event: KeyEvent) { current?.hardwareKey(event) }
 
         /**
-         * The plugin whose class appears in the crash's stack, walking
-         * causes too. A class counts only when the plugin's own loader
-         * defined it, so KS and SDK classes on the way never take the blame.
+         * The plugin whose class or session-scoped context appears in the crash's
+         * stack, walking causes too. A class counts only when the plugin's own
+         * loader defined it, so KS and SDK classes on the way never take the blame.
          */
         internal fun culprit(error: Throwable, loaders: List<Pair<String, ClassLoader>>): String? {
             if (loaders.isEmpty()) return null
+            val loadedIds = loaders.mapTo(HashSet()) { it.first }
             val seen = HashSet<Throwable>()
             var cause: Throwable? = error
             while (cause != null && seen.add(cause)) {
+                if (cause is PluginAttributedThrowable && cause.pluginId in loadedIds) {
+                    return cause.pluginId
+                }
                 for (frame in cause.stackTrace) for ((id, loader) in loaders) {
                     val owner = try { Class.forName(frame.className, false, loader).classLoader } catch (_: Throwable) { null }
                     if (owner === loader) return id
@@ -158,6 +165,47 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
             if (screensaverPending.compareAndSet(false, true)) main.postDelayed(screensaverUpdate, 250)
         }
         fun closeScreensavers() { screensavers.close(); main.removeCallbacks(screensaverUpdate) }
+        val visualizers = PluginVisualizers<VisualizerFactory>(packageDir)
+        fun visualizerSnapshot(): List<Map<String, Any>> = visualizers.snapshot().map { item ->
+            val sound = item + mapOf("session" to token, "microphone" to ("microphone" in manifest.capabilities))
+            if (item.containsKey("entry")) sound + mapOf(
+                "assetDirectory" to File(packageDir, "assets").canonicalPath,
+                "assetOrigin" to "https://ks-plugin-$token.invalid"
+            ) else sound
+        }
+        private val visualizerPending = AtomicBoolean(false)
+        private val visualizerUpdate = Runnable {
+            visualizerPending.set(false)
+            if (alive.get()) emit("visualizers", mapOf("id" to id, "session" to token, "visualizers" to visualizerSnapshot()), alive)
+        }
+        fun notifyVisualizers() {
+            if (visualizerPending.compareAndSet(false, true)) main.postDelayed(visualizerUpdate, 250)
+        }
+        fun closeVisualizers() { visualizers.close(); main.removeCallbacks(visualizerUpdate); closePlayback() }
+        private var playbackListener: PlaybackAudio.Listener? = null
+        private var playbackThread: java.util.concurrent.ExecutorService? = null
+        @Synchronized fun openPlayback(request: PluginPlaybackAudioRequest, listener: PluginHost.PlaybackAudioListener) {
+            check(alive.get()) { "Plugin session has ended" }
+            closePlayback()
+            val thread = Executors.newSingleThreadExecutor { task -> Thread(task, "plugin-$id-audio").apply { isDaemon = true } }
+            playbackThread = thread
+            playbackListener = PlaybackAudio.Listener(
+                request.bands, request.fps, request.waveform, request.fft, microphone = false, microphoneSound = false,
+                post = { task -> try { thread.execute(task); true } catch (_: java.util.concurrent.RejectedExecutionException) { false } },
+                onFrame = { frame ->
+                    try { if (alive.get()) listener.onFrame(frame) } catch (error: Throwable) {
+                        closePlayback()
+                        pluginFailed(this, error)
+                    }
+                },
+            ).also { PlaybackAudio.add(it) }
+        }
+        @Synchronized fun closePlayback() {
+            playbackListener?.let { PlaybackAudio.remove(it) }
+            playbackListener = null
+            playbackThread?.shutdown()
+            playbackThread = null
+        }
         val players = PluginPlayers()
         private val playersPending = AtomicBoolean(false)
         private val playersUpdate = Runnable {
@@ -242,6 +290,14 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
         fun closeStatusTiles() { statusTiles.close(); main.removeCallbacks(statusTileUpdate) }
         val overlays = PluginOverlays<OverlayFactory>()
         fun notifyOverlays() = emit("overlays", mapOf("id" to id, "session" to token, "overlays" to overlays.snapshot()), alive)
+        /** Overlays over other apps. Android shows them in windows of their own, with or without the Activity. */
+        val systemOverlays = PluginOverlays<OverlayFactory>()
+        fun notifySystemOverlays() = main.post { systemOverlayWindows.update(id, token, systemOverlays.live()) }
+        fun closeSystemOverlays() {
+            if ("overlay.system" !in manifest.capabilities) return
+            systemOverlays.close()
+            notifySystemOverlays()
+        }
         val views = PluginViews<PluginViewFactory>(manifest.nativeViewKeys)
         fun notifyViews() = emit("pluginViews", mapOf("id" to id, "session" to token, "views" to views.snapshot()), alive)
         val triggers = PluginTriggers(manifest::hasTrigger)
@@ -363,6 +419,21 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
         }
         /** Shizuku stays open while stop() runs, so a plugin can undo root changes such as iptables rules. */
         private fun shizukuOpen() = (alive.get() || stopping) && "shizuku" in manifest.capabilities
+        private var appContext: PluginApplicationContext? = null
+        @Synchronized fun applicationContext(): Context {
+            check(alive.get() || stopping) { "Plugin session has ended" }
+            return appContext ?: PluginApplicationContext.create(
+                base = context.applicationContext ?: context,
+                pluginId = id,
+                pluginRoot = File(pluginData, id),
+                isAlive = alive::get,
+                isStopping = { stopping },
+            ).also { appContext = it }
+        }
+        @Synchronized fun closeApplicationContext() {
+            appContext?.close()
+            appContext = null
+        }
         val alive = AtomicBoolean(true)
         /** True while plugin.stop() runs. Every other host call is already revoked. */
         @Volatile var stopping = false
@@ -405,8 +476,9 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                 log("Changed the $namespace setting $key to ${value.take(200)} with device owner access")
             }
             override fun executeCommand(command: String, arguments: Map<String, Any>, callback: PluginHost.CommandCallback) {
-                check(alive.get() && manifest.capabilities.any { it == "host.read" || it == "host.control" || it == "screensaver.mode" || it == "screensaver" }) { "Host capability is required" }
-                require(command.length in 1..80 && arguments.size <= 2 && arguments.all { it.key.length <= 32 && (it.value is Boolean || (it.value is String && (it.value as String).length <= 2048)) }) { "Invalid host request" }
+                check(alive.get() && manifest.capabilities.any { it == "host.read" || it == "host.control" || it == "screensaver.mode" || it == "screensaver" || it == "voice.speak" }) { "Host capability is required" }
+                val maxArgs = if (command == "speak") 4 else 2
+                require(command.length in 1..80 && arguments.size <= maxArgs && arguments.all { it.key.length <= 32 && (it.value is Boolean || (it.value is String && (it.value as String).length <= 2048)) }) { "Invalid host request" }
                 commandBudget.acquire()
                 val copied = HashMap(arguments)
                 val completed = AtomicBoolean(false)
@@ -585,7 +657,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                 emit("barcodeCancel", mapOf("id" to id, "session" to token, "scan" to current.id), alive)
             }
             override fun subscribe(event: String) {
-                check(alive.get() && "host.read" in manifest.capabilities) { "SDK 1 host.read access is required" }
+                check(alive.get() && ("host.read" in manifest.capabilities || (event == "voice.speech" && "voice.speak" in manifest.capabilities))) { "SDK 1 host.read access is required" }
                 require(PluginHostPolicy.validEvent(event)) { "Unknown KS event" }
                 if (PluginHostPolicy.entityEvent(event) && event !in subscriptions) {
                     require(subscriptions.count { PluginHostPolicy.entityEvent(it) } < 16) { "At most 16 entity subscriptions per plugin" }
@@ -593,7 +665,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                 if (subscriptions.add(event)) emit("hostSubscription", mapOf("id" to id, "session" to token, "event" to event, "subscribed" to true), alive)
             }
             override fun unsubscribe(event: String) {
-                check(alive.get() && "host.read" in manifest.capabilities) { "SDK 1 host.read access is required" }
+                check(alive.get() && ("host.read" in manifest.capabilities || (event == "voice.speech" && "voice.speak" in manifest.capabilities))) { "SDK 1 host.read access is required" }
                 require(PluginHostPolicy.validEvent(event)) { "Unknown KS event" }
                 if (subscriptions.remove(event)) emit("hostSubscription", mapOf("id" to id, "session" to token, "event" to event, "subscribed" to false), alive)
             }
@@ -616,12 +688,39 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                 publishScreensaverView(key, title, factory, false)
             override fun publishScreensaverView(key: String, title: String, factory: OverlayFactory, touch: Boolean) =
                 publishScreensaverView(key, title, factory, touch, false)
-            override fun publishScreensaverView(key: String, title: String, factory: OverlayFactory, touch: Boolean, alarms: Boolean) {
+            override fun publishScreensaverView(key: String, title: String, factory: OverlayFactory, touch: Boolean, alarms: Boolean) =
+                publishScreensaverView(key, title, factory, touch, alarms, false)
+            override fun publishScreensaverView(key: String, title: String, factory: OverlayFactory, touch: Boolean, alarms: Boolean, closes: Boolean) {
                 check(alive.get() && "screensaver" in manifest.capabilities) { "Screensaver capability is required" }
                 // Snooze and Stop are host.control commands: without them the view could not end the ring.
                 check(!alarms || "host.control" in manifest.capabilities) { "SDK 1 host.control access is required to take alarms over" }
-                screensavers.publishView(key, title, factory, touch, alarms)
+                // stopScreensaver is one too: without it the view could not close itself.
+                check(!closes || "host.control" in manifest.capabilities) { "SDK 1 host.control access is required to close the screensaver" }
+                screensavers.publishView(key, title, factory, touch, alarms, closes)
                 notifyScreensavers()
+            }
+            override fun openPlaybackAudio(options: Map<String, Any>, listener: PluginHost.PlaybackAudioListener) {
+                check(alive.get() && "playback.audio" in manifest.capabilities) { "SDK 1 playback.audio access is required" }
+                openPlayback(PluginPlaybackAudioRequest.parse(options), listener)
+            }
+            override fun closePlaybackAudio() {
+                check(alive.get() && "playback.audio" in manifest.capabilities) { "SDK 1 playback.audio access is required" }
+                closePlayback()
+            }
+            override fun publishVisualizer(key: String, title: String, spec: VisualizerSpec, factory: VisualizerFactory) {
+                check(alive.get() && "visualizer" in manifest.capabilities) { "SDK 1 visualizer access is required" }
+                visualizers.publishView(key, title, spec, factory)
+                notifyVisualizers()
+            }
+            override fun publishVisualizerAsset(key: String, title: String, entry: String, spec: VisualizerSpec) {
+                check(alive.get() && "visualizer" in manifest.capabilities) { "SDK 1 visualizer access is required" }
+                visualizers.publishAsset(key, title, entry, spec)
+                notifyVisualizers()
+            }
+            override fun removeVisualizer(key: String) {
+                check(alive.get() && "visualizer" in manifest.capabilities) { "SDK 1 visualizer access is required" }
+                visualizers.remove(key)
+                notifyVisualizers()
             }
             override fun publishPlayer(key: String, title: String, listener: PlayerListener) {
                 check(alive.get() && "player" in manifest.capabilities) { "SDK 1 player access is required" }
@@ -711,18 +810,31 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
             override fun hideWindow() = emit("hideWindow", mapOf("id" to id), alive)
             override fun showOverlay(key: String, spec: OverlaySpec, factory: OverlayFactory) {
                 check(alive.get() && "overlay" in manifest.capabilities) { "Plugin did not declare overlay access" }
-                overlays.show(key, PluginOverlays.Placement(
-                    spec.anchor() ?: "", spec.width(), spec.height(),
-                    listOf(spec.insetLeft(), spec.insetTop(), spec.insetRight(), spec.insetBottom()),
-                    spec.offsetX(), spec.offsetY(), spec.closeOnBack(), spec.layer() ?: "", spec.touchable(),
-                    spec.closeOnOutsideTouch(), spec.passOutsideTouch(), spec.enter() ?: "", spec.exit() ?: "", spec.transitionDuration(),
-                    spec.opaque(),
-                ), factory)
+                overlays.show(key, placement(spec), factory)
                 notifyOverlays()
             }
             override fun hideOverlay(key: String) {
                 if (overlays.hide(key)) notifyOverlays()
             }
+            override fun showSystemOverlay(key: String, spec: OverlaySpec, factory: OverlayFactory) {
+                check(alive.get() && "overlay.system" in manifest.capabilities) { "SDK 1 overlay.system access is required" }
+                systemOverlays.show(key, placement(spec), factory)
+                notifySystemOverlays()
+            }
+            override fun hideSystemOverlay(key: String) {
+                if (systemOverlays.hide(key)) notifySystemOverlays()
+            }
+            override fun systemOverlayState(): Map<String, Any> {
+                check(alive.get() && "overlay.system" in manifest.capabilities) { "SDK 1 overlay.system access is required" }
+                return systemOverlayWindows.state()
+            }
+            private fun placement(spec: OverlaySpec) = PluginOverlays.Placement(
+                spec.anchor() ?: "", spec.width(), spec.height(),
+                listOf(spec.insetLeft(), spec.insetTop(), spec.insetRight(), spec.insetBottom()),
+                spec.offsetX(), spec.offsetY(), spec.closeOnBack(), spec.layer() ?: "", spec.touchable(),
+                spec.closeOnOutsideTouch(), spec.passOutsideTouch(), spec.enter() ?: "", spec.exit() ?: "", spec.transitionDuration(),
+                spec.opaque(), spec.focusable(),
+            )
             override fun setContentInsets(left: Int, top: Int, right: Int, bottom: Int) {
                 check(alive.get() && "overlay" in manifest.capabilities) { "Plugin did not declare overlay access" }
                 val insets = listOf(left, top, right, bottom)
@@ -730,6 +842,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                 emit("contentInsets", mapOf("id" to id, "session" to token, "insets" to insets), alive)
             }
             override fun isHeadless() = headless
+            override fun applicationContext(): Context = this@Session.applicationContext()
             override fun log(message: String) = emit("log", mapOf("id" to id, "message" to message.take(1000)), alive)
             override fun nativeLibraryPath(name: String): String {
                 check(alive.get() && "native" in manifest.capabilities)
@@ -792,6 +905,10 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
             override fun setupResult(run: String, state: String, message: String): Boolean {
                 check(alive.get()) { "Plugin session has ended" }
                 return setup.result(run, state, message, SystemClock.elapsedRealtime()).also { if (it) notifySetup() }
+            }
+            override fun setupResult(run: String, state: String, message: String, url: String?, linkLabel: String?): Boolean {
+                check(alive.get()) { "Plugin session has ended" }
+                return setup.result(run, state, message, SystemClock.elapsedRealtime(), url, linkLabel).also { if (it) notifySetup() }
             }
             override fun confirmSetup(run: String, title: String, message: String, confirmLabel: String): Boolean {
                 check(alive.get()) { "Plugin session has ended" }
@@ -1029,7 +1146,10 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
         } catch (_: java.util.concurrent.RejectedExecutionException) { /* The session ended. */ }
     }
 
-    private fun microphoneFailed(session: Session, error: Throwable) {
+    private fun microphoneFailed(session: Session, error: Throwable) = pluginFailed(session, error)
+
+    /** The plugin threw from a callback of its own. KS disables it. */
+    private fun pluginFailed(session: Session, error: Throwable) {
         worker.execute {
             if (session.alive.get() && sessions[session.id] === session) {
                 fail(session.id, error)
@@ -1080,6 +1200,29 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
         },
         measured = { size -> emit("overlaySize", size) },
         drawn = { view -> emit("overlayDrawn", mapOf("view" to view)) },
+    )
+
+    private val systemOverlayWindows = PluginSystemOverlayWindows(
+        context,
+        look = overlayViews,
+        headless = headless,
+        failed = { id, token, error -> sessions[id]?.takeIf { it.token == token }?.let { pluginFailed(it, error) } },
+        closed = { id, token, key, generation ->
+            worker.execute { systemOverlayClosed(id, token, key, generation) }
+        },
+        changed = { state -> worker.execute { systemOverlayState(state) } },
+    )
+
+    internal val visualizerViews = PluginVisualizerViews(
+        look = overlayViews,
+        lookup = { id, token, key, generation ->
+            sessions[id]?.takeIf { it.alive.get() && it.token == token }?.let { session ->
+                session.visualizers.view(key, generation)?.let { (spec, factory) ->
+                    PluginVisualizerViews.Source(spec, factory, "microphone" in session.manifest.capabilities)
+                }
+            }
+        },
+        failed = { id, token, error -> sessions[id]?.takeIf { it.token == token }?.let { pluginFailed(it, error) } },
     )
 
     internal val pluginViews = PluginViewHost(
@@ -1195,6 +1338,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                         "initialize" -> { initialize(); snapshot() }
                         "list" -> snapshot()
                         "voiceSkinThumbnail" -> voiceSkinThumbnail(id(args))
+                        "visualizerThumbnail" -> visualizerThumbnail(id(args), args["key"] as? String ?: "")
                         "icon" -> icon(id(args))
                         "dashboardAsset" -> dashboardAsset(id(args), args["name"] as? String ?: throw IllegalArgumentException("Missing asset name"))
                         "shizukuState" -> shizuku.state()
@@ -1315,6 +1459,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                         "viewEvent" -> { viewEvent(id(args), args); null }
                         "overlayClosed" -> { overlayClosed(args); null }
                         "overlayTheme" -> { main.post { overlayViews.setTheme(args); pluginViews.setTheme(args) }; null }
+                        "systemOverlayLook" -> { systemOverlayWindows.setLook(args); null }
                         "stopAll" -> {
                             sessions.keys.toList().forEach { id ->
                                 try { stopSession(id) } catch (_: Throwable) { /* Continue stopping other plugins. */ }
@@ -1471,6 +1616,11 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
     private fun voiceSkinThumbnail(id: String): ByteArray? =
         manifest(id).voiceSkinThumbnail?.let { picture(id, it, "voiceSkinThumbnail") }
 
+    /** The picture of a visualizer a running plugin published, or null when it has none. */
+    private fun visualizerThumbnail(id: String, key: String): ByteArray? =
+        sessions[id]?.visualizers?.snapshot()?.firstOrNull { it["key"] == key }?.get("thumbnail")
+            ?.let { picture(id, it as String, "Visualizer thumbnail") }
+
     /** An installed plugin's icon, or null when it names none. Running or not. */
     private fun icon(id: String): ByteArray? = manifest(id).icon?.let { picture(id, it, "icon") }
 
@@ -1518,6 +1668,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                 .put("statusError", sessions[id]?.statusError ?: false)
                 .put("entities", org.json.JSONArray(sessions[id]?.entities?.snapshot() ?: emptyList<Any>()))
                 .put("screensavers", org.json.JSONArray(sessions[id]?.screensaverSnapshot() ?: emptyList<Any>()))
+                .put("visualizers", org.json.JSONArray(sessions[id]?.visualizerSnapshot() ?: emptyList<Any>()))
                 .put("charts", org.json.JSONArray(sessions[id]?.charts?.snapshot() ?: emptyList<Any>()))
                 .put("cardData", org.json.JSONObject(sessions[id]?.cardData?.snapshot() ?: emptyMap<String, Any?>()))
                 .put("cardRenderers", org.json.JSONArray(sessions[id]?.let { cardTextures.keys(it.token) } ?: emptyList<String>()))
@@ -1545,6 +1696,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
         packages.listFiles()?.filter { it.name.removeSuffix(".zip") !in installedHashes }
             ?.forEach { it.delete() }
         pluginData.listFiles()?.filter { !records.has(it.name) }?.forEach { PluginPackage.deleteTree(it) }
+        PluginApplicationContext.deleteOrphanSharedPreferences(context, records.keys().asSequence().toSet())
         // Existing installations keep running. New installations start with plugins off.
         if (!prefs.contains("pluginsEnabled")) {
             check(prefs.edit().putBoolean("pluginsEnabled", pluginsEnabled).commit())
@@ -1605,7 +1757,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
             // Shizuku stays for stopSession, which opens it to each plugin's stop() and then drains it.
             sessions.forEach { (id, session) ->
                 session.alive.set(false)
-                session.closeCharts(); session.closeCardData(); cardTextures.close(session.token); session.closeStatusTiles(); session.triggers.close(); session.actionBudget.close(); session.closeEntities(); session.closeScreensavers(); session.closePlayers(); session.overlays.close(); session.views.close(); session.closeSetup()
+                session.closeCharts(); session.closeCardData(); cardTextures.close(session.token); session.closeStatusTiles(); session.triggers.close(); session.actionBudget.close(); session.closeEntities(); session.closeScreensavers(); session.closeVisualizers(); session.closePlayers(); session.overlays.close(); session.closeSystemOverlays(); session.views.close(); session.closeSetup()
                 emit("hideWindow", mapOf("id" to id))
             }
             for (id in sessions.keys.toList()) {
@@ -1773,6 +1925,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
             if (record.getString("hash") !in loadedHashes) dropCompiledCode(dir)
             loadedHashes.add(record.getString("hash"))
             if ("shizuku" in manifest.capabilities) shizuku.state()
+            if ("overlay.system" in manifest.capabilities) main.post { systemOverlayWindows.start() }
             current.call {
                 val optimized = File(context.codeCacheDir, "plugins/${record.getString("hash")}").apply { mkdirs() }
                 val loader = DexClassLoader(jar.absolutePath, optimized.absolutePath, current.nativeDir.absolutePath, KioskPlugin::class.java.classLoader)
@@ -1814,7 +1967,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
         val session = sessions.remove(id) ?: return
         session.alive.set(false)
         session.stopping = true
-        session.closeCharts(); session.closeCardData(); cardTextures.close(session.token); session.closeStatusTiles(); session.triggers.close(); session.actionBudget.close(); session.closeEntities(); session.closeScreensavers(); session.closePlayers(); session.overlays.close(); session.views.close(); session.closeSetup()
+        session.closeCharts(); session.closeCardData(); cardTextures.close(session.token); session.closeStatusTiles(); session.triggers.close(); session.actionBudget.close(); session.closeEntities(); session.closeScreensavers(); session.closeVisualizers(); session.closePlayers(); session.overlays.close(); session.closeSystemOverlays(); session.views.close(); session.closeSetup()
         session.subscriptions.clear()
         endCamera(session, null, "closed", notifyApp = true)
         endMicrophone(session, null, "closed", notifyApp = true)
@@ -1831,6 +1984,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
         }
         finally {
             session.stopping = false
+            session.closeApplicationContext()
             session.drainShizuku()
             session.executor.shutdownNow()
             session.closeCameraThread()
@@ -1860,16 +2014,23 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
         if (dir.name !in loadedHashes) dir.deleteRecursively()
         // The plugin wrote some of it, so links go without what they point to.
         PluginPackage.deleteTree(File(pluginData, id))
+        PluginApplicationContext.deletePluginSharedPreferences(context, id)
     }
 
     /** Where dataDirectory points. It goes with the rest of plugin-data on uninstall. */
     private fun storageDir(id: String) = File(pluginData, "$id/files")
 
-    /** What the plugin keeps in its storage. exists is false until the plugin first asks for the directory. */
+    /** What the plugin keeps in its storage. exists is false until the plugin first asks for a directory. */
     private fun storage(id: String): Map<String, Any> {
-        val dir = storageDir(id)
-        val (bytes, files) = PluginPackage.treeSize(dir)
-        return mapOf("exists" to dir.isDirectory, "bytes" to bytes, "files" to files)
+        val dirs = PluginApplicationContext.storageDirs(File(pluginData, id))
+        var bytes = 0L
+        var files = 0
+        for (dir in dirs) {
+            val (dirBytes, dirFiles) = PluginPackage.treeSize(dir)
+            bytes += dirBytes
+            files += dirFiles
+        }
+        return mapOf("exists" to dirs.any { it.isDirectory }, "bytes" to bytes, "files" to files)
     }
 
     /**
@@ -1879,9 +2040,9 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
     private fun clearStorage(id: String) {
         val running = sessions.containsKey(id)
         if (running) try { stopSession(id) } catch (error: Throwable) { fail(id, error); throw error }
-        val dir = storageDir(id)
-        dir.listFiles()?.forEach { PluginPackage.deleteTree(it) }
-        check(dir.listFiles().isNullOrEmpty()) { "Cannot delete every file. Try again." }
+        val dirs = PluginApplicationContext.storageDirs(File(pluginData, id))
+        for (dir in dirs) dir.listFiles()?.forEach { PluginPackage.deleteTree(it) }
+        check(dirs.all { it.listFiles().isNullOrEmpty() }) { "Cannot delete every file. Try again." }
         if (running && records.getJSONObject(id).optBoolean("enabled")) enable(id)
         emit("changed", snapshot())
     }
@@ -1905,6 +2066,7 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
         try {
             val record = records.getJSONObject(id)
             val manifest = manifest(id)
+            val stored = JSONObject(manifest.config(manifest.kept(record.optJSONObject("config") ?: JSONObject())))
             mapOf(
                 "id" to id,
                 "name" to manifest.json.optString("name", id),
@@ -1912,7 +2074,8 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
                 "sha256" to record.getString("hash"),
                 "source" to jsonValue(record.optJSONObject("source")),
                 "enabled" to record.optBoolean("enabled"),
-                "config" to jsonValue(record.optJSONObject("config") ?: JSONObject()),
+                "config" to jsonValue(stored),
+                "settings" to manifest.fleetSettings(),
                 "actionOptions" to jsonValue(record.optJSONObject("actionOptions") ?: JSONObject()),
                 "secretKeys" to manifest.secretKeys.sorted(),
                 "kept" to (packageFile(id) != null),
@@ -1924,21 +2087,18 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
 
     /**
      * Takes what the fleet leader holds for one plugin: its settings, where
-     * its actions show and whether it runs. A secret the leader did not
-     * send keeps this kiosk's own value. Whether plugins run at all stays
-     * this kiosk's choice: with Enable Plugins off the plugin is marked
-     * enabled and starts once it is switched on.
+     * its actions show and whether it runs. A setting the leader did not
+     * send, such as an unshared secret or an excluded setting, keeps this
+     * kiosk's own value or falls back to the manifest default. Whether plugins
+     * run at all stays this kiosk's choice: with Enable Plugins off the plugin
+     * is marked enabled and starts once it is switched on.
      */
     private fun fleetConfigure(id: String, args: Map<String, Any?>) {
         val manifest = manifest(id)
         val record = records.getJSONObject(id)
         val saved = record.optJSONObject("config") ?: JSONObject()
         val incoming = JSONObject(args["config"] as? Map<*, *> ?: throw IllegalArgumentException("Missing settings"))
-        for (key in manifest.secretKeys) {
-            if (incoming.has(key)) continue
-            if (saved.has(key)) incoming.put(key, saved.get(key))
-        }
-        val config = manifest.config(incoming)
+        val config = manifest.fleetMerged(saved, incoming)
         val options = JSONObject()
         (args["actionOptions"] as? Map<*, *>)?.forEach { (command, value) ->
             if (command is String && manifest.hasCommand(command) && value is Map<*, *>) {
@@ -2104,6 +2264,24 @@ class PluginBridge(private val context: Context, messenger: BinaryMessenger) {
         session.notifyOverlays()
         try { session.call { session.plugin!!.onEvent("overlay.closed", mapOf("key" to key)) } }
         catch (error: Throwable) { fail(session.id, error); emit("changed", snapshot()); throw error }
+    }
+
+    /** Back or a touch outside closed a system overlay. Called on the worker. */
+    private fun systemOverlayClosed(id: String, token: String, key: String, generation: Int) {
+        val session = sessions[id] ?: return
+        if (!session.alive.get() || session.token != token || !session.systemOverlays.closed(key, generation)) return
+        session.notifySystemOverlays()
+        try { session.call { session.plugin!!.onEvent("system_overlay.closed", mapOf("key" to key)) } }
+        catch (error: Throwable) { fail(id, error); emit("changed", snapshot()) }
+    }
+
+    /** System overlays became available or stopped being so. Called on the worker. */
+    private fun systemOverlayState(state: Map<String, Any>) {
+        for (session in sessions.values.toList()) {
+            if (!session.alive.get() || "overlay.system" !in session.manifest.capabilities) continue
+            try { session.call { session.plugin?.onEvent("system_overlay.state", state) } }
+            catch (error: Throwable) { fail(session.id, error); emit("changed", snapshot()) }
+        }
     }
 
     /**

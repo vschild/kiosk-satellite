@@ -10,13 +10,17 @@ void main() {
   test('every bundled wake word and stop model has its files', () {
     for (final entry in bundledWakeWords.entries) {
       final engine = entry.key;
-      for (final id in [
-        ...entry.value,
-        engine == WakeWordEngineType.vsWakeWord ? 'ok_stop' : 'stop',
-      ]) {
+      final usesOkStop =
+          engine == WakeWordEngineType.vsWakeWord ||
+          engine == WakeWordEngineType.ksWake;
+      for (final id in [...entry.value, usesOkStop ? 'ok_stop' : 'stop']) {
         final url = bundledModelManifest(engine, id);
         final path = Uri.parse(url).path.replaceFirst('/', '');
         expect(File(path).existsSync(), isTrue, reason: '$engine $id: $path');
+        if (engine == WakeWordEngineType.ksWake) {
+          final hdr = File(path).readAsBytesSync().sublist(0, 8);
+          expect(String.fromCharCodes(hdr), 'KSWW0002');
+        }
         if (engine == WakeWordEngineType.microWakeWord) {
           expect(
             File(path.replaceAll('.json', '.tflite')).existsSync(),
@@ -42,12 +46,32 @@ void main() {
         isTrue,
       );
     }
+    expect(
+      File(
+        'assets/wake_words/ks_wake/ks_wake_backbone_v3_q8.kswake',
+      ).existsSync(),
+      isTrue,
+    );
+  });
+
+  test('the stop word of each engine reads as it is said', () {
+    String? phrase(WakeWordEngineType engine) => stopWordOf(
+      engine,
+      listenedWakeWords([], offeredWakeWords(engine)),
+    )?.phrase;
+    expect(phrase(WakeWordEngineType.ksWake), 'Ok Stop');
+    expect(phrase(WakeWordEngineType.vsWakeWord), 'Ok Stop');
+    expect(phrase(WakeWordEngineType.microWakeWord), 'Stop');
+    expect(phrase(WakeWordEngineType.openWakeWord), 'Stop');
+    // Amazon's engine without its files has no stop word to show.
+    expect(phrase(WakeWordEngineType.pryon), isNull);
   });
 
   test('phrases match Voice Satellite, which Home Assistant dedupes on', () {
     expect(wakeWordPhraseFor('ok_nabu'), 'Okay Nabu');
     expect(wakeWordPhraseFor('hey_jarvis'), 'Hey Jarvis');
     expect(wakeWordPhraseFor('okay_computer'), 'Okay Computer');
+    expect(wakeWordPhraseFor('hey_luna'), 'Hey Luna');
     expect(wakeWordPhraseFor('ok_nova'), 'Ok Nova');
   });
 
@@ -72,6 +96,14 @@ void main() {
     expect(owwCutoffFor('very', tune: 1), closeTo(0.3, 1e-9));
     expect(owwCutoffFor('slightly', tune: -1), closeTo(0.7, 1e-9));
     expect(pryonThresholdOffsetFor('very', tune: 1), closeTo(-0.12, 1e-9));
+    expect(ksWakeThresholdOffsetFor('moderately'), 0.0);
+    expect(ksWakeThresholdOffsetFor('slightly'), closeTo(0.008, 1e-9));
+    expect(ksWakeThresholdOffsetFor('very'), closeTo(-0.14, 1e-9));
+    expect(ksWakeThresholdOffsetFor('very', tune: 1), closeTo(-0.28, 1e-9));
+    expect(
+      ksWakeThresholdOffsetFor('slightly', tune: -1),
+      closeTo(0.016, 1e-9),
+    );
 
     WakeWordConfig config(WakeWordEngineType engine, num fineTune) =>
         buildWakeConfig(
@@ -108,7 +140,7 @@ void main() {
     );
   });
 
-  test('the wake words take half a preset less while the kiosk plays', () {
+  test('the wake words lower their gates while the kiosk plays', () {
     WakeWordConfig config(WakeWordEngineType engine, {num fineTune = 0}) =>
         buildWakeConfig(
           engine: engine,
@@ -119,7 +151,7 @@ void main() {
           stopWord: true,
         );
     final vsww = config(WakeWordEngineType.vsWakeWord);
-    expect(vsww.models.single.playbackConfidenceScale, closeTo(0.95, 1e-9));
+    expect(vsww.models.single.playbackConfidenceScale, closeTo(0.85, 1e-9));
     expect(vsww.models.single.playbackCutoff, isNull);
     final mww = config(WakeWordEngineType.microWakeWord);
     expect(mww.models.single.playbackConfidenceScale, closeTo(0.95, 1e-9));
@@ -132,7 +164,7 @@ void main() {
         WakeWordEngineType.vsWakeWord,
         fineTune: 5,
       ).models.single.playbackConfidenceScale,
-      closeTo(0.85, 1e-9),
+      closeTo(0.75, 1e-9),
     );
     // The stop word keeps its thresholds.
     for (final c in [vsww, mww, oww]) {

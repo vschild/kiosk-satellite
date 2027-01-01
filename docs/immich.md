@@ -14,7 +14,8 @@ The settings page is organized into five main sections: Server Connection, Media
 
 | Group | Setting | Default | Notes |
 | --- | --- | --- | --- |
-| Media | Media source | All media | Displays your whole library or specific albums you select from the server list, including shared albums. A shared album shows what everyone added to it, not only the media of the user the API key belongs to. Photos appearing in multiple selected albums are only shown once. |
+| Media | Media source | All media | Displays your whole library or specific albums you select from the server list, including shared albums. A shared album shows what everyone added to it, not only the media of the user the API key belongs to. Photos appearing in multiple selected albums are only shown once. Individual [scheduled screensaver](screensavers.md#schedule) entries for Immich Media can also override the album selection for specific times of day. |
+| Media | Shared albums | No shared albums | Includes albums shared with or by this account alongside All media, either all shared albums (including ones shared later) or only the shared albums you select. Shown when Media source is All media. |
 | Media | Photos only | off | Skips video assets during the slideshow. With videos on, a video whose buffering would not fit the device's memory is skipped on its own (the log says which), so a long phone video cannot crash a small kiosk. |
 | Media | Cache media locally | on | Stores previews on the device for faster loading. |
 | Media | Cache size (items) | 500 | Automatically purges the oldest cached files when full. Current usage displays beneath this field. |
@@ -49,7 +50,7 @@ The settings page is organized into five main sections: Server Connection, Media
 
 Your playlist refreshes from the server every time the screensaver starts. Any newly uploaded photos or album edits will show up during the next screensaver session.
 
-The playlist holds up to 10,000 photos and videos. If the albums, people and tags you picked match more than that, each of them gets an equal share of the playlist, starting with its newest media. A pick with less media than its share leaves the rest to the others.
+Large libraries are fetched in rolling windows of 1,000 photos and videos so the entire selection is used without filling a small kiosk's memory. With **Shuffle** on, each window samples across the full library while tracking what has already been shown. With **Shuffle** off, windows step chronologically from newest to oldest. When multiple albums, people or tags are picked, each window is shared equally between them and a pick with less media than its share leaves the rest to the others.
 
 ## Filters
 
@@ -131,6 +132,10 @@ Turn on **Description** to show the description you wrote for the photo in Immic
 The **Text scaling** slider (50% to 200%) sizes the details text, icons and spacing for the screen and previews live while the screensaver is running. It stays out of [fleet](fleet.md) sync by default like the other scale settings, since it corrects for one panel. **Text drop shadow** is enabled by default and adds a defined shadow beneath metadata text. It is independent of the widget text shadow toggle and updates live. The overlay rests on a subtle dark vignette to keep text readable against bright photos. You can adjust the **Vignette strength** slider from 0 to 100 percent (40 percent by default). Setting it to 0 removes the vignette entirely, leaving clean text over the photo.
 
 When a pair of portrait photos is on screen, the overlay overrides your corner selection and uses both bottom corners so each photo's metadata sits directly underneath it. A stacked pair of landscape photos keeps your chosen side and puts each photo's details in the bottom corner of that photo.
+
+## Photo on Screen
+
+The `getScreensaverPhotos` command of the remote API returns the asset ID and the details of the photo on screen, or of both photos of a pair. Use it in a Home Assistant script to archive or tag the photo you are looking at. See [Photos on screen](remote-api.md#photos-on-screen).
 
 ## The Local Cache
 

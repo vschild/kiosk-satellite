@@ -15,7 +15,7 @@ The app sets `schema`, `id` and `path`. They are not shown in the editor.
 | `theme` | text or object |
 | `views` | list of [views](#view) |
 | `docks` | list of [docks](#dock) |
-| `idle_return` | object. Needs `view`. |
+| `idle_return` | object |
 | `idle_return.view` | text |
 | `idle_return.seconds` | number, 10 to 86400 |
 | `close_button` | `true` or `false` |
@@ -118,6 +118,7 @@ A card with no `type` is a Tile. `tab_name` and `tab_icon` name a card on a tab 
 | Key | Value |
 | --- | --- |
 | `type` | text |
+| `kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `id` | text |
 | `name` | text |
 | `icon` | icon |
@@ -130,10 +131,13 @@ A card with no `type` is a Tile. `tab_name` and `tab_icon` name a card on a tab 
 | `color_rules[].color` | color |
 | `color_rules[].background_color` | color |
 | `color_rules[].icon` | icon |
+| `color_rules[].flash` | `pulse`, `blink` |
+| `color_rules[].flash_speed` | whole number, 400 to 10000 or `slow`, `normal`, `fast` |
 | `grid_options` | object |
 | `grid_options.columns` | whole number, 1 to 12 |
 | `grid_options.rows` | whole number, 1 to 12 or `auto` |
 | `text_scale` | whole number, 50 to 200 |
+| `transition` | number, 0 to 6553 |
 | `tab_name` | text |
 | `tab_icon` | icon |
 
@@ -154,6 +158,7 @@ The keys of each card type, besides those of every card.
 | `info` | `entities`, `count` |
 | `entities` | list of entity IDs or objects. Needs `entity`. |
 | `entities[].entity` | entity ID |
+| `entities[].kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `entities[].name` | text |
 | `entities[].icon` | icon |
 | `entities[].color` | color |
@@ -170,6 +175,7 @@ The keys of each card type, besides those of every card.
 | `show_icon` | `true` or `false` |
 | `show_name` | `true` or `false` |
 | `show_state` | `true` or `false` |
+| `state_content` | `brightness`, `state`, `color_temp_kelvin` |
 | `icon_scale` | whole number, 50 to 400 |
 | `tap_action` | an [action](#actions) |
 | `hold_action` | an [action](#actions) |
@@ -213,6 +219,7 @@ The keys of each card type, besides those of every card.
 | `title` | text or number |
 | `entities` | list of entity IDs or objects. Needs `entity`. |
 | `entities[].entity` | entity ID |
+| `entities[].kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `entities[].name` | text |
 | `entities[].icon` | icon |
 | `entities[].color` | color |
@@ -239,6 +246,7 @@ The keys of each card type, besides those of every card.
 | `state_content` | text or list of texts |
 | `state_entities` | list of entity IDs or objects. Needs `entity`. |
 | `state_entities[].entity` | entity ID |
+| `state_entities[].kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `state_entities[].name` | text |
 | `state_entities[].icon` | icon |
 | `state_entities[].color` | color |
@@ -273,6 +281,7 @@ The keys of each card type, besides those of every card.
 | `title` | text or number |
 | `entities` | list of entity IDs or objects. Needs `entity`. |
 | `entities[].entity` | entity ID |
+| `entities[].kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `entities[].name` | text |
 | `entities[].icon` | icon |
 | `entities[].color` | color |
@@ -292,6 +301,7 @@ The keys of each card type, besides those of every card.
 | --- | --- |
 | `entities` | list of entity IDs or objects. Needs `entity`. |
 | `entities[].entity` | entity ID |
+| `entities[].kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `entities[].name` | text |
 | `entities[].icon` | icon |
 | `entities[].color` | color |
@@ -306,6 +316,8 @@ The keys of each card type, besides those of every card.
 | `entities[].color_rules[].color` | color |
 | `entities[].color_rules[].background_color` | color |
 | `entities[].color_rules[].icon` | icon |
+| `entities[].color_rules[].flash` | `pulse`, `blink` |
+| `entities[].color_rules[].flash_speed` | whole number, 400 to 10000 or `slow`, `normal`, `fast` |
 | `entities[].tap_action` | an [action](#actions) |
 | `entities[].hold_action` | an [action](#actions) |
 | `alignment` | `start`, `center`, `end` |
@@ -330,6 +342,7 @@ The keys of each card type, besides those of every card.
 | `entity` | entity ID |
 | `show_name` | `true` or `false` |
 | `show_state` | `true` or `false` |
+| `show_last_updated` | `true` or `false` |
 | `fit_mode` | `cover`, `contain`, `fill` |
 | `aspect_ratio` | text or number |
 | `tap_action` | an [action](#actions) |
@@ -403,10 +416,12 @@ Takes any other key too, for its templates to read as `config`.
 | `toggle_color` | color |
 | `show_name` | `true` or `false` |
 | `show_power` | `true` or `false` |
+| `show_slider` | `true` or `false` |
 | `show_color_temp_control` | `true` or `false` |
 | `show_color_control` | `true` or `false` |
 | `scenes` | list of entity IDs or objects. Needs `entity`. |
 | `scenes[].entity` | entity ID |
+| `scenes[].kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `scenes[].name` | text |
 | `scenes[].icon` | icon |
 | `scenes[].color` | color |
@@ -465,6 +480,7 @@ Takes any other key too, for its templates to read as `config`.
 | `commands` | list of `start_pause`, `stop`, `clean_spot`, `clean_area`, `locate`, `return_home` |
 | `entities` | list of entity IDs or objects. Needs `entity`. |
 | `entities[].entity` | entity ID |
+| `entities[].kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `entities[].name` | text |
 | `entities[].icon` | icon |
 | `entities[].color` | color |
@@ -497,6 +513,7 @@ Takes any other key too, for its templates to read as `config`.
 | --- | --- |
 | `entities` | list of entity IDs or objects. Needs `entity`. |
 | `entities[].entity` | entity ID |
+| `entities[].kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `entities[].name` | text |
 | `entities[].icon` | icon |
 | `entities[].color` | color |
@@ -510,6 +527,7 @@ Takes any other key too, for its templates to read as `config`.
 | `stacked` | `true` or `false` |
 | `labels_side` | `left`, `right` |
 | `legend_position` | `row`, `state` |
+| `state_position` | `row`, `name` |
 | `hours_to_show` | number, 0.1 to 8784 |
 | `points_per_hour` | number, 0.001 to 3600 |
 | `group_by` | `interval`, `hour`, `date` |
@@ -522,6 +540,9 @@ Takes any other key too, for its templates to read as `config`.
 | `color_thresholds[].color` | color |
 | `font_size` | number, 50 to 200 |
 | `align_state` | `left`, `center`, `right` |
+| `name_size` | number, 50 to 200 |
+| `align_name` | `top`, `bottom` |
+| `compact_header` | `true` or `false` |
 | `smoothing` | `true` or `false` |
 | `height` | number, 24 to 400 |
 | `lower_bound` | number or `~` and a number for a soft bound |
@@ -556,6 +577,7 @@ Takes any other key too, for its templates to read as `config`.
 | `show_seconds` | `true` or `false` |
 | `show_current` | `true` or `false` |
 | `weather_scene` | `true` or `false` |
+| `weather_scene_animation` | `true` or `false` |
 | `tap_action` | an [action](#actions) |
 | `hold_action` | an [action](#actions) |
 
@@ -567,9 +589,13 @@ Takes any other key too, for its templates to read as `config`.
 | --- | --- |
 | `title` | text or number |
 | `clock_size` | `small`, `medium`, `large` |
-| `time_format` | `12`, `24` |
+| `time_format` | `12`, `24`, `custom` |
+| `time_pattern` | text |
+| `hide_am_pm` | `true` or `false` |
 | `show_seconds` | `true` or `false` |
 | `show_date` | `true` or `false` |
+| `date_format` | `full`, `short`, `numeric`, `numeric_year`, `custom` |
+| `date_pattern` | text |
 | `alignment` | `start`, `center`, `end` |
 | `font` | `default`, `rubik`, `nunito`, `inter`, `oswald`, `roboto_slab`, `system`, `serif`, `condensed`, `monospace`, `casual`, `cursive`, `lcd` |
 | `font_weight` | `default`, `light`, `regular`, `medium`, `bold`, `black` |
@@ -606,6 +632,7 @@ Takes any other key too, for its templates to read as `config`.
 | `title` | text |
 | `entities` | list of entity IDs or objects. Needs `entity`. |
 | `entities[].entity` | entity ID |
+| `entities[].kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `entities[].name` | text |
 | `entities[].icon` | icon |
 | `entities[].color` | color |
@@ -657,6 +684,7 @@ Takes any other key too, for its templates to read as `config`.
 | `max_value` | number |
 | `step` | number, at least 0.001 |
 | `sub_button` | list of objects |
+| `sub_button[].kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `sub_button[].entity` | entity ID |
 | `sub_button[].name` | text |
 | `sub_button[].icon` | icon |
@@ -698,6 +726,7 @@ Takes any other key too, for its templates to read as `config`.
 | `show_header` | `true` or `false` |
 | `subtitle` | text |
 | `sub_button` | list of objects |
+| `sub_button[].kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `sub_button[].entity` | entity ID |
 | `sub_button[].name` | text |
 | `sub_button[].icon` | icon |
@@ -720,6 +749,7 @@ Takes any other key too, for its templates to read as `config`.
 | `show_dots` | `true` or `false` |
 | `dots_position` | `below`, `heading` |
 | `loop` | `true` or `false` |
+| `scroll` | `true` or `false` |
 | `icon_scale` | whole number, 50 to 400 |
 
 ### Tabs
@@ -731,6 +761,7 @@ Takes any other key too, for its templates to read as `config`.
 | `cards` | list of cards |
 | `default_tab` | whole number, at least 0 |
 | `alignment` | `start`, `center`, `end` |
+| `scroll` | `true` or `false` |
 | `icon_scale` | whole number, 50 to 400 |
 
 ### Grid
@@ -742,6 +773,7 @@ Takes any other key too, for its templates to read as `config`.
 | `cards` | list of cards |
 | `columns` | whole number, 1 to 6 |
 | `square` | `true` or `false` |
+| `scroll` | `true` or `false` |
 | `icon_scale` | whole number, 50 to 400 |
 
 ### Vertical stack
@@ -752,6 +784,7 @@ Takes any other key too, for its templates to read as `config`.
 | --- | --- |
 | `cards` | list of cards |
 | `frame` | `true` or `false` |
+| `scroll` | `true` or `false` |
 | `icon_scale` | whole number, 50 to 400 |
 
 ### Horizontal stack
@@ -762,6 +795,7 @@ Takes any other key too, for its templates to read as `config`.
 | --- | --- |
 | `cards` | list of cards |
 | `frame` | `true` or `false` |
+| `scroll` | `true` or `false` |
 | `icon_scale` | whole number, 50 to 400 |
 
 ### Navigation
@@ -786,10 +820,15 @@ Takes any other key too, for its templates to read as `config`.
 | Key | Value |
 | --- | --- |
 | `entity` | entity ID |
+| `layout` | `cover`, `poster` |
 | `artwork` | `cover` |
+| `show_controls` | `true` or `false` |
 | `show_volume` | `true` or `false` |
 | `show_library` | `true` or `false` |
+| `show_source` | `true` or `false` |
 | `show_power` | `true` or `false` |
+| `tap_action` | an [action](#actions) |
+| `hold_action` | an [action](#actions) |
 
 ### Timers
 
@@ -879,6 +918,7 @@ Takes any other key too, for its templates to read as `config`.
 | `period.rolling_window` | object |
 | `source` | `card`, `energy` |
 | `grid` | object |
+| `grid.kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `grid.entity` | entity ID |
 | `grid.return_entity` | entity ID |
 | `grid.invert` | `true` or `false` |
@@ -891,12 +931,14 @@ Takes any other key too, for its templates to read as `config`.
 | `grid.outage_entity` | entity ID |
 | `grid.outage_state` | text or number or `true` or `false` |
 | `solar` | object |
+| `solar.kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `solar.entity` | entity ID |
 | `solar.name` | text or number |
 | `solar.icon` | icon |
 | `solar.color` | color |
 | `solar.detail` | entity ID |
 | `battery` | object |
+| `battery.kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `battery.entity` | entity ID |
 | `battery.charging_entity` | entity ID |
 | `battery.level_entity` | entity ID |
@@ -907,34 +949,40 @@ Takes any other key too, for its templates to read as `config`.
 | `battery.charging_color` | color |
 | `battery.detail` | entity ID |
 | `home` | object |
+| `home.kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `home.entity` | entity ID |
 | `home.name` | text or number |
 | `home.icon` | icon |
 | `home.color` | color |
 | `home.detail` | entity ID |
 | `low_carbon` | object |
+| `low_carbon.kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `low_carbon.entity` | entity ID |
 | `low_carbon.invert` | `true` or `false` |
 | `low_carbon.name` | text or number |
 | `low_carbon.icon` | icon |
 | `low_carbon.color` | color |
 | `gas` | object |
+| `gas.kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `gas.entity` | entity ID |
 | `gas.name` | text or number |
 | `gas.icon` | icon |
 | `gas.color` | color |
 | `gas.detail` | entity ID |
 | `water` | object |
+| `water.kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `water.entity` | entity ID |
 | `water.name` | text or number |
 | `water.icon` | icon |
 | `water.color` | color |
 | `water.detail` | entity ID |
 | `devices` | list of objects. Needs `entity`. |
+| `devices[].kiosk_entities` | [entities per kiosk](native-dashboards.md#per-kiosk-entities) |
 | `devices[].entity` | entity ID |
 | `devices[].name` | text or number |
 | `devices[].icon` | icon |
 | `devices[].color` | color |
+| `devices[].hide_below` | number, 0 to 100000 |
 | `devices[].hide_at_zero` | `true` or `false` |
 | `devices[].detail` | entity ID |
 | `dots` | `true` or `false` |
@@ -980,7 +1028,7 @@ What `tap_action`, `hold_action` and `double_tap_action` hold. Each action uses 
 
 | Key | Value |
 | --- | --- |
-| `action` | `toggle`, `perform-action`, `call-service`, `kiosk-action`, `player`, `more-info`, `popup`, `navigate`, `fullscreen`, `none` |
+| `action` | `toggle`, `perform-action`, `call-service`, `kiosk-action`, `player`, `more-info`, `history`, `popup`, `navigate`, `fullscreen`, `none` |
 | `confirmation` | `true` or `false` or object |
 | `confirmation.text` | text or number |
 | `perform_action` | action such as `light.turn_on` |

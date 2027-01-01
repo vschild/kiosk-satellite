@@ -86,6 +86,7 @@ class KioskSatelliteService : Service() {
         const val REASON_REMOTE = "remote"
         const val REASON_ESPHOME = "esphome"
         const val REASON_BLUETOOTH = "bluetooth"
+        const val REASON_IBEACON = "ibeacon"
         const val REASON_LISTENING = "listening"
 
         /// Keep listening in the background is on with no wake word to
@@ -279,6 +280,10 @@ class KioskSatelliteService : Service() {
         instance = this
         isRunning = true
         startedAt = SystemClock.elapsedRealtime()
+        // Claim foreground status before acquiring system locks or
+        // registering receivers so post-update cold starts satisfy Android's
+        // startForegroundService deadline immediately.
+        refresh()
         BatterySaverLocks.ensureInitialized(this)
         BatterySaverLocks.addCpuListener(cpuSaverListener)
         // The Wi-Fi hold for the service's lifetime: the service exists
@@ -287,7 +292,6 @@ class KioskSatelliteService : Service() {
         // Without a screen, the buttons only work while Android is awake.
         Headless.stayAwake(this)
         registerScreenReceiver()
-        refresh()
     }
 
     /**
@@ -416,12 +420,15 @@ class KioskSatelliteService : Service() {
         ) {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
         }
-        // connectedDevice keeps BLE scan callbacks flowing in the background
-        // on Android 14+.
-        if (REASON_BLUETOOTH in reasons && Build.VERSION.SDK_INT >= 29 &&
+        // connectedDevice keeps BLE scan callbacks and iBeacon broadcasts
+        // active in the background on Android 14+.
+        val bluetoothScanReady = REASON_BLUETOOTH in reasons &&
             (Build.VERSION.SDK_INT < 31 ||
                 granted(android.Manifest.permission.BLUETOOTH_SCAN))
-        ) {
+        val ibeaconReady = REASON_IBEACON in reasons &&
+            (Build.VERSION.SDK_INT < 31 ||
+                granted(android.Manifest.permission.BLUETOOTH_ADVERTISE))
+        if ((bluetoothScanReady || ibeaconReady) && Build.VERSION.SDK_INT >= 29) {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         }
         // Location keeps GPS fixes arriving off screen: from Android 10 a
@@ -582,15 +589,6 @@ class KioskSatelliteService : Service() {
     private fun createChannel(localized: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        // The channels the three earlier services used: gone with them, so
-        // an install that saw them does not keep two dead entries in its
-        // notification settings.
-        for (old in listOf("wake_word_listening", "bluetooth_proxy")) {
-            try {
-                manager.deleteNotificationChannel(old)
-            } catch (_: Exception) {
-            }
-        }
         val channel = NotificationChannel(
             CHANNEL_ID,
             localized.getString(R.string.ks_service_title),
@@ -601,6 +599,20 @@ class KioskSatelliteService : Service() {
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
+        // The channels the three earlier services used: gone with them, so
+        // an install that saw them does not keep two dead entries in its
+        // notification settings. Deferred past startForeground so ranking
+        // lock contention in NotificationManagerService never delays it.
+        mainHandler.post {
+            for (old in listOf("wake_word_listening", "bluetooth_proxy")) {
+                try {
+                    if (manager.getNotificationChannel(old) != null) {
+                        manager.deleteNotificationChannel(old)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
     }
 
     /** What the service is doing, as the notification's one line. */
@@ -610,6 +622,7 @@ class KioskSatelliteService : Service() {
         if (REASON_RTSP_AUDIO in reasons) labels.add(localized.getString(R.string.ks_service_rtsp_audio))
         if (REASON_ESPHOME in reasons) labels.add(localized.getString(R.string.ks_service_esphome))
         if (REASON_BLUETOOTH in reasons) labels.add(localized.getString(R.string.ks_service_bluetooth))
+        if (REASON_IBEACON in reasons) labels.add(localized.getString(R.string.ks_service_ibeacon))
         if (REASON_CAMERA in reasons) labels.add(localized.getString(R.string.ks_service_camera))
         if (REASON_LOCATION in reasons) labels.add(localized.getString(R.string.ks_service_location))
         if (REASON_REMOTE in reasons) labels.add(localized.getString(R.string.ks_service_remote))
@@ -648,6 +661,7 @@ class KioskSatelliteService : Service() {
     private var smallIconBitmap: IconCompat? = null
 
     private fun smallIcon(): IconCompat? {
+        if (Headless.active(this)) return null
         smallIconBitmap?.let { return it }
         val bitmap = StatusBarIcon.bitmap(this) ?: return null
         return IconCompat.createWithBitmap(bitmap).also { smallIconBitmap = it }

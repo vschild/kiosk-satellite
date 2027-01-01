@@ -52,14 +52,14 @@ class PluginManifest(val json: JSONObject) {
         require(value is String && value.matches(APP_VERSION)) { "Invalid minAppVersion" }
         value
     }
-    /** Overlays, views and screensavers are all a device without a screen would load such a plugin for, unless it says otherwise. */
-    val needsScreen get() = !headless && ("overlay" in capabilities || "screensaver" in capabilities || "view" in capabilities)
+    /** Overlays, views, visualizers and screensavers are all a device without a screen would load such a plugin for, unless it says otherwise. */
+    val needsScreen get() = !headless && ("overlay" in capabilities || "overlay.system" in capabilities || "screensaver" in capabilities || "view" in capabilities || "visualizer" in capabilities)
 
     init {
         require(json.getInt("schemaVersion") == 1) { "Unsupported manifest schema" }
         require(apiVersion == 1) { "This plugin needs a different SDK version" }
         require(minAndroidSdk >= 24) { "Minimum Android SDK must be at least 24" }
-        require(capabilities.all { it in setOf("overlay", "native", "entities", "host.read", "host.control", "shizuku", "screensaver", "noise", "ha", "voice.skin", "voice.text", "vision.match", "voice.match", "camera", "barcode", "microphone", "ma", "screensaver.mode", "player", "device.owner", "dashboard.skin", "dashboard.card", "dashboard.template", "view") }) { "Unsupported plugin capability" }
+        require(capabilities.all { it in setOf("overlay", "overlay.system", "native", "entities", "host.read", "host.control", "shizuku", "screensaver", "noise", "ha", "voice.skin", "voice.text", "voice.speak", "vision.match", "voice.match", "camera", "barcode", "microphone", "ma", "screensaver.mode", "player", "device.owner", "dashboard.skin", "dashboard.card", "dashboard.template", "view", "visualizer", "playback.audio") }) { "Unsupported plugin capability" }
         validateDashboard()
         validateViews()
         // The room's noise level and the conversation's words are host reads, opted into on their own.
@@ -209,6 +209,27 @@ class PluginManifest(val json: JSONObject) {
     /** Keys of the settings that admin listings mask. */
     val secretKeys: Set<String> = (0 until settings.length()).map { settings.getJSONObject(it) }
         .filter { it.getString("type") == "secret" }.map { it.getString("key") }.toSet()
+
+    /** Non-secret top-level settings, as Fleet Management's exclusion picker lists them. */
+    fun fleetSettings(): List<Map<String, String>> = (0 until settings.length())
+        .map { settings.getJSONObject(it) }
+        .filter { it.getString("type") != "secret" }
+        .map { setting ->
+            buildMap {
+                put("key", setting.getString("key"))
+                put("title", setting.getString("title"))
+                setting.optString("description").takeIf { it.isNotEmpty() }?.let { put("description", it) }
+                setting.optString("group").takeIf { it.isNotEmpty() && it != "Settings" }?.let { put("group", it) }
+            }
+        }
+
+    /**
+     * Applies [incoming] settings from a fleet leader over [saved]. Settings the leader omitted,
+     * such as unshared secrets or settings excluded by the profile, keep their local value or
+     * fall back to the manifest default.
+     */
+    fun fleetMerged(saved: JSONObject, incoming: JSONObject): Map<String, Any> =
+        config(merged(kept(saved), incoming))
 
     /** A saved config with each secret replaced by [SECRET_SET] or an empty string. */
     fun masked(config: JSONObject): JSONObject = JSONObject(config.toString()).also { masked ->
@@ -562,6 +583,8 @@ class PluginManifest(val json: JSONObject) {
             val type = text(row, "type", 16)
             require(type in CARD_SETTING_TYPES) { "Unsupported dashboard card setting type" }
             text(row, "name", 40)
+            // The title of the group of the card's settings it is in. Without one it is in the card's own.
+            if (row.has("group")) text(row, "group", 40)
             if (row.has("placeholder")) text(row, "placeholder", 120)
             // A list of rows, each with the fields of a plugin's own list setting, kept on the card. Its rows
             // are edited where the card is, so they take no action, no choices from code and no list inside.
@@ -640,14 +663,14 @@ class PluginManifest(val json: JSONObject) {
         if (field.has("duplicate")) require(field.get("duplicate") is Boolean) { "Invalid list setting" }
         val row = field.opt("row") ?: return
         require(row is JSONObject && row.keys().asSequence().all { it in setOf("title", "subtitle", "icon") }) { "Invalid list setting" }
-        fun shown(key: Any?) = key is String && byKey[key]?.getString("type").let { it != null && it != "list" }
-        // A row's title is text. An action can name a row's second line, by what it does.
-        if (row.has("title")) require(shown(row.get("title")) && byKey[row.get("title")]?.getString("type") != "action") { "Invalid list setting" }
+        fun typeOf(key: Any?) = (key as? String)?.let { byKey[it]?.getString("type") }
+        // A row's title is text. Its second line can also say what an action does or name the rows of a nested list.
+        if (row.has("title")) require(typeOf(row.get("title")).let { it != null && it != "list" && it != "action" }) { "Invalid list setting" }
         if (row.has("icon")) require(byKey[row.opt("icon") as? String]?.getString("type") == "icon") { "Invalid list setting" }
         if (row.has("subtitle")) {
             val subtitle = row.get("subtitle")
             val keys = if (subtitle is JSONArray) (0 until subtitle.length()).map { subtitle.get(it) } else listOf(subtitle)
-            require(keys.size in 1..4 && keys.all(::shown)) { "Invalid list setting" }
+            require(keys.size in 1..4 && keys.all { typeOf(it) != null }) { "Invalid list setting" }
         }
     }
 
@@ -815,7 +838,7 @@ class PluginManifest(val json: JSONObject) {
         private val CARD_KEYS = setOf("key", "name", "description", "icon", "group", "template", "size", "settings", "popup")
         /** What only a card's list setting takes, as a plugin's own list setting does. */
         private val CARD_LIST_KEYS = setOf("fields", "row", "addTitle", "maxItems", "minItems", "duplicate")
-        private val CARD_SETTING_KEYS = setOf("key", "type", "name", "default", "placeholder", "options", "domains", "min", "max", "step") + CARD_LIST_KEYS
+        private val CARD_SETTING_KEYS = setOf("key", "type", "name", "group", "default", "placeholder", "options", "domains", "min", "max", "step") + CARD_LIST_KEYS
         private val CARD_SETTING_TYPES = setOf("text", "number", "switch", "entity", "entities", "select", "color", "icon", "template", "list")
         /** Card fields the dashboard itself stores, which a plugin card's settings cannot take over. */
         private val CARD_RESERVED_KEYS = setOf("type", "grid_options", "visibility", "tap_action", "hold_action", "double_tap_action", "view_layout", "layout_options", "background_color")

@@ -156,9 +156,6 @@ class KioskApplication : Application(), CameraXConfig.Provider {
         // reads shared_preferences immediately, so shared_preferences,
         // path_provider et al. must already be registered when it runs.
         GeneratedPluginRegistrant.registerWith(engine)
-        engine.dartExecutor.executeDartEntrypoint(
-            DartExecutor.DartEntrypoint.createDefault(),
-        )
         FlutterEngineCache.getInstance().put(ENGINE_ID, engine)
 
         val messenger = engine.dartExecutor.binaryMessenger
@@ -197,6 +194,7 @@ class KioskApplication : Application(), CameraXConfig.Provider {
         HardwareKeys.attach(applicationContext, messenger)
         LedBridge(applicationContext, messenger)
         Flashlight.register(applicationContext, messenger)
+        RomBridge(applicationContext, messenger)
         SystemUpdateBridge(applicationContext, messenger)
         plugins = me.jxl.kiosk_satellite.plugins.PluginBridge(applicationContext, messenger)
         // Texture cards draw into surfaces Flutter shows.
@@ -211,11 +209,17 @@ class KioskApplication : Application(), CameraXConfig.Provider {
             me.jxl.kiosk_satellite.plugins.PluginViewHost.VIEW_TYPE,
             plugins.pluginViews,
         )
-        // A process Android started with no Activity, on a kiosk that was
-        // on screen when its last process ended, gets its screen back.
-        if (!headless) CrashSelfHeal.watchStart(this)
+        engine.platformViewsController.registry.registerViewFactory(
+            me.jxl.kiosk_satellite.plugins.PluginVisualizerViews.VIEW_TYPE,
+            plugins.visualizerViews,
+        )
+        me.jxl.kiosk_satellite.visualizer.VisualizerBridge(messenger, plugins.visualizerViews)
         // Headless, no Activity ever arms the keep-alive service, so the
-        // process does it as it starts, however it was started.
+        // process does it as it starts, however it was started. Queue the
+        // service creation before starting the Dart entrypoint so Dart's
+        // startup MethodChannel burst cannot push Service.onCreate() past
+        // Android's 10-second startForegroundService deadline on devices
+        // that run user apps without ahead-of-time oat compilation.
         if (headless) KioskSatelliteService.ensureRunning(this)
         // A device without a screen can never be the home app: the
         // Activity finishes as it starts, and Android starts HOME again
@@ -224,5 +228,11 @@ class KioskApplication : Application(), CameraXConfig.Provider {
         // import, and a data wipe keeps both the alias and the device
         // owner's preferred entry, so give it back on every start.
         if (headless && HomeRole.aliasEnabled(this)) HomeRole.release(this, null)
+        engine.dartExecutor.executeDartEntrypoint(
+            DartExecutor.DartEntrypoint.createDefault(),
+        )
+        // A process Android started with no Activity, on a kiosk that was
+        // on screen when its last process ended, gets its screen back.
+        if (!headless) CrashSelfHeal.watchStart(this)
     }
 }
